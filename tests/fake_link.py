@@ -55,6 +55,9 @@ class SimulatedFan:
     percent: float = 40
     rpm: float = 600
     inertia_s: float = _INERTIA_S
+    starts_after_s: float = 0
+    """Of a speed at which it starts. Real ones show 0 rpm for some seconds."""
+    waited_s: float = 0
 
     @property
     def speed_percent(self) -> float:
@@ -200,6 +203,9 @@ class FakeLink:
                     percent = max(f.percent, 15) if f.never_stops else f.percent
                     needed = f.stops_below if f.rpm else f.starts_at
                     target = percent / 100 * f.full_rpm if percent >= needed else 0
+                    f.waited_s = f.waited_s + _TICK_S if target and not f.rpm else 0
+                    if 0 < f.waited_s < f.starts_after_s:
+                        target = 0
                     if f.stuck_rpm is not None:
                         target = f.rpm = f.stuck_rpm
                     f.rpm += (target - f.rpm) * (1 - math.exp(-_TICK_S / f.inertia_s))

@@ -193,6 +193,18 @@ def test_a_fan_that_does_not_start_slowly_is_heard_at_its_slow_speeds() -> None:
     assert pc.speeds_heard("/exhaust")[FIRST_STEP : FIRST_STEP + 2] == [0, 25]
 
 
+@pytest.mark.parametrize("percents", [(70, 80, 100), (20, 30, 40)])
+def test_a_fan_that_takes_seconds_to_start_is_heard_at_its_speed(
+    percents: tuple[float, ...],
+) -> None:
+    """It shows a steady 0 rpm until then."""
+    pc = PC([simulated_fan("Exhaust")], percents)
+    pc.fans[0].starts_after_s = 3.5
+    (fan,) = pc.run().profile.fans
+    assert pc.speeds_heard("/exhaust")[FIRST_STEP:] == pytest.approx(percents, abs=1)
+    assert [round((s.rpm or 0) / 15) for s in fan.steps] == [*percents]
+
+
 @pytest.mark.parametrize("percent", [30, 50])
 def test_a_pc_that_slept_is_named_as_the_reason(percent: float) -> None:
     """Its clock goes on, so every other limit is over as well."""

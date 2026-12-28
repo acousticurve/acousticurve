@@ -84,6 +84,9 @@ _FROM_FULL_SPEED_S = 12.0
 _STOP_MOST_S = 20.0
 _PUSH_S = 3.0
 """At full speed, for the command to arrive and the fan to start."""
+_START_MOST_S = 8.0
+"""Real fans show 0 rpm for about 3 seconds after they are told to start. One that still
+does after this long does not start."""
 _STARTS_BY_ITSELF = 60.0
 """Percent. Below that, a fan that stands still may need a push."""
 _FLUSH_LEAST_S = 20.0
@@ -880,7 +883,7 @@ class SoundTest:
         while True:
             near = self._near_guard()
             # At least one speed after each flush, or a warm PC would never get on.
-            if (self._speeds and near) or self._is_late(_PUSH_S + _SETTLE_MOST_S):
+            if (self._speeds and near) or self._is_late(_START_MOST_S + _SETTLE_MOST_S):
                 self._flush_midway(fan, others, notes, warm=near)
             try:
                 step = self._step(fan, percent, stage, message)
@@ -1050,8 +1053,7 @@ class SoundTest:
         if percent < _STARTS_BY_ITSELF and self._may_stand(fan):
             # Fans turn on at speeds at which they do not start. The user's own curve
             # reaches those from above, so they are heard like that too.
-            self._set([fan], 100)
-            self._pause(_PUSH_S)
+            self._push(fan)
             blind_s = _FROM_FULL_SPEED_S
         self._set([fan], percent)
         self._settle([fan], blind_s)
@@ -1266,6 +1268,14 @@ class SoundTest:
             self._asked[fan.identifier] = percent
             self._link.set_percent(fan.identifier, percent)
 
+    def _push(self, fan: Fan) -> None:
+        """At full speed until it turns."""
+        start = self._clock()
+        self._set([fan], 100)
+        self._pause(_PUSH_S)
+        while _rpm(fan, self._read()) == 0 and self._clock() - start < _START_MOST_S:
+            self._pause(_LOOK_EVERY_S)
+
     def _settle(self, fans: Sequence[Fan], blind_s: float = _NO_SIGNAL_WAIT_S) -> None:
         """Wait until the fans have taken up their new speed and keep it. blind_s: for
         one whose speed cannot be read."""
@@ -1298,6 +1308,8 @@ class SoundTest:
             # Until the command has arrived, the old speed looks steady.
             speeds.clear()
             return False
+        if rpm == 0 and self._asked[fan.identifier] > 0 and now < _START_MOST_S:
+            return False  # it may only be about to start
         speeds.append((now, rpm))
         while len(speeds) > 1 and speeds[1][0] <= now - _STEADY_FOR_S:
             speeds.pop(0)
