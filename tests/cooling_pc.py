@@ -1,0 +1,145 @@
+"""A PC with fans, loads and temperatures, and a clock that only moves in sleep."""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+
+from acousticurve.fancontrol.model import Fan, Readings, Temperature, UnusedHeader
+from acousticurve.measure.cooling_model import Load
+
+FULL = 100.0
+FANS = {"front": "Front intakes", "rear": "Exhaust", "floor": "Floor intake"}
+
+
+@dataclass(frozen=True)
+class Part:
+    """Something hot: a chip that warms in seconds, on a cooler that takes minutes."""
+
+    name: str
+    chip: Mapping[Load, float]
+    """Degrees the chip is above its cooler."""
+    cooler: Mapping[Load, float]
+    """Degrees the cooler is above the room with every fan at full speed."""
+    fans: Mapping[str, float]
+    """Part of the cooler's rise that is added when this fan stops."""
+
+    def aims(self, loads: Sequence[Load], percent: Mapping[str, float]) -> list[float]:
+        slower = sum(
+            share * (1 - percent[fan] / FULL) for fan, share in self.fans.items()
+        )
+        return [
+            sum(self.chip.get(load, 0) for load in loads),
+            sum(self.cooler.get(load, 0) for load in loads) * (1 + slower),
+        ]
+
+
+PARTS = {
+    "cpu": Part("CPU", {"cpu": 20}, {"cpu": 25, "gpu": 4}, {"front": 0.2, "rear": 0.4}),
+    "gpu": Part("Graphics card", {"gpu": 12}, {"gpu": 30}, {"front": 0.6}),
+    "ram": Part("Memory", {"ram": 3}, {"cpu": 5, "ram": 9}, {"front": 0.3, "rear": 1}),
+}
+"""The floor intake changes nothing."""
+
+
+@dataclass
+class SimulatedPC:
+    """FanControl and the loads in one, as each changes what the other shows."""
+
+    parts: Mapping[str, Part] = field(default_factory=lambda: PARTS)
+    now: float = 1000.0
+    room: float = 22.0
+    curve_percent: float = 40.0
+    """Of every fan while the user's own config is in charge."""
+    guard_percent: float = 0.0
+    """The guard holds every fan at this or higher."""
+    chip_s: float = 3.0
+    cooler_s: float = 60.0
+    can: list[Load] = field(default_factory=lambda: ["cpu", "gpu", "ram"])
+    active: tuple[Load, ...] = ()
+    missing: set[str] = field(default_factory=set)
+    """Temperatures that show nothing."""
+    events: list[str] = field(default_factory=list)
+    at: dict[float, Callable[[], None]] = field(default_factory=dict)
+    """What happens when the clock passes a time."""
+    on_read: Callable[[], None] = lambda: None
+    ends_at: float = 0.0
+
+    def __post_init__(self) -> None:
+        self.percent = dict.fromkeys(FANS, self.curve_percent)
+        self.heat = {part: [0.0, 0.0] for part in self.parts}
+
+    def clock(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        for due in [due for due in self.at if due <= self.now]:
+            self.at.pop(due)()
+        for key, part in self.parts.items():
+            aims = part.aims(self.active, self.actual())
+            for i, slowness in enumerate((self.chip_s, self.cooler_s)):
+                share = min(seconds / slowness, 1.0)
+                self.heat[key][i] += (aims[i] - self.heat[key][i]) * share
+
+    def actual(self) -> dict[str, float]:
+        return {fan: max(p, self.guard_percent) for fan, p in self.percent.items()}
+
+    def steady(
+        self, loads: Sequence[Load], percent: Mapping[str, float]
+    ) -> dict[str, float]:
+        """Where the temperatures end up."""
+        return {
+            key: self.room + sum(part.aims(loads, percent))
+            for key, part in self.parts.items()
+        }
+
+    # FanLink
+
+    def fans(self) -> list[Fan]:
+        return [Fan(key, name, True, False) for key, name in FANS.items()]
+
+    def unused_headers(self) -> list[UnusedHeader]:
+        return []
+
+    def temperatures(self) -> list[Temperature]:
+        return [Temperature(key, part.name, 90) for key, part in self.parts.items()]
+
+    def uses_fahrenheit(self) -> bool:
+        return False
+
+    def read(self) -> Readings:
+        self.on_read()
+        temperatures = {
+            key: None if key in self.missing else self.room + sum(heat)
+            for key, heat in self.heat.items()
+        }
+        return Readings(dict.fromkeys(FANS, 900.0), self.actual(), temperatures)
+
+    def begin(self, fans: Sequence[str], percent: float) -> None:
+        self.events.append(f"begin {percent:.0f}")
+        for fan in fans:
+            self.percent[fan] = percent
+
+    def set_percent(self, fan: str, percent: float) -> None:
+        self.events.append(f"{fan} {percent:.0f}")
+        self.percent[fan] = percent
+
+    def end(self) -> None:
+        self.events.append("end")
+        self.percent = dict.fromkeys(FANS, self.curve_percent)
+
+    # LoadRunner
+
+    def available(self) -> list[Load]:
+        return self.can
+
+    def start(self, loads: Sequence[Load], seconds: float) -> None:
+        self.events.append("start " + "+".join(loads))
+        self.active = tuple(loads)
+        self.ends_at = self.now + seconds
+
+    def running(self) -> bool:
+        return bool(self.active) and self.now < self.ends_at
+
+    def stop(self) -> None:
+        self.events.append("stop")
+        self.active = ()

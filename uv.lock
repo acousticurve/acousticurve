@@ -11,6 +11,7 @@ dependencies = [
     { name = "numpy" },
     { name = "scipy" },
     { name = "sounddevice", marker = "sys_platform == 'win32'" },
+    { name = "wgpu", marker = "sys_platform == 'win32'" },
 ]
 
 [package.dev-dependencies]
@@ -29,6 +30,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5" },
     { name = "scipy", specifier = ">=1.18" },
     { name = "sounddevice", marker = "sys_platform == 'win32'", specifier = ">=0.5.6" },
+    { name = "wgpu", marker = "sys_platform == 'win32'", specifier = ">=0.33" },
 ]
 
 [package.metadata.requires-dev]
@@ -291,6 +293,18 @@ wheels = [
 ]
 
 [[package]]
+name = "rendercanvas"
+version = "3.1.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3f/df/009b94b3a44ee4396bb6cd104f3b0de964765ffa80eea5fa81b5b20b5f2e/rendercanvas-3.1.2.tar.gz", hash = "sha256:38114bf2ee35af26293081b7f869f7d128de97a02a6e98716a0ac16f278642a3", size = 125915, upload-time = "2026-12-14T09:18:40.89Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ba/f1/983996676dc44d5a679121e0ef648071cf19969524f49ca1c3fcce7fad32/rendercanvas-3.1.2-py3-none-any.whl", hash = "sha256:085388dc508a394fe517c1571e5fbccee4280724b19830a30a2248382b0dc329", size = 146464, upload-time = "2026-12-14T09:18:39.485Z" },
+]
+
+[[package]]
 name = "ruff"
 version = "0.17.8"
 source = { registry = "https://pypi.org/simple" }
@@ -380,4 +394,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c5/6f/6292145099f72a153a710245f46ae43e5fb6c77bec1b6086cb76c12dc280/sounddevice-0.5.6-py3-none-win32.whl", hash = "sha256:b36b807eb02abd257198bf84b2af05e4fea199a9d2f0019014169c7136d45e9c", size = 1009627, upload-time = "2026-08-17T07:55:00.401Z" },
     { url = "https://files.pythonhosted.org/packages/8d/3e/cbc593c31a5f0d817b3fe97e64aa8461bd0f55cb07b67ce1b776296ae336/sounddevice-0.5.6-py3-none-win_amd64.whl", hash = "sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4", size = 1009630, upload-time = "2026-08-17T07:55:02.088Z" },
     { url = "https://files.pythonhosted.org/packages/60/a4/b0c21c9f215a6fd9606b8f8748c21212dc098e5d5a2d93068c50edcf19b4/sounddevice-0.5.6-py3-none-win_arm64.whl", hash = "sha256:c8ae19173e5f27f8c12d4b5eee2dbfe542cee125d591e663e0fb4dfb75246d45", size = 1009630, upload-time = "2026-08-17T07:55:03.689Z" },
+]
+
+[[package]]
+name = "wgpu"
+version = "0.33.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cffi" },
+    { name = "rendercanvas" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/87/0da68cc9b0d7d06d28f1067016ebade039a6e54e53eb78996a249df95b62/wgpu-0.33.0.tar.gz", hash = "sha256:7b41b3e5f3c96e166c13b3036c3a98023c2200e84ff0f1ab27adc580fa70308c", size = 197309, upload-time = "2026-11-06T09:17:20.827Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1b/22/c3610115e3fce85eb6ae0bec7ce5c23f63834aa29e1fabc86c1e51b7eaa5/wgpu-0.33.0-py3-none-win32.whl", hash = "sha256:6c6f0085ce61dbd5321339fa5f3271248978086726f5f880a59aed84cd245084", size = 3272591, upload-time = "2026-11-06T09:17:14.968Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/b0/92c91610b14158f53b2b4cb213ace4fd017fd87822c96c2ec46936709617/wgpu-0.33.0-py3-none-win_amd64.whl", hash = "sha256:8f17bd24115d74657234eacd5410d7cc1e6b6366ef9ff515e99d7463e17e8895", size = 3458134, upload-time = "2026-11-06T09:17:17.15Z" },
+    { url = "https://files.pythonhosted.org/packages/71/54/247867e00c3b8fe4798c9fd4e14a12a8ea6394133499b23a4614cecd8aea/wgpu-0.33.0-py3-none-win_arm64.whl", hash = "sha256:a55c3747c5463ad99826debeb3f719608cc1414ee56df266609ee1a205b4299f", size = 3264669, upload-time = "2026-11-06T09:17:19.034Z" },
 ]

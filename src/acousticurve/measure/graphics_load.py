@@ -1,0 +1,89 @@
+"""Steady work for the graphics card."""
+
+import time
+from collections import deque
+from threading import Event
+
+_SHADER = """
+@group(0) @binding(0) var<storage, read_write> data: array<vec4f>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    let size = arrayLength(&data);
+    var at = (id.x + id.y * 65536u) % size;
+    let start = at;
+    // This map never settles, so the card cannot save power on equal values.
+    var v = fract(data[at] + vec4f(f32(id.x)) * 0.0137 + 0.1);
+    for (var i = 0u; i < 32u; i++) {
+        for (var j = 0u; j < 32u; j++) {
+            v = fma(v * -3.9, v, v * 3.9);
+        }
+        at = (at * 1664525u + 1013904223u) % size;
+        v = fract(v + data[at]);
+    }
+    data[start] = v;
+}
+"""
+_BUFFER_BYTES = 128 * 2**20
+"""What every card must allow; most of it does not fit in a card's cache."""
+_GROUPS = 1024
+_MOST_ROWS = 65535
+_LONG_ENOUGH_S = 0.01
+_WAITING = 4
+"""Pieces of work handed over in advance, as a busy CPU may be late with the next."""
+_MEASURED = 20
+
+
+def has_graphics_card() -> bool:
+    """One that wgpu can use. Software that only acts as a card does not count."""
+    try:
+        import wgpu
+
+        card = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
+    except ImportError, OSError, RuntimeError:
+        return False
+    return not card.info.is_fallback_adapter
+
+
+def run(over: Event) -> None:
+    """Many short pieces of work: Windows' own drawing has to fit in between."""
+    import wgpu
+
+    card = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
+    device = card.request_device_sync()
+    data = device.create_buffer(size=_BUFFER_BYTES, usage=wgpu.BufferUsage.STORAGE)
+    pipeline = device.create_compute_pipeline(
+        layout="auto",
+        compute={
+            "module": device.create_shader_module(code=_SHADER),
+            "entry_point": "main",
+        },
+    )
+    group = device.create_bind_group(
+        layout=pipeline.get_bind_group_layout(0),
+        entries=[{"binding": 0, "resource": {"buffer": data}}],
+    )
+
+    rows = 1
+    waiting: deque[wgpu.GPUPromise] = deque()
+    while not over.is_set():
+        start = time.perf_counter()
+        for _ in range(_MEASURED):
+            if over.is_set():
+                break
+            encoder = device.create_command_encoder()
+            work = encoder.begin_compute_pass()
+            work.set_pipeline(pipeline)
+            work.set_bind_group(0, group)
+            work.dispatch_workgroups(_GROUPS, rows)
+            work.end()
+            device.queue.submit([encoder.finish()])
+            waiting.append(device.queue.on_submitted_work_done_async())
+            if len(waiting) >= _WAITING:
+                waiting.popleft().sync_wait()
+        if time.perf_counter() - start < _MEASURED * _LONG_ENOUGH_S:
+            rows *= 2
+            if rows > _MOST_ROWS:
+                raise RuntimeError("The graphics card does not do the work.")
+    for promise in waiting:
+        promise.sync_wait()
