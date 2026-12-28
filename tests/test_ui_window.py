@@ -1,5 +1,6 @@
 import logging
 import shutil
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +24,6 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
 from acousticurve.ui import desktop as desktop_module
-from acousticurve.ui import picture as picture_module
 from acousticurve.ui import window as window_module
 from acousticurve.ui.bridge import Bridge
 from acousticurve.ui.demo import DemoSession, DemoState
@@ -410,6 +410,18 @@ def test_settings_opens_the_folder_and_the_licences(
     assert [address.partition(":")[0] for address in web] == ["file", "file"]
 
 
+def save_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rather than in the real folder of whoever runs the tests."""
+
+    def folder_of(_: object) -> str:
+        return str(folder)
+
+    places = SimpleNamespace(
+        StandardLocation=QStandardPaths.StandardLocation, writableLocation=folder_of
+    )
+    monkeypatch.setattr(desktop_module, "QStandardPaths", places)
+
+
 def preview(window: Opened) -> QQuickItem:
     return next(i for i in window.items() if spoken(i).startswith("Picture: "))
 
@@ -428,6 +440,7 @@ def test_a_result_is_shared_with_the_keyboard_alone(
     assert stops == [
         "Save picture",
         "Copy as text",
+        "Save a report",
         "Close",
         "Show fan names",
         "Colours of the picture",
@@ -489,8 +502,7 @@ def test_the_picture_is_saved_where_people_say(
     pictures = tmp_path / "Pictures"
     if there:
         pictures.mkdir()
-    place = pictures / "AcoustiCurve result.png"
-    monkeypatch.setattr(picture_module, "place_for_picture", lambda: place)
+    save_in(pictures, monkeypatch)
     window = opened("results")
     window.click("Share")
     window.click("Save picture")
@@ -509,8 +521,10 @@ def test_the_picture_is_saved_where_people_say(
         assert "Open folder" not in names
         return
     assert "Saved. AcoustiCurve result.png is in Pictures." in names
-    assert QImage(str(place)).width() == 1080
-    monkeypatch.setattr(desktop_module.sys, "platform", "linux")
+    assert QImage(str(pictures / "AcoustiCurve result.png")).width() == 1080
+    again = Desktop(Path()).place_for_picture().fileName()
+    assert again == "AcoustiCurve result (2).png"
+    monkeypatch.setattr(sys, "platform", "linux")
     window.click("Open folder")
     assert [Path(QUrl(one).toLocalFile()) for one in web] == [pictures]
 
@@ -524,7 +538,13 @@ def test_the_panel_fits_and_all_of_it_can_be_reached(
     window.view.resize(*size)
     window.bridge.shown.insert("text_scale", text_scale)
     wait(50)
-    for name in ("Show fan names", "Copy picture", "Copy as text", "Close"):
+    for name in (
+        "Show fan names",
+        "Copy picture",
+        "Copy as text",
+        "Save a report",
+        "Close",
+    ):
         window.tab_to(name)
         item = window.find(name)
         area = item.mapRectToScene(item.boundingRect())
@@ -537,6 +557,51 @@ def test_there_is_nothing_to_share_before_something_was_measured(opened: Open) -
     assert "Share" not in window.names()
     window.session.open_share()
     assert not window.session.share_panel().is_open
+
+
+@pytest.mark.parametrize("state", ["results", "stopped-early", "settings"])
+def test_a_report_can_be_saved_with_the_keyboard_alone(
+    opened: Open,
+    web: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+) -> None:
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    save_in(downloads, monkeypatch)
+    window = opened(state)
+    if state == "results":
+        window.tab_to("Share")
+        window.press(Qt.Key.Key_Return)
+    window.tab_to("Save a report")
+    window.press(Qt.Key.Key_Return)
+    assert window.focused() == "Choose where to save it"
+    window.press(Qt.Key.Key_Tab)
+    window.press(Qt.Key.Key_Tab)
+    assert window.focused() == "Choose where to save it", "the page is behind it"
+    window.press(Qt.Key.Key_Return)
+    loaded = [item.property("item") for item in window.items()]
+    (dialog,) = [
+        one
+        for one in loaded
+        if isinstance(one, QObject) and not isinstance(one, QQuickItem)
+    ]
+    assert QMetaObject.invokeMethod(dialog, "accept")
+    # Windows does this by itself once its own dialog is gone.
+    window.view.requestActivate()
+    assert QTest.qWaitForWindowActive(window.view)
+    window.until(lambda: window.session.report_panel().state == "saved")
+    name = window.session.report_panel().name
+    assert [p.name for p in downloads.iterdir()] == [name]
+    another = Desktop(Path()).in_downloads(name).fileName()
+    assert another == name.replace(".zip", " (2).zip")
+    assert window.focused() == "Open folder"
+    window.press(Qt.Key.Key_Return)
+    assert len(web) == 1 and web[0].startswith("file:")
+    window.press(Qt.Key.Key_Escape)
+    assert window.session.report_panel().state == "closed"
+    assert window.focused() == ("Share" if state == "results" else "Save a report")
 
 
 def test_a_card_that_fancontrol_does_not_read_is_explained(

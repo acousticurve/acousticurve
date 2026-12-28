@@ -222,6 +222,10 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "share-not-clear": (lambda s: shared(s)[0], "Not clear if these 4 fans hum"),
     "share-unfinished": (lambda s: shared(s)[0], "Test not finished"),
     "share-ended": (lambda s: shared(s)[1], ["unknown"]),
+    "report": (lambda s: len(s.report_panel().parts), 3),
+    "report-logs": (lambda s: len(s.report_panel().parts), 2),
+    "report-saved": (lambda s: s.report_panel().title, "Saved in Downloads"),
+    "report-failed": (lambda s: s.report_panel().state, "failed"),
 }
 
 

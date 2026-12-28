@@ -63,7 +63,8 @@ more often.
 
 [How your fans stay safe](docs/safety.md) says what happens in each case, and what to do after a power cut.
 
-Sound is never saved or sent. AcoustiCurve does not use the internet.
+Sound is never saved or sent. AcoustiCurve does not use the internet. To [show a result to
+others](docs/results.md#share-a-result), you copy or save a picture of it yourself.
 
 ## What it cannot do
 

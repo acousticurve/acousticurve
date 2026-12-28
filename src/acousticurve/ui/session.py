@@ -46,6 +46,7 @@ from .pages import (
     Next,
     Page,
     RailStep,
+    ReportPanel,
     ResultsPage,
     SharePanel,
     SoundCurves,
@@ -53,6 +54,7 @@ from .pages import (
     StartPage,
     StepOfTest,
 )
+from .report import Report
 from .results import (
     BACK,
     ended_title,
@@ -127,6 +129,7 @@ class Session:
         self._file_worker = Worker("files", self._inbox)
         self._microphones = Microphones(services, self._inbox)
         self._fans = Fans(services.connect, self._fan_worker, clock)
+        self._report = Report(services, self._file_worker, today)
         self._settings = Settings()
 
         self.page: Page = "start"
@@ -681,6 +684,19 @@ class Session:
     def save_result(self) -> None:
         if self._result is not None and self._can_save:
             self._save(self._result)
+
+    def report_panel(self) -> ReportPanel:
+        return self._report.panel
+
+    def open_report(self) -> None:
+        if not self.testing:
+            self._report.open(self.results_page(), seen=self.page == "results")
+
+    def close_report(self) -> None:
+        self._report.close()
+
+    def save_report(self, place: Path) -> None:
+        self._report.save(place, self.results_page())
 
     def _save(self, result: SoundTestResult) -> None:
         file = self._file

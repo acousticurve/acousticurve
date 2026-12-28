@@ -283,10 +283,50 @@ Rectangle {
                             size: 12
                         }
 
-                        Row {
-                            anchors.right: parent.right
+                        Rectangle {
+                            color: Theme.line
+                            height: 1
+                            width: parent.width
+                        }
+
+                        Gap {
+                            size: 16
+                        }
+
+                        Words {
+                            strong: true
+                            text: "Does somebody help you with this?"
+                            width: parent.width
+                        }
+
+                        Words {
+                            color: Theme.ink2
+                            text: "A report has the measurements and the logs in one zip file."
+                            width: parent.width
+                        }
+
+                        Gap {
+                            size: 12
+                        }
+
+                        Item {
+                            height: report.height
+                            width: parent.width
 
                             Push {
+                                id: report
+
+                                text: "Save a report"
+
+                                onClicked: {
+                                    // Both cover the window, so one makes room for the other.
+                                    veil.actions.close_share();
+                                    veil.actions.open_report();
+                                }
+                            }
+
+                            Push {
+                                anchors.right: parent.right
                                 text: "Close"
 
                                 onClicked: veil.actions.close_share()

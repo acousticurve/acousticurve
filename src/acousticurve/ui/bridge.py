@@ -153,6 +153,18 @@ class Bridge(QObject):
         self._do(self._pages.close_share)
 
     @Slot()
+    def open_report(self) -> None:
+        self._do(self._pages.open_report)
+
+    @Slot()
+    def close_report(self) -> None:
+        self._do(self._pages.close_report)
+
+    @Slot(QUrl)
+    def save_report(self, place: QUrl) -> None:
+        self._do(lambda: self._pages.save_report(Path(place.toLocalFile())))
+
+    @Slot()
     def reset_peaks(self) -> None:
         self._do(self._pages.reset_peaks)
 
@@ -214,6 +226,7 @@ class Bridge(QObject):
         self._show("status", pages.status())
         self._show("rail", pages.rail())
         self._show("sharing", pages.share_panel())
+        self._show("report", pages.report_panel())
         name = "microphone" if pages.page == "settings" else pages.page
         self._show(name, self._read[name]())
         self._show("page", pages.page)  # last, so that a new page has all it draws

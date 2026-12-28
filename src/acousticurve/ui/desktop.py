@@ -7,7 +7,7 @@ from ctypes import wintypes
 from dataclasses import asdict
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QUrl, Slot
+from PySide6.QtCore import QObject, QStandardPaths, QUrl, Slot
 from PySide6.QtGui import QDesktopServices, QImage
 
 from . import picture
@@ -31,6 +31,11 @@ class Desktop(QObject):
     def show_folder(self) -> None:
         _open(self._folder)
 
+    @Slot(str, result=QUrl)
+    def in_downloads(self, name: str) -> QUrl:
+        """A place for a new file there."""
+        return _new_file(QStandardPaths.StandardLocation.DownloadLocation, name)
+
     @Slot(str)
     def show_file(self, file: str) -> None:
         if sys.platform == "win32":
@@ -49,7 +54,8 @@ class Desktop(QObject):
 
     @Slot(result=QUrl)
     def place_for_picture(self) -> QUrl:
-        return QUrl.fromLocalFile(str(picture.place_for_picture()))
+        pictures = QStandardPaths.StandardLocation.PicturesLocation
+        return _new_file(pictures, picture.FILE_NAME)
 
     @Slot(QImage, QUrl, result="QVariantMap")
     def save_picture(self, image: QImage, place: QUrl) -> dict[str, str]:
@@ -85,6 +91,15 @@ def has_direct3d() -> bool:
     return any(
         create(None, kind, None, 0, None, 0, 7, None, None, None) >= 0 for kind in kinds
     )
+
+
+def _new_file(folder: QStandardPaths.StandardLocation, name: str) -> QUrl:
+    place = first = Path(QStandardPaths.writableLocation(folder)) / name
+    number = 1
+    while place.exists():
+        number += 1
+        place = first.with_stem(f"{first.stem} ({number})")
+    return QUrl.fromLocalFile(str(place))
 
 
 def _open(place: Path) -> None:

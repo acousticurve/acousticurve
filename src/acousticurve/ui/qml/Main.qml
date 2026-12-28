@@ -9,6 +9,7 @@ Window {
     required property var actions
     required property var desktop
     readonly property bool sharing: shown.sharing.is_open
+    readonly property bool reporting: shown.report.state !== "closed"
 
     color: Theme.canvas
     height: Math.min(760, shown.room_height)
@@ -39,13 +40,15 @@ Window {
         enabled: !window.shown.testing && !window.shown.closing
         sequences: [StandardKey.Cancel]
 
-        onActivated: window.sharing ? window.actions.close_share() : window.actions.back()
+        onActivated: window.reporting ? window.actions.close_report() : window.sharing ? window.actions.close_share() : window.actions.back()
     }
 
     // Keeps its place for the keyboard while something lies over it.
     FocusScope {
+        id: content
+
         anchors.fill: parent
-        enabled: !window.shown.closing && !window.sharing
+        enabled: !window.shown.closing && !window.reporting && !window.sharing
         focus: true
 
         onEnabledChanged: {
@@ -116,6 +119,14 @@ Window {
             desktop: window.desktop
             sharing: window.shown.sharing
         }
+    }
+
+    ReportVeil {
+        actions: window.actions
+        anchors.fill: parent
+        desktop: window.desktop
+        report: window.shown.report
+        visible: window.reporting
     }
 
     ClosingVeil {

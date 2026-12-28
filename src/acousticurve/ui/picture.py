@@ -7,7 +7,7 @@ import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QStandardPaths
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData
 from PySide6.QtGui import QGuiApplication, QImage, QImageWriter
 
 from .pages import Message
@@ -87,8 +87,3 @@ def save_picture(image: QImage, path: Path) -> Message:
             f"It could not be written in {where}. Choose another folder.",
         )
     return Message("good", "Saved.", f"{path.name} is in {path.parent.name}.")
-
-
-def place_for_picture() -> Path:
-    pictures = QStandardPaths.StandardLocation.PicturesLocation
-    return Path(QStandardPaths.writableLocation(pictures)) / FILE_NAME

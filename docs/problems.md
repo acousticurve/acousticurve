@@ -75,7 +75,7 @@ its input volume in Windows. In Windows' privacy settings, desktop apps need per
 speed. Where the two lines lie on each other, your room covers the fans. Wait until it is quieter, or tick a louder fan
 too. Move the microphone closer to the PC. Switch off noise removal and automatic volume. [Choose and place a microphone](microphone.md) has more.
 
-**"The microphone goes silent when the sound is steady", or "when there is little to hear".** Something removes steady
+**"The microphone goes silent when there is little to hear or the sound is steady."** Something removes steady
 or quiet sounds, and that is what fans make. Switch off noise removal, or use another microphone.
 
 **The microphone I plugged in is not listed.** Press **Refresh**.
@@ -107,13 +107,11 @@ the fan has a speed sensor that is not paired, pair it in FanControl first.
 Open an issue in this repository. Say what you did, what the app said, and which FanControl version, microphone
 and mainboard you have.
 
-Always attach both logs, `acousticurve.log` and `acousticurve-helper.log`. They are in the `data` folder beside the program.
-Each can have one older file, whose name ends in `.1`; attach that too. No file gets larger than about 1 MB. They have the
-versions, your fans, the stages of each test and how it ended, the warnings you saw, and faults of the program.
+Attach a report: press **Share** on the Results page, then **Save a report**. Without a result, use **Settings**. That makes one
+zip file with the result you see, the logs, and a short text with the versions. AcoustiCurve sends nothing by itself. If it does
+not open at all, attach the files whose names begin with `acousticurve` from the `data` folder beside the program.
 
-The logs show paths without their folders, and `<user>` in place of your Windows user name. A user name of one or two
-letters is taken out of paths only. Other names stay, such as those of your microphone, your fans and your FanControl
-config. The logs open in Notepad, so look through them first.
-
-If a result is wrong, attach its two files from the same folder too, `Results <day>.json` and
-`Results <day>.spectra.npz`. Please do not attach recordings of your room.
+There is no sound in the report. The logs show paths without their folders, and `<user>` in place of your Windows user name.
+A user name of one or two letters is taken out of paths only. Other names stay, such as those of your microphone and its
+calibration file, your fans and your FanControl config. The logs and the `.json` file open in Notepad, so look through them
+first. [Try the first version](testing-0.0.1.md#what-to-send-back) lists what is in each file.

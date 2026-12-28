@@ -95,10 +95,30 @@ Two fans at almost the same speed sound like one tone that swells and fades. It 
   in there, and that your mainboard's manual allows the fan on it.
 - If they are on two connectors, set one a little faster than the other.
 
+## Share a result
+
+**Share** on the Results page shows a picture of the result, also of a test that did not finish. **Copy picture** puts it on
+the clipboard, to paste into a chat, a post or a mail. **Save picture** makes a PNG file. **Copy as text** gives a few lines
+that say the same. The app sends nothing by itself.
+
+| | |
+| --- | --- |
+| It shows | Which speeds hum or pulse and what to use instead, the bars, the names of your fans, the kind of microphone |
+| It leaves out | The microphone's name, the date, temperatures, anything about you or your PC, and any loudness in dB |
+
+- Take the tick from **Show fan names** if the names should stay with you. The fans are then called Fan 1, Fan 2 and so on.
+- With more than four fans, those with a problem come first, and the others are counted.
+- There is no figure in dB because it would mean nothing on another PC. The bars compare only what this one test measured.
+- The file has no hidden notes in it.
+
+**Save a report** in the same place is for somebody who helps you. It has far more in it, such as names and logs. See
+[Report a problem](problems.md#report-a-problem).
+
 ## Before you trust a result
 
 - **No hum found** means that this microphone, in this room, heard none. Where the room is louder than the fan, a quiet
   hum can be missed. If that is so at most speeds, the app says that it is not clear.
 - If something seems wrong, test that fan again. A real hum comes back at the same speeds.
 - The rule that decides what is a hum is new and has only been checked on simulated fans and a few recordings. Trust
-  your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong.
+  your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong. **Share**, then **Save a report**, makes
+  one zip file with the result and the logs, for somebody who helps you.
