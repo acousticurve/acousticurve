@@ -172,12 +172,13 @@ def test_works_without_a_speed_signal() -> None:
     assert result.bad == [BadRange(55, 55, None, None)]
 
 
-def test_rattle_is_found_without_a_speed_signal() -> None:
+@pytest.mark.parametrize("highest", [40, 45])
+def test_rattle_is_found_without_a_speed_signal(highest: float) -> None:
     fan = simulated_fan("Exhaust", has_speed_signal=False)
-    fan.rattles = {40: 700, 45: 700}
+    fan.rattles = {40: 700, highest: 700}
     pc = PC([fan], tuple(float(p) for p in range(20, 71, 5)))
     (result,) = pc.run().profile.fans
-    assert [(b.low_percent, b.high_percent) for b in result.bad] == [(40, 45)]
+    assert [(b.low_percent, b.high_percent) for b in result.bad] == [(40, highest)]
 
 
 def test_fan_that_does_not_stop_is_noted() -> None:
