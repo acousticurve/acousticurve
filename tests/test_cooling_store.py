@@ -1,4 +1,6 @@
 import json
+import os
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +19,7 @@ RESULT = CoolingResult(
     plan=CoolingTestPlan(
         ("/control/1", "/control/2"), (("cpu", "ram"), ("gpu",)), (20.0, 50.0), 60, 300
     ),
+    fans={"/control/1": "Front", "/control/2": "Exhaust"},
     names={
         "/amdcpu/0/temperature/2": "Core (Tctl/Tdie)",
         "/gpu/0": "GPU Core",
@@ -30,6 +33,9 @@ RESULT = CoolingResult(
             {"/amdcpu/0/temperature/2": 71.25, "/gpu/0": 40.0},
             True,
             {"cpu": 141.5, "gpu": 22.0},
+            fan="/control/2",
+            asked=20.0,
+            part=1,
         ),
         CoolingStep(
             ("gpu",), {"/control/1": 50.0}, {"/gpu/0": 66.0}, False, steady=False
@@ -68,6 +74,7 @@ def test_result_round_trip(tmp_path: Path) -> None:
     loaded = load_cooling(path)
     assert loaded.plan == RESULT.plan
     assert loaded.left_out == RESULT.left_out
+    assert loaded.fans == RESULT.fans
     assert loaded.names == RESULT.names
     assert loaded.limits == RESULT.limits
     assert loaded.steps == RESULT.steps
@@ -77,6 +84,24 @@ def test_result_round_trip(tmp_path: Path) -> None:
     assert len(loaded.load_rises) == 1
     assert same(loaded.load_rises[0], RESULT.load_rises[0])
     assert [p.name for p in tmp_path.iterdir()] == ["result.cooling.json"]
+
+
+def test_a_crash_while_saving_leaves_the_file_from_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "result.json"
+    save_cooling(RESULT, path)
+
+    def lose_power(descriptor: int) -> None:
+        raise OSError("the power went")
+
+    monkeypatch.setattr(os, "fsync", lose_power)
+    with pytest.raises(OSError, match="power"):
+        save_cooling(replace(RESULT, notes=["new"]), path)
+    assert load_cooling(path).notes == RESULT.notes
+    monkeypatch.undo()
+    save_cooling(replace(RESULT, notes=["new"]), path)
+    assert load_cooling(path).notes == ["new"]
 
 
 def test_other_version_is_refused(tmp_path: Path) -> None:
@@ -123,6 +148,7 @@ def test_files_of_version_1_still_load(tmp_path: Path) -> None:
     path.write_text(version_1([]), encoding="utf-8")
     loaded = load_cooling(path)
     assert loaded.steps[0].percents == {"/control/1": 100.0, "/control/2": 25.0}
+    assert (loaded.steps[0].fan, loaded.steps[0].asked) == ("/control/2", 25)
     assert loaded.plan == CoolingTestPlan(("/control/1", "/control/2"), (("cpu",),))
 
 

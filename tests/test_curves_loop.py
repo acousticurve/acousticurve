@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from test_curves_samples import (
     CPU,
+    FAN_NAMES,
     FRONT,
     GPU,
     NAMES,
@@ -233,6 +234,7 @@ def measured() -> CoolingResult:
     ]
     return CoolingResult(
         CoolingTestPlan(FANS, (("cpu", "gpu", "ram"),)),
+        FAN_NAMES,
         NAMES,
         LIMITS,
         steps,

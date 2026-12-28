@@ -95,6 +95,13 @@ class CoolingStep:
     """Averages like the temperatures; says how much heat they answer to."""
     steady: bool = True
     """False: the heat kept changing, in a second try as well."""
+    fan: str | None = None
+    """The one that was to run slower; None when all were to run at 100 %."""
+    asked: float = 100.0
+    """Its speed in the plan. The guard may have held it higher."""
+    part: int = 0
+    """Goes up each time a stopped test goes on. The room may be warmer then, so a step
+    is only compared with the 100 % steps of its own part."""
 
 
 type WhyLeftOut = Literal["too-warm", "no-change"]
@@ -118,6 +125,8 @@ class LeftOutStep:
 class CoolingResult:
     plan: CoolingTestPlan
     """With the loads that this PC can run. A stopped test has not all its steps."""
+    fans: Mapping[str, str]
+    """The names of the tested ones, when measured."""
     names: Mapping[str, str]
     """Of each sensor when measured. FanControl can renumber sensors in an update, so an
     identifier is only good while its name is still the same."""

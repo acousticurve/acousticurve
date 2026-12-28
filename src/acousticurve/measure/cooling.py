@@ -25,6 +25,7 @@ from .cooling_model import (
     WhyLeftOut,
     load_name,
 )
+from .cooling_resume import FULL, open_steps, slower_percents, what_changed
 from .power import NvidiaPower
 from .settling import INTERVAL_S, Recording
 
@@ -32,7 +33,6 @@ type CoolingStage = Literal[
     "checking", "everyday", "cool-down", "load-rise", "step", "repeat", "restoring"
 ]
 
-_FULL = 100.0
 _MARGIN_C = 2.0
 _STILL_RISING_C = 1.0
 """Warmer than this in the minute at full speed, and the fans do not help."""
@@ -93,10 +93,14 @@ class CoolingTest:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         graphics_power: PowerMeter | None = None,
+        earlier: CoolingResult | None = None,
     ) -> None:
         """Guarded temperatures without a limit here keep the one of FanControl's guard.
 
         All others are only measured.
+
+        earlier: of a test that was stopped, to go on with it. The plan is then the
+        earlier result's own.
         """
         self._link = link
         self._loads = loads
@@ -105,10 +109,12 @@ class CoolingTest:
         self._clock = clock
         self._sleep = sleep
         self._meter = graphics_power or NvidiaPower()
+        self._earlier = earlier
         self._everyday_over = Event()
 
         self._on_progress: Callable[[CoolingProgress], None] = lambda progress: None
         self._cancelled: Callable[[], bool] = lambda: False
+        self._save: Callable[[CoolingResult], None] = lambda result: None
         self._message = ""
         self._done = self._total = 0
 
@@ -121,6 +127,7 @@ class CoolingTest:
         self._loaded = False
         self._metered = False
 
+        self._part = 0
         self._everyday = TemperatureLog(INTERVAL_S, {})
         self._steps: list[CoolingStep] = []
         self._rises: list[TemperatureLog] = []
@@ -135,10 +142,17 @@ class CoolingTest:
         self,
         on_progress: Callable[[CoolingProgress], None],
         cancelled: Callable[[], bool],
+        save: Callable[[CoolingResult], None] | None = None,
     ) -> CoolingResult:
-        """Takes hours. For one use."""
+        """Takes hours. For one use.
+
+        save gets the result so far after every step, on the thread of the test. It may
+        raise OSError; the test then goes on.
+        """
         self._on_progress = on_progress
         self._cancelled = cancelled
+        if save is not None:
+            self._save = save
         try:
             with ExitStack() as afterwards:
                 # Last in, first out: the heat stops before the fans are let go.
@@ -156,19 +170,24 @@ class CoolingTest:
 
     def _measure(self) -> None:
         self._prepare()
-        # Nobody should learn after half an hour that the test cannot start.
-        self._tell("checking", "Checking that your fans are safe during the test")
+        missing = open_steps(self._plan, self._earlier)
+        steps = sum(len(p) for fans in missing.values() for p in fans.values())
+        self._done = self._total - steps - 2 * len(missing)
+        if not self._has_everyday():
+            # Nobody should learn after half an hour that the test cannot start.
+            self._tell("checking", "Checking that your fans are safe during the test")
+            self._take_over()
+            self._link.end()
+            self._everyday = self._record_everyday()
+            self._keep()
         self._take_over()
-        self._link.end()
-        self._everyday = self._record_everyday()
-        self._take_over()
-        self._percents = dict.fromkeys(self._plan.fans, _FULL)
+        self._percents = dict.fromkeys(self._plan.fans, FULL)
         self._due = self._clock()
-        for loads in self._plan.loads:
-            self._test_loads(loads)
+        for loads, fans in missing.items():
+            self._test_loads(loads, fans)
 
     def _take_over(self) -> None:
-        self._link.begin(self._plan.fans, _FULL, self._limits)
+        self._link.begin(self._plan.fans, FULL, self._limits)
         if not self._link.restart_covered:
             raise _StoppedError(
                 "If the PC restarted during this long test, your fans might stay slow, "
@@ -180,17 +199,27 @@ class CoolingTest:
     def _result(self) -> CoolingResult:
         return CoolingResult(
             self._plan,
+            self._fans,
             self._names,
             self._limits,
-            self._steps,
+            tuple(self._steps),
             self._everyday,
-            self._rises,
-            self._left_out,
-            self._notes,
+            tuple(self._rises),
+            tuple(self._left_out),
+            tuple(self._notes),
         )
 
+    def _keep(self) -> None:
+        try:
+            self._save(self._result())
+        except OSError as error:
+            self._note(f"Not every step could be saved during the test: {error}")
+
+    def _has_everyday(self) -> bool:
+        return any(map(len, self._everyday.values.values()))
+
     def _ended_early(self, text: str) -> CoolingTestError:
-        if not self._steps and not any(map(len, self._everyday.values.values())):
+        if not self._steps and not self._has_everyday():
             return CoolingTestError(text)
         self._notes.append(f"{ENDED_EARLY} {text}")
         return CoolingTestError(text, self._result())
@@ -232,17 +261,31 @@ class CoolingTest:
         if not load_sets:
             raise _StoppedError("This PC can run none of the chosen loads.")
         self._plan = replace(self._plan, loads=tuple(load_sets))
-        self._total = len(load_sets) * self._steps_per_set()
+        slower = len(self._fans) * len(slower_percents(self._plan))
+        self._total = len(load_sets) * (slower + 2)
+        if self._earlier is not None:
+            self._go_on_from(self._earlier)
 
-    def _steps_per_set(self) -> int:
-        return len(self._fans) * len(self._slower_percents()) + 2
-
-    def _slower_percents(self) -> list[float]:
-        """Slowest first: if that changes nothing, the others need no measuring.
-
-        At 100 % each fan's step would be the set's first one again.
-        """
-        return sorted({percent for percent in self._plan.percents if percent < _FULL})
+    def _go_on_from(self, earlier: CoolingResult) -> None:
+        changed = what_changed(
+            earlier, self._plan, self._fans, self._names, self._limits.keys()
+        )
+        if changed is not None:
+            raise _StoppedError(
+                f"The test cannot go on from where it stopped. {changed} Please start "
+                "a new cooling test."
+            )
+        self._names = {
+            sensor: name
+            for sensor, name in earlier.names.items()
+            if self._names.get(sensor) == name
+        }
+        self._part = max((step.part + 1 for step in earlier.steps), default=0)
+        self._everyday = earlier.everyday
+        self._steps = [*earlier.steps]
+        self._rises = [*earlier.load_rises]
+        self._left_out = [*earlier.left_out]
+        self._notes = [n for n in earlier.notes if not n.startswith(ENDED_EARLY)]
 
     def _record_everyday(self) -> TemperatureLog:
         recording = Recording(self._names)
@@ -255,7 +298,9 @@ class CoolingTest:
             self._read_into(recording)
         return recording.log()
 
-    def _test_loads(self, loads: tuple[Load, ...]) -> None:
+    def _test_loads(
+        self, loads: tuple[Load, ...], missing: Mapping[str, Sequence[float]]
+    ) -> None:
         name = load_name(loads)
         name = name[0].upper() + name[1:]
         full = f"{name}, all fans at 100 %"
@@ -265,12 +310,13 @@ class CoolingTest:
         for _ in range(_BEFORE_LOAD_S):
             self._read_into(rise)
             self._check_limits()
-        self._start(loads)
+        self._start(loads, sum(map(len, missing.values())) + 2)
         rise.start_step()
         first = self._measured("load-rise", full, loads, rise)
+        self._keep()
 
-        for fan in self._fans:
-            to_do = self._slower_percents()
+        for fan, percents in missing.items():
+            to_do = [*percents]
             while to_do:
                 step = self._slower_step(name, loads, fan, to_do.pop(0))
                 if step is not None and _changed_nothing(first, step):
@@ -280,11 +326,13 @@ class CoolingTest:
                         if percent >= held:
                             self._leave_out(loads, fan, percent, "no-change")
                     to_do = [percent for percent in to_do if percent < held]
+                self._keep()
 
         self._tell("repeat", f"{full} again")
         self._set_fans({})
         last = self._measured("repeat", full, loads, Recording(self._names))
         self._note_drift(name, first, last)
+        self._keep()
         self._loaded = False
         self._loads.stop()
 
@@ -352,11 +400,11 @@ class CoolingTest:
             self._read_into(recording)
             self._check_limits()
 
-    def _start(self, loads: Sequence[Load]) -> None:
+    def _start(self, loads: Sequence[Load], steps: int) -> None:
         # Every step may need a second try.
         longest = 2 * self._plan.longest_step_s + _FULL_SPEED_S
         try:
-            self._loads.start(loads, longest * (self._steps_per_set() + 1))
+            self._loads.start(loads, longest * (steps + 1))
         except OSError as error:
             raise _StoppedError(
                 "The load that warms the PC could not start."
@@ -386,6 +434,7 @@ class CoolingTest:
         }
         # Copying memory also keeps the processor busy.
         loaded: set[HeatSource] = {"gpu" if load == "gpu" else "cpu" for load in loads}
+        slower = next((f for f, asked in self._percents.items() if asked < FULL), None)
         return CoolingStep(
             loads,
             percents,
@@ -393,6 +442,9 @@ class CoolingTest:
             settled,
             recording.power(),
             recording.heat_is_steady(loaded),
+            slower,
+            FULL if slower is None else self._percents[slower],
+            self._part,
         )
 
     def _recover(self, sensor: str) -> None:
@@ -426,7 +478,7 @@ class CoolingTest:
     def _set_fans(self, slower: Mapping[str, float]) -> None:
         """These at their speed, all others at 100 %."""
         # Speeding up first: two slow fans at once were never measured.
-        wanted = {fan: slower.get(fan, _FULL) for fan in self._fans}
+        wanted = {fan: slower.get(fan, FULL) for fan in self._fans}
         for fan in sorted(wanted, key=wanted.__getitem__, reverse=True):
             if self._percents[fan] != wanted[fan]:
                 self._link.set_percent(fan, wanted[fan])
@@ -436,7 +488,7 @@ class CoolingTest:
         for sensor, limit in self._limits.items():
             if self._latest[sensor] < limit - _MARGIN_C:
                 continue
-            if min(self._percents.values()) < _FULL:
+            if min(self._percents.values()) < FULL:
                 raise _TooWarmError(sensor)
             raise _StoppedError(
                 f"{self._names[sensor]} came close to its limit with every tested fan "

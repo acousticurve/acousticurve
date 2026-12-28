@@ -53,6 +53,8 @@ class _Response:
 class _Fit:
     base: float
     responses: Mapping[str, _Response]
+    cooler: Mapping[int, float]
+    """By part of the test, how much cooler the room was than in the warmest part."""
 
     def at(self, percents: Mapping[str, float]) -> float:
         added = (response.at(percents[f]) for f, response in self.responses.items())
@@ -138,7 +140,8 @@ class CoolingModel:
         tested = [s for s in self._with(load, sensor) if self._same(s, percents)]
         if tested:
             weights = [_weight(s) for s in tested]
-            values = [s.temperatures[sensor] for s in tested]
+            cooler = self._fits[load, sensor].cooler
+            values = [s.temperatures[sensor] + cooler[s.part] for s in tested]
             return float(np.average(values, weights=weights))
         return self._fits[load, sensor].at(percents)
 
@@ -175,11 +178,18 @@ class CoolingModel:
         return any(step.settled for step in near)
 
     def _fit(self, steps: Sequence[CoolingStep], sensor: str) -> _Fit:
-        """One value for each fan at each measured speed, that together fit best."""
+        """One value for each fan at each measured speed, that together fit best.
+
+        And one for each part of the test, so that its steps are compared with its own
+        100 % steps. The estimates are for the warmest part.
+        """
         measured = np.array([s.temperatures[sensor] for s in steps], dtype=np.float64)
         weights = np.sqrt([_weight(s) for s in steps])
         mean = float(np.average(measured, weights=weights))
+        parts = sorted({s.part for s in steps})
+        in_part = np.array([s.part for s in steps])
         columns: list[Floats] = [np.ones(len(steps))]
+        columns += [(in_part == part).astype(np.float64) for part in parts[1:]]
         levels: dict[str, list[int]] = {}
         for fan in self.fans:
             at = np.array([round(s.percents[fan]) for s in steps])
@@ -189,6 +199,10 @@ class CoolingModel:
         found = np.linalg.lstsq(table * weights[:, None], (measured - mean) * weights)
         solved: list[float] = found[0].tolist()
         base = mean + solved.pop(0)
+        rooms = [0.0, *solved[: len(parts) - 1]]
+        solved = solved[len(parts) - 1 :]
+        warmest = max(rooms)
+        cooler = {p: warmest - room for p, room in zip(parts, rooms, strict=True)}
         responses: dict[str, _Response] = {}
         for fan, at_levels in levels.items():
             others = len(at_levels) - 1
@@ -196,7 +210,7 @@ class CoolingModel:
             solved = solved[others:]
             percents = np.array(at_levels, dtype=np.float64)
             responses[fan] = _Response(percents, degrees)
-        return _Fit(base, responses)
+        return _Fit(base + warmest, responses, cooler)
 
 
 def _in_order(steps: Sequence[CoolingStep]) -> list[str]:

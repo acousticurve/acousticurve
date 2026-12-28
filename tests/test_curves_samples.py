@@ -115,6 +115,7 @@ def cooling(
     loads = dict.fromkeys(step.loads for step in steps)
     return CoolingResult(
         CoolingTestPlan(tuple(fans), tuple(loads)),
+        FAN_NAMES,
         names,
         limits,
         steps,

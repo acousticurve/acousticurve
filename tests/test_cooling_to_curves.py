@@ -42,10 +42,26 @@ def measure(limits: Mapping[str, float], seconds: float | None = None) -> Coolin
         return error.result
 
 
-def measure_until(message: str) -> CoolingResult:
+def go_on(earlier: CoolingResult, room: float) -> CoolingResult:
+    pc = SimulatedPC(room=room)
+    test = CoolingTest(
+        pc,
+        pc,
+        earlier.plan,
+        earlier.limits,
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        earlier=earlier,
+    )
+    return test.run(lambda progress: None, lambda: False)
+
+
+def measure_until(
+    message: str, limits: Mapping[str, float] = SLOWEST_TOO_WARM
+) -> CoolingResult:
     """Stopped in the step with this message."""
     pc = SimulatedPC()
-    limits = SLOWEST_TOO_WARM
     seen: list[str] = []
     test = CoolingTest(pc, pc, PLAN, limits, pc.clock, pc.sleep, FakeMeter())
     with pytest.raises(CoolingTestError) as caught:
@@ -81,10 +97,10 @@ def planned(plan: CurvePlan, name: str, temperatures: Mapping[str, float]) -> fl
 
 
 def warmest(
-    plan: CurvePlan, limits: Mapping[str, float], loads: Sequence[Load]
+    plan: CurvePlan, limits: Mapping[str, float], loads: Sequence[Load], room: float
 ) -> dict[str, float]:
     """With the new curves, and the user's own for the fans that have none."""
-    pc = SimulatedPC()
+    pc = SimulatedPC(room=room)
     chosen = {fan.identifier: fan.curve for fan in plan.fans}
     warm = pc.steady(loads, dict.fromkeys(FANS, FULL))
     most = warm
@@ -101,9 +117,9 @@ def warmest(
     return most
 
 
-def stays_cool(plan: CurvePlan, limits: Mapping[str, float]) -> None:
+def stays_cool(plan: CurvePlan, limits: Mapping[str, float], room: float = 22) -> None:
     for loads in LOADS:
-        for sensor, degrees in warmest(plan, limits, loads).items():
+        for sensor, degrees in warmest(plan, limits, loads, room).items():
             assert degrees <= limits[sensor], (sensor, loads)
 
 
@@ -135,6 +151,22 @@ def test_fans_finished_before_the_stop_get_curves() -> None:
     assert [fan.identifier for fan in plan.fans] == ["front", "rear"]
     (note,) = notes_on(plan, "floor")
     assert "not measured at enough speeds under the graphics load" in note
+
+
+@pytest.mark.parametrize("room", [18, 26])
+def test_a_test_that_went_on_in_another_room_temperature(room: float) -> None:
+    limits = {"cpu": 80.0, "gpu": 84.0, "ram": 80.0}
+    earlier = measure_until("Graphics load, Front intakes at 50 %", limits)
+    plan = build_plan(SOUNDS, go_on(earlier, room), {})
+    assert [fan.identifier for fan in plan.fans] == ["front", "rear", "floor"]
+    stays_cool(plan, limits, max(room, 22))
+    needed = {fan.identifier: fan.needed_percent for fan in plan.fans}
+    # The processor's load was only measured before the stop.
+    for loads, warmest_room in zip(LOADS, (22, max(room, 22)), strict=True):
+        for sensor, degrees in (
+            SimulatedPC(room=warmest_room).steady(loads, needed).items()
+        ):
+            assert degrees <= limits[sensor]
 
 
 def test_a_load_that_was_never_run_leaves_every_fan_as_it_is() -> None:

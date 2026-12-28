@@ -4,7 +4,7 @@ import json
 import math
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +21,7 @@ from .cooling_model import (
     TemperatureLog,
     WhyLeftOut,
 )
+from .cooling_resume import FULL
 
 FORMAT_VERSION = 2
 
@@ -29,6 +30,9 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
     data = {
         "format_version": FORMAT_VERSION,
         "plan": [asdict(result.plan)],
+        "fans": [
+            {"identifier": fan, "name": name} for fan, name in result.fans.items()
+        ],
         "temperatures": [
             {"identifier": sensor, "name": name, "limit_c": result.limits.get(sensor)}
             for sensor, name in result.names.items()
@@ -41,6 +45,9 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
                 "settled": step.settled,
                 "power_w": _pairs(step.power_w),
                 "steady": step.steady,
+                "fan": step.fan,
+                "asked": step.asked,
+                "part": step.part,
             }
             for step in result.steps
         ],
@@ -50,7 +57,10 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         "notes": list(result.notes),
     }
     partial = path.with_name(path.name + ".tmp")
-    partial.write_text(json.dumps(data) + "\n", encoding="utf-8")
+    with partial.open("w", encoding="utf-8") as file:
+        file.write(json.dumps(data) + "\n")
+        file.flush()
+        os.fsync(file.fileno())  # else a power cut may leave the new file empty
     os.replace(partial, path)
 
 
@@ -69,15 +79,21 @@ def load_cooling(path: Path) -> CoolingResult:
             ),
         )
         (everyday,) = data.many("everyday", _log)
-        steps = data.many("steps", _step)
         notes = [str(note) for note in data.items("notes")]
         if version == 1:
-            plan, left_out = _plan_before(steps, notes), list[LeftOutStep]()
+            steps = data.many("steps", _step_of_version_1)
+            plan = _plan_of_version_1(steps, notes)
+            fans, left_out = dict[str, str](), list[LeftOutStep]()
         else:
+            steps = data.many("steps", _step)
             (plan,) = data.many("plan", _plan)
+            fans = dict(
+                data.many("fans", lambda f: (f.text("identifier"), f.text("name")))
+            )
             left_out = data.many("left_out", _left_out)
         return CoolingResult(
             plan,
+            fans,
             {sensor: name for sensor, name, _ in sensors},
             {sensor: limit for sensor, _, limit in sensors if limit is not None},
             steps,
@@ -118,13 +134,28 @@ def _read_pairs(data: JsonObject, key: str) -> dict[str, float]:
 
 
 def _step(data: JsonObject) -> CoolingStep:
+    return replace(
+        _step_of_version_1(data),
+        fan=data.optional_text("fan"),
+        asked=data.number("asked"),
+        part=data.integer("part"),
+    )
+
+
+def _step_of_version_1(data: JsonObject) -> CoolingStep:
+    percents = _read_pairs(data, "percents")
+    slowest = min(percents, key=percents.__getitem__, default=None)
+    if slowest is not None and percents[slowest] >= FULL:
+        slowest = None
     return CoolingStep(
         _loads(data.items("loads")),
-        _read_pairs(data, "percents"),
+        percents,
         _read_pairs(data, "temperatures"),
         data.flag("settled"),
         {_source(k): watts for k, watts in _read_pairs(data, "power_w").items()},
         data.flag("steady"),
+        slowest,
+        FULL if slowest is None else percents[slowest],
     )
 
 
@@ -144,8 +175,10 @@ def _plan(data: JsonObject) -> CoolingTestPlan:
     )
 
 
-def _plan_before(steps: Sequence[CoolingStep], notes: Sequence[str]) -> CoolingTestPlan:
-    """Of a file of version 1, which does not tell what was still to come."""
+def _plan_of_version_1(
+    steps: Sequence[CoolingStep], notes: Sequence[str]
+) -> CoolingTestPlan:
+    """It does not tell what was still to come."""
     fans = dict.fromkeys(fan for step in steps for fan in step.percents)
     loads = dict.fromkeys(step.loads for step in steps)
     if any(note.startswith(ENDED_EARLY) for note in notes):

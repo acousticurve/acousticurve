@@ -1,0 +1,71 @@
+"""Going on with a cooling test that was stopped."""
+
+from collections.abc import Collection, Mapping
+
+from .cooling_model import CoolingResult, CoolingTestPlan, Load
+
+FULL = 100.0
+
+type OpenSteps = dict[tuple[Load, ...], dict[str, list[float]]]
+
+
+def open_steps(plan: CoolingTestPlan, earlier: CoolingResult | None) -> OpenSteps:
+    """The speeds of each fan that still have to be measured under each set of loads.
+
+    Slowest first: if that one changes nothing, the others need no measuring. Empty when
+    the test is finished.
+    """
+    done: set[tuple[tuple[Load, ...], str | None, float]] = set()
+    if earlier is not None:
+        done |= {(step.loads, step.fan, step.asked) for step in earlier.steps}
+        done |= {(left.loads, left.fan, left.percent) for left in earlier.left_out}
+    missing: OpenSteps = {}
+    for loads in plan.loads:
+        fans = {
+            fan: [p for p in slower_percents(plan) if (loads, fan, p) not in done]
+            for fan in plan.fans
+        }
+        if any(fans.values()):
+            missing[loads] = {
+                fan: percents for fan, percents in fans.items() if percents
+            }
+    return missing
+
+
+def slower_percents(plan: CoolingTestPlan) -> list[float]:
+    """At 100 % each fan's step would be the one with all fans at 100 % again."""
+    return sorted({percent for percent in plan.percents if percent < FULL})
+
+
+def what_changed(
+    earlier: CoolingResult,
+    plan: CoolingTestPlan,
+    fans: Mapping[str, str],
+    names: Mapping[str, str],
+    limited: Collection[str],
+) -> str | None:
+    """Why a test cannot go on from this result, for the user.
+
+    All but the first are of today: the names of the chosen fans and of the sensors, and
+    which sensors have a limit. The others were only measured, so those may change.
+    """
+    if set(earlier.plan.fans) != set(plan.fans):
+        return "Other fans are chosen now."
+    for sensor in limited:
+        if sensor not in earlier.names:
+            return f"{names[sensor]} was not measured before."
+    counted = {*earlier.limits, *limited}
+    # A file of version 1 does not tell the names of the fans.
+    before = {
+        **earlier.fans,
+        **{s: n for s, n in earlier.names.items() if s in counted},
+    }
+    today = {**fans, **names}
+    for identifier, name in before.items():
+        if identifier not in today:
+            return f"FanControl no longer shows {name}."
+        if today[identifier] != name:
+            return f'FanControl now shows "{today[identifier]}" in place of "{name}".'
+    if set(earlier.plan.loads) != set(plan.loads):
+        return "This PC cannot run the same loads as before."
+    return None
