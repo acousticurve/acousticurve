@@ -77,6 +77,14 @@ def test_missing_file(folder: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "row 3" in error and "gone.wav" in error
 
 
+@pytest.mark.parametrize(("wav", "message"), [("", "wav is missing"), (".", "'.'")])
+def test_a_cell_that_names_no_file(
+    folder: Path, capsys: pytest.CaptureFixture[str], wav: str, message: str
+) -> None:
+    error = fails(folder, [ROOM, f"Exhaust,step,50,750,{wav}"], capsys)
+    assert "row 3" in error and message in error
+
+
 def test_short_file(folder: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write_wav(folder / "short.wav", fan_audio(750, seed=1)[:RATE])
     error = fails(folder, [ROOM, "Exhaust,step,50,750,short.wav"], capsys)
