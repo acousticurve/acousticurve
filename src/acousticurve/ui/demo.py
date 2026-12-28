@@ -582,8 +582,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if given and state is None:
         print(f"The states are: {', '.join(states)}", file=sys.stderr)
         return 2
-    with tempfile.TemporaryDirectory() as folder:
-        return show_pages(DemoSession(Path(folder), state or "start"))
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        return show_pages(DemoSession(folder, state or "start"), folder)
 
 
 if __name__ == "__main__":
