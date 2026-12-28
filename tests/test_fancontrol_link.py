@@ -157,7 +157,7 @@ def test_an_idle_graphics_card_is_no_header(tmp_path: Path) -> None:
 def test_temperatures_and_unit(tmp_path: Path) -> None:
     config = user_config()
     setup = Setup(tmp_path / "c", config)
-    assert [t.identifier for t in setup.link.temperatures()] == [CPU, DIMM]
+    assert [t.identifier for t in setup.link.temperatures()] == [CPU, GPU, DIMM]
     assert not setup.link.uses_fahrenheit()
     config["MainWindow"] = {"Fahrenheit": True}
     assert Setup(tmp_path / "f", config).link.uses_fahrenheit()
@@ -167,7 +167,7 @@ def test_read(setup: Setup) -> None:
     readings = setup.link.read()
     assert readings.rpm == {EXHAUST: 700.0, FRONT: None, PUMP: 2000.0}
     assert readings.percent == {EXHAUST: 30.0, FRONT: 30.0, PUMP: 50.0}
-    assert readings.temperatures == {CPU: 45.0, DIMM: 42.0}
+    assert readings.temperatures == {CPU: 45.0, GPU: 40.0, DIMM: 42.0}
 
 
 def test_a_whole_test(setup: Setup) -> None:
@@ -191,8 +191,30 @@ def test_the_guard_raises_a_slow_fan(setup: Setup) -> None:
     setup.link.begin([EXHAUST], 10)
     setup.fake.set_value(DIMM, 65.0)
     assert setup.link.read().percent[EXHAUST] == 50.0
+    setup.fake.set_value(GPU, 82.0)
+    assert setup.link.read().percent[EXHAUST] == 70.0
     setup.fake.set_value(CPU, 95.0)
     assert setup.link.read().percent[EXHAUST] == 100.0
+
+
+def test_the_guard_uses_the_users_own_limits(setup: Setup) -> None:
+    drive = "/nvme/0/temperature/0"
+    setup.fake.add(Sensor(drive, "Temperature", "Composite", "Disk", 40.0))
+    setup.link.begin([EXHAUST], 10, {DIMM: 60.0, drive: 55.0})
+    setup.fake.set_value(DIMM, 55.0)
+    assert setup.link.read().percent[EXHAUST] == 50.0
+    setup.fake.set_value(drive, 53.0)
+    assert setup.link.read().percent[EXHAUST] == 80.0
+    setup.link.end()
+    setup.fake.set_value(DIMM, 45.0)
+    with pytest.raises(FanControlError, match="too warm"):
+        setup.link.begin([EXHAUST], 10, {drive: 60.0})
+
+
+def test_a_hot_temperature_that_nothing_guards_stops_no_test(setup: Setup) -> None:
+    setup.fake.add(Sensor("/lpc/x/temperature/1", "Temperature", "Chipset", "", 95.0))
+    setup.link.begin([EXHAUST], 25)
+    assert setup.link.read().temperatures["/lpc/x/temperature/1"] == 95.0
 
 
 def test_speed_files_never_change_length(setup: Setup) -> None:
@@ -239,9 +261,9 @@ def test_a_hot_sensor_is_named_in_the_users_unit(tmp_path: Path) -> None:
 def test_refuses_to_start_without_any_temperature(tmp_path: Path) -> None:
     fan = control(EXHAUST, "Exhaust", SelectedFanCurve=None, ManualControl=True)
     setup = Setup(tmp_path, with_controls(fan))
-    for sensor in (CPU, DIMM):
+    for sensor in (CPU, GPU, DIMM):
         setup.fake.remove(sensor)
-    with pytest.raises(FanControlError, match="no processor temperature"):
+    with pytest.raises(FanControlError, match="no processor or graphics card"):
         setup.link.begin([EXHAUST], 25)
     assert setup.fake.loads == []
 
@@ -457,7 +479,6 @@ def test_the_test_config_is_a_full_copy(setup: Setup) -> None:
     assert "grün" in written
     controls = objects(section(json.loads(written), "FanControl")["Controls"])
     assert len(controls) == 4
-    assert GPU not in written
 
 
 def test_a_sensor_that_a_fan_depends_on_is_missing(tmp_path: Path) -> None:

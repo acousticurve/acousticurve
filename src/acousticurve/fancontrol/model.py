@@ -39,6 +39,8 @@ class Temperature:
     name: str
     limit_c: float
     """The guard has the fans at full speed here, and starts 10 degrees below."""
+    guarded: bool = True
+    """If not, it is only there to be measured, and the limit is a sensible default."""
 
 
 @dataclass(frozen=True)
@@ -66,7 +68,7 @@ class FanLink(Protocol):
         ...
 
     def temperatures(self) -> list[Temperature]:
-        """The ones the guard watches."""
+        """All real ones; the guard watches those that say so."""
         ...
 
     def uses_fahrenheit(self) -> bool:
@@ -85,4 +87,18 @@ class FanLink(Protocol):
 
     def end(self) -> None:
         """Give every fan back to the user's own config. Safe to call twice."""
+        ...
+
+
+class LongTestLink(FanLink, Protocol):
+    """What a test needs that runs for hours without anybody there."""
+
+    def begin(
+        self,
+        fans: Sequence[str],
+        percent: float,
+        limits: Mapping[str, float] | None = None,
+    ) -> None:
+        """limits: the user's own, by temperature. They can only make the guard
+        stricter."""
         ...

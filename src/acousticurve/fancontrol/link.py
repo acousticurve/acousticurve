@@ -12,7 +12,7 @@ from typing import Protocol
 from . import watchdog
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
-from .guards import GUARD_BAND_C, watched_temperatures
+from .guards import GUARD_BAND_C, list_temperatures, with_limits
 from .model import Fan, FanControlError, Readings, Temperature, UnusedHeader
 from .restore import (
     Session,
@@ -130,7 +130,12 @@ class FanControlLink:
             {source: values.get(sensor) for source, sensor in power.items()},
         )
 
-    def begin(self, fans: Sequence[str], percent: float) -> None:
+    def begin(
+        self,
+        fans: Sequence[str],
+        percent: float,
+        limits: Mapping[str, float] | None = None,
+    ) -> None:
         with self._lock:
             if self._running is not None:
                 raise FanControlError("A test is already running.")
@@ -140,8 +145,9 @@ class FanControlLink:
             known = {f.identifier for f in setup.fans}
             if not fans or not known.issuperset(fans):
                 raise FanControlError("Choose the fans to test again.")
-            self._refuse_if_hot(setup)
-            self._running = self._prepare(setup, fans, percent)
+            guards = with_limits(setup.temperatures, limits or {})
+            self._refuse_if_hot(guards, setup.fahrenheit)
+            self._running = self._prepare(setup.config, fans, percent, guards)
             try:
                 self._switch(self._running.session)
                 self._running = replace(self._running, stall=StallWatch(self._rpc))
@@ -191,14 +197,14 @@ class FanControlLink:
             )
         return path
 
-    def _refuse_if_hot(self, setup: _Setup) -> None:
-        if not setup.temperatures:
+    def _refuse_if_hot(self, guards: Sequence[Temperature], fahrenheit: bool) -> None:
+        if not guards:
             raise FanControlError(
-                "FanControl shows no processor temperature, and your curves use no "
-                "other temperature, so the fans cannot be slowed safely."
+                "FanControl shows no processor or graphics card temperature, and your "
+                "curves use no other temperature, so the fans cannot be slowed safely."
             )
-        values = self._rpc.values([t.identifier for t in setup.temperatures])
-        for temperature in setup.temperatures:
+        values = self._rpc.values([t.identifier for t in guards])
+        for temperature in guards:
             value = values.get(temperature.identifier)
             if value is None:
                 raise FanControlError(
@@ -206,20 +212,26 @@ class FanControlLink:
                     "so the fans cannot be slowed safely."
                 )
             if value >= temperature.limit_c - GUARD_BAND_C:
-                shown = _in_unit(value, setup.fahrenheit)
+                shown = _in_unit(value, fahrenheit)
                 raise FanControlError(
                     f"{temperature.name} is at {shown}, too warm to slow the fans. "
                     "Close what keeps your PC busy, let it cool down and try again."
                 )
 
-    def _prepare(self, setup: _Setup, fans: Sequence[str], percent: float) -> _Running:
+    def _prepare(
+        self,
+        config: Mapping[str, object],
+        fans: Sequence[str],
+        percent: float,
+        guards: Sequence[Temperature],
+    ) -> _Running:
         speed = _speed(percent)
         token = secrets.token_hex(4)
         folder = self._work_folder / f"test-{token}"
         session = Session(
             self._user_config(), folder / f"acousticurve-test-{token}.json"
         )
-        made = make_test_config(setup.config, fans, setup.temperatures, folder)
+        made = make_test_config(config, fans, guards, folder)
         try:
             folder.mkdir(parents=True)
             for file in made.files.values():
@@ -291,7 +303,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
         config,
         fans,
         unused,
-        watched_temperatures(config, sensors),
+        list_temperatures(config, sensors),
         speed_sensors,
         _power_sensors(sensors),
         section(config, "MainWindow").get("Fahrenheit") is True,
