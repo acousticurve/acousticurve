@@ -13,7 +13,7 @@ Text {
     // Without this, the last line of large letters is higher than the others. And
     // never 0, in which a text that may be shortened would find no room for a line.
     height: Math.max(1, lineCount) * lineHeight + topPadding + bottomPadding
-    font.family: Theme.textFont
+    font.family: strong ? Theme.strongFont : Theme.textFont
     font.pixelSize: Theme.type(size)
     font.weight: strong ? Font.DemiBold : Font.Normal
     lineHeight: Theme.type(line)

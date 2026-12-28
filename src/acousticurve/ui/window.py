@@ -26,8 +26,13 @@ from .services import Services
 from .session import Session
 
 _QML = Path(__file__).with_name("qml")
-_TEXT_FONTS = ("Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI")
-_TITLE_FONTS = ("Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI")
+# Windows 11's, then Windows 10's. The semibold ones have names of their own, because
+# Qt takes bold for a semibold "Segoe UI Variable".
+_FONTS = {
+    "text_font": ("Segoe UI Variable Text", "Segoe UI"),
+    "strong_font": ("Segoe UI Variable Text Semibold", "Segoe UI Semibold"),
+    "title_font": ("Segoe UI Variable Display Semibold", "Segoe UI Semibold"),
+}
 _TITLE_BAR = 40
 _SCHEMES: dict[Colours, Qt.ColorScheme] = {
     "windows": Qt.ColorScheme.Unknown,
@@ -97,7 +102,7 @@ class Window:
         self._hints = application.styleHints()
         families = QFontDatabase.families()
         usual = application.font().family()
-        for name, wanted in (("text_font", _TEXT_FONTS), ("title_font", _TITLE_FONTS)):
+        for name, wanted in _FONTS.items():
             font = next((f for f in wanted if f in families), usual)
             bridge.shown.insert(name, font)
         bridge.shown.insert("text_scale", _text_scale())

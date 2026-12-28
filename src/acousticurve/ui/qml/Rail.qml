@@ -9,6 +9,8 @@ Rectangle {
     required property var shown
     required property var actions
     readonly property var status: shown.status
+    // Such as 1366x768 at 150 %: who controls the fans has to be in sight there too.
+    readonly property bool low: height < Theme.px(520)
 
     color: Theme.rail
 
@@ -26,7 +28,7 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: Theme.px(12)
         anchors.rightMargin: Theme.px(13)
-        anchors.topMargin: Theme.px(20)
+        anchors.topMargin: Theme.px(rail.low ? 12 : 20)
         boundsBehavior: Flickable.StopAtBounds
         clip: contentHeight > height
         contentHeight: Math.max(height, steps.implicitHeight + always.implicitHeight)
@@ -37,7 +39,7 @@ Rectangle {
             width: scroll.width
 
             Row {
-                bottomPadding: Theme.px(22)
+                bottomPadding: Theme.px(rail.low ? 10 : 22)
                 leftPadding: Theme.px(8)
                 spacing: Theme.px(10)
 
@@ -72,6 +74,7 @@ Rectangle {
                     current: step.state === "current"
                     done: step.state === "done"
                     enabled: step.enabled ?? false
+                    low: rail.low
                     text: step.label ?? ""
                     width: steps.width
 
@@ -88,6 +91,7 @@ Rectangle {
 
             NavItem {
                 current: rail.shown.page === "live"
+                low: rail.low
                 sign: "wave"
                 text: "Live sound"
                 width: always.width
@@ -98,6 +102,7 @@ Rectangle {
             NavItem {
                 current: rail.shown.page === "settings"
                 enabled: !rail.shown.testing
+                low: rail.low
                 sign: "gear"
                 text: "Settings"
                 width: always.width

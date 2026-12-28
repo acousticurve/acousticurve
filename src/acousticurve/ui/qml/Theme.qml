@@ -14,8 +14,9 @@ QtObject {
     readonly property bool contrast: look.contrast ?? false
     readonly property bool motion: look.motion ?? true
     readonly property real textScale: look.text_scale ?? 1
-    readonly property string textFont: look.text_font ?? ""
-    readonly property string titleFont: look.title_font ?? ""
+    readonly property string textFont: look.text_font ?? "Segoe UI"
+    readonly property string strongFont: look.strong_font ?? "Segoe UI"
+    readonly property string titleFont: look.title_font ?? "Segoe UI"
 
     readonly property SystemPalette system: SystemPalette {}
 

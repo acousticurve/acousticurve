@@ -6,11 +6,12 @@ AbstractButton {
 
     property bool current: false
     property bool done: false
+    property bool low: false
     property string sign: ""
 
     Accessible.name: current ? `${text}, open now` : done ? `${text}, done` : text
     Accessible.role: Accessible.Button
-    implicitHeight: Math.max(Theme.px(36), label.implicitHeight + Theme.px(8))
+    implicitHeight: Math.max(Theme.px(low ? 30 : 36), label.implicitHeight + Theme.px(low ? 4 : 8))
 
     background: Rectangle {
         color: item.current ? Theme.wash : item.hovered && item.enabled ? Theme.raised : "transparent"

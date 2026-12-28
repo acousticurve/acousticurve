@@ -11,7 +11,8 @@ PageFrame {
     readonly property var results: shown.results
     readonly property bool unfinished: results.remaining !== ""
 
-    note: results.saved !== "" ? results.saved : results.measured
+    // Beside the note about the remaining fans, a small window has no room for the date.
+    note: results.saved !== "" ? results.saved : unfinished && width < 780 ? "" : results.measured
     opening: title
 
     footer: Row {
