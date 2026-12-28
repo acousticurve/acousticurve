@@ -1,6 +1,7 @@
 """A simulated PC: fans with inertia, and a microphone that hears them."""
 
 import math
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -63,8 +64,13 @@ class FakeLink:
         self.ended = 0
         self.fails_at: int | None = None
         """The command that finds FanControl gone."""
+        self.frozen = False
+        """FanControl's own loop hangs: it answers, but nothing moves any more."""
+        self.read_at: list[float] = []
         self._clock = clock
         self._time = clock.now
+        # The test reads while the microphone records on another thread.
+        self._lock = threading.Lock()
         self._pending: list[tuple[float, str, float]] = []
 
     def fans(self) -> list[Fan]:
@@ -80,6 +86,9 @@ class FakeLink:
         return False
 
     def read(self) -> Readings:
+        if self.frozen:
+            raise FanControlError("FanControl has stopped responding.")
+        self.read_at.append(self._clock.now)
         self.catch_up()
         fans = self.simulated.items()
         return Readings(
@@ -106,17 +115,18 @@ class FakeLink:
 
     def catch_up(self) -> None:
         """Move every fan on to the present."""
-        while self._time < self._clock.now:
-            self._time += _TICK_S
-            while self._pending and self._pending[0][0] <= self._time:
-                _, fan, percent = self._pending.pop(0)
-                self.simulated[fan].percent = percent
-            for f in self.simulated.values():
-                percent = max(f.percent, 15) if f.never_stops else f.percent
-                target = percent / 100 * f.full_rpm
-                f.rpm += (target - f.rpm) * (1 - math.exp(-_TICK_S / _INERTIA_S))
-                if target == 0 and f.rpm < _SLOWEST_RPM:
-                    f.rpm = 0
+        with self._lock:
+            while self._time < self._clock.now:
+                self._time += _TICK_S
+                while self._pending and self._pending[0][0] <= self._time:
+                    _, fan, percent = self._pending.pop(0)
+                    self.simulated[fan].percent = percent
+                for f in self.simulated.values():
+                    percent = max(f.percent, 15) if f.never_stops else f.percent
+                    target = percent / 100 * f.full_rpm
+                    f.rpm += (target - f.rpm) * (1 - math.exp(-_TICK_S / _INERTIA_S))
+                    if target == 0 and f.rpm < _SLOWEST_RPM:
+                        f.rpm = 0
 
 
 class FakeMicrophone:

@@ -2,6 +2,7 @@ import threading
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from typing import override
 
 import numpy as np
@@ -340,6 +341,58 @@ def test_cancelling_while_waiting() -> None:
         test.run(pc.progress.append, pc.cancelled)
     assert pc.link.ended == 1
     assert pc.clock.now - stopped_at[0] < 1
+
+
+def test_fancontrol_is_watched_all_the_time() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.microphone.spoiled = {ROOM}
+    pc.run()
+    # The clock stands still during a recording, and then jumps to its end.
+    gaps = {round(b - a) for a, b in pairwise(pc.link.read_at) if b - a > 2}
+    assert gaps == {round(pc.plan.record_s), round(pc.plan.room_s)}
+
+
+class FreezingMicrophone(FakeMicrophone):
+    """FanControl hangs once a certain take is under way."""
+
+    def __init__(self, pc: PC, take: int) -> None:
+        super().__init__(pc.link, pc.clock)
+        self.release = threading.Event()
+        self._link_to_freeze = pc.link
+        self._take = take
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        if self.takes == self._take:
+            self._link_to_freeze.frozen = True
+            self.release.wait(30)
+        return super().record(seconds)
+
+
+@pytest.mark.parametrize("take", [CHECK, ROOM, BACKGROUND, FIRST_STEP])
+def test_frozen_fancontrol_ends_a_recording(take: int) -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    microphone = FreezingMicrophone(pc, take)
+    assert pc.fails(microphone) == "FanControl has stopped responding."
+    assert microphone.takes == take, "the recording was still under way"
+    if take == ROOM:
+        assert pc.link.commands[-1][2] == 0, "the fans were still off"
+    microphone.release.set()
+
+
+def test_frozen_fancontrol_ends_a_wait() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+
+    def freeze(progress: Progress) -> None:
+        pc.link.frozen = progress.stage == "room"
+
+    test = SoundTest(
+        pc.link, pc.microphone, pc.plan, Thresholds(), pc.clock, pc.clock.sleep
+    )
+    with pytest.raises(SoundTestError, match="FanControl has stopped responding"):
+        test.run(freeze, pc.cancelled)
+    assert pc.link.ended == 1
+    assert pc.microphone.takes == ROOM
 
 
 class EndlessMicrophone(FakeMicrophone):

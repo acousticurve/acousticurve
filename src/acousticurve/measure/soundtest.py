@@ -24,7 +24,7 @@ from .model import (
 )
 
 _LOOK_EVERY_S = 0.5
-_REACT_WITHIN_S = 0.2
+"""At fans, FanControl and the cancel button; the fans may be off, so never rarely."""
 _STEADY_FOR_S = 2.0
 _STEADY_RPM = 15.0
 _SETTLE_LEAST_S = 2.5
@@ -107,8 +107,8 @@ class SoundTest:
             self._pause(1)
         hold = self._plan.hold_percent
         self._check_cancelled()
-        self._asked = {f.identifier: hold for f in fans}
         self._link.begin([f.identifier for f in fans], hold)
+        self._asked = {f.identifier: hold for f in fans}
         notes = self._check_microphone(fans)
         room = self._record_room(fans, notes)
         spectra: dict[str, Spectrum] = {"room": room.spectrum}
@@ -158,7 +158,8 @@ class SoundTest:
         self._settle(fans)
         loud, rate = self._listen(self._plan.record_s)
         self._done += 1
-        check = check_microphone(quiet, loud, rate, self._plan.microphone_kind)
+        kind = self._plan.microphone_kind
+        check = self._watched(lambda: check_microphone(quiet, loud, rate, kind))
         if not check.usable:
             raise SoundTestError(" ".join(check.warnings))
         return list(check.warnings)
@@ -191,7 +192,7 @@ class SoundTest:
         heard = self._listen(self._plan.room_s)
         running |= self._running(fans)
         self._set(fans, self._plan.hold_percent)
-        return record(*heard), running
+        return self._watched(lambda: record(*heard)), running
 
     def _sweep(self, fan: Fan, others: Sequence[Fan], room: Recording) -> _Sweep:
         notes: list[str] = []
@@ -208,9 +209,13 @@ class SoundTest:
                     f"{step:.0f} % instead"
                 )
             self._done += 1
-        result = analyse_fan(
-            fan.name, fan.identifier, steps, room, background, self._th
-        )
+
+        def analyse() -> FanResult:
+            return analyse_fan(
+                fan.name, fan.identifier, steps, room, background, self._th
+            )
+
+        result = self._watched(analyse)
         doubtful = _to_repeat(result, self._th)
         for i in doubtful:
             percent = steps[i].percent
@@ -219,9 +224,7 @@ class SoundTest:
             if isinstance(again, Step):
                 steps[i] = replace(steps[i], repeat=again.recording)
         if doubtful:
-            result = analyse_fan(
-                fan.name, fan.identifier, steps, room, background, self._th
-            )
+            result = self._watched(analyse)
         spectra = {f"{fan.name}/{s.percent:g}": s.recording.spectrum for s in steps}
         spectra[f"{fan.name}/reference"] = background.spectrum
         return _Sweep(replace(result, notes=[*notes, *result.notes]), spectra)
@@ -278,23 +281,36 @@ class SoundTest:
         return got
 
     def _record_unspoiled(self, stage: Stage, message: str) -> Recording:
-        taken = record(*self._listen(self._plan.record_s))
+        taken = self._record()
         for _ in range(_TAKES - 1):
             if is_unspoiled(taken, self._th):
                 break
             self._tell(stage, f"{message}, again because of a noise")
-            taken = record(*self._listen(self._plan.record_s))
+            taken = self._record()
         return taken
 
+    def _record(self) -> Recording:
+        heard = self._listen(self._plan.record_s)
+        return self._watched(lambda: record(*heard))
+
     def _listen(self, seconds: float) -> tuple[Floats, int]:
-        """Record on a thread of its own, which is left behind when cancelled."""
-        self._check_cancelled()
+        return self._watched(lambda: self._microphone.record(seconds))
+
+    def _watched[T](self, work: Callable[[], T]) -> T:
+        """Do this on another thread, which is left behind when the test has to end."""
+        self._look()
         thread = ThreadPoolExecutor(1)
-        heard = thread.submit(self._microphone.record, seconds)
+        result = thread.submit(work)
         thread.shutdown(wait=False)
-        while not wait([heard], _REACT_WITHIN_S).done:
-            self._check_cancelled()
-        return heard.result()
+        while not wait([result], _LOOK_EVERY_S).done:
+            self._look()
+        return result.result()
+
+    def _look(self) -> None:
+        """Reading fails when FanControl hangs, and with it the guard on the heat."""
+        self._check_cancelled()
+        if self._asked:
+            self._link.read()
 
     def _set(self, fans: Sequence[Fan], percent: float) -> None:
         for fan in fans:
@@ -365,7 +381,7 @@ class SoundTest:
     def _pause(self, seconds: float) -> None:
         end = self._clock() + seconds
         while (left := end - self._clock()) > 0:
-            self._check_cancelled()
+            self._look()
             self._sleep(min(left, _LOOK_EVERY_S))
         self._check_cancelled()
 
