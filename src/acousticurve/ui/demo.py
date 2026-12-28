@@ -57,6 +57,8 @@ type DemoState = Literal[
     "fans",
     "fans-warm",
     "fans-none",
+    "ordinary-fans",
+    "laptop",
     "before",
     "before-warm",
     "before-busy",
@@ -105,6 +107,12 @@ _FANS = (
     _DemoFan(Fan("demo/pump", "AIO pump", True, True), 2800, 100),
     _DemoFan(Fan("demo/chassis", "Chassis Fan 4", False, True), 1200, 60),
 )
+_ORDINARY_FANS = (
+    _DemoFan(Fan("demo/1", "Fan #1", True, False), 1800, 38),
+    _DemoFan(Fan("demo/2", "Fan #2", True, False), 1500, 42, hums_at=(45, 55)),
+    _DemoFan(Fan("demo/3", "Fan #3", False, False), 1400, 35),
+)
+"""As FanControl names them itself, one of them without a speed signal."""
 _CPU = Temperature("demo/cpu-temp", "CPU package", 85)
 _TEMPERATURES = (
     (_CPU, 45.0),
@@ -126,6 +134,9 @@ _VIRTUAL = tuple(
 class DemoPc:
     """The simulated PC: what FanControl sets, the microphone hears and goes wrong."""
 
+    fans: Sequence[_DemoFan] = _FANS
+    temperatures: Sequence[tuple[Temperature, float]] = _TEMPERATURES
+    unused: tuple[int, ...] = (2, 3)
     pace: float = 0.05
     """1 is as slow as a real test."""
     fancontrol: Literal["running", "missing", "old"] = "running"
@@ -141,7 +152,7 @@ class DemoPc:
 
     def percents(self) -> dict[str, float]:
         slowest = _GUARD_PERCENT if too_warm(_CPU, self.cpu_c) else 0.0
-        everyday = {f.fan.identifier: f.everyday_percent for f in _FANS}
+        everyday = {f.fan.identifier: f.everyday_percent for f in self.fans}
         return everyday | {f: max(p, slowest) for f, p in self.taken.items()}
 
     def clock(self) -> float:
@@ -159,26 +170,29 @@ class _DemoLink:
         self._pc = pc
 
     def fans(self) -> list[Fan]:
-        return [f.fan for f in _FANS]
+        return [f.fan for f in self._pc.fans]
 
     def unused_headers(self) -> list[UnusedHeader]:
-        return [UnusedHeader(f"demo/unused/{i}", f"System Fan #{i}") for i in (2, 3)]
+        return [
+            UnusedHeader(f"demo/unused/{i}", f"System Fan #{i}")
+            for i in self._pc.unused
+        ]
 
     def temperatures(self) -> list[Temperature]:
-        return [t for t, _ in _TEMPERATURES]
+        return [t for t, _ in self._pc.temperatures]
 
     def uses_fahrenheit(self) -> bool:
         return False
 
     def read(self) -> Readings:
         percents = self._pc.percents()
-        usual = {t.identifier: value for t, value in _TEMPERATURES}
+        usual = {t.identifier: value for t, value in self._pc.temperatures}
         return Readings(
             {
                 f.fan.identifier: f.full_rpm * percents[f.fan.identifier] / 100
                 if f.fan.has_speed_signal
                 else None
-                for f in _FANS
+                for f in self._pc.fans
             },
             percents,
             usual | {_CPU.identifier: self._pc.cpu_c},
@@ -200,7 +214,8 @@ class _DemoLink:
 class _Sound:
     """The PC's sound, continuing from block to block."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, fans: Sequence[_DemoFan], seed: int) -> None:
+        self._fans = fans
         rng = np.random.default_rng(seed)
         size = _NOISE_S * _RATE
         falling = np.sqrt(1 + np.fft.rfftfreq(size, 1 / _RATE) / 300)
@@ -209,7 +224,7 @@ class _Sound:
             return np.fft.irfft(np.fft.rfft(rng.normal(size=size)) / falling, size)
 
         self._room = noise()
-        self._air = {f.fan.identifier: noise() for f in _FANS}
+        self._air = {f.fan.identifier: noise() for f in fans}
         self._at = 0
         self._phases: dict[tuple[str, float, int], float] = {}
 
@@ -217,7 +232,7 @@ class _Sound:
         where = (self._at + np.arange(count)) % len(self._room)
         self._at += count
         samples: Floats = 1e-3 * self._room[where]
-        for fan in _FANS:
+        for fan in self._fans:
             percent = percents[fan.fan.identifier]
             if percent == 0 or fan.fan.maybe_pump:
                 continue
@@ -253,7 +268,7 @@ class _DemoMicrophone:
         self.mode = "shared" if pc.filtered else "exclusive"
         self._on_block = on_block
         self._pc = pc
-        self._recorded = _Sound(seed=2)
+        self._recorded = _Sound(pc.fans, seed=2)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._play, daemon=True)
         self._thread.start()
@@ -273,7 +288,7 @@ class _DemoMicrophone:
 
     def _play(self) -> None:
         """Somebody taps the desk after a few seconds."""
-        sound = _Sound(seed=1)
+        sound = _Sound(self._pc.fans, seed=1)
         count = int(_BLOCK_S * _RATE)
         played = 0
         while not self._stop.wait(_BLOCK_S):
@@ -288,7 +303,7 @@ def demo_services(
     folder: Path, pace: float = 0.05, pc: DemoPc | None = None
 ) -> Services:
     """folder: for settings and results. pace: 1 records as slowly as a real test."""
-    pc = pc or DemoPc(pace)
+    pc = pc or DemoPc(pace=pace)
 
     def open_microphone(device: InputDevice, on_block: OnBlock) -> LiveMicrophone:
         if pc.unplugged:
@@ -440,6 +455,12 @@ class DemoSession(Session):
                 pc.fancontrol = "old"
             case "too-warm" | "fans-warm" | "before-warm":
                 pc.cpu_c = 84
+            case "ordinary-fans":
+                pc.fans, pc.unused = _ORDINARY_FANS, ()
+                pc.temperatures = _TEMPERATURES[:1]
+            case "laptop":
+                pc.fans, pc.unused = (), ()
+                pc.temperatures = _TEMPERATURES[:1]
             case "before-busy":
                 pc.cpu_percent = 98
             case "only-virtual":
@@ -490,10 +511,10 @@ class DemoSession(Session):
             case "virtual":
                 self.choose_device(len(_REAL))
                 self.show("microphone")
-            case "fans" | "fans-warm":
+            case "fans" | "fans-warm" | "ordinary-fans":
                 self.show("fans")
             case "fans-none":
-                for fan in _FANS:
+                for fan in self._pc.fans:
                     self.tick(fan.fan.identifier, False)
                 self.show("fans")
             case "live":

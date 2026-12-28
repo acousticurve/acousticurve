@@ -51,6 +51,7 @@ def test_guesses_only_what_the_name_says(
         ("Microphone (Steam Streaming Microphone)", True),
         ("Line 1 (Virtual Audio Cable)", True),
         ("OBS Virtual Input", True),
+        ("Some Program's Virtual Microphone", True),
         ("Microphone (Krisp Audio)", True),
         ("SteelSeries Sonar - Microphone (SteelSeries Sonar)", True),
         ("Stereo Mix (Realtek(R) Audio)", True),
@@ -85,9 +86,12 @@ def test_every_answer_has_one_line_of_advice() -> None:
     ("name", "short"),
     [
         ("Microphone (HD Webcam)", "HD Webcam"),
+        ("Mikrofon (HD Webcam)", "HD Webcam"),
+        ("Micrófono (2- HD Webcam)", "HD Webcam"),
+        ("Headsetmikrofon (USB Headset)", "USB Headset"),
+        ("Line In (Realtek(R) Audio)", "Line In (Realtek(R) Audio)"),
         ("Headset Microphone (2- USB Headset)", "USB Headset"),
         ("Microphone (Realtek(R) Audio)", "Realtek(R) Audio"),
-        ("Line In (Realtek(R) Audio)", "Line In (Realtek(R) Audio)"),
         ("Blue Yeti", "Blue Yeti"),
     ],
 )

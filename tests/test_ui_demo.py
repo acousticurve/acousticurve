@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
@@ -122,6 +123,11 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "fans": (lambda s: s.fans_page().next.note, "4 fans, about 18 minutes"),
     "fans-warm": (lambda s: s.fans_page().warning is not None, True),
     "fans-none": (lambda s: s.fans_page().next.enabled, False),
+    "ordinary-fans": (
+        lambda s: [(f.name, f.speed) for f in s.fans_page().fans],
+        [("Fan #1", "684 rpm"), ("Fan #2", "630 rpm"), ("Fan #3", "No signal")],
+    ),
+    "laptop": (lambda s: s.start_page().needs[0].message.mark, "problem"),
     "before": (lambda s: s.test_page().next.enabled, True),
     "before-warm": (
         lambda s: s.test_page().next.note,
@@ -181,6 +187,11 @@ def test_shows_every_state_of_the_design(tmp_path: Path, state: DemoState) -> No
         assert look(session) == expected
     finally:
         session.close()
+
+
+def test_every_state_is_looked_at() -> None:
+    states: tuple[DemoState, ...] = get_args(DemoState.__value__)
+    assert set(LOOKS) == set(states)
 
 
 def test_an_unknown_state_lists_the_known_ones(

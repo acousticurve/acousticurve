@@ -217,7 +217,12 @@ class Fans:
         fans = number_of(len(self.found.fans), "fan")
         running = Need(name, Message("good", "", f"Running, with {fans}"))
         if not self.found.fans:
-            text = "It sets no fan yet. Set one up in FanControl, then try again."
+            text = "It sets no fan yet. Give your fans a curve there, then try again."
+            if not self.found.unused:
+                text = (
+                    "FanControl shows no fan that it can set. Many laptops do not "
+                    "allow it."
+                )
             running = Need(name, Message("problem", "", text), "", "try-again")
         in_the_way = self.obstacle()
         if in_the_way is not None:

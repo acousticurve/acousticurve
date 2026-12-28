@@ -95,12 +95,15 @@ _GUESSES: tuple[tuple[str, MicrophoneKind], ...] = (
     (r"blue yeti|\bsnowball\b|\bquadcast\b|røde nt|rode nt", "desk"),
 )
 _VIRTUAL = re.compile(
-    r"voicemeeter|vb-audio|^cable\b|nvidia broadcast|steam streaming|virtual audio|"
+    r"voicemeeter|vb-audio|^cable\b|nvidia broadcast|steam streaming|\bvirtual\b|"
     r"\bobs\b|\bkrisp\b|steelseries sonar|stereo mix",
     re.IGNORECASE,
 )
 """Other programs make their sound, often with steady noise taken out."""
-_WINDOWS_NAME = re.compile(r"(?:headset )?microphone \((?:\d+- )?(.+)\)", re.IGNORECASE)
+_WINDOWS_NAME = re.compile(
+    r"(?:headset )?\w*mi[ck]r[oó]\w* \((?:\d+- )?(.+)\)", re.IGNORECASE
+)
+"""The first word follows the language of Windows, such as Mikrofon or Micrófono."""
 
 
 def guess_kind(name: str) -> MicrophoneKind | None:

@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pytest
@@ -378,6 +379,64 @@ def test_losing_fancontrol_keeps_the_ticks(rig: Rig) -> None:
 
 
 # Too warm
+
+
+class OrdinaryLink(FakeLink):
+    """A processor and whatever fans; no graphics card, usage, power or curves."""
+
+    def __init__(self, *fans: Fan) -> None:
+        super().__init__()
+        self._fans = list(fans)
+
+    @override
+    def fans(self) -> list[Fan]:
+        return self._fans
+
+    @override
+    def unused_headers(self) -> list[UnusedHeader]:
+        return []
+
+    @override
+    def temperatures(self) -> list[Temperature]:
+        return [Temperature(CPU, "Core (Tctl/Tdie)", 90)]
+
+    @override
+    def read(self) -> Readings:
+        return Readings({f.identifier: None for f in self._fans}, {}, {CPU: 40.0})
+
+
+@pytest.mark.parametrize("count", [1, 3, 8])
+def test_an_ordinary_pc_can_start_with_what_it_has(rig: Rig, count: int) -> None:
+    rig.link = OrdinaryLink(
+        *(Fan(str(i), f"Fan #{i}", False, False) for i in range(1, count + 1))
+    )
+    rig.devices = [InputDevice(1, "Mikrofon (Some New Device)", 1, RATE)]
+    rig.ready()
+    session = rig.session
+    assert session.microphone_page().kind is None
+    assert session.microphone_page().real[0].label == "Some New Device"
+    assert session.status().detail == "CPU 40 °C"
+    page = session.fans_page()
+    assert [f.name for f in page.fans] == [f"Fan #{i}" for i in range(1, count + 1)]
+    assert {f.speed for f in page.fans} == {"No signal"}
+    assert [row.name for row in page.heat] == ["CPU"]
+    assert (page.unused, page.warning) == ("", None)
+    assert session.test_page().warning is None
+    session.start_test()
+    rig.until(lambda: rig.plan is not None and session.testing)
+    session.stop_test()
+    rig.until(lambda: not session.testing)
+
+
+def test_a_laptop_without_fans_to_set_says_so(rig: Rig) -> None:
+    rig.link = OrdinaryLink()
+    rig.connected()
+    need = rig.session.start_page().needs[0]
+    assert need.message.mark == "problem"
+    assert need.message.text == (
+        "FanControl shows no fan that it can set. Many laptops do not allow it."
+    )
+    assert not rig.session.fans_page().next.enabled
 
 
 def test_a_busy_pc_is_said_but_does_not_block(rig: Rig) -> None:
