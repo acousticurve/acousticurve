@@ -264,7 +264,20 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: [r.verdict for r in s.results_page().rows],
         ["hums", "hums", "pulses", "unknown", "fine"],
     ),
-    "no-hum": (lambda s: s.results_page().title, "None of your 4 fans hums"),
+    "calibrated": (
+        lambda s: s.results_page().rows[2].loudness,
+        (
+            "At full speed 48 dB(A), estimated, and 26 dB above your room. Up to 30 % "
+            "your room hides it."
+        ),
+    ),
+    "no-hum": (
+        lambda s: s.results_page().loudest,
+        (
+            "At full speed Front intake is the loudest at the microphone, 4 dB louder "
+            "than CPU cooler."
+        ),
+    ),
     "unfinished": (lambda s: next_of(s), "Test the 2 remaining fans"),
     "fan-hums": (lambda s: s.fan_page().title, "Rear exhaust hums at 45 to 55 %"),
     "fan-pulses": (lambda s: s.fan_page().title, "Front intake pulses from 40 % up"),

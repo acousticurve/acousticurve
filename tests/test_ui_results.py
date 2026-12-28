@@ -77,7 +77,7 @@ def profile(*fans: FanResult) -> Profile:
 @pytest.mark.parametrize(
     ("bad", "title", "text"),
     [
-        ([], "Exhaust does not hum", "Every speed is fine."),
+        ([], "Exhaust does not hum", "No speed hums."),
         (
             [(45, 55)],
             "Exhaust hums at 45 to 55 %",
@@ -194,7 +194,7 @@ def test_a_fan_that_keeps_one_speed_is_not_called_fine() -> None:
         (
             [fan("A"), fan("B"), fan("C")],
             "None of your 3 fans hums",
-            "You can use every speed.",
+            "There is no hum to avoid.",
         ),
         (
             [fan("A", (45, 55)), fan("B", (45, 55)), fan("C")],
@@ -209,17 +209,17 @@ def test_a_fan_that_keeps_one_speed_is_not_called_fine() -> None:
         (
             [fan("A")],
             "Your fan does not hum",
-            "You can use every speed.",
+            "There is no hum to avoid.",
         ),
         (
             [fan("A"), short("B"), fan("C")],
             "None of the 2 fans with a clear result hums",
-            "You can use every speed of these fans.",
+            "There is no hum to avoid with these fans.",
         ),
         (
             [fan("A"), hidden("B")],
             "The one fan with a clear result does not hum",
-            "You can use every speed of this fan.",
+            "There is no hum to avoid with this fan.",
         ),
         (
             [hidden("A"), short("B")],
@@ -349,7 +349,7 @@ def test_steps_to_avoid_a_hum() -> None:
         "Open FanControl and choose the curve of Rear.",
         (
             "Put a point at 40 % and the next one at 60 %, one degree apart, "
-            "so the fan jumps over the hum."
+            "so the fan jumps over the hum. At 60 % it is 4 dB louder than at 40 %."
         ),
         "Save, then listen while the PC warms up.",
     )
@@ -361,7 +361,7 @@ def test_a_hum_at_the_top_never_asks_for_less_cooling() -> None:
     top = fan_page(profile(fan("Rear", (90, 100))), 0, []).actions
     assert top[1] == (
         "Keep the curve at 85 % or below, and let it go to 100 % only when "
-        "the PC gets hot."
+        "the PC gets hot. At 85 % it is 3 dB quieter than at full speed."
     )
     low = fan_page(profile(fan("Rear", (20, 30))), 0, []).actions
     assert low[1] == "Let the curve start at 35 %, so the fan never runs slower."
@@ -452,8 +452,8 @@ def test_notes_are_for_everybody() -> None:
         Message(
             "problem",
             "",
-            "Windows may have filtered this microphone, so a steady hum can read "
-            "too low.",
+            "Windows may have filtered this microphone, so a steady hum and the "
+            "loudness can read too low.",
         ),
     )
 

@@ -130,7 +130,7 @@ _MOST_CHANGES = 5
 """New backgrounds for one fan, while others in the PC keep changing their speed."""
 _FASTER = 1.1
 """A fan that turns less than this much faster at 100 % has ignored the command."""
-_CHANGED_DB = 3.0
+CHANGED_DB = 3.0
 """More than the same fans differ between two recordings with nothing moved."""
 
 _PHASES: dict[Stage, PhaseKind] = {
@@ -1579,7 +1579,7 @@ def _with_later[T](earlier: Mapping[str, T], later: Mapping[str, T]) -> dict[str
 
 
 def _near(one: float | None, other: float | None) -> bool:
-    return one is not None and other is not None and abs(one - other) <= _CHANGED_DB
+    return one is not None and other is not None and abs(one - other) <= CHANGED_DB
 
 
 def _rpm(fan: Fan, readings: Readings) -> float | None:

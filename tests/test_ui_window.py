@@ -436,6 +436,18 @@ def test_a_row_shows_its_fan(opened: Open) -> None:
     assert window.focused() == "Rear exhaust hums at 45 to 55 %"
 
 
+def test_loudness_is_on_results_and_on_the_page_of_a_fan(opened: Open) -> None:
+    window = opened("results")
+    window.refresh()
+    page = window.session.results_page()
+    assert page.loudest and page.loudest in window.names()
+    said = " ".join(window.names())
+    assert all(f"{r.text} {r.loudness}" in said for r in page.rows)
+    window.click("How to avoid it: Rear exhaust hums at 45 to 55 %")
+    window.refresh()
+    assert window.session.fan_page().loudness in window.names()
+
+
 def test_an_old_fancontrol_can_be_replaced_and_tried_again(
     opened: Open, web: list[str]
 ) -> None:

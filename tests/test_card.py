@@ -115,6 +115,13 @@ def test_numbers_follow_the_test_and_are_the_same_everywhere() -> None:
     assert one.text.startswith("Fan 2 hums")
 
 
+def test_one_fan_without_a_hum() -> None:
+    card = make_card(EXAMPLES["single-fine"])
+    assert card.headline is not None
+    assert (card.headline.does, card.headline.where) == ("does not hum", "at any speed")
+    assert card.lead == "Every speed is fine."
+
+
 def test_several_fans_get_a_row_each_and_those_with_a_problem_come_first() -> None:
     card = make_card(EXAMPLES["several"])
     assert (card.title, card.lead) == (

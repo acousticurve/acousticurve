@@ -35,7 +35,20 @@ PageFrame {
     }
 
     Lead {
-        text: page.fan.text
+        Accessible.name: page.fan.text
+        text: Theme.whole(page.fan.text)
+    }
+
+    Gap {
+        size: 8
+        visible: page.fan.loudness !== ""
+    }
+
+    Lead {
+        Accessible.name: page.fan.loudness
+        color: Theme.ink
+        text: Theme.whole(page.fan.loudness)
+        visible: text !== ""
     }
 
     Gap {}
@@ -78,7 +91,8 @@ PageFrame {
                     }
 
                     Words {
-                        text: page.fan.actions[action.index] ?? ""
+                        Accessible.name: page.fan.actions[action.index] ?? ""
+                        text: Theme.whole(page.fan.actions[action.index] ?? "")
                         width: parent.width - (action.numbered ? number.width : 0)
                     }
                 }

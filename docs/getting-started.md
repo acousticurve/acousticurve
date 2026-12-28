@@ -78,8 +78,8 @@ its start.
 
 ## Read the result
 
-The title of the results page is the answer, such as "One of your 4 fans hums". Below it, each fan has a row with the
-speeds to avoid. [Understand the results](results.md) explains the rest and how to keep a fan away from a hum.
+The title of the results page is the answer, such as "One of your 4 fans hums". Below it stands which fan is the loudest,
+if one stands out. Each fan has a row with the speeds to avoid and how loud it is. [Understand the results](results.md) explains the rest and how to keep a fan away from a hum.
 
 Saved results are files in the `data` folder beside the program.
 
