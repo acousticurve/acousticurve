@@ -4,10 +4,13 @@ import ctypes
 import subprocess
 import sys
 from ctypes import wintypes
+from dataclasses import asdict
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QUrl, Slot
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QImage
+
+from . import picture
 
 ICON = Path(__file__).with_name("acousticurve.ico")
 _PACKAGED: bool = getattr(sys, "frozen", False)
@@ -35,6 +38,25 @@ class Desktop(QObject):
             subprocess.Popen(f'explorer.exe /select,"{file}"')
         else:
             _open(Path(file).parent)
+
+    @Slot(QImage, result="QVariantMap")
+    def copy_picture(self, image: QImage) -> dict[str, str]:
+        return asdict(picture.copy_picture(image))
+
+    @Slot(str, result="QVariantMap")
+    def copy_text(self, text: str) -> dict[str, str]:
+        return asdict(picture.copy_text(text))
+
+    @Slot(result=QUrl)
+    def place_for_picture(self) -> QUrl:
+        return QUrl.fromLocalFile(str(picture.place_for_picture()))
+
+    @Slot(QImage, QUrl, result="QVariantMap")
+    def save_picture(self, image: QImage, place: QUrl) -> dict[str, str]:
+        """Also where it is, as "file"."""
+        path = Path(place.toLocalFile())
+        said = picture.save_picture(image, path)
+        return asdict(said) | {"file": str(path) if said.mark == "good" else ""}
 
     @Slot()
     def show_licences(self) -> None:

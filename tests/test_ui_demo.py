@@ -106,6 +106,13 @@ def next_of(session: Session) -> str:
     return "" if following is None else following.label
 
 
+def shared(session: Session) -> tuple[str, list[str]]:
+    """The title of the picture, and what the lines below it say."""
+    panel = session.share_panel()
+    assert panel.is_open
+    return panel.cards[0].title, [line.verdict for line in panel.cards[0].lines]
+
+
 LOOKS: dict[DemoState, tuple[Look, object]] = {
     "start": (lambda s: s.start_page().next.enabled, True),
     "no-fancontrol": (lambda s: s.start_page().needs[0].button, "try-again"),
@@ -209,6 +216,12 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "live": (lambda s: len(s.live_page().freqs) > 100, True),
     "live-off": (lambda s: s.live_page().state, "off"),
     "settings": (lambda s: s.page, "settings"),
+    "share": (lambda s: shared(s)[1], ["pulses", "fine"]),
+    "share-several": (lambda s: shared(s)[0], "2 of 5 fans hum"),
+    "share-no-hum": (lambda s: shared(s)[0], "These 4 fans do not hum"),
+    "share-not-clear": (lambda s: shared(s)[0], "Not clear if these 4 fans hum"),
+    "share-unfinished": (lambda s: shared(s)[0], "Test not finished"),
+    "share-ended": (lambda s: shared(s)[1], ["unknown"]),
 }
 
 

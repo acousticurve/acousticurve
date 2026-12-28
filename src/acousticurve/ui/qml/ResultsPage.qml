@@ -22,10 +22,10 @@ PageFrame {
 
         Push {
             anchors.verticalCenter: parent.verticalCenter
-            text: "Show the file"
-            visible: page.results.saved_file ? true : false
+            text: "Share"
+            visible: page.shown.sharing.cards.length > 0
 
-            onClicked: page.desktop.show_file(page.results.saved_file)
+            onClicked: page.actions.open_share()
         }
 
         Push {

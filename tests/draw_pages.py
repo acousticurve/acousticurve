@@ -27,13 +27,17 @@ def main(folder: Path, wanted: str) -> None:
     os.environ.setdefault("QT_QUICK_BACKEND", "software")
     folder.mkdir(parents=True, exist_ok=True)
     application = make_application()
-    for name in ("segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"):
-        if (font := WINDOWS_FONTS / name).exists():
-            QFontDatabase.addApplicationFont(str(font))
+    use_windows_fonts()
     for state in STATES:
         if wanted in state:
             with tempfile.TemporaryDirectory() as own:
                 draw(application, state, Path(own), folder)
+
+
+def use_windows_fonts() -> None:
+    for name in ("segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"):
+        if (font := WINDOWS_FONTS / name).exists():
+            QFontDatabase.addApplicationFont(str(font))
 
 
 def draw(application: QGuiApplication, state: str, own: Path, folder: Path) -> None:

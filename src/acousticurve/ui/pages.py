@@ -252,6 +252,62 @@ class ResultsPage:
 
 
 @dataclass(frozen=True)
+class Headline:
+    """About one fan. The window shortens a long name, never what follows."""
+
+    name: str
+    does: str
+    """Beside the name. Can be empty."""
+    where: str
+
+
+@dataclass(frozen=True)
+class CardRow:
+    name: str
+    text: str
+    strip: Strip
+
+
+@dataclass(frozen=True)
+class CardLine:
+    verdict: Literal["pulses", "unknown", "fine"]
+    names: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Card:
+    """One of three pictures: one fan with a large strip, a row for each fan, or what
+    the microphone heard."""
+
+    title: str
+    """Empty where there is a headline."""
+    headline: Headline | None
+    lead: str
+    strip: Strip | None
+    rows: tuple[CardRow, ...]
+    more: str
+    """The fans without a row, counted."""
+    sound: SoundCurves | None
+    key: str
+    lines: tuple[CardLine, ...]
+    note: str
+    address: str
+    text: str
+    """To paste. It also describes the picture to a screen reader."""
+
+
+@dataclass(frozen=True)
+class SharePanel:
+    """Lies over Results while people share one."""
+
+    is_open: bool = False
+    cards: tuple[Card, ...] = ()
+    """With the names of the fans, and with "Fan 1, Fan 2" instead. Empty while there is
+    nothing to share."""
+
+
+@dataclass(frozen=True)
 class ChartPoint:
     percent: float
     db: float
@@ -331,6 +387,7 @@ class Pages(Protocol):
     def results_page(self) -> ResultsPage: ...
     def fan_page(self) -> FanPage: ...
     def live_page(self) -> LivePage: ...
+    def share_panel(self) -> SharePanel: ...
 
     def start(self) -> None: ...
     def pump(self) -> None:
@@ -361,6 +418,8 @@ class Pages(Protocol):
         ...
 
     def save_result(self) -> None: ...
+    def open_share(self) -> None: ...
+    def close_share(self) -> None: ...
     def reset_peaks(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...
     def choose_colours(self, colours: Colours) -> None: ...

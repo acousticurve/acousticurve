@@ -9,6 +9,8 @@ import pytest
 from demo_states import LONG_NAME, STATES, session_in, until
 from draw_pages import wait
 from PySide6.QtCore import (
+    QMetaObject,
+    QObject,
     QPoint,
     QPointF,
     QStandardPaths,
@@ -21,6 +23,7 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
 from acousticurve.ui import desktop as desktop_module
+from acousticurve.ui import picture as picture_module
 from acousticurve.ui import window as window_module
 from acousticurve.ui.bridge import Bridge
 from acousticurve.ui.demo import DemoSession, DemoState
@@ -405,6 +408,135 @@ def test_settings_opens_the_folder_and_the_licences(
         window.tab_to(button)
         window.press(Qt.Key.Key_Return)
     assert [address.partition(":")[0] for address in web] == ["file", "file"]
+
+
+def preview(window: Opened) -> QQuickItem:
+    return next(i for i in window.items() if spoken(i).startswith("Picture: "))
+
+
+def test_a_result_is_shared_with_the_keyboard_alone(
+    opened: Open, application: QGuiApplication
+) -> None:
+    window = opened("results")
+    window.tab_to("Share")
+    window.press(Qt.Key.Key_Return)
+    assert window.focused() == "Copy picture"
+    stops: list[str] = []
+    while "Copy picture" not in stops:
+        window.press(Qt.Key.Key_Tab)
+        stops.append(window.focused())
+    assert stops == [
+        "Save picture",
+        "Copy as text",
+        "Close",
+        "Show fan names",
+        "Colours of the picture",
+        "Copy picture",
+    ], "and never the page behind it"
+    window.press(Qt.Key.Key_Return)
+    wait(200)
+    assert "Copied. Paste it into Discord, Reddit or a mail." in window.names()
+    image = application.clipboard().image()
+    assert (image.width(), image.height()) == (1080, 1080)
+    assert not image.hasAlphaChannel()
+    window.tab_to("Copy as text")
+    window.press(Qt.Key.Key_Return)
+    named, numbered = window.session.share_panel().cards
+    assert application.clipboard().text() == named.text
+    window.tab_to("Show fan names")
+    window.press(Qt.Key.Key_Space)
+    assert spoken(preview(window)) == f"Picture: {numbered.text}"
+    assert not any(name.startswith("Copied.") for name in window.names())
+    window.tab_to("Copy as text")
+    window.press(Qt.Key.Key_Return)
+    assert application.clipboard().text() == numbered.text
+    window.press(Qt.Key.Key_Escape)
+    assert not window.session.share_panel().is_open
+    assert window.session.page == "results"
+    assert window.focused() == "Share"
+
+
+def test_the_picture_begins_with_the_colours_of_the_window(
+    opened: Open, application: QGuiApplication
+) -> None:
+    window = opened("results")
+
+    def copied() -> str:
+        window.click("Copy picture")
+        wait(200)
+        return application.clipboard().image().pixelColor(20, 20).name()
+
+    for colours, canvas in (("dark", "#12181a"), ("light", "#f5f8f8")):
+        window.bridge.choose_colours(colours)
+        window.click("Share")
+        assert copied() == canvas
+        window.click("Close")
+    window.click("Share")
+    window.tab_to("Colours of the picture")
+    window.press(Qt.Key.Key_Up)
+    assert copied() == "#12181a"
+    assert window.bridge.shown.value("dark") is False
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_the_picture_is_saved_where_people_say(
+    opened: Open,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    web: list[str],
+    there: bool,
+) -> None:
+    pictures = tmp_path / "Pictures"
+    if there:
+        pictures.mkdir()
+    place = pictures / "AcoustiCurve result.png"
+    monkeypatch.setattr(picture_module, "place_for_picture", lambda: place)
+    window = opened("results")
+    window.click("Share")
+    window.click("Save picture")
+    (dialog,) = [
+        one
+        for item in window.items()
+        if isinstance(one := item.property("item"), QObject)
+        and not isinstance(one, QQuickItem)
+    ]
+    assert QMetaObject.invokeMethod(dialog, "accept")
+    wait(300)
+    names = window.names()
+    if not there:
+        said = "It was not saved. It could not be written in Pictures."
+        assert any(name.startswith(said) for name in names)
+        assert "Open folder" not in names
+        return
+    assert "Saved. AcoustiCurve result.png is in Pictures." in names
+    assert QImage(str(place)).width() == 1080
+    monkeypatch.setattr(desktop_module.sys, "platform", "linux")
+    window.click("Open folder")
+    assert [Path(QUrl(one).toLocalFile()) for one in web] == [pictures]
+
+
+@pytest.mark.parametrize("size", [(900, 640), (1600, 1000)])
+@pytest.mark.parametrize("text_scale", [1.0, 2.25])
+def test_the_panel_fits_and_all_of_it_can_be_reached(
+    opened: Open, size: tuple[int, int], text_scale: float
+) -> None:
+    window = opened("share-several")
+    window.view.resize(*size)
+    window.bridge.shown.insert("text_scale", text_scale)
+    wait(50)
+    for name in ("Show fan names", "Copy picture", "Copy as text", "Close"):
+        window.tab_to(name)
+        item = window.find(name)
+        area = item.mapRectToScene(item.boundingRect())
+        assert area.left() >= 0 and area.top() >= 0, name
+        assert area.right() <= size[0] and area.bottom() <= size[1], name
+
+
+def test_there_is_nothing_to_share_before_something_was_measured(opened: Open) -> None:
+    window = opened("stopped-early")
+    assert "Share" not in window.names()
+    window.session.open_share()
+    assert not window.session.share_panel().is_open
 
 
 def test_a_card_that_fancontrol_does_not_read_is_explained(

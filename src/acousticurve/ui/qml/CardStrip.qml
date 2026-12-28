@@ -1,0 +1,166 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+// The strip of a fan in a picture to share.
+Item {
+    id: strip
+
+    required property var bars
+    required property CardColours colours
+    property bool wide: false
+    property bool axis: true
+    property int barsHeight: 250
+    readonly property int above: wide ? 48 : 0
+    readonly property int count: bars.length
+    readonly property int gap: wide ? 7 : 4
+    // Whole pixels, so that all edges are sharp. What is left over goes to the first bars.
+    readonly property var places: {
+        const found = [];
+        for (let i = 0; i < count; i++) {
+            const from = Math.round(i * (width + gap) / count);
+            found.push({
+                "x": from,
+                "width": Math.round((i + 1) * (width + gap) / count) - gap - from
+            });
+        }
+        return found;
+    }
+    readonly property var stretches: {
+        const found = [];
+        for (let i = 0; i < count; i++) {
+            if (bars[i].state !== "hums")
+                continue;
+            if (i > 0 && bars[i - 1].state === "hums")
+                found[found.length - 1].last = i;
+            else
+                found.push({
+                    "first": i,
+                    "last": i
+                });
+        }
+        return found;
+    }
+
+    function start(index: int): real {
+        return places[index]?.x ?? 0;
+    }
+
+    function end(index: int): real {
+        return start(index) + (places[index]?.width ?? 0);
+    }
+
+    implicitHeight: above + barsHeight + 2 + (axis ? 46 : 0)
+
+    Item {
+        id: plot
+
+        height: strip.barsHeight
+        width: strip.width
+        y: strip.above
+
+        Repeater {
+            model: strip.stretches
+
+            Rectangle {
+                required property var modelData
+
+                color: strip.colours.humwash
+                height: plot.height
+                width: Math.min(strip.width, strip.end(modelData.last) + Math.floor(strip.gap / 2)) - x
+                x: Math.max(0, strip.start(modelData.first) - Math.floor(strip.gap / 2))
+            }
+        }
+
+        Repeater {
+            model: strip.count
+
+            Item {
+                id: bar
+
+                required property int index
+                readonly property string heard: strip.bars[index]?.state ?? "waiting"
+                readonly property real loud: strip.bars[index]?.height ?? 0
+
+                anchors.bottom: plot.bottom
+                height: heard === "waiting" ? 5 : Math.round(plot.height * Math.max(strip.wide ? 0.09 : 0.13, loud))
+                width: strip.places[index]?.width ?? 0
+                x: strip.start(index)
+
+                Rectangle {
+                    anchors.fill: parent
+                    antialiasing: true
+                    color: bar.heard === "waiting" ? strip.colours.line : strip.colours.data
+                    topLeftRadius: Math.min(6, height)
+                    topRightRadius: Math.min(6, height)
+                    visible: bar.heard === "waiting" || bar.heard === "measured"
+                }
+
+                Loader {
+                    active: bar.heard === "hums"
+                    anchors.fill: parent
+
+                    sourceComponent: StripedBar {
+                        corner: 6
+                        hum: strip.colours.hum
+                        period: 9.9
+                        preferredRendererType: StripedBar.CurveRenderer
+                        stripe: strip.colours.stripe
+                    }
+                }
+
+                Loader {
+                    active: bar.heard === "hidden"
+                    anchors.fill: parent
+
+                    sourceComponent: DashedBar {
+                        color: strip.colours.control
+                        corner: 5
+                        pen: strip.wide ? 3 : 2.5
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            color: strip.colours.control
+            height: 2
+            width: parent.width
+            y: parent.height
+        }
+    }
+
+    Repeater {
+        model: strip.wide ? strip.stretches : []
+
+        CardWords {
+            required property var modelData
+            readonly property real middle: (strip.start(modelData.first) + strip.end(modelData.last)) / 2
+
+            color: strip.colours.humtext
+            font.pixelSize: 36
+            strong: true
+            text: "Hums"
+            x: Math.round(Math.max(0, Math.min(strip.width - width, middle - width / 2)))
+            y: strip.above - height - 1
+        }
+    }
+
+    Repeater {
+        model: strip.axis ? strip.count : 0
+
+        CardWords {
+            required property int index
+            readonly property real percent: strip.bars[index]?.percent ?? 1
+            readonly property bool first: index === 0
+            readonly property bool last: index === strip.count - 1
+
+            color: strip.colours.ink2
+            text: first ? `${percent}\u00a0%` : `${percent}`
+            visible: strip.wide ? percent % 20 === 0 : percent % 40 === 20
+            wrapMode: Text.NoWrap
+            x: Math.round(first ? 0 : last ? strip.width - width : (strip.start(index) + strip.end(index) - width) / 2)
+            y: strip.above + strip.barsHeight + 6
+        }
+    }
+}
