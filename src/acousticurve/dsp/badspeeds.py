@@ -105,9 +105,10 @@ def _judge(
         if heard[-1] and np.count_nonzero(heard) >= th.min_trend_steps:
             known = heard
         above = _above_trend(log_speed, level, known, th.min_trend_steps)
-    return _Judged(
-        line, np.array([m[2] for m in measured]), above[speeds], excess[speeds]
-    )
+    peaks_hz = np.array([m[2] for m in measured])
+    # Another step at this speed cannot speak for one that was not measured.
+    above = np.where(np.isfinite(peaks_hz), above[speeds], np.nan)
+    return _Judged(line, peaks_hz, above, excess[speeds])
 
 
 def _at_each_speed(values: Floats, speeds: Indexes) -> Floats:

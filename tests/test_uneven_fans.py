@@ -22,6 +22,15 @@ def test_a_hum_is_found_and_none_made_up(name: str) -> None:
         assert humming(hums) == [(60, 60)]
 
 
+@pytest.mark.parametrize("seed", [9, 13])
+def test_no_hum_where_the_tones_of_two_fans_cross(seed: int) -> None:
+    """At 60 % the third multiple of one is hidden by the second of the other."""
+    plain = analyse_uneven("two unequal fans", signal=False, seed=seed)
+    assert humming(plain) == []
+    hums = analyse_uneven("two unequal fans", signal=False, hums_at=(60,), seed=seed)
+    assert humming(hums) == [(60, 60)]
+
+
 @pytest.mark.parametrize("signal", [True, False])
 def test_a_hum_at_several_steps_of_one_speed(signal: bool) -> None:
     hums_at = tuple(float(p) for p in range(65, 101, 5))
