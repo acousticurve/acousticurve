@@ -21,10 +21,14 @@ Rectangle {
     readonly property var chosen: sharing.cards[named ? 0 : 1] ?? null
     readonly property int margin: Theme.px(24)
 
-    // At its own size, whatever the preview and the screen make of it.
+    // At its own size, whatever the preview and the screen make of it. Qt multiplies the
+    // size by the screen's scaling. Where that gives no whole number, the picture is drawn
+    // larger, and picture.py makes it smaller.
     function draw(use: var) {
         say(null);
-        if (!card.grabToImage(result => use(result.image), Qt.size(1080, 1080)))
+        const part = card.width / Screen.devicePixelRatio;
+        const side = Number.isInteger(part) ? part : card.width;
+        if (!card.grabToImage(result => use(result.image), Qt.size(side, side)))
             say({
                 "mark": "problem",
                 "fact": "The picture could not be drawn.",

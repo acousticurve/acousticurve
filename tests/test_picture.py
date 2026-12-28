@@ -132,7 +132,7 @@ def test_a_clipboard_that_does_not_take_it(monkeypatch: pytest.MonkeyPatch) -> N
     def nothing(*_: object) -> bool:
         return False
 
-    busy = SimpleNamespace(setMimeData=nothing, ownsClipboard=nothing)
+    busy = SimpleNamespace(setText=nothing, ownsClipboard=nothing)
     there = SimpleNamespace(clipboard=lambda: busy, platformName=lambda: "windows")
     monkeypatch.setattr(picture, "QGuiApplication", there)
     assert copy_text("a").fact == "It was not copied."

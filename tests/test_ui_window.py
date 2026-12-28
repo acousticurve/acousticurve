@@ -1,5 +1,7 @@
 import logging
+import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -467,6 +469,21 @@ def test_a_result_is_shared_with_the_keyboard_alone(
     assert not window.session.share_panel().is_open
     assert window.session.page == "results"
     assert window.focused() == "Share"
+
+
+@pytest.mark.parametrize("scaling", ["1.25", "1.5", "1.75", "2.5"])
+def test_the_picture_has_one_size_on_every_screen(scaling: str) -> None:
+    test = f"{__file__}::{test_a_result_is_shared_with_the_keyboard_alone.__name__}"
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "-o", "addopts="]
+    ran = subprocess.run(
+        [*command, "-p", "no:cacheprovider", test],
+        env=os.environ | {"QT_SCALE_FACTOR": scaling},
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stdout
 
 
 def test_the_picture_begins_with_the_colours_of_the_window(

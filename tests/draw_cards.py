@@ -17,10 +17,9 @@ from shared_results import EXAMPLES
 from acousticurve.ui import window as window_module
 from acousticurve.ui.bridge import plain_value
 from acousticurve.ui.card import Card, cards
-from acousticurve.ui.picture import plain
+from acousticurve.ui.picture import SIZE, plain
 from acousticurve.ui.window import make_application
 
-SIZE = 1080
 PHONE = 360
 
 
