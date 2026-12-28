@@ -1,11 +1,14 @@
 import sys
+from pathlib import Path
 from types import ModuleType
 
 import pytest
 from fake_sounddevice import FakeSoundDevice
+from PySide6.QtGui import QGuiApplication
 
 from acousticurve import selfcheck
 from acousticurve.selfcheck import self_check
+from acousticurve.ui import window
 
 
 @pytest.fixture
@@ -14,11 +17,11 @@ def linux(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def windows(monkeypatch: pytest.MonkeyPatch) -> None:
+def windows(monkeypatch: pytest.MonkeyPatch, application: QGuiApplication) -> None:
     """Pretended, with stand-ins for what only Windows has."""
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setitem(sys.modules, "sounddevice", FakeSoundDevice(set()))
-    for name in ("dearpygui", "dearpygui.dearpygui", "wgpu", "pythonnet", "clr"):
+    for name in ("wgpu", "pythonnet", "clr"):
         monkeypatch.setitem(sys.modules, name, ModuleType(name))
 
 
@@ -35,8 +38,8 @@ def test_ends_with_ok(capsys: pytest.CaptureFixture[str]) -> None:
 def test_on_windows_it_lists_microphones(capsys: pytest.CaptureFixture[str]) -> None:
     assert self_check() == 0
     out = capsys.readouterr().out
-    assert "sounddevice" in out and "dearpygui" in out and "clr" in out
-    assert "wgpu" in out
+    assert "sounddevice" in out and "wgpu" in out and "clr" in out
+    assert "files ready" in out
     assert "Desk Mic" in out
 
 
@@ -44,14 +47,24 @@ def test_on_windows_it_lists_microphones(capsys: pytest.CaptureFixture[str]) -> 
 def test_a_missing_library_fails_but_the_rest_is_checked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setitem(sys.modules, "dearpygui.dearpygui", None)
+    monkeypatch.setitem(sys.modules, "wgpu", None)
     assert self_check() == 1
     lines = capsys.readouterr().out.splitlines()
     assert [line for line in lines if line.startswith("Failed")] == [
-        line for line in lines if "dearpygui" in line
+        line for line in lines if "wgpu" in line
     ]
     assert any("Desk Mic" in line for line in lines)
     assert "OK" not in lines
+
+
+@pytest.mark.usefixtures("windows")
+def test_a_window_file_with_a_fault_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "Main.qml").write_text("import QtQuick.NotThere\nItem {}\n")
+    monkeypatch.setattr(window, "_QML", tmp_path)
+    assert self_check() == 1
+    assert "Failed: window" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("linux")

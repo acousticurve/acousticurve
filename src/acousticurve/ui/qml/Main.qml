@@ -1,0 +1,177 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+Window {
+    id: window
+
+    required property var shown
+    required property var actions
+    required property var desktop
+
+    color: Theme.canvas
+    height: Math.min(760, shown.room_height)
+    minimumHeight: Math.min(640, shown.room_height)
+    minimumWidth: Math.min(900, shown.room_width)
+    title: "AcoustiCurve"
+    visible: true
+    width: Math.min(1100, shown.room_width)
+
+    onClosing: close => {
+        // During a test, the window goes once the fans are back.
+        close.accepted = !shown.testing;
+        actions.ask_to_close();
+    }
+
+    Binding {
+        property: "look"
+        target: Theme
+        value: window.shown
+    }
+
+    Binding {
+        property: "large"
+        target: Theme
+        value: window.width >= 1400 && window.height >= 900
+    }
+
+    Shortcut {
+        enabled: !window.shown.testing && !window.shown.closing
+        sequences: [StandardKey.Cancel]
+
+        onActivated: window.actions.back()
+    }
+
+    Item {
+        anchors.fill: parent
+        enabled: !window.shown.closing
+
+        Rail {
+            id: rail
+
+            actions: window.actions
+            height: parent.height
+            shown: window.shown
+            width: Theme.px((window.width < 1000 ? 212 : 224) * Math.min(Theme.textScale, 1.4))
+        }
+
+        Notice {
+            id: problem
+
+            anchors.left: rail.right
+            anchors.margins: Theme.px(12)
+            anchors.right: parent.right
+            anchors.top: parent.top
+            message: ({
+                    "mark": "problem",
+                    "fact": "",
+                    "text": window.shown.problem
+                })
+            visible: window.shown.problem !== ""
+        }
+
+        Loader {
+            id: page
+
+            readonly property var pages: ({
+                    "start": startPage,
+                    "microphone": microphonePage,
+                    "fans": fansPage,
+                    "test": testPage,
+                    "results": resultsPage,
+                    "fan": fanPage,
+                    "live": livePage,
+                    "settings": settingsPage
+                })
+
+            anchors.bottom: parent.bottom
+            anchors.left: rail.right
+            anchors.right: parent.right
+            anchors.top: problem.visible ? problem.bottom : parent.top
+            sourceComponent: pages[window.shown.page] ?? null
+
+            onLoaded: (item as PageFrame)?.opening?.forceActiveFocus(Qt.OtherFocusReason)
+        }
+    }
+
+    ClosingVeil {
+        anchors.fill: parent
+        visible: window.shown.closing
+    }
+
+    Component {
+        id: startPage
+
+        StartPage {
+            actions: window.actions
+            desktop: window.desktop
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: microphonePage
+
+        MicrophonePage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: fansPage
+
+        FansPage {
+            actions: window.actions
+            desktop: window.desktop
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: testPage
+
+        TestPage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: resultsPage
+
+        ResultsPage {
+            actions: window.actions
+            desktop: window.desktop
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: fanPage
+
+        FanPage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: livePage
+
+        LivePage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: settingsPage
+
+        SettingsPage {
+            actions: window.actions
+            desktop: window.desktop
+            shown: window.shown
+        }
+    }
+}

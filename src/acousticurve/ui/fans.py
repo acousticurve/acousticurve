@@ -265,6 +265,7 @@ class Fans:
             ),
             warning,
             Next("Continue to the sound test", note, waits is None and count > 0),
+            "fancontrol-settings" if found and _about_the_card(found) else "",
         )
 
     def _rows(self, fans: Sequence[Fan]) -> tuple[FanRow, ...]:
@@ -300,10 +301,14 @@ class Fans:
 
 
 def _not_listed(found: Found) -> str:
-    """The headers that look unused, fans that FanControl does not even see, and why a
-    graphics card's are not ticked."""
-    texts = [unused_text(found.unused)]
-    texts += [f.text for f in found.findings if f.about == "card-fans"]
+    """The headers that look unused, and what is to know about a graphics card's."""
+    parts = (unused_text(found.unused), *_about_the_card(found))
+    return " ".join(text for text in parts if text)
+
+
+def _about_the_card(found: Found) -> list[str]:
+    """That FanControl does not even see its fans, or why they are not ticked."""
+    texts = [f.text for f in found.findings if f.about == "card-fans"]
     if any(is_graphics(fan.identifier) for fan in found.fans):
         texts.append(_CARD)
-    return " ".join(text for text in texts if text)
+    return texts

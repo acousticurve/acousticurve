@@ -6,7 +6,7 @@ are in docs/superpowers/specs/2026-12-28-ui-design.md.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 from ..measure.model import MicrophoneKind
 from ..units import TemperatureUnit
@@ -154,6 +154,8 @@ class FansPage:
     heat: tuple[HeatRow, ...]
     warning: Message | None
     next: Next
+    explained_in: str = ""
+    """The page of docs/ that "What this means" opens, about `unused`."""
 
 
 @dataclass(frozen=True)
@@ -267,6 +269,7 @@ class LivePage:
 type Colours = Literal["windows", "light", "dark"]
 
 
+@runtime_checkable
 class Pages(Protocol):
     """What the window asks of Session, all of it from the window's own thread."""
 

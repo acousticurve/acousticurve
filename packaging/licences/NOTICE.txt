@@ -1,0 +1,37 @@
+AcoustiCurve
+Copyright (C) 2026 the AcoustiCurve contributors
+
+AcoustiCurve is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It comes without any warranty. The full text is in
+GPL-3.0.txt.
+
+Additional permission under GNU GPL version 3 section 7: If you modify this Program, or any
+covered work, by linking or combining it with the libraries of FanControl (or a modified version of
+those libraries), containing parts covered by the terms of the Fan Control License Agreement, the
+licensors of this Program grant you additional permission to convey the resulting work.
+
+FanControl's libraries are not part of AcoustiCurve and do not come with it. It loads them from
+your own installation of FanControl.
+
+
+Qt and Qt for Python
+
+AcoustiCurve's window is drawn by Qt {qt} and Qt for Python (PySide6 and Shiboken) {pyside}, which are
+used under the GNU Lesser General Public License, version 3. Its text is in LGPL-3.0.txt.
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+They are unchanged, and separate files in the folder _internal\PySide6 and _internal\shiboken6. You
+may replace them with versions of your own that fit.
+
+Their source code:
+https://download.qt.io/archive/qt/{qt_minor}/{qt}/single/
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-{pyside}-src/
+
+Qt contains parts by others: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+
+
+The other libraries
+
+The licences of Python and of each library that comes with AcoustiCurve are in the folder
+"libraries".

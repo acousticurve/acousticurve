@@ -1,0 +1,233 @@
+"""Hands the pages to QML, and what people press back to the session."""
+
+import logging
+from collections.abc import Callable
+from dataclasses import fields, is_dataclass
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtQml import QQmlPropertyMap
+
+from ..measure.model import MicrophoneKind
+from ..units import TemperatureUnit
+from .pages import Colours, Page, Pages
+from .state import KINDS
+
+_EVERY_MS = 33
+_PAGES: tuple[Page, ...] = (
+    "start",
+    "microphone",
+    "fans",
+    "test",
+    "results",
+    "fan",
+    "live",
+    "settings",
+)
+_KINDS: tuple[MicrophoneKind, ...] = tuple(k.kind for k in KINDS)
+_UNITS: tuple[TemperatureUnit, ...] = ("same", "celsius", "fahrenheit")
+_COLOURS: tuple[Colours, ...] = ("windows", "light", "dark")
+
+_logger = logging.getLogger(__name__)
+
+
+class Bridge(QObject):
+    """QML reads `shown`, whose values are named like the pages, and calls the slots."""
+
+    changed = Signal(str)
+    """The name of a value in `shown` that is new."""
+    test_ended = Signal(str, str)
+    """What came of it, as a title and a sentence."""
+    ended = Signal()
+    """Close the window: people asked for it, or `error` says what went wrong."""
+
+    def __init__(self, pages: Pages) -> None:
+        super().__init__()
+        self.shown = QQmlPropertyMap.create(self)
+        self.error: Exception | None = None
+        self.test_share: float | None = None
+        """How much of a running test is done, from 0 to 1."""
+        self._pages = pages
+        self._read: dict[str, Callable[[], object]] = {
+            "start": pages.start_page,
+            "microphone": pages.microphone_page,
+            "fans": pages.fans_page,
+            "test": pages.test_page,
+            "results": pages.results_page,
+            "fan": pages.fan_page,
+            "live": pages.live_page,
+        }
+        self._known: dict[str, object] = {}
+        self._ended = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(_EVERY_MS)
+        self._timer.timeout.connect(self.tick)
+        kinds = [{"value": k.kind, "label": k.label} for k in KINDS]
+        self.shown.insert("kinds", kinds)
+        self._refresh()
+
+    def run(self) -> None:
+        self._timer.start()
+        self._do(self._pages.start)
+
+    def tick(self) -> None:
+        self._do(self._pages.pump)
+
+    @Slot(str)
+    def show(self, page: str) -> None:
+        self._do(lambda: self._pages.show(_one_of(_PAGES, page)))
+
+    @Slot()
+    def show_next(self) -> None:
+        self._do(self._pages.show_next)
+
+    @Slot(int)
+    def show_fan(self, index: int) -> None:
+        self._do(lambda: self._pages.show_fan(index))
+
+    @Slot()
+    def back(self) -> None:
+        self._do(self._pages.back)
+
+    @Slot()
+    def connect_fancontrol(self) -> None:
+        self._do(self._pages.connect)
+
+    @Slot(int)
+    def choose_device(self, index: int) -> None:
+        self._do(lambda: self._pages.choose_device(index))
+
+    @Slot(str)
+    def choose_kind(self, kind: str) -> None:
+        self._do(lambda: self._pages.choose_kind(_one_of(_KINDS, kind)))
+
+    @Slot()
+    def refresh_microphones(self) -> None:
+        self._do(self._pages.refresh_microphones)
+
+    @Slot()
+    def start_microphone(self) -> None:
+        self._do(self._pages.start_microphone)
+
+    @Slot()
+    def stop_microphone(self) -> None:
+        self._do(self._pages.stop_microphone)
+
+    @Slot(QUrl)
+    def load_calibration(self, file: QUrl) -> None:
+        self._do(lambda: self._pages.load_calibration(Path(file.toLocalFile())))
+
+    @Slot(bool)
+    def confirm_volume(self, confirmed: bool) -> None:
+        self._do(lambda: self._pages.confirm_volume(confirmed))
+
+    @Slot(str, bool)
+    def tick_fan(self, identifier: str, ticked: bool) -> None:
+        self._do(lambda: self._pages.tick(identifier, ticked))
+
+    @Slot()
+    def start_test(self) -> None:
+        self._do(self._pages.start_test)
+
+    @Slot()
+    def stop_test(self) -> None:
+        self._do(self._pages.stop_test)
+
+    @Slot()
+    def resume_test(self) -> None:
+        self._do(self._pages.resume_test)
+
+    @Slot()
+    def save_result(self) -> None:
+        self._do(self._pages.save_result)
+
+    @Slot()
+    def reset_peaks(self) -> None:
+        self._do(self._pages.reset_peaks)
+
+    @Slot(str)
+    def choose_unit(self, unit: str) -> None:
+        self._do(lambda: self._pages.choose_unit(_one_of(_UNITS, unit)))
+
+    @Slot(str)
+    def choose_colours(self, colours: str) -> None:
+        self._do(lambda: self._pages.choose_colours(_one_of(_COLOURS, colours)))
+
+    @Slot()
+    def ask_to_close(self) -> None:
+        self._do(self._pages.ask_to_close)
+
+    def _do(self, action: Callable[[], None]) -> None:
+        """Qt would only print an exception; here it closes the window, and the
+        fans go back to their own settings."""
+        if self._ended:
+            return
+        try:
+            action()
+            self._refresh()
+        except Exception as error:
+            _logger.exception("The window cannot go on")
+            self.fail(error)
+        else:
+            if self._pages.can_close:
+                self._end()
+
+    def fail(self, error: Exception) -> None:
+        self.error = error
+        self._end()
+
+    def _end(self) -> None:
+        self._ended = True
+        self._timer.stop()
+        self.ended.emit()
+
+    def _refresh(self) -> None:
+        pages = self._pages
+        tested = self.test_share is not None
+        self.test_share = _share(pages) if pages.testing else None
+        self._show("share", self.test_share)
+        self._show("problem", pages.problem or "")
+        self._show("closing", pages.closing)
+        self._show("testing", pages.testing)
+        self._show("colours", pages.colours)
+        self._show("unit", pages.temperature_unit)
+        self._show("status", pages.status())
+        self._show("rail", pages.rail())
+        name = "microphone" if pages.page == "settings" else pages.page
+        self._show(name, self._read[name]())
+        self._show("page", pages.page)  # last, so that a new page has all it draws
+        if tested and self.test_share is None:
+            self.test_ended.emit(*_outcome(pages))
+
+    def _show(self, name: str, value: object) -> None:
+        if name in self._known and self._known[name] == value:
+            return
+        self._known[name] = value
+        self.shown.insert(name, _plain(value))
+        self.changed.emit(name)
+
+
+def _share(pages: Pages) -> float:
+    return sum(part.share * part.done for part in pages.test_page().parts)
+
+
+def _outcome(pages: Pages) -> tuple[str, str]:
+    message = pages.test_page().message
+    if message is not None:
+        return message.fact, message.text
+    results = pages.results_page()
+    return results.title, results.text
+
+
+def _one_of[T: str](choices: tuple[T, ...], answer: str) -> T:
+    """QML has only strings."""
+    return next(choice for choice in choices if choice == answer)
+
+
+def _plain(value: object) -> object:
+    """Dataclasses as the maps and lists that QML knows."""
+    if is_dataclass(value):
+        return {f.name: _plain(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, tuple):
+        return [_plain(item) for item in value]
+    return value
