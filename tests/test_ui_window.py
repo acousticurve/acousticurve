@@ -2,20 +2,31 @@ import logging
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import override
 
 import pytest
-from draw_pages import PICTURES, wait
-from example_pages import ExamplePages
-from PySide6.QtCore import QPoint, QPointF, QStandardPaths, Qt, QTimer
+from demo_states import LONG_NAME, STATES, session_in, until
+from draw_pages import wait
+from PySide6.QtCore import (
+    QPoint,
+    QPointF,
+    QStandardPaths,
+    Qt,
+    QTimer,
+    QUrl,
+)
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
+from acousticurve.ui import desktop as desktop_module
 from acousticurve.ui import window as window_module
 from acousticurve.ui.bridge import Bridge
+from acousticurve.ui.demo import DemoSession, DemoState
 from acousticurve.ui.desktop import Desktop
-from acousticurve.ui.pages import FansStatus, Page
+from acousticurve.ui.pages import FansStatus
+from acousticurve.ui.session import Session
 from acousticurve.ui.window import Window, WindowError, check_qml, show_pages
 
 
@@ -28,20 +39,23 @@ def quiet_qml(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
 
 
 class Opened:
-    """The window with example pages, and somebody at its keyboard and mouse."""
+    """The window, and somebody at its keyboard and mouse."""
 
-    def __init__(self, application: QGuiApplication, pages: ExamplePages) -> None:
+    def __init__(self, application: QGuiApplication, session: Session) -> None:
         QAccessible.setActive(True)
-        self.pages = pages
-        self.bridge = Bridge(pages)
+        self.session = session
+        self.bridge = Bridge(session)
         self.window = Window(application, self.bridge, Desktop(Path()))
         self.view = self.window.view
         self.view.requestActivate()
         assert QTest.qWaitForWindowActive(self.view)
 
+    def until(self, condition: Callable[[], bool]) -> None:
+        until(self.session, condition, self.refresh)
+
     def refresh(self) -> None:
         self.bridge.tick()
-        wait(30)
+        wait(10)
 
     def press(self, key: Qt.Key) -> None:
         QTest.keyClick(self.view, key)
@@ -92,20 +106,36 @@ def spoken(item: QQuickItem) -> str:
 
 @pytest.fixture
 def opened(
-    application: QGuiApplication,
-) -> Iterator[Callable[[Page, str], Opened]]:
+    application: QGuiApplication, tmp_path: Path
+) -> Iterator[Callable[[str], Opened]]:
     windows: list[Opened] = []
 
-    def show(page: Page, state: str = "") -> Opened:
-        windows.append(Opened(application, ExamplePages(page, state)))
+    def show(state: str) -> Opened:
+        folder = tmp_path / str(len(windows))
+        folder.mkdir()
+        windows.append(Opened(application, session_in(state, folder)))
         return windows[-1]
 
     yield show
     for one in windows:
         one.window.close()
+        one.session.close()
 
 
-type Open = Callable[[Page, str], Opened]
+type Open = Callable[[str], Opened]
+
+
+@pytest.fixture
+def web(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The addresses that the window opens, instead of a browser."""
+    addresses: list[str] = []
+
+    def browser(address: QUrl) -> None:
+        addresses.append(address.toString())
+
+    services = SimpleNamespace(openUrl=browser)
+    monkeypatch.setattr(desktop_module, "QDesktopServices", services)
+    return addresses
 
 
 @pytest.mark.usefixtures("application")
@@ -113,11 +143,11 @@ def test_every_file_of_the_window_can_be_loaded() -> None:
     assert "files ready" in check_qml()
 
 
-@pytest.mark.parametrize(("page", "state"), PICTURES)
+@pytest.mark.parametrize("state", STATES)
 def test_every_page_draws_and_every_stop_of_tab_has_a_name(
-    opened: Open, page: Page, state: str
+    opened: Open, state: str
 ) -> None:
-    window = opened(page, state)
+    window = opened(state)
     first = window.view.activeFocusItem()
     for _ in range(60):
         window.press(Qt.Key.Key_Tab)
@@ -130,39 +160,42 @@ def test_every_page_draws_and_every_stop_of_tab_has_a_name(
 
 
 def test_from_start_to_a_stopped_test_with_the_keyboard_alone(opened: Open) -> None:
-    window = opened("start", "")
-    for button in ("Set up the microphone", "Choose the fans"):
+    window = opened("start")
+    session = window.session
+
+    def press(button: str) -> None:
         window.tab_to(button)
         window.press(Qt.Key.Key_Return)
+
+    press("Set up the microphone")
+    window.until(lambda: session.page == "microphone")
+    if session.microphone_page().state == "off":
+        press("Start listening")
+    window.until(lambda: session.microphone_page().next.enabled)
+    press("Choose the fans")
     window.tab_to("Rear exhaust")
     window.press(Qt.Key.Key_Space)
-    for button in ("Continue to the sound test", "Start the sound test"):
-        window.tab_to(button)
-        window.press(Qt.Key.Key_Enter)
-    assert window.pages.testing
-    window.tab_to("Stop the test")
-    window.press(Qt.Key.Key_Return)
-    assert window.pages.calls == [
-        ("show_next",),
-        ("show_next",),
-        ("tick", "rear", False),
-        ("show_next",),
-        ("start_test",),
-        ("stop_test",),
-    ]
+    assert [f.ticked for f in session.fans_page().fans] == [True, False, True, True]
+    press("Continue to the sound test")
+    press("Start the sound test")
+    assert session.testing
+    press("Stop the test")
+    window.until(lambda: not session.testing)
+    assert session.status().lamp == "own"
 
 
 def test_a_stray_key_after_starting_a_test_does_not_stop_it(opened: Open) -> None:
-    window = opened("test", "")
+    window = opened("before")
     window.tab_to("Start the sound test")
     for key in (Qt.Key.Key_Return, Qt.Key.Key_Return, Qt.Key.Key_Space):
         window.press(key)
-    assert window.pages.testing
-    assert window.focused() == "Listening to Rear exhaust at 50 %"
+    assert window.session.testing
+    assert not window.session.test_page().stopping
+    assert window.focused() == window.session.test_page().title
 
 
 def test_a_new_page_begins_at_its_title(opened: Open) -> None:
-    window = opened("start", "")
+    window = opened("start")
     window.click("Set up the microphone")
     assert window.focused() == "Which microphone will listen?"
     window.press(Qt.Key.Key_Tab)
@@ -170,7 +203,7 @@ def test_a_new_page_begins_at_its_title(opened: Open) -> None:
 
 
 def test_the_keyboard_can_scroll_a_long_page(opened: Open) -> None:
-    window = opened("fan", "")
+    window = opened("fan-hums")
     title = window.find("Rear exhaust hums at 45 to 55 %")
     top = title.mapToScene(QPointF()).y()
     window.press(Qt.Key.Key_PageDown)
@@ -180,68 +213,146 @@ def test_the_keyboard_can_scroll_a_long_page(opened: Open) -> None:
 
 
 def test_escape_goes_back_but_not_during_a_test(opened: Open) -> None:
-    window = opened("fans", "")
+    window = opened("fans")
     window.press(Qt.Key.Key_Escape)
-    assert window.pages.page == "microphone"
-    testing = opened("test", "running")
+    assert window.session.page == "microphone"
+    testing = opened("running")
     testing.press(Qt.Key.Key_Escape)
-    assert testing.pages.calls == []
+    assert testing.session.page == "test"
+    assert not testing.session.test_page().stopping
 
 
 def test_arrows_choose_a_microphone(opened: Open) -> None:
-    window = opened("microphone", "")
+    window = opened("microphone-off")
     window.tab_to("HD Webcam")
     window.press(Qt.Key.Key_Down)
-    assert window.pages.calls == [("choose_device", 1)]
+    assert [m.chosen for m in window.session.microphone_page().real] == [
+        False,
+        True,
+        False,
+    ]
 
 
 def test_new_readings_leave_the_keyboard_where_it_is(opened: Open) -> None:
-    window = opened("fans", "")
+    window = opened("fans")
     window.tab_to("Front intake")
-    window.pages.state = "warm"
+    window.session.tick("demo/cpu", False)
     window.refresh()
     assert window.focused() == "Front intake"
 
 
 def test_the_window_is_drawn_until_the_fans_are_back(opened: Open) -> None:
-    window = opened("test", "running")
+    window = opened("running")
     ends: list[bool] = []
     window.bridge.ended.connect(lambda: ends.append(True))
     window.view.close()
-    window.refresh()
+    wait(30)
     assert window.view.isVisible()
     assert "Giving your fans back. The window closes in a moment." in window.names()
     assert ends == []
-    window.pages.can_close = True
-    window.refresh()
-    assert ends == [True]
+    window.until(lambda: ends != [])
+    assert window.session.status().lamp == "own"
 
 
 def test_what_is_left_of_a_stopped_test_is_the_main_button(opened: Open) -> None:
-    window = opened("results", "partial")
-    window.click("Test the 2 remaining fans")
-    assert window.pages.calls == [("resume_test",)]
+    window = opened("unfinished")
+    page = window.session.results_page()
+    assert page.remaining_note in window.names()
+    window.click(page.remaining)
+    assert window.session.page == "microphone"  # which has to listen first
 
 
 def test_a_row_shows_its_fan(opened: Open) -> None:
-    window = opened("results", "")
+    window = opened("results")
     window.click("How to avoid it: Rear exhaust hums at 45 to 55 %")
-    assert window.pages.calls == [("show_fan", 1)]
+    assert window.session.page == "fan"
+    assert window.focused() == "Rear exhaust hums at 45 to 55 %"
+
+
+def test_an_old_fancontrol_can_be_replaced_and_tried_again(
+    opened: Open, web: list[str]
+) -> None:
+    window = opened("old-fancontrol")
+    window.click("Get FanControl")
+    assert web == ["https://github.com/Rem0o/FanControl.Releases"]
+    window.click("Try again")
+    assert window.session.status().lamp == "looking"
+
+
+def test_settings_opens_the_folder_and_the_licences(
+    opened: Open, web: list[str]
+) -> None:
+    window = opened("settings")
+    for button in ("Show folder", "Licences"):
+        window.tab_to(button)
+        window.press(Qt.Key.Key_Return)
+    assert [address.partition(":")[0] for address in web] == ["file", "file"]
+
+
+def test_parts_of_an_unknown_kind_have_a_heading(opened: Open) -> None:
+    assert opened("many-fans").names().count("Others") == 1
+    assert "Others" not in opened("fans").names()
+
+
+def test_names_are_shown_as_they_are(opened: Open) -> None:
+    """Not as HTML, which Qt sees in anything between < and >."""
+    assert f"{LONG_NAME} 1" in opened("many-fans").names()
 
 
 def test_nothing_is_left_outside_the_folder_of_the_app(opened: Open) -> None:
     cache = QStandardPaths.StandardLocation.CacheLocation
     folder = Path(QStandardPaths.writableLocation(cache))
     before = set(folder.rglob("*"))
-    opened("start", "")
+    opened("start")
     assert set(folder.rglob("*")) == before
 
 
 def test_the_colours_change_at_once(opened: Open) -> None:
-    window = opened("settings", "")
+    window = opened("settings")
+    window.bridge.choose_colours("dark")
     assert window.bridge.shown.value("dark") is True
     window.bridge.choose_colours("light")
     assert window.bridge.shown.value("dark") is False
+
+
+class Faulty(DemoSession):
+    """Breaks once, in the named call, and counts how often it is closed."""
+
+    def __init__(self, folder: Path, state: DemoState, fault: str) -> None:
+        super().__init__(folder, state)
+        self.fault = fault
+        self.taken_at_fault: dict[str, float] = {}
+        self.closed = 0
+
+    def fail(self, name: str) -> None:
+        if self.fault == name and (name == "start" or self._pc.taken):
+            self.fault = ""
+            self.taken_at_fault = self._pc.taken
+            raise RuntimeError("broken")
+
+    @property
+    def taken(self) -> dict[str, float]:
+        return self._pc.taken
+
+    @override
+    def start(self) -> None:
+        super().start()
+        self.fail("start")
+
+    @override
+    def pump(self) -> None:
+        super().pump()
+        self.fail("pump")
+
+    @override
+    def status(self) -> FansStatus:
+        self.fail("status")
+        return super().status()
+
+    @override
+    def close(self) -> None:
+        super().close()
+        self.closed += 1
 
 
 @pytest.mark.usefixtures("application")
@@ -249,56 +360,36 @@ def test_the_colours_change_at_once(opened: Open) -> None:
 def test_a_fault_in_the_session_still_gives_the_fans_back(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, fault: str
 ) -> None:
-    class Faulty(ExamplePages):
-        broken = ""
-
-        def check(self, name: str) -> None:
-            if self.broken == name:
-                raise RuntimeError("broken")
-
-        @override
-        def start(self) -> None:
-            super().start()
-            self.check("start")
-
-        @override
-        def pump(self) -> None:
-            self.check("pump")
-            self.broken = fault
-
-        @override
-        def status(self) -> FansStatus:
-            self.check("status")
-            return super().status()
-
-    pages = Faulty("test", "running")
-    pages.broken = "start" if fault == "start" else ""
+    session = Faulty(tmp_path, "running", fault)
     with pytest.raises(RuntimeError, match="broken"):
-        show_pages(pages, tmp_path)
-    assert pages.calls == [("start",), ("close",)]
+        show_pages(session, tmp_path)
+    assert (session.taken_at_fault != {}) == (fault != "start")
+    assert session.taken == {}
+    assert session.closed == 1
     caplog.clear()
 
 
 @pytest.mark.usefixtures("application")
-def test_a_fault_in_the_drawing_still_gives_the_fans_back(
+def test_a_fault_in_the_drawing_still_closes_the_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     (tmp_path / "Main.qml").write_text("import QtQuick\nWindow { colour: 1 }\n")
     monkeypatch.setattr(window_module, "_QML", tmp_path)
-    pages = ExamplePages()
+    session = Faulty(tmp_path, "start", "")
     with pytest.raises(WindowError):
-        show_pages(pages, tmp_path)
-    assert pages.calls == [("close",)]
+        show_pages(session, tmp_path)
+    assert session.closed == 1
     caplog.clear()
 
 
-def test_the_window_fits_a_small_screen(application: QGuiApplication) -> None:
+def test_the_window_fits_a_small_screen(
+    application: QGuiApplication, opened: Open
+) -> None:
     room = application.primaryScreen().availableSize()
-    window = Opened(application, ExamplePages()).window
-    assert window.view.width() <= room.width()
-    assert window.view.height() <= room.height()
-    assert window.view.minimumWidth() <= room.width()
-    window.close()
+    view = opened("start").view
+    assert view.width() <= room.width()
+    assert view.height() <= room.height()
+    assert view.minimumWidth() <= room.width()
 
 
 @pytest.mark.usefixtures("application")
@@ -309,35 +400,37 @@ def test_it_works_in_a_folder_with_any_name(
     shutil.copytree(window_module._QML, folder)
     monkeypatch.setattr(window_module, "_QML", folder)
     assert "files ready" in check_qml()
-    pages = ExamplePages()
-    pages.closing = pages.can_close = True
-    assert show_pages(pages, tmp_path) == 0
+    session = DemoSession(tmp_path)
+    session.ask_to_close()
+    assert show_pages(session, tmp_path) == 0
 
 
 def test_a_window_that_cannot_be_drawn_gives_the_fans_back(
     application: QGuiApplication, tmp_path: Path
 ) -> None:
-    pages = ExamplePages("test", "running")
+    session = Faulty(tmp_path, "running", "")
 
     def fail() -> None:
+        if not session.arrived:
+            QTimer.singleShot(100, fail)
+            return
+        session.taken_at_fault = session.taken
         window = application.topLevelWindows()[0]
         assert isinstance(window, QQuickWindow)
         kind = QQuickWindow.SceneGraphError.ContextNotAvailable
         window.sceneGraphError.emit(kind, "No graphics")
 
-    QTimer.singleShot(200, fail)
+    fail()
     with pytest.raises(WindowError, match="No graphics"):
-        show_pages(pages, tmp_path)
-    assert pages.calls == [("start",), ("close",)]
+        show_pages(session, tmp_path)
+    assert session.taken_at_fault != {}
+    assert session.taken == {}
 
 
-@pytest.mark.usefixtures("application")
-def test_the_window_closes_when_people_close_it(tmp_path: Path) -> None:
-    class Closing(ExamplePages):
-        @override
-        def pump(self) -> None:
-            self.closing = self.can_close = True
-
-    pages = Closing()
-    assert show_pages(pages, tmp_path) == 0
-    assert pages.calls == [("start",), ("close",)]
+def test_the_window_closes_when_people_close_it(
+    application: QGuiApplication, tmp_path: Path
+) -> None:
+    QTimer.singleShot(500, lambda: application.topLevelWindows()[0].close())
+    session = Faulty(tmp_path, "start", "")
+    assert show_pages(session, tmp_path) == 0
+    assert session.closed == 1

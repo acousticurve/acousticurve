@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
 
 PageFrame {
     id: page
@@ -9,6 +8,7 @@ PageFrame {
     required property var shown
     required property var actions
     readonly property var fans: shown.fans
+    readonly property var groups: [...new Set(fans.heat.map(part => part.group))]
 
     goBack: () => actions.back()
     note: fans.next.note
@@ -165,90 +165,52 @@ PageFrame {
         visible: page.fans.heat.length > 0
         width: parent.width
 
-        Grid {
+        Column {
             id: heat
 
-            columnSpacing: Theme.px(32)
-            columns: 3
-            rowSpacing: Theme.px(16)
+            spacing: Theme.px(16)
             width: parent.width - 2 * Theme.px(16)
             x: Theme.px(16)
             y: Theme.px(16)
 
             Repeater {
-                model: page.fans.heat.length
+                model: page.groups.length
 
                 Column {
-                    id: part
+                    id: group
 
                     required property int index
-                    readonly property var value: page.fans.heat[index] ?? ({
-                            "name": "",
-                            "reading": "",
-                            "filled": 0,
-                            "limit": 0,
-                            "limit_text": "",
-                            "full_names": "",
-                            "warm": false
-                        })
+                    readonly property string kind: page.groups[index] ?? ""
+                    readonly property var parts: page.fans.heat.filter(part => part.group === kind)
 
-                    Accessible.description: value.full_names
-                    Accessible.name: `${value.name}: ${value.reading}. ${value.limit_text}`
-                    Accessible.role: Accessible.StaticText
-                    ToolTip.delay: 500
-                    ToolTip.text: value.full_names
-                    ToolTip.visible: over.hovered && value.full_names !== ""
-                    width: (heat.width - 2 * heat.columnSpacing) / 3
+                    spacing: Theme.px(12)
+                    width: heat.width
 
-                    HoverHandler {
-                        id: over
+                    Words {
+                        strong: true
+                        text: group.kind
+                        visible: text !== ""
+                        width: parent.width
                     }
 
-                    Item {
-                        height: name.height
+                    Grid {
+                        id: grid
+
+                        columnSpacing: Theme.px(32)
+                        columns: 3
+                        rowSpacing: Theme.px(16)
                         width: parent.width
 
-                        Words {
-                            id: name
+                        Repeater {
+                            model: group.parts.length
 
-                            Accessible.ignored: true
-                            strong: true
-                            text: part.value.name
-                            width: parent.width - reading.width - Theme.px(8)
+                            HeatPart {
+                                required property int index
+
+                                value: group.parts[index] ?? ({})
+                                width: (grid.width - 2 * grid.columnSpacing) / 3
+                            }
                         }
-
-                        Words {
-                            id: reading
-
-                            Accessible.ignored: true
-                            anchors.right: parent.right
-                            color: part.value.warm ? Theme.humtext : Theme.ink
-                            font.features: ({
-                                    "tnum": 1
-                                })
-                            text: part.value.reading
-                        }
-                    }
-
-                    Gap {
-                        size: 8
-                    }
-
-                    Track {
-                        filled: part.value.filled
-                        ink: part.value.warm ? Theme.hum : Theme.data
-                        limit: part.value.limit
-                        width: parent.width
-                    }
-
-                    Gap {
-                        size: 12
-                    }
-
-                    Small {
-                        Accessible.ignored: true
-                        text: part.value.limit_text
-                        width: parent.width
                     }
                 }
             }

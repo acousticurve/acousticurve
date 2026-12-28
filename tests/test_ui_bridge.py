@@ -1,13 +1,30 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import override
 
 import pytest
-from example_pages import ExamplePages
+from demo_states import session_in, until
 
 from acousticurve.ui.bridge import Bridge
-from acousticurve.ui.pages import Page, Pages
+from acousticurve.ui.demo import DemoSession
+from acousticurve.ui.session import Session
 
 pytestmark = pytest.mark.usefixtures("application")
+
+type Reach = Callable[[str], tuple[Session, Bridge]]
+
+
+@pytest.fixture
+def reach(tmp_path: Path) -> Iterator[Reach]:
+    sessions: list[Session] = []
+
+    def go(state: str) -> tuple[Session, Bridge]:
+        sessions.append(session_in(state, tmp_path))
+        return sessions[-1], Bridge(sessions[-1])
+
+    yield go
+    for session in sessions:
+        session.close()
 
 
 def changes(bridge: Bridge) -> list[str]:
@@ -26,66 +43,81 @@ def endings(bridge: Bridge) -> list[tuple[str, str]]:
     return ends
 
 
-def test_example_pages_are_what_the_window_asks_for() -> None:
-    pages: Pages = ExamplePages()
-    assert pages.page == "start"
-
-
-def test_a_page_arrives_as_maps_and_lists() -> None:
-    bridge = Bridge(ExamplePages())
+def test_a_page_arrives_as_maps_and_lists(reach: Reach) -> None:
+    _, bridge = reach("start")
     shown = bridge.shown.value("start")
     assert shown["needs"][0]["name"] == "FanControl"
     assert shown["next"]["enabled"] is True
     assert bridge.shown.value("page") == "start"
 
 
-def test_only_what_changed_is_sent_again() -> None:
-    pages = ExamplePages()
-    bridge = Bridge(pages)
+def test_only_what_changed_is_sent_again(reach: Reach) -> None:
+    session, bridge = reach("fans")
     changed = changes(bridge)
     bridge.tick()
     assert changed == []
-    pages.state = "warm"
+    session.tick("demo/top", False)
     bridge.tick()
-    assert changed == ["status", "start"]
+    assert changed == ["fans"]
 
 
-def test_the_page_is_there_before_the_window_turns_to_it() -> None:
-    bridge = Bridge(ExamplePages())
+def test_the_page_is_there_before_the_window_turns_to_it(reach: Reach) -> None:
+    _, bridge = reach("start")
     changed = changes(bridge)
     bridge.show("fans")
     assert changed[-1] == "page"
     assert "fans" in changed
 
 
-PRESSES: tuple[tuple[Page, Callable[[Bridge], None], tuple[object, ...]], ...] = (
-    ("start", lambda b: b.connect_fancontrol(), ("connect",)),
-    ("microphone", lambda b: b.choose_device(4), ("choose_device", 4)),
-    ("microphone", lambda b: b.choose_kind("headset"), ("choose_kind", "headset")),
-    ("fans", lambda b: b.tick_fan("pump", True), ("tick", "pump", True)),
-    ("results", lambda b: b.show_fan(1), ("show_fan", 1)),
-    ("results", lambda b: b.resume_test(), ("resume_test",)),
-    ("settings", lambda b: b.choose_colours("light"), ("choose_colours", "light")),
-    ("settings", lambda b: b.choose_unit("celsius"), ("choose_unit", "celsius")),
+def _kind(session: Session) -> object:
+    return session.microphone_page().kind
+
+
+PRESSES: tuple[
+    tuple[str, Callable[[Bridge], None], Callable[[Session], object], object], ...
+] = (
+    ("old-fancontrol", Bridge.connect_fancontrol, lambda s: s.status().lamp, "looking"),
+    ("microphone-off", lambda b: b.choose_device(1), _kind, "headset"),
+    ("microphone-off", lambda b: b.choose_kind("desk"), _kind, "desk"),
+    (
+        "fans",
+        lambda b: b.tick_fan("demo/pump", True),
+        lambda s: s.fans_page().maybe_pumps[0].ticked,
+        True,
+    ),
+    ("results", lambda b: b.show_fan(1), lambda s: s.page, "fan"),
+    ("unfinished", Bridge.resume_test, lambda s: s.page, "microphone"),
+    ("settings", lambda b: b.choose_colours("light"), lambda s: s.colours, "light"),
+    (
+        "settings",
+        lambda b: b.choose_unit("celsius"),
+        lambda s: s.temperature_unit,
+        "celsius",
+    ),
 )
 
 
-@pytest.mark.parametrize(("page", "press", "call"), PRESSES)
+@pytest.mark.parametrize(("state", "press", "look", "expected"), PRESSES)
 def test_what_people_press_reaches_the_session(
-    page: Page, press: Callable[[Bridge], None], call: tuple[object, ...]
+    reach: Reach,
+    state: str,
+    press: Callable[[Bridge], None],
+    look: Callable[[Session], object],
+    expected: object,
 ) -> None:
-    pages = ExamplePages(page)
-    press(Bridge(pages))
-    assert pages.calls == [call]
+    session, bridge = reach(state)
+    assert look(session) != expected
+    press(bridge)
+    assert look(session) == expected
 
 
-def test_a_fault_ends_the_window_once_and_is_kept() -> None:
-    class Faulty(ExamplePages):
+def test_a_fault_ends_the_window_once_and_is_kept(tmp_path: Path) -> None:
+    class Faulty(DemoSession):
         @override
         def pump(self) -> None:
             raise RuntimeError("broken")
 
-    bridge = Bridge(Faulty())
+    bridge = Bridge(Faulty(tmp_path))
     ends: list[bool] = []
     bridge.ended.connect(lambda: ends.append(True))
     bridge.tick()
@@ -94,49 +126,47 @@ def test_a_fault_ends_the_window_once_and_is_kept() -> None:
     assert isinstance(bridge.error, RuntimeError)
 
 
-def test_the_window_stays_until_the_fans_are_back() -> None:
-    pages = ExamplePages("test", "running")
-    bridge = Bridge(pages)
+def test_the_window_stays_until_the_fans_are_back(reach: Reach) -> None:
+    session, bridge = reach("running")
     ends: list[bool] = []
-    bridge.ended.connect(lambda: ends.append(True))
+    bridge.ended.connect(lambda: ends.append(session.testing))
     bridge.ask_to_close()
-    bridge.tick()
     assert bridge.shown.value("closing") is True
     assert ends == []
-    pages.can_close = True
-    bridge.tick()
-    assert ends == [True]
+    until(session, lambda: ends != [], bridge.tick)
+    assert ends == [False]
 
 
-def test_the_share_of_a_running_test_is_known_on_every_page() -> None:
-    pages = ExamplePages("live", "running")
-    bridge = Bridge(pages)
-    assert bridge.test_share == pytest.approx((1 + 3 + 3 * 0.34) / 13)
-    pages.testing = False
+def test_the_share_of_a_running_test_is_known_on_every_page(reach: Reach) -> None:
+    session, bridge = reach("running")
+    bridge.show("live")
+    # One fan of four and half of the second.
+    assert bridge.test_share == pytest.approx(0.35, abs=0.1)
+    bridge.stop_test()
+    until(session, lambda: not session.testing, bridge.tick)
     bridge.tick()
     assert bridge.test_share is None
 
 
-def test_says_how_a_test_ended() -> None:
-    pages = ExamplePages("test", "running")
-    bridge = Bridge(pages)
+def test_says_how_a_stopped_test_ended(reach: Reach) -> None:
+    session, bridge = reach("running")
     ends = endings(bridge)
     bridge.tick()
     assert ends == []
-    pages.testing, pages.state, pages.page = False, "", "results"
-    bridge.tick()
-    assert ends == [
-        (
-            "One of your 4 fans hums, and one pulses",
-            "Keep Rear exhaust away from 45 to 55 %, and the hum is gone.",
-        )
-    ]
+    bridge.stop_test()
+    until(session, lambda: ends != [], bridge.tick)
+    assert ends[0][0] == "You stopped the test."
+    assert "Your fans are back on your own settings." in ends[0][1]
 
 
-def test_says_why_a_test_ended_by_itself() -> None:
-    pages = ExamplePages("live", "running")
-    bridge = Bridge(pages)
+def test_says_why_a_test_ended_by_itself(tmp_path: Path) -> None:
+    """The demo gets there by making the CPU warm during the test."""
+    session = DemoSession(tmp_path, "ended")
+    bridge = Bridge(session)
     ends = endings(bridge)
-    pages.testing, pages.state = False, "failed"
-    bridge.tick()
-    assert ends[0][0] == "The test ended, because the CPU got too warm."
+    session.start()
+    until(session, lambda: ends != [], bridge.tick)
+    session.close()
+    assert [title for title, _ in ends] == [
+        "The test ended, because the CPU got too warm."
+    ]

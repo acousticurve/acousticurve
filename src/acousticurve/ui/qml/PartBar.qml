@@ -53,6 +53,7 @@ Item {
                 elide: Text.ElideRight
                 strong: part.value.current
                 text: part.value.name
+                visible: width >= Theme.px(24)  // less has no room for a letter
                 width: parent.width
                 wrapMode: Text.NoWrap
                 y: Theme.px(16)

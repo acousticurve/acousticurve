@@ -7,6 +7,7 @@ PageFrame {
 
     required property var shown
     required property var actions
+    required property var desktop
     readonly property var start: shown.start
     // Made up, to explain the picture of a fan.
     readonly property var example: ({
@@ -107,7 +108,8 @@ PageFrame {
                     need: page.start.needs[index]
                     width: needs.width
 
-                    onPressed: need.button === "get-fancontrol" ? page.actions.get_fancontrol() : page.actions.connect_fancontrol()
+                    onPressed: need.button === "get-fancontrol" ? page.desktop.get_fancontrol() : page.actions.connect_fancontrol()
+                    onRetried: page.actions.connect_fancontrol()
                 }
             }
         }

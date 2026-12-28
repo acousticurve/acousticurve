@@ -16,6 +16,7 @@ Item {
         })
 
     signal pressed
+    signal retried
 
     implicitHeight: Math.max(Theme.px(56), finding.height + 2 * Theme.px(12))
 
@@ -50,7 +51,7 @@ Item {
 
         anchors.left: name.right
         anchors.leftMargin: Theme.px(12)
-        anchors.right: button.visible ? button.left : parent.right
+        anchors.right: buttons.visible ? buttons.left : parent.right
         anchors.rightMargin: Theme.px(16)
         anchors.verticalCenter: parent.verticalCenter
 
@@ -71,15 +72,26 @@ Item {
         }
     }
 
-    Push {
-        id: button
+    Row {
+        id: buttons
 
         anchors.right: parent.right
         anchors.rightMargin: Theme.px(16)
         anchors.verticalCenter: parent.verticalCenter
-        text: row.labels[row.need.button] ?? ""
-        visible: text !== ""
+        spacing: Theme.px(8)
+        visible: row.need.button !== ""
 
-        onClicked: row.pressed()
+        Push {
+            text: "Try again"
+            visible: row.need.can_retry
+
+            onClicked: row.retried()
+        }
+
+        Push {
+            text: row.labels[row.need.button] ?? ""
+
+            onClicked: row.pressed()
+        }
     }
 }

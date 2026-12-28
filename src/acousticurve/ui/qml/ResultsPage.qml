@@ -42,6 +42,14 @@ PageFrame {
             onClicked: page.actions.save_result()
         }
 
+        Small {
+            anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight
+            text: page.results.remaining_note
+            visible: page.unfinished && text !== ""
+            width: Math.min(implicitWidth, Theme.px(200))
+        }
+
         Push {
             anchors.verticalCenter: parent.verticalCenter
             look: "primary"

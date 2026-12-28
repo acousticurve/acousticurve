@@ -21,8 +21,8 @@ Panel {
         const all = real.concat(open ? made : []);
         const now = all.findIndex((_, i) => row(i).activeFocus);
         const next = (now + by + all.length) % all.length;
-        chosen(all[next].index);
         row(next).forceActiveFocus(Qt.TabFocusReason);
+        chosen(all[next].index);
     }
 
     function row(index: int): Item {

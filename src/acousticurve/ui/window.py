@@ -113,6 +113,7 @@ class Window:
         accessibility.motionPreferenceChanged.connect(self._follow_windows)
 
         self._engine = QQmlApplicationEngine()
+        self._desktop = desktop  # the engine keeps no reference
         self._engine.setInitialProperties(
             {"shown": bridge.shown, "actions": bridge, "desktop": desktop}
         )

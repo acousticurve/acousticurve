@@ -1,55 +1,22 @@
-"""Draws every page of the window from the example data, to look at.
+"""Draws the window in every state of the demo, to look at.
 
-Run it with: python tests/draw_pages.py FOLDER
+Run it with: python tests/draw_pages.py FOLDER [part of a state's name]
 """
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
-from example_pages import ExamplePages
+from demo_states import STATES, session_in
 from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFontDatabase, QGuiApplication
 
 from acousticurve.ui.bridge import Bridge
 from acousticurve.ui.desktop import Desktop
-from acousticurve.ui.pages import Colours, Page
+from acousticurve.ui.pages import Colours
 from acousticurve.ui.window import Window, make_application
 
-PICTURES: tuple[tuple[Page, str], ...] = (
-    ("start", ""),
-    ("start", "missing"),
-    ("start", "warm"),
-    ("microphone", ""),
-    ("microphone", "off"),
-    ("microphone", "unsure"),
-    ("microphone", "virtual"),
-    ("microphone", "none"),
-    ("microphone", "taken"),
-    ("microphone", "calibration"),
-    ("microphone", "long"),
-    ("fans", ""),
-    ("fans", "warm"),
-    ("fans", "none"),
-    ("fans", "empty"),
-    ("fans", "many"),
-    ("test", ""),
-    ("test", "warm"),
-    ("test", "room"),
-    ("test", "running"),
-    ("test", "stopping"),
-    ("test", "many"),
-    ("test", "stopped"),
-    ("test", "failed"),
-    ("results", ""),
-    ("results", "filtered"),
-    ("results", "partial"),
-    ("results", "saved"),
-    ("fan", ""),
-    ("live", ""),
-    ("live", "off"),
-    ("settings", ""),
-)
 SIZES = ((1100, 760), (1600, 1000))
 COLOURS: tuple[Colours, ...] = ("dark", "light")
 WINDOWS_FONTS = Path("/mnt/c/Windows/Fonts")
@@ -63,25 +30,25 @@ def main(folder: Path, wanted: str) -> None:
     for name in ("segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"):
         if (font := WINDOWS_FONTS / name).exists():
             QFontDatabase.addApplicationFont(str(font))
-    for page, state, colours in product_of_pages():
-        names = {
-            (w, h): "-".join(filter(None, (page, state, colours, f"{w}x{h}")))
-            for w, h in SIZES
-        }
-        if not any(wanted in name for name in names.values()):
-            continue
-        pages = ExamplePages(page, state)
-        pages.colours = colours
-        window = Window(application, Bridge(pages), Desktop(folder))
-        for (width, height), name in names.items():
+    for state in STATES:
+        if wanted in state:
+            with tempfile.TemporaryDirectory() as own:
+                draw(application, state, Path(own), folder)
+
+
+def draw(application: QGuiApplication, state: str, own: Path, folder: Path) -> None:
+    session = session_in(state, own)
+    bridge = Bridge(session)
+    window = Window(application, bridge, Desktop(own))
+    for colours in COLOURS:
+        bridge.choose_colours(colours)
+        for width, height in SIZES:
             window.view.resize(width, height)
-            wait(700)
-            window.view.grabWindow().save(str(folder / f"{name}.png"))
-        window.close()
-
-
-def product_of_pages() -> list[tuple[Page, str, Colours]]:
-    return [(page, state, c) for page, state in PICTURES for c in COLOURS]
+            wait(500)
+            name = f"{state}-{colours}-{width}x{height}.png"
+            window.view.grabWindow().save(str(folder / name))
+    window.close()
+    session.close()
 
 
 def wait(milliseconds: int) -> None:
