@@ -20,6 +20,7 @@ from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.dsp.thresholds import Thresholds
+from acousticurve.measure import soundtest
 from acousticurve.measure.cooling_model import PowerMeter
 from acousticurve.measure.model import (
     Heard,
@@ -877,20 +878,68 @@ class EndlessMicrophone(FakeMicrophone):
         raise MicrophoneError("too late to matter")
 
 
-def test_cancelling_while_recording() -> None:
-    pc = PC([simulated_fan("Exhaust")])
-    microphone = EndlessMicrophone(pc)
-    cancelled_at: list[float] = []
+AT_ONCE_S = 0.35
+"""Less than the test takes between two looks at FanControl."""
 
-    def cancel() -> None:
-        microphone.recording.wait(30)
-        cancelled_at.append(time.monotonic())
+
+def seconds_to_stop(pc: PC, busy: threading.Event, microphone: Microphone) -> float:
+    """From pressing Stop, as soon as it is busy, until the fans are back."""
+    stopped_at: list[float] = []
+
+    def stop() -> None:
+        busy.wait(30)
+        time.sleep(0.02)
+        stopped_at.append(time.monotonic())
         pc.cancelled.set()
 
-    threading.Thread(target=cancel).start()
+    threading.Thread(target=stop).start()
     assert pc.fails(microphone) == "You stopped the test."
-    assert time.monotonic() - cancelled_at[0] < 1
+    return pc.link.ended_at - stopped_at[0]
+
+
+def test_stopping_does_not_wait_for_the_recording() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    microphone = EndlessMicrophone(pc)
+    assert seconds_to_stop(pc, microphone.recording, microphone) < AT_ONCE_S
     microphone.release.set()
+
+
+@pytest.mark.parametrize("work", ["check_microphone", "record", "analyse_fan"])
+def test_stopping_does_not_wait_for_an_analysis(
+    work: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    busy, release = threading.Event(), threading.Event()
+
+    def takes_long(*_: object) -> None:
+        busy.set()
+        release.wait(30)
+
+    monkeypatch.setattr(soundtest, work, takes_long)
+    assert seconds_to_stop(pc, busy, pc.microphone) < AT_ONCE_S
+    release.set()
+
+
+def test_stopping_does_not_wait_for_the_next_look_at_the_fans() -> None:
+    """With the real clock."""
+    pc = PC([simulated_fan("Exhaust")])
+    test = SoundTest(
+        pc.link, pc.microphone, replace(pc.plan, countdown_s=1), Thresholds()
+    )
+    stopped_at: list[float] = []
+
+    def stop() -> None:
+        stopped_at.append(time.monotonic())
+        pc.cancelled.set()
+
+    def progressed(progress: Progress) -> None:
+        if progress.stage == "microphone":
+            threading.Timer(0.05, stop).start()
+
+    with pytest.raises(SoundTestError, match="You stopped the test"):
+        test.run(progressed, pc.cancelled)
+    assert time.monotonic() - stopped_at[0] < AT_ONCE_S
+    assert pc.link.ended == 1
 
 
 # The heat

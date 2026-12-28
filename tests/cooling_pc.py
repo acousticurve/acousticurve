@@ -1,6 +1,7 @@
 """A PC with fans, loads and temperatures, and a clock that only moves in sleep."""
 
 import math
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -172,6 +173,7 @@ class SimulatedPC:
         limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
+        cancelled: threading.Event | None = None,
     ) -> None:
         assert not hold_others, "their speed belongs to what is measured"
         self.events.append(f"begin {percent:.0f}")

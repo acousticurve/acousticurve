@@ -46,7 +46,9 @@ from .model import (
 )
 
 _LOOK_EVERY_S = 0.5
-"""At fans, FanControl and the cancel button; the fans may be off, so never rarely."""
+"""At fans and FanControl; the fans may be off, so never rarely."""
+_NOTICE_IN_S = 0.1
+"""That people have stopped the test."""
 _STEADY_FOR_S = 2.0
 _STEADY_RPM = 15.0
 _SETTLE_LEAST_S = 2.5
@@ -159,7 +161,7 @@ class SoundTest:
         plan: SoundTestPlan,
         th: Thresholds,
         clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], None] | None = None,
         graphics_power: PowerMeter | None = None,
     ) -> None:
         """graphics_power: for when FanControl does not know it."""
@@ -168,7 +170,7 @@ class SoundTest:
         self._plan = plan
         self._th = th
         self._clock = clock
-        self._sleep = sleep
+        self._sleep = sleep or self._sleep_until_cancelled
         self._on_progress: Callable[[Progress], None] = lambda progress: None
         self._cancelled = threading.Event()
         self._done = 0
@@ -355,7 +357,12 @@ class SoundTest:
     def _start(self, fans: Sequence[Fan], notes: list[str]) -> _Room:
         """Take the fans, cool the PC, and hear the fans at full speed and the room."""
         everyday = self._around([self._link.read()], fans)
-        self._link.begin([f.identifier for f in fans], 100, hold_others=True)
+        chosen = [f.identifier for f in fans]
+        try:
+            self._link.begin(chosen, 100, hold_others=True, cancelled=self._cancelled)
+        except FanControlError:
+            self._check_cancelled()
+            raise
         self._asked = {f.identifier: 100.0 for f in fans}
         since = self._clock()
         self._tell(
@@ -821,8 +828,12 @@ class SoundTest:
         thread = ThreadPoolExecutor(1)
         result = thread.submit(work)
         thread.shutdown(wait=False)
-        while not wait([result], _LOOK_EVERY_S).done:
-            self._look(check)
+        looked = time.monotonic()
+        while not wait([result], _NOTICE_IN_S).done:
+            self._check_cancelled()
+            if time.monotonic() - looked >= _LOOK_EVERY_S:
+                self._look(check)
+                looked = time.monotonic()
         return result.result()
 
     def _look(self, check: Callable[[Readings], None] = lambda readings: None) -> None:
@@ -927,6 +938,9 @@ class SoundTest:
             self._look()
             self._sleep(min(left, _LOOK_EVERY_S))
         self._check_cancelled()
+
+    def _sleep_until_cancelled(self, seconds: float) -> None:
+        self._cancelled.wait(seconds)
 
     def _check_cancelled(self) -> None:
         if self._cancelled.is_set():

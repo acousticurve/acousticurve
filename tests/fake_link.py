@@ -2,6 +2,7 @@
 
 import math
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -80,6 +81,8 @@ class FakeLink:
         self.begun: tuple[tuple[str, ...], float] | None = None
         self.holds_others = False
         self.ended = 0
+        self.ended_at = 0.0
+        """By the real clock."""
         self.fails_at: int | None = None
         """The command that finds FanControl gone."""
         self.frozen = False
@@ -141,7 +144,12 @@ class FakeLink:
         return True
 
     def begin(
-        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+        self,
+        fans: Sequence[str],
+        percent: float,
+        *,
+        hold_others: bool = False,
+        cancelled: threading.Event | None = None,
     ) -> None:
         self.begun = (tuple(fans), percent)
         self.holds_others = hold_others
@@ -158,6 +166,7 @@ class FakeLink:
 
     def end(self) -> None:
         self.ended += 1
+        self.ended_at = time.monotonic()
         if self.never_ends:
             raise FanControlError("Your fans are still on the test settings.")
 

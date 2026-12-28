@@ -445,6 +445,25 @@ def test_a_fault_in_the_session_still_gives_the_fans_back(
 
 
 @pytest.mark.usefixtures("application")
+def test_a_fault_gives_the_fans_back_before_the_window_goes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    session = Faulty(tmp_path, "running", "pump")
+    taken: list[dict[str, float]] = []
+    close = Window.close
+
+    def note(window: Window) -> None:
+        taken.append(session.taken)
+        close(window)
+
+    monkeypatch.setattr(Window, "close", note)
+    with pytest.raises(RuntimeError, match="broken"):
+        show_pages(session, tmp_path)
+    assert session.taken_at_fault != {} and taken == [{}]
+    caplog.clear()
+
+
+@pytest.mark.usefixtures("application")
 def test_a_fault_in_the_drawing_still_closes_the_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

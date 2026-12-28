@@ -6,6 +6,7 @@ own connection stays behind this interface.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from threading import Event
 from typing import Literal, Protocol
 
 
@@ -125,13 +126,21 @@ class FanLink(Protocol):
     def read(self) -> Readings: ...
 
     def begin(
-        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+        self,
+        fans: Sequence[str],
+        percent: float,
+        *,
+        hold_others: bool = False,
+        cancelled: Event | None = None,
     ) -> None:
         """Take over these fans at this speed. All others stay on the user's curves.
 
         hold_others: once a curve has sped one of them up, it stays that fast. Never
         slower than its curve, and nothing changes for one that could be a pump, has no
         curve or is set by hand.
+
+        cancelled: starting takes seconds. If this is set meanwhile, no fan is taken and
+        FanControlError is raised.
         """
         ...
 
@@ -154,6 +163,7 @@ class LongTestLink(FanLink, Protocol):
         limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
+        cancelled: Event | None = None,
     ) -> None:
         """limits: the user's own, by temperature. They can only make the guard
         stricter."""

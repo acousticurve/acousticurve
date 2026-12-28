@@ -118,7 +118,12 @@ class FakeLink:
         )
 
     def begin(
-        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+        self,
+        fans: Sequence[str],
+        percent: float,
+        *,
+        hold_others: bool = False,
+        cancelled: threading.Event | None = None,
     ) -> None: ...
 
     def set_percent(self, fan: str, percent: float) -> None: ...
@@ -223,7 +228,8 @@ class Rig:
         while not self.release.wait(0.005):
             if cancelled.is_set():
                 partial = self.outcome
-                assert partial is None or isinstance(partial, SoundTestResult)
+                if isinstance(partial, Exception):
+                    raise partial
                 raise SoundTestError("You stopped the test.", partial)
         self.release.clear()
         if isinstance(self.outcome, Exception):
@@ -1271,10 +1277,11 @@ LEFT = Message(
 def test_closing_says_that_the_fans_did_not_come_back(rig: Rig) -> None:
     rig.begin_test()
     rig.link.never_ends = True
+    rig.outcome = ZeroDivisionError("oops")
     session = rig.session
     session.ask_to_close()
     session.ask_to_close()  # still waiting for the fans, so this does not count
-    rig.finish(ZeroDivisionError("oops"))
+    rig.until(lambda: not session.testing)
     assert session.closing
     assert session.fans_left == LEFT
     assert not session.can_close

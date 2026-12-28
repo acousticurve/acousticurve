@@ -58,6 +58,8 @@ from .worker import Action, Worker
 
 _PATIENCE_S = 5.0
 """For a microphone or FanControl that hangs while the window closes."""
+_AT_ONCE_S = 1.0
+"""How long the window stands still for the fans to come back."""
 _SAVING_S = 30.0
 
 _STEPS: tuple[tuple[Page, str], ...] = (
@@ -128,6 +130,7 @@ class Session:
         self._test: RunningTest | None = None
         self._stopping = False
         self._cancelled = threading.Event()
+        self._given_back = threading.Event()
         self._test_message: Message | None = None
         self._ended_by_itself = False
         """The latest test, and people have not begun afresh since."""
@@ -500,9 +503,12 @@ class Session:
         self._stopping = self._resuming = self._ended_by_itself = False
         self._test_message = None
         self._cancelled.clear()
+        self._given_back.clear()
         self._go("test")
         link = _SharedLink(
-            found.link, lambda now: self._inbox.put(lambda: self._fans.show(now))
+            found.link,
+            lambda now: self._inbox.put(lambda: self._fans.show(now)),
+            self._given_back,
         )
 
         def progressed(progress: Progress) -> None:
@@ -686,10 +692,17 @@ class Session:
     def ask_to_close(self) -> None:
         """Go on drawing until can_close, so that people see what is waited for. If the
         fans do not come back, they see that, and have to ask a second time."""
-        _logger.info("Somebody closes the window")
         self._asked_again = self.closing and self._fans_lost
         self.closing = True
+        self.give_back()
+        _logger.info("Somebody closes the window")
+
+    def give_back(self) -> None:
+        """Before anything else is done or drawn: whoever closes the app may end it
+        within seconds."""
         self.stop_test()
+        if self.testing:
+            self._given_back.wait(_AT_ONCE_S)
 
     @property
     def can_close(self) -> bool:
@@ -715,9 +728,15 @@ class Session:
 class _SharedLink:
     """The test's connection. The window shows what the test reads."""
 
-    def __init__(self, link: FanLink, show: Callable[[Readings], None]) -> None:
+    def __init__(
+        self,
+        link: FanLink,
+        show: Callable[[Readings], None],
+        given_back: threading.Event,
+    ) -> None:
         self._link = link
         self._show = show
+        self._given_back = given_back
 
     @property
     def restart_covered(self) -> bool:
@@ -744,15 +763,21 @@ class _SharedLink:
         return readings
 
     def begin(
-        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+        self,
+        fans: Sequence[str],
+        percent: float,
+        *,
+        hold_others: bool = False,
+        cancelled: threading.Event | None = None,
     ) -> None:
-        self._link.begin(fans, percent, hold_others=hold_others)
+        self._link.begin(fans, percent, hold_others=hold_others, cancelled=cancelled)
 
     def set_percent(self, fan: str, percent: float) -> None:
         self._link.set_percent(fan, percent)
 
     def end(self) -> None:
         self._link.end()
+        self._given_back.set()
 
 
 def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:

@@ -1,4 +1,5 @@
 import json
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -26,6 +27,13 @@ from acousticurve.fancontrol.config import objects, section, text
 from acousticurve.fancontrol.link import FanControlLink, recover
 from acousticurve.fancontrol.model import FanControlError, FanLink, LongTestLink
 from acousticurve.fancontrol.rpc import Sensor
+
+
+def within(seconds: float, condition: Callable[[], bool]) -> bool:
+    until = time.monotonic() + seconds
+    while not condition() and time.monotonic() < until:
+        time.sleep(0.01)
+    return condition()
 
 
 class FakeWatchdog:
@@ -566,6 +574,44 @@ def test_end_tries_again(setup: Setup) -> None:
     setup.link.begin([EXHAUST], 25)
     setup.fake.refuses = [True, True]
     setup.link.end()
+    setup.assert_given_back()
+
+
+def test_the_fans_do_not_wait_for_a_look_that_takes_long(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([EXHAUST], 25)
+    looking, answer = threading.Event(), threading.Event()
+
+    def slow() -> list[Sensor]:
+        looking.set()
+        answer.wait(5)
+        return []
+
+    monkeypatch.setattr(setup.fake, "sensors", slow)
+    assert looking.wait(5)
+    ending = threading.Thread(target=setup.link.end)
+    ending.start()
+    assert within(1, lambda: setup.fake.current_config() == setup.fake.config)
+    answer.set()
+    ending.join()
+    setup.assert_given_back()
+
+
+def test_a_test_stopped_while_the_helper_starts_moves_no_fan(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cancelled = threading.Event()
+    start = setup.watchdog.start
+
+    def stopped_meanwhile(state_file: Path) -> FakeWatchdog:
+        cancelled.set()
+        return start(state_file)
+
+    monkeypatch.setattr(setup.watchdog, "start", stopped_meanwhile)
+    with pytest.raises(FanControlError, match="stopped"):
+        setup.new_link().begin([EXHAUST], 25, cancelled=cancelled)
+    assert setup.fake.loads == []
     setup.assert_given_back()
 
 

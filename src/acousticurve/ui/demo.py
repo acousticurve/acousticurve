@@ -213,7 +213,12 @@ class _DemoLink:
         )
 
     def begin(
-        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+        self,
+        fans: Sequence[str],
+        percent: float,
+        *,
+        hold_others: bool = False,
+        cancelled: threading.Event | None = None,
     ) -> None:
         self._pc.taken = dict.fromkeys(fans, percent)
 

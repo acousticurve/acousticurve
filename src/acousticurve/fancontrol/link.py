@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain
 from pathlib import Path
-from threading import RLock
+from threading import Event, RLock
 from typing import Protocol
 
 from . import restart, watchdog
@@ -229,6 +229,7 @@ class FanControlLink:
         limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
+        cancelled: Event | None = None,
     ) -> None:
         with self._lock:
             if self._running is not None:
@@ -253,7 +254,10 @@ class FanControlLink:
             offsets = offsets_of_holdable(setup.config, others, fans)
             running = self._prepare(setup.config, fans, percent, awake, offsets)
             self._running = replace(running, asleep=asleep)
+            stopped = cancelled is not None and cancelled.is_set()
             try:
+                if stopped:
+                    raise FanControlError("The test was stopped before it began.")
                 self._switch(self._running.session)
                 _logger.info(
                     "The test's config is loaded in place of %s, with guards on %s",
@@ -270,7 +274,7 @@ class FanControlLink:
                 watch = GuardWatch(self._rpc, processors(guards))
                 self._running = replace(self._running, watch=watch)
             except BaseException:
-                self._finish(reload=True)
+                self._finish(reload=not stopped)
                 raise
 
     def set_percent(self, fan: str, percent: float) -> None:
@@ -293,8 +297,10 @@ class FanControlLink:
     def _finish(self, *, reload: bool = False) -> None:
         if self._running is None:
             return
-        if self._running.watch is not None:
-            self._running.watch.stop()
+        watch = self._running.watch
+        if watch is not None:
+            watch.stop()
+        # First of all: a look at the sensors or the helper can take seconds to end.
         give_back(
             self._rpc,
             self._state_file,
@@ -303,6 +309,8 @@ class FanControlLink:
             reload=reload,
         )
         self._running.watchdog.stop()
+        if watch is not None:
+            watch.join()
         self._running = None
 
     def _look(self) -> _Setup:

@@ -180,6 +180,7 @@ class Bridge(QObject):
     def fail(self, error: Exception) -> None:
         self.error = error
         self._end()
+        self._pages.give_back()
 
     def _end(self) -> None:
         self._ended = True
