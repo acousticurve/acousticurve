@@ -7,6 +7,7 @@ import numpy as np
 
 from .dsp.arrays import Bools, Floats
 from .dsp.badspeeds import BadRange, FixedTone, bad_steps, fixed_tones, merge_ranges
+from .dsp.following import Line, find_lines
 from .dsp.loudness import Loudness, above_background, is_steady, measure_loudness
 from .dsp.pulsing import Pulse, find_pulses
 from .dsp.spectrum import Correction, Spectrum, compute_spectrum
@@ -15,9 +16,8 @@ from .dsp.tones import (
     Series,
     Tone,
     constant_frequencies,
-    find_series,
-    find_series_without_rpm,
     find_tones,
+    same_speeds,
     without,
 )
 
@@ -71,8 +71,8 @@ class FanResult:
     """Heard at most speeds, so no speed avoids them."""
     notes: list[str]
     followed: bool = True
-    """False when its tones rise with its speed in no clear way and no speed signal
-    helps. Any of them may be its usual sound, so none is called a hum."""
+    """False when a tone may as well be its usual sound as a hum: without a speed signal
+    its tones rise in no clear way, or a faint one is heard only at some speeds."""
     silent: list[float] = field(default_factory=list)
     """Percents at which the fan is known to stand still, so nobody recorded them."""
 
@@ -119,49 +119,92 @@ def analyse_fan(
     th = th or Thresholds()
     own = {id(s.background): s.background.spectrum for s in steps if s.background}
     backgrounds = [room.spectrum, reference.spectrum, *own.values()]
-    constants = constant_frequencies(
-        [s.recording.spectrum for s in steps], backgrounds, th
-    )
+    constants, lines = _follow(steps, backgrounds, th)
     results = [
         _step_result(s, (s.background or reference).loudness, constants, th)
         for s in steps
     ]
     result = FanResult(name, identifier, results, [], [], [], [], _notes(steps, th))
 
+    usable = turning(steps)
     has_rpm = any(s.rpm for s in steps)
-    # A stalled step has nothing to say about how tones follow speed.
-    usable = [i for i, s in enumerate(steps) if s.rpm or not has_rpm]
-    if len(usable) < th.min_trend_steps:
+    if speeds_measured(steps, th) < th.min_trend_steps:
         return replace(result, notes=[*result.notes, "Too few speeds to judge hums"])
 
     spectra = [steps[i].recording.spectrum for i in usable]
     repeats = [r.spectrum if (r := steps[i].repeat) else None for i in usable]
     percents = [steps[i].percent for i in usable]
     rpms = [steps[i].rpm if has_rpm else None for i in usable]
-    speeds, series = _follow(
-        [results[i].tones for i in usable], percents, rpms, constants, th
-    )
 
-    bad = bad_steps(spectra, speeds, series, constants, th)
-    fixed = fixed_tones(spectra, repeats, speeds, series, constants, th)
-    toned = sum(bool(results[i].tones) for i in usable)
-    followed = has_rpm or bool(series) or toned < th.follow_min_steps
-    if not followed:
-        fixed.clear()
+    bad = bad_steps(spectra, lines, constants, th)
+    fixed = fixed_tones(spectra, repeats, lines, constants, th)
+    tones = [results[i].tones for i in usable]
+    clear = [t for t in fixed if not _may_be_its_own(t, tones, lines, has_rpm, th)]
+    followed = len(clear) == len(fixed)
     if not has_rpm:
-        # Heard at one speed only, it may as well be the fan's own.
-        fixed = [replace(t, confirmed=t.confirmed and len(t.steps) > 1) for t in fixed]
+        known = constant_frequencies([], backgrounds, np.array([]), th)
+        toned = sum(
+            bool(without(find_tones(s, th.tone_excess_db), known, th)) for s in spectra
+        )
+        well_followed = any(line.speeds(th) >= th.min_trend_steps for line in lines)
+        followed &= well_followed or toned < th.follow_min_steps
+        if not lines:
+            clear.clear()
+    fixed = clear
     for tone in fixed:
         if tone.confirmed:
             bad[list(tone.steps)] = True
+    speeds = _rev_per_s(steps, usable)
     return replace(
         result,
-        series=series,
+        series=[line.series(speeds) for line in lines],
         bad=merge_ranges(percents, rpms, bad),
         fixed=[replace(t, steps=tuple(usable[i] for i in t.steps)) for t in fixed],
-        unavoidable=_at_most_speeds(steps, backgrounds, constants, th),
+        unavoidable=_at_most_speeds(steps, backgrounds, constants, th)
+        if followed
+        else [],
         followed=followed,
     )
+
+
+def _may_be_its_own(
+    fixed: FixedTone,
+    tones: Sequence[Sequence[Tone]],
+    lines: Sequence[Line],
+    has_rpm: bool,
+    th: Thresholds,
+) -> bool:
+    """Whether a tone heard twice is as likely to be the usual sound of a fan."""
+    where = [*fixed.steps]
+    if not fixed.confirmed:
+        return False
+    if not has_rpm and not any(
+        np.all(np.isfinite(line.freqs[where])) for line in lines
+    ):
+        return True
+    # A fan's own tone comes out of the room at some speed, but not loudly.
+    loudest = max(
+        t.excess_db
+        for i in where
+        for t in tones[i]
+        if abs(t.freq_hz - fixed.freq_hz) <= th.same_frequency_hz
+    )
+    faint = loudest < th.tone_excess_db + th.bad_above_trend_db
+    return faint and (not lines or where[-1] == len(tones) - 1)
+
+
+def turning(steps: Sequence[Step] | Sequence[StepResult]) -> list[int]:
+    """Without those where the speed signal shows that the fan stood still."""
+    has_rpm = any(s.rpm for s in steps)
+    return [i for i, s in enumerate(steps) if s.rpm or not has_rpm]
+
+
+def speeds_measured(
+    steps: Sequence[Step] | Sequence[StepResult], th: Thresholds
+) -> int:
+    """How many different ones, as far as a speed signal tells."""
+    speeds = np.array([steps[i].rpm or np.nan for i in turning(steps)])
+    return len(np.unique(same_speeds(speeds, th.same_speed)))
 
 
 def _step_result(
@@ -222,22 +265,45 @@ def in_a_row(words: Sequence[str]) -> str:
     return f"{', '.join(others)} and {last}" if others else last
 
 
+def _rev_per_s(steps: Sequence[Step], usable: Sequence[int]) -> Floats:
+    """Made up where there is no speed signal."""
+    return np.array([(steps[i].rpm or 15 * steps[i].percent) / 60 for i in usable])
+
+
 def _follow(
-    tones: Sequence[Sequence[Tone]],
-    percents: Sequence[float],
-    rpms: Sequence[float | None],
-    constants: Sequence[float],
-    th: Thresholds,
-) -> tuple[Floats, list[Series]]:
-    known = [rpm for rpm in rpms if rpm is not None]
-    if len(known) < len(rpms):
-        return find_series_without_rpm(
-            tones, np.array(percents, dtype=np.float64), th, constants
-        )
-    speeds: Floats = np.array(known, dtype=np.float64) / 60
-    return speeds, find_series(
-        tones, speeds, th.follow_min_steps, th, constants=constants
+    steps: Sequence[Step], backgrounds: Sequence[Spectrum], th: Thresholds
+) -> tuple[list[float], list[Line]]:
+    """The tones that do not move with the fan, and those that do.
+
+    Without a speed signal each needs the other: a tone is constant if the fan's own
+    tone moves meanwhile.
+    """
+    usable = turning(steps)
+    has_rpm = any(s.rpm for s in steps)
+    spectra = [s.recording.spectrum for s in steps]
+    tones = [find_tones(spectra[i], th.tone_excess_db) for i in usable]
+    percents: Floats = np.array([steps[i].percent for i in usable], dtype=np.float64)
+    rev_per_s = _rev_per_s(steps, usable) if has_rpm else None
+    speeds: Floats = np.array(
+        [s.rpm if has_rpm else np.nan for s in steps], dtype=np.float64
     )
+    known: list[float] = []
+    if not has_rpm:
+        known = constant_frequencies([], backgrounds, speeds, th)
+    while True:
+        if has_rpm:
+            known = constant_frequencies(spectra, backgrounds, speeds, th)
+        lines = find_lines(
+            [without(t, known, th) for t in tones], percents, rev_per_s, known, th
+        )
+        if has_rpm:
+            return known, lines
+        if lines:
+            speeds = lines[0].freqs
+        constants = constant_frequencies(spectra, backgrounds, speeds, th)
+        if len(constants) <= len(known):
+            return known, lines
+        known = constants
 
 
 def _at_most_speeds(

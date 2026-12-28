@@ -1,25 +1,15 @@
 import numpy as np
 import pytest
-from sweeps import PERCENTS, REV_PER_S, TH, background, sweep, tones_of
+from sweeps import PERCENTS, REV_PER_S, TH, constants_of, lines_of, sweep, tones_of
 from synth import RATE, fan_audio
 
+from acousticurve.dsp.following import find_lines
 from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
-from acousticurve.dsp.tones import (
-    Series,
-    Tone,
-    constant_frequencies,
-    find_series,
-    find_series_without_rpm,
-    find_tones,
-)
+from acousticurve.dsp.tones import Tone, find_tones
 
 
-def series_of(specs: list[Spectrum]) -> list[Series]:
-    return find_series(tones_of(specs), REV_PER_S, TH.follow_min_steps, TH)
-
-
-def orders(series: list[Series]) -> list[float]:
-    return sorted(s.order for s in series)
+def orders(specs: list[Spectrum]) -> list[float]:
+    return sorted(line.series(REV_PER_S).order for line in lines_of(specs))
 
 
 def test_finds_a_plain_tone() -> None:
@@ -31,36 +21,35 @@ def test_finds_a_plain_tone() -> None:
 
 
 def test_blade_tone_is_followed() -> None:
-    assert orders(series_of(sweep())) == [pytest.approx(9.0, abs=0.05)]
+    assert orders(sweep()) == [pytest.approx(9.0, abs=0.05)]
 
 
 def test_two_fans_on_one_header_are_both_followed() -> None:
-    found = orders(series_of(sweep(second_fan=True)))
+    found = orders(sweep(second_fan=True))
     assert found == [pytest.approx(9.0, abs=0.05), pytest.approx(9.405, abs=0.05)]
 
 
 def test_constant_tone_is_not_a_fan() -> None:
     specs = sweep(constant=[(440, 2e-3)])
-    constants = constant_frequencies(specs, [background()], TH)
-    assert any(abs(f - 440) < 3 for f in constants)
-    assert orders(series_of(specs)) == [pytest.approx(9.0, abs=0.05)]
+    assert any(abs(f - 440) < 3 for f in constants_of(specs))
+    assert orders(specs) == [pytest.approx(9.0, abs=0.05)]
 
 
 def test_no_fan_gives_no_series() -> None:
     still = [compute_spectrum(fan_audio(2, seed=i), RATE) for i in range(len(PERCENTS))]
-    assert series_of(still) == []
+    assert lines_of(still) == []
 
 
 def test_fan_without_speed_signal() -> None:
     # The fan really does (percent + 4) * 15 rpm, which the code is not told.
-    speeds, series = find_series_without_rpm(tones_of(sweep(offset=4)), PERCENTS, TH)
-    assert series[0].run >= 15
-    assert np.all(np.diff(speeds) > 0)
+    (line,) = find_lines(tones_of(sweep(offset=4)), PERCENTS, None, [], TH)
+    assert line.series(REV_PER_S).run >= 15
+    assert np.all(np.diff(line.freqs[line.heard]) > 0)
 
 
 def test_still_fan_without_speed_signal() -> None:
     still = [compute_spectrum(fan_audio(2, seed=i), RATE) for i in range(len(PERCENTS))]
-    assert find_series_without_rpm(tones_of(still), PERCENTS, TH)[1] == []
+    assert find_lines(tones_of(still), PERCENTS, None, [], TH) == []
 
 
 def made_up(percents: list[float], order: float) -> list[list[Tone]]:
@@ -69,19 +58,21 @@ def made_up(percents: list[float], order: float) -> list[list[Tone]]:
 
 
 def test_a_tone_is_followed_past_speeds_where_another_fan_hides_it() -> None:
-    percents = [float(p) for p in range(20, 101, 10)]
-    speeds = np.array(percents) / 4
-    tones = made_up(percents, 9)
-    hidden = [tones[i][0].freq_hz for i in (2, 5)]
-    for i in (2, 5):
+    percents = np.arange(20.0, 101.0, 10.0)
+    tones = made_up(percents.tolist(), 9)
+    hidden = [tones[i][0].freq_hz for i in (2, 4)]
+    for i in (2, 4):
         tones[i].clear()
-    assert find_series(tones, speeds, 5, TH) == []
-    (series,) = find_series(tones, speeds, 5, TH, constants=hidden)
-    assert series.order == pytest.approx(9) and series.run == 7
+    for speeds in (percents / 4, None):
+        (line,) = find_lines(tones, percents, speeds, hidden, TH)
+        series = line.series(percents / 4)
+        assert series.order == pytest.approx(9) and series.run == 7
+        assert line.freqs == pytest.approx(9 * percents / 4)
 
 
-def test_without_a_speed_signal_the_best_offset_counts() -> None:
-    """At the faster speeds alone, others follow the tone nearly as well."""
-    percents = np.arange(40.0, 101.0, 10.0)
-    speeds, _ = find_series_without_rpm(made_up(percents.tolist(), 9), percents, TH)
-    assert speeds / percents == pytest.approx(np.full(7, speeds[0] / 40))
+def test_random_tones_are_no_fan() -> None:
+    percents = np.arange(20.0, 101.0, 5.0)
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        tones = [[Tone(f, -60, 9) for f in rng.uniform(40, 1000, 3)] for _ in percents]
+        assert find_lines(tones, percents, None, [], TH) == []

@@ -28,13 +28,20 @@ together. See [below](#it-pulses).
 
 **"CPU cooler does not hum."** You can use every speed. Slower is still quieter.
 
-**"Too few speeds to tell if Top exhaust hums."** The fan stood still at many speeds, or some had to be left out. At
-least five are needed.
+**"Too few speeds to tell if Top exhaust hums."** At least five different speeds are needed. The fan stood still at many
+of them, some had to be left out, or it hardly changed its speed.
 
-**"Not clear if Side fan hums."** The app could not follow this fan's sound, mostly because the fan reports no speed.
+**"Not clear if Side fan hums."** The app heard too little to be sure, and does not guess. The fan's page says why:
 
-**A tone "was heard once".** It was at a few speeds only and did not come back when they were recorded again. It may
-be something else in the room, so it does not count.
+- The room was louder than the fan at most speeds. This is common in a PC with many fans, since the others keep turning.
+  Test when it is quieter, or move the microphone closer.
+- The fan reports no speed, and its sound does not tell. Pair its speed sensor in FanControl if it has one.
+- A faint tone may be a hum or the fan's usual sound.
+
+The line at the top of the page counts only fans with a clear result.
+
+**A tone "was heard once".** It was at a few speeds only and was not heard again at all of them in a second recording.
+It may be something else in the room, so it does not count.
 
 ## Keep a fan away from a hum
 
@@ -80,8 +87,8 @@ Two fans at almost the same speed sound like one tone that swells and fades. It 
 
 ## Before you trust a result
 
-- **No hum found** means that this microphone, in this room, heard none. If the room hides a fan at most speeds, the
-  app says so, and a hum can be missed. Try a quieter time of day or move the microphone closer.
+- **No hum found** means that this microphone, in this room, heard none. Where the room is louder than the fan, a quiet
+  hum can be missed. If that is so at most speeds, the app says that it is not clear.
 - If something seems wrong, test that fan again. A real hum comes back at the same speeds.
 - The rule that decides what is a hum is new and has only been checked on simulated fans and a few recordings. Trust
   your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong.

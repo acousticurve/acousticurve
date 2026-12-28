@@ -823,13 +823,11 @@ def _to_repeat(result: FanResult, th: Thresholds) -> list[int]:
     """The steps whose second recording can settle an unconfirmed tone.
 
     A tone counts only if it is heard again at every one of its speeds, so a tone is
-    taken with all of them or not at all. Without a speed signal, a tone heard at one
-    speed only may be the fan's own, which a second recording would seem to confirm.
+    taken with all of them or not at all.
     """
-    least = 1 if any(s.rpm for s in result.steps) else 2
     doubtful: list[tuple[float, tuple[int, ...]]] = []
     for tone in result.fixed:
-        if not tone.confirmed and len(tone.steps) >= least:
+        if not tone.confirmed:
             strength = max(
                 (
                     t.excess_db

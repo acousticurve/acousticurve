@@ -46,6 +46,12 @@ def short(name: str) -> FanResult:
     return replace(fan(name), steps=fan(name).steps[:3])
 
 
+def hidden(name: str) -> FanResult:
+    """By the room, at 12 of its 17 speeds."""
+    steps = [replace(s, at_background=i < 12) for i, s in enumerate(fan(name).steps)]
+    return replace(fan(name), steps=steps)
+
+
 def profile(*fans: FanResult) -> Profile:
     return Profile(
         "Microphone (HD Webcam)",
@@ -73,6 +79,7 @@ def profile(*fans: FanResult) -> Profile:
             "Keep it at 35 to 75 %, or at 85 % or above.",
         ),
         ([(90, 100)], "Exhaust hums at 90 to 100 %", "Keep it at 85 % or below."),
+        ([(20, 95)], "Exhaust hums at 20 to 95 %", "Keep it at 100 %."),
         ([(20, 100)], "Exhaust hums at every speed", "No speed avoids it."),
     ],
 )
@@ -122,7 +129,8 @@ def test_too_few_speeds_is_not_a_clean_result() -> None:
 
 
 def test_a_fan_that_could_not_be_followed_is_not_called_fine() -> None:
-    unclear = replace(fan("Card"), followed=False)
+    silent_signal = [replace(s, rpm=None) for s in fan().steps]
+    unclear = replace(fan("Card"), steps=silent_signal, followed=False)
     judged = judge(unclear)
     assert (judged.verdict, judged.title) == ("unknown", "Not clear if Card hums")
     assert "Pair its speed sensor in FanControl" in judged.text
@@ -130,10 +138,38 @@ def test_a_fan_that_could_not_be_followed_is_not_called_fine() -> None:
     assert page.title == "It is not clear if your fans hum"
 
 
-def test_says_when_the_room_was_louder_than_the_fan() -> None:
-    steps = [replace(s, at_background=True) for s in fan().steps]
-    assert judge(replace(fan(), steps=steps)).text == (
+def test_a_faint_tone_that_may_be_its_usual_sound() -> None:
+    judged = judge(replace(fan("Rear"), followed=False))
+    assert (judged.verdict, judged.title) == ("unknown", "Not clear if Rear hums")
+    assert judged.text == (
+        "A faint tone at some speeds may be a hum or its usual sound."
+    )
+
+
+def test_a_fan_that_the_room_hides_is_not_called_fine() -> None:
+    quiet = hidden("Top")
+    judged = judge(quiet)
+    assert (judged.verdict, judged.title) == ("unknown", "Not clear if Top hums")
+    assert judged.text == (
         "The room was louder than this fan at most speeds, so a hum can be missed."
+    )
+    assert fan_page(profile(quiet), 0, []).actions == (
+        "Wait until the room is quieter, or move the microphone closer.",
+        "Run the sound test again.",
+    )
+    stray = [replace(s, tones=[Tone(1664, -60, 9)]) for s in quiet.steps]
+    assert judge(replace(quiet, steps=stray)).verdict == "unknown"
+
+
+def test_a_fan_that_keeps_one_speed_is_not_called_fine() -> None:
+    stuck = replace(fan("Top"), steps=[replace(s, rpm=1500.0) for s in fan().steps])
+    judged = judge(stuck)
+    assert (judged.verdict, judged.title) == (
+        "unknown",
+        "Too few speeds to tell if Top hums",
+    )
+    assert judged.text == (
+        "It takes 5 different speeds, and FanControl got only 1 out of this fan."
     )
 
 
@@ -168,7 +204,17 @@ def test_says_when_the_room_was_louder_than_the_fan() -> None:
         (
             [fan("A"), short("B"), fan("C")],
             "None of the 2 fans with a clear result hums",
-            "You can use every speed. Slower is still quieter.",
+            "You can use every speed of these fans. Slower is still quieter.",
+        ),
+        (
+            [fan("A"), hidden("B")],
+            "The one fan with a clear result does not hum",
+            "You can use every speed of this fan. Slower is still quieter.",
+        ),
+        (
+            [hidden("A"), short("B")],
+            "It is not clear if your fans hum",
+            "Each fan has its own page.",
         ),
         (
             [short("A")],

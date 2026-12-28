@@ -7,6 +7,7 @@ import numpy as np
 from synth import RATE, fan_audio
 
 from acousticurve.dsp.arrays import Floats
+from acousticurve.dsp.following import Line, find_lines
 from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
 from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.dsp.tones import Tone, constant_frequencies, find_tones, without
@@ -65,5 +66,13 @@ def sweep(
 
 
 def tones_of(specs: Sequence[Spectrum]) -> list[list[Tone]]:
-    constants = constant_frequencies(specs, [background()], TH)
+    constants = constants_of(specs)
     return [without(find_tones(s, TH.tone_excess_db), constants, TH) for s in specs]
+
+
+def constants_of(specs: Sequence[Spectrum]) -> list[float]:
+    return constant_frequencies(specs, [background()], REV_PER_S, TH)
+
+
+def lines_of(specs: Sequence[Spectrum]) -> list[Line]:
+    return find_lines(tones_of(specs), PERCENTS, REV_PER_S, constants_of(specs), TH)

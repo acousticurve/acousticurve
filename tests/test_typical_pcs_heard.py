@@ -155,7 +155,15 @@ def check_result(window: Window, fans: Sequence[str], hums: dict[str, float]) ->
     assert found == {fan: [(p, p)] if (p := hums.get(fan)) else [] for fan in fans}
     rows = {row.index: row for row in window.session.results_page().rows}
     verdicts = {fan: rows[i].verdict for i, fan in enumerate(fans)}
-    assert verdicts == {fan: "hums" if fan in hums else "fine" for fan in fans}
+    hidden = {
+        f.identifier
+        for f in results
+        if 2 * sum(s.at_background for s in f.steps) > len(f.steps)
+    }
+    assert verdicts == {
+        fan: "hums" if fan in hums else "unknown" if fan in hidden else "fine"
+        for fan in fans
+    }
 
 
 @pytest.mark.parametrize(

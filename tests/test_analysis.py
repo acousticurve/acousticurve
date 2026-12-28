@@ -176,16 +176,38 @@ def test_confirmed_rattle_is_kept_and_bad(hz: float) -> None:
     assert tone.confirmed and tone.steps == (6,)
 
 
-def test_single_tone_without_a_speed_signal_is_not_confirmed() -> None:
-    """At one speed only, nobody can tell a rattle from the fan's own tone."""
+def test_a_rattle_is_told_from_the_fans_own_tone_without_a_speed_signal() -> None:
+    """Even at one speed, as its own tone is followed there."""
     steps: list[Step] = []
     for i, p in enumerate(PERCENTS.tolist()):
         rattle = ((700.0, 2e-3),) if p == 40 else ()
         once, again = (recording(p * 15, seed, (), rattle) for seed in (i, 50 + i))
         steps.append(Step(p, None, once, again))
     result = analyse_fan("Fan", None, steps, ROOM, ROOM)
-    assert result.bad == []
-    assert any(abs(t.freq_hz - 700) < 3 and not t.confirmed for t in result.fixed)
+    assert result.bad == [BadRange(40, 40, None, None)] and result.followed
+    (tone,) = result.fixed
+    assert tone.confirmed and tone.freq_hz == pytest.approx(700, abs=3)
+
+
+def test_a_tone_where_the_fans_speed_is_unknown_leaves_it_unclear() -> None:
+    """Below 60 % nothing follows its speed, and at 40 % something is heard twice."""
+    steps: list[Step] = []
+    for i, p in enumerate(PERCENTS.tolist()):
+        if p >= 60:
+            steps.append(Step(p, None, recording(p * 15, i)))
+            continue
+        tone = ((300.0, 2e-3),) if p == 40 else ()
+        once, again = (recording(2, seed, (), tone) for seed in (i, 50 + i))
+        steps.append(Step(p, None, once, again))
+    result = analyse_fan("Fan", None, steps, ROOM, ROOM)
+    assert result.bad == [] and not result.followed
+
+
+def test_tone_at_every_speed_without_a_speed_signal() -> None:
+    """The fan's own tone moves meanwhile, so this one is not its speed."""
+    result = analyse({}, constant=[(440, 2e-2)], rpm=dict.fromkeys(PERCENTS.tolist()))
+    assert result.bad == [] and result.followed
+    assert [round(t.freq_hz / 10) for t in result.unavoidable] == [44]
 
 
 def at_level(level_db: float, spread_db: float) -> Recording:

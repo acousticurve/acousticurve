@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
 
-from ..analysis import FanResult, StepResult
+from ..analysis import FanResult, StepResult, speeds_measured, turning
 from ..dsp.badspeeds import FixedTone
 from ..dsp.thresholds import Thresholds
 from ..fancontrol.model import UnusedHeader
@@ -30,6 +30,7 @@ LEAST_TOP_DB = 24.0
 _NO_SIGNAL_DB = -150.0
 """Lower than any microphone's own noise: that step was muted."""
 _LEAST_PULSING = 2
+_TOO_FEW = "Too few speeds to tell"
 _ORDER: tuple[Verdict, ...] = ("hums", "pulses", "unknown", "fine")
 _LINKS: dict[Verdict, str] = {
     "hums": "How to avoid it",
@@ -74,26 +75,37 @@ def judge(fan: FanResult) -> Judgement:
         )
     if sum(bool(s.pulses) for s in fan.steps) >= _LEAST_PULSING:
         return _judged(fan, "pulses", _pulsing(fan.steps), _SWELLS)
-    least, usable = Thresholds().min_trend_steps, len(_turning(fan.steps))
-    if usable < least:
-        text = f"It takes {least} speeds, and only {usable} could be measured."
-        short = "Too few speeds to tell"
-        return Judgement("unknown", f"{short} if {fan.name} hums", text, short, [])
+    th = Thresholds()
+    least, speeds_run = th.min_trend_steps, speeds_measured(fan.steps, th)
+    if speeds_run < least:
+        text = f"It takes {least} speeds, and only {speeds_run} could be measured."
+        if len(turning(fan.steps)) >= least:
+            text = (
+                f"It takes {least} different speeds, and FanControl got only "
+                f"{speeds_run} out of this fan."
+            )
+        title = f"{_TOO_FEW} if {fan.name} hums"
+        return Judgement("unknown", title, text, _TOO_FEW, [])
     if not fan.followed:
         text = (
             "FanControl shows no speed for this fan, and its sound does not tell. "
             "Pair its speed sensor in FanControl if it has one, then test it again."
         )
-        title = f"Not clear if {fan.name} hums"
-        return Judgement("unknown", title, text, "Not clear if it hums", [])
-    text = "Every speed is fine."
-    if 2 * sum(s.at_background for s in fan.steps) > len(fan.steps):
+        if any(s.rpm for s in fan.steps):
+            text = "A faint tone at some speeds may be a hum or its usual sound."
+    elif _mostly_hidden(fan):
         text = (
             "The room was louder than this fan at most speeds, so a hum can be missed."
         )
-    return Judgement(
-        "fine", f"{fan.name} does not hum", text, "No hum at any speed", []
-    )
+    else:
+        title, text = f"{fan.name} does not hum", "Every speed is fine."
+        return Judgement("fine", title, text, "No hum at any speed", [])
+    title = f"Not clear if {fan.name} hums"
+    return Judgement("unknown", title, text, "Not clear if it hums", [])
+
+
+def _mostly_hidden(fan: FanResult) -> bool:
+    return 2 * sum(s.at_background for s in fan.steps) > len(fan.steps)
 
 
 def _judged(
@@ -169,16 +181,17 @@ def results_page(profile: Profile, today: date) -> ResultsPage:
 
 def _answer(profile: Profile, judged: Sequence[Judgement]) -> tuple[str, str]:
     clear = [j for j in judged if j.verdict != "unknown"]
-    if not clear and not all(fan.followed for fan in profile.fans):
-        return "It is not clear if your fans hum", "Each fan has its own page."
+    if not clear and all(j.short == _TOO_FEW for j in judged):
+        return f"{_TOO_FEW} if your fans hum", "Run the sound test again."
     if not clear:
-        return "Too few speeds to tell if your fans hum", "Run the sound test again."
+        return "It is not clear if your fans hum", "Each fan has its own page."
     humming = [i for i, j in enumerate(judged) if j.verdict == "hums"]
     pulsing = sum(j.verdict == "pulses" for j in judged)
     whole = len(clear) == len(judged) and not profile.remaining
     title = _title(len(clear), len(humming), pulsing, whole=whole)
     if not humming:
-        fine = "You can use every speed. Slower is still quieter."
+        of = "" if whole else " of this fan" if len(clear) == 1 else " of these fans"
+        fine = f"You can use every speed{of}. Slower is still quieter."
         return title, _SWELLS if pulsing else fine
     if not all(judged[i].avoidable for i in humming):
         return title, "Each fan has its own page with what you can do."
@@ -348,7 +361,7 @@ def _keep(hums: Ranges, speeds: Sequence[float]) -> str:
         if low == speeds[0]:
             places.append(f"at {high:g} % or below")
         elif high == speeds[-1]:
-            places.append(f"at {low:g} % or above")
+            places.append(f"at {low:g} %" + " or above" * (low < 100))
         else:
             places.append(f"at {ranges_text([(low, high)])}")
     if len(places) < 2:
@@ -361,12 +374,6 @@ def _pulsing(steps: Sequence[StepResult]) -> str:
     if len(runs) == 1 and runs[0][1] == steps[-1].percent:
         return f"pulses from {runs[0][0]:g} % up"
     return f"pulses at {ranges_text(runs)}"
-
-
-def _turning(steps: Sequence[StepResult]) -> list[StepResult]:
-    """The steps the analysis could judge: without those where the fan stood still."""
-    has_rpm = any(s.rpm for s in steps)
-    return [s for s in steps if s.rpm or not has_rpm]
 
 
 def _shaded(one: tuple[float, float], percents: Sequence[float]) -> tuple[float, float]:
@@ -386,6 +393,10 @@ def _actions(
     if sum(bool(s.pulses) for s in fan.steps) >= _LEAST_PULSING:
         actions += _separate(unused)
     if judged.verdict == "unknown":
+        if _mostly_hidden(fan) or any(s.rpm for s in fan.steps):
+            actions.append(
+                "Wait until the room is quieter, or move the microphone closer."
+            )
         actions.append("Run the sound test again.")
     return actions or ["Nothing to change."]
 

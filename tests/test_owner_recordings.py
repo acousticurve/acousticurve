@@ -13,13 +13,12 @@ from acousticurve.analysis import (
     analyse_fan,
     choose_background,
 )
+from acousticurve.dsp.following import belongs, find_lines
 from acousticurve.dsp.loudness import Loudness, is_steady
 from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.dsp.tones import (
     Tone,
-    belongs,
     constant_frequencies,
-    find_series,
     find_tones,
     without,
 )
@@ -53,22 +52,26 @@ class Owner:
 
     def tones(self, group: str, percent: float) -> list[Tone]:
         (step,) = (s for s in self.steps[group] if s.percent == percent)
-        constants = constant_frequencies([], [self.background.spectrum], TH)
+        constants = constant_frequencies(
+            [], [self.background.spectrum], np.array([]), TH
+        )
         return without(find_tones(step.recording.spectrum, 8.0), constants, TH)
 
     def series_tones(self, group: str) -> list[Tone]:
         """Tones taken to be the fan's own."""
         steps = self.steps[group]
         specs = [s.recording.spectrum for s in steps]
-        constants = constant_frequencies(specs, [self.background.spectrum], TH)
-        tones = [without(find_tones(s, 8.0), constants, TH) for s in specs]
         speeds = np.array([(s.rpm or np.nan) / 60 for s in steps])
-        series = find_series(tones, speeds, TH.follow_min_steps, TH)
+        percents = np.array([s.percent for s in steps])
+        background = [self.background.spectrum]
+        constants = constant_frequencies(specs, background, speeds, TH)
+        tones = [without(find_tones(s, 8.0), constants, TH) for s in specs]
+        lines = find_lines(tones, percents, speeds, constants, TH)
         return [
             tone
-            for step, speed in zip(tones, speeds.tolist(), strict=True)
+            for i, step in enumerate(tones)
             for tone in step
-            if any(belongs(tone.freq_hz / speed, s.order) for s in series)
+            if any(belongs(tone.freq_hz, float(line.freqs[i])) for line in lines)
         ]
 
     def analyse_baselines_as_sweep(self) -> FanResult:

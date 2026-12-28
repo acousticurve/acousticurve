@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pytest
-from sweeps import PERCENTS, REV_PER_S, TH, background, sweep, tones_of
+from sweeps import PERCENTS, TH, constants_of, lines_of, sweep
 from synth import RATE, fan_audio
 
 from acousticurve.dsp.badspeeds import (
@@ -13,11 +13,6 @@ from acousticurve.dsp.badspeeds import (
     merge_ranges,
 )
 from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
-from acousticurve.dsp.tones import Series, constant_frequencies, find_series
-
-
-def series_of(specs: Sequence[Spectrum]) -> list[Series]:
-    return find_series(tones_of(specs), REV_PER_S, TH.follow_min_steps, TH)
 
 
 def bad_percents(
@@ -28,8 +23,7 @@ def bad_percents(
     clicks: bool = False,
 ) -> list[float]:
     specs = sweep(bumps, second_fan=second_fan, constant=constant, clicks=clicks)
-    constants = constant_frequencies(specs, [background()], TH)
-    bad = bad_steps(specs, REV_PER_S, series_of(specs), constants, TH)
+    bad = bad_steps(specs, lines_of(specs), constants_of(specs), TH)
     return [float(p) for p in PERCENTS[bad]]
 
 
@@ -75,8 +69,7 @@ def rattle(*, repeated: bool) -> list[FixedTone]:
         again = fan_audio(rpm, seed=50 + i, constant=[(700, 2e-3)] if repeated else [])
         specs[i] = compute_spectrum(with_tone, RATE)
         repeats[i] = compute_spectrum(again, RATE)
-    constants = constant_frequencies(specs, [background()], TH)
-    return fixed_tones(specs, repeats, REV_PER_S, series_of(specs), constants, TH)
+    return fixed_tones(specs, repeats, lines_of(specs), constants_of(specs), TH)
 
 
 def test_rattle_that_repeats_is_confirmed() -> None:
