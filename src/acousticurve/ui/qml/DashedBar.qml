@@ -4,6 +4,8 @@ import QtQuick.Shapes
 Shape {
     id: bar
 
+    property bool closed: false
+
     preferredRendererType: Shape.CurveRenderer
 
     ShapePath {
@@ -39,6 +41,10 @@ Shape {
         PathLine {
             relativeX: 0
             y: bar.height
+        }
+        PathLine {
+            relativeY: 0
+            x: bar.closed ? 0.75 : bar.width - 0.75
         }
     }
 }

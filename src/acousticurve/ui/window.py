@@ -2,15 +2,17 @@
 
 import logging
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import shiboken6
 from PySide6.QtCore import QMessageLogContext, Qt, QtMsgType, qInstallMessageHandler
-from PySide6.QtGui import QFontDatabase, QGuiApplication
+from PySide6.QtGui import QFontDatabase, QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 
 from .bridge import Bridge
+from .desktop import ICON, Desktop, Notification, Taskbar
 from .pages import Colours, Pages
 from .services import Services
 from .session import Session
@@ -36,16 +38,20 @@ def run_window(services: Services) -> int:
     session: object = Session(services)
     if not isinstance(session, Pages):
         raise TypeError("Session has no pages for the window yet.")
-    return show_pages(session)
+    return show_pages(session, services.settings_path.parent)
 
 
-def show_pages(pages: Pages) -> int:
-    """However this ends, close() has given the fans back."""
+def show_pages(pages: Pages, folder: Path) -> int:
+    """However this ends, close() has given the fans back.
+
+    folder: where the app keeps what it writes.
+    """
     try:
         application = make_application()
         bridge = Bridge(pages)
-        window = Window(application, bridge)
-        bridge.ended.connect(application.quit)
+        window = Window(application, bridge, Desktop(folder))
+        # quit() would ask the window, which refuses while it waits for the fans.
+        bridge.ended.connect(lambda: application.exit(0))
         bridge.run()
         application.exec()
         window.close()  # giving the fans back can take seconds, without drawing
@@ -64,13 +70,16 @@ def make_application() -> QGuiApplication:
     QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
     application = QGuiApplication(["AcoustiCurve"])
     application.setApplicationName("AcoustiCurve")
+    application.setWindowIcon(QIcon(str(ICON)))
     # Closing the window waits for the fans; the bridge says when it is time.
     application.setQuitOnLastWindowClosed(False)
     return application
 
 
 class Window:
-    def __init__(self, application: QGuiApplication, bridge: Bridge) -> None:
+    def __init__(
+        self, application: QGuiApplication, bridge: Bridge, desktop: Desktop
+    ) -> None:
         self._bridge = bridge
         self._hints = application.styleHints()
         families = QFontDatabase.families()
@@ -79,31 +88,48 @@ class Window:
             font = next((f for f in wanted if f in families), usual)
             bridge.shown.insert(name, font)
         bridge.shown.insert("text_scale", _text_scale())
-        self._choose_colours("colours")
-        bridge.changed.connect(self._choose_colours)
+        bridge.shown.insert("version", version("acousticurve"))
+        self._choose_colours()
         accessibility = self._hints.accessibility()
         self._hints.colorSchemeChanged.connect(self._follow_windows)
         accessibility.contrastPreferenceChanged.connect(self._follow_windows)
         accessibility.motionPreferenceChanged.connect(self._follow_windows)
 
         self._engine = QQmlApplicationEngine()
-        self._engine.setInitialProperties({"shown": bridge.shown, "actions": bridge})
+        self._engine.setInitialProperties(
+            {"shown": bridge.shown, "actions": bridge, "desktop": desktop}
+        )
         self._engine.load(_QML / "Main.qml")
         roots = self._engine.rootObjects()
         if not roots or not isinstance(roots[0], QQuickWindow):
             raise WindowError("The window could not be drawn.")
         self.view: QQuickWindow = roots[0]
+        self._taskbar = Taskbar(self.view.winId())
+        self._notification = Notification(self.view.winId())
+        bridge.changed.connect(self._react)
+        bridge.test_ended.connect(self._tell)
+        self.view.activeChanged.connect(self._notification.remove)
 
     def close(self) -> None:
+        self._notification.remove()
         self.view.hide()
         # Now, and not in an order that Python picks: QML reads the bridge to the end.
         shiboken6.delete(self._engine)
 
-    def _choose_colours(self, changed: str) -> None:
+    def _react(self, changed: str) -> None:
         if changed == "colours":
-            colours: Colours = self._bridge.shown.value("colours")
-            self._hints.setColorScheme(_SCHEMES[colours])
-            self._follow_windows()
+            self._choose_colours()
+        elif changed == "share":
+            self._taskbar.show(self._bridge.test_share)
+
+    def _tell(self, title: str, text: str) -> None:
+        if not self.view.isActive():
+            self._notification.show(title, text)
+
+    def _choose_colours(self) -> None:
+        colours: Colours = self._bridge.shown.value("colours")
+        self._hints.setColorScheme(_SCHEMES[colours])
+        self._follow_windows()
 
     def _follow_windows(self) -> None:
         accessibility = self._hints.accessibility()

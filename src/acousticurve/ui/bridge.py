@@ -177,6 +177,7 @@ class Bridge(QObject):
         pages = self._pages
         tested = self.test_share is not None
         self.test_share = _share(pages) if pages.testing else None
+        self._show("share", self.test_share)
         self._show("problem", pages.problem or "")
         self._show("closing", pages.closing)
         self._show("testing", pages.testing)

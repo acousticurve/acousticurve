@@ -12,6 +12,7 @@ from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
 from PySide6.QtGui import QFontDatabase
 
 from acousticurve.ui.bridge import Bridge
+from acousticurve.ui.desktop import Desktop
 from acousticurve.ui.pages import Colours, Page
 from acousticurve.ui.window import Window, make_application
 
@@ -67,7 +68,7 @@ def main(folder: Path, wanted: str) -> None:
             continue
         pages = ExamplePages(page, state)
         pages.colours = colours
-        window = Window(application, Bridge(pages))
+        window = Window(application, Bridge(pages), Desktop(folder))
         for (width, height), name in names.items():
             window.view.resize(width, height)
             wait(700)

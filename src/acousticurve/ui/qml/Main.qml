@@ -5,6 +5,7 @@ Window {
 
     required property var shown
     required property var actions
+    required property var desktop
 
     color: Theme.canvas
     height: Math.min(760, Screen.desktopAvailableHeight - 40)
@@ -15,8 +16,8 @@ Window {
     width: Math.min(1100, Screen.desktopAvailableWidth)
 
     onClosing: close => {
-        // The window goes once the fans are back.
-        close.accepted = false;
+        // During a test, the window goes once the fans are back.
+        close.accepted = !shown.testing;
         actions.ask_to_close();
     }
 
@@ -71,7 +72,14 @@ Window {
             id: page
 
             readonly property var pages: ({
-                    "start": startPage
+                    "start": startPage,
+                    "microphone": microphonePage,
+                    "fans": fansPage,
+                    "test": testPage,
+                    "results": resultsPage,
+                    "fan": fanPage,
+                    "live": livePage,
+                    "settings": settingsPage
                 })
 
             anchors.bottom: parent.bottom
@@ -94,6 +102,71 @@ Window {
 
         StartPage {
             actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: microphonePage
+
+        MicrophonePage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: fansPage
+
+        FansPage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: testPage
+
+        TestPage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: resultsPage
+
+        ResultsPage {
+            actions: window.actions
+            desktop: window.desktop
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: fanPage
+
+        FanPage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: livePage
+
+        LivePage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: settingsPage
+
+        SettingsPage {
+            actions: window.actions
+            desktop: window.desktop
             shown: window.shown
         }
     }

@@ -7,7 +7,6 @@ from example_pages import ExamplePages
 from acousticurve.ui.bridge import Bridge
 from acousticurve.ui.pages import Page, Pages
 
-
 pytestmark = pytest.mark.usefixtures("application")
 
 
