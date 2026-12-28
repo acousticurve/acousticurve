@@ -185,10 +185,14 @@ def test_a_typical_pc_as_the_window_sets_it_up(
 
     check_result(window, fans, hums)
     assert window.result is not None
-    assert [f.notes for f in window.result.profile.fans] == [[]] * len(fans)
+    followed = {i for f in window.pc.link.fans() if f.maybe_pump for i in f.follows}
+    for fan in window.result.profile.fans:
+        along = [note for note in fan.notes if "ran along with it" in note]
+        assert fan.notes == along and bool(along) == (fan.identifier in followed)
     for fan in fans:
         about_the_tone = fan in hums
-        assert len(window.fan_page(fan).notes) <= 1 + about_the_tone
+        most = 1 + about_the_tone + (fan in followed)
+        assert len(window.fan_page(fan).notes) <= most
 
 
 ROOM = "GPU Fan 1 did not stop, so the recording of the room has its sound in it"

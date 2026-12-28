@@ -266,6 +266,100 @@ def test_the_others_are_left_alone_unless_asked(setup: Setup) -> None:
     assert setup.link.read().percent[EXHAUST] == 35.0
 
 
+def exhaust_after(setup: Setup, clock: Clock, seconds: int, more: float) -> list[float]:
+    """With a board that shows more than it is asked for. A look each second."""
+    setup.fake.gets = lambda fan, percent: min(percent + more, 100.0)
+    setup.link.begin([FRONT], 100, hold_others=True)
+    speeds: list[float] = []
+    for _ in range(seconds):
+        clock.now += 1
+        speeds.append(setup.link.read().percent[EXHAUST] or 0.0)
+    return speeds
+
+
+@pytest.mark.parametrize("more", [1.0, 1.5, 2.9])
+def test_a_board_that_shows_more_than_asked_does_not_speed_the_others_up(
+    setup: Setup, clock: Clock, more: float
+) -> None:
+    speeds = exhaust_after(setup, clock, 300, more)
+    assert min(speeds) == max(speeds) == pytest.approx(35 + 2 * more, abs=0.06)
+
+
+@pytest.mark.parametrize("more", [0.0, 1.5])
+def test_the_others_still_keep_their_fastest_speed_on_such_a_board(
+    setup: Setup, clock: Clock, more: float
+) -> None:
+    exhaust_after(setup, clock, 20, more)
+    for celsius in (52, 54, 56, 58, 60):
+        setup.fake.set_value(SLOW_CPU, celsius)
+        for _ in range(8):
+            clock.now += 1
+            fastest = setup.link.read().percent[EXHAUST]
+    assert fastest == 52.5 + more
+    setup.fake.set_value(SLOW_CPU, 45.0)
+    for _ in range(100):
+        clock.now += 1
+        assert setup.link.read().percent[EXHAUST] == pytest.approx(fastest, abs=1)
+
+
+PUMP_SPEED = "/lpc/chip/0/fan/2"
+
+
+def look_for(setup: Setup, clock: Clock, seconds: int) -> None:
+    for _ in range(seconds):
+        clock.now += 1
+        setup.link.read()
+
+
+def test_an_unticked_pump_that_stops_with_a_ticked_fan_ends_the_test(
+    setup: Setup, clock: Clock
+) -> None:
+    """Both can hang on one connector, or the board drives two alike. No config says
+    so, and FanControl goes on showing the pump's own percent."""
+    setup.link.begin([EXHAUST], 0)
+    look_for(setup, clock, 20)
+    setup.fake.set_value(PUMP_SPEED, 0.0)
+    look_for(setup, clock, 9)
+    with pytest.raises(FanControlError) as ended:
+        look_for(setup, clock, 1)
+    assert str(ended.value).startswith("The test ended, because Cooler stood still")
+    assert "ticked" in str(ended.value) and "Tick" not in str(ended.value)
+    setup.link.end()
+    setup.assert_given_back()
+
+
+def test_a_pump_that_fancontrol_only_shows_is_watched_too(
+    tmp_path: Path, clock: Clock
+) -> None:
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust")))
+    setup.fake.add(Sensor("/usb/cooler/fan/0", "Rpm", "Pump", "Some Cooler", 2500.0))
+    setup.fake.add(Sensor("/usb/cooler/fan/1", "Rpm", "Fan", "Some Cooler", 900.0))
+    setup.link.begin([EXHAUST], 0)
+    setup.fake.set_value("/usb/cooler/fan/1", 0.0)
+    look_for(setup, clock, 30)
+    setup.fake.set_value("/usb/cooler/fan/0", 0.0)
+    with pytest.raises(FanControlError, match="Some Cooler Pump stood still"):
+        look_for(setup, clock, 10)
+
+
+def test_an_unticked_fan_that_its_own_curve_stops_is_fine(
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([FRONT], 100)
+    monkeypatch.setattr(setup.fake, "_commands", lambda: {EXHAUST: 0.0, FRONT: 100.0})
+    setup.fake.set_value("/lpc/chip/0/fan/0", 0.0)
+    look_for(setup, clock, 60)
+
+
+def test_a_floor_that_does_not_hold_ends_the_test(
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([FRONT], 0, hold_others=True)
+    monkeypatch.setattr(setup.fake, "_commands", lambda: {EXHAUST: 20.0, FRONT: 0.0})
+    with pytest.raises(FanControlError, match="Exhaust ran slower than before"):
+        look_for(setup, clock, 10)
+
+
 def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
     setup: Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -283,11 +377,6 @@ def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
     assert floor.read_bytes() == b"055.0"
 
 
-FOLLOWS_FRONT: dict[str, object] = {
-    "Name": "Sync",
-    "CommandMode": 0,
-    "SelectedControl": {"Identifier": FRONT},
-}
 IN_RPM = {**graph("Turns", CPU, "50,600", "90,1400"), "CommandMode": 1}
 
 
@@ -302,10 +391,7 @@ def mixed(name: str) -> dict[str, object]:
         (control(EXHAUST, "No curve", SelectedFanCurve=None), []),
         (control(EXHAUST, "By hand", ManualControl=True), []),
         (control(EXHAUST, "Off", Enable=False), []),
-        (control(EXHAUST, "Gone", SelectedFanCurve={"Name": "Gone"}), []),
-        (control(EXHAUST, "Follows", SelectedFanCurve={"Name": "Sync"}), []),
         (control(EXHAUST, "In rpm", SelectedFanCurve={"Name": "Turns"}), []),
-        (control(EXHAUST, "Mix", SelectedFanCurve={"Name": "Both"}), [mixed("Sync")]),
         (control(EXHAUST, "Mix", SelectedFanCurve={"Name": "Both"}), [mixed("Turns")]),
     ],
 )
@@ -314,7 +400,7 @@ def test_what_cannot_be_held_is_not_touched(
 ) -> None:
     config = with_controls(entry, control(FRONT, "Front"))
     inner = section(config, "FanControl")
-    more = [FOLLOWS_FRONT, IN_RPM, *curves]
+    more = [IN_RPM, *curves]
     config["FanControl"] = {**inner, "FanCurves": [*objects(inner["FanCurves"]), *more]}
     setup = Setup(tmp_path, config)
     setup.link.begin([FRONT], 100, hold_others=True)
@@ -346,6 +432,30 @@ def test_the_guard_uses_the_users_own_limits(setup: Setup) -> None:
     setup.fake.set_value(DIMM, 45.0)
     with pytest.raises(FanControlError, match="too warm"):
         setup.link.begin([EXHAUST], 10, {drive: 60.0})
+
+
+def test_memory_and_drives_are_guarded_also_without_a_curve_on_them(
+    tmp_path: Path,
+) -> None:
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust")))
+    for identifier, name, value in (
+        ("/nvme/0/temperature/0", "Composite Temperature", 41.0),
+        ("/nvme/0/temperature/2", "Temperature #2", 62.0),
+        ("/nvme/0/temperature/10", "Warning Temperature", 75.0),
+        ("/ata/1/temperature/0", "Temperature", 0.0),
+        ("/ata/2/temperature/0", "Temperature", None),
+        ("/memory/dimm/2/temperature/0", "DIMM #2", 127.0),
+        ("/lpc/chip/0/temperature/1", "Temperature #2", 50.0),
+    ):
+        setup.fake.add(Sensor(identifier, "Temperature", name, "", value))
+    guarded = {t.identifier: t.limit_c for t in setup.link.temperatures() if t.guarded}
+    # One for each drive, not its hotter second one; and none that cannot be right.
+    assert guarded == {CPU: 90, GPU: 85, DIMM: 70, "/nvme/0/temperature/0": 70}
+    setup.link.begin([EXHAUST], 0)
+    setup.fake.set_value("/nvme/0/temperature/0", 65.0)
+    assert setup.link.read().percent[EXHAUST] == 50.0
+    setup.fake.set_value(DIMM, 70.0)
+    assert setup.link.read().percent[EXHAUST] == 100.0
 
 
 def test_a_hot_temperature_that_nothing_guards_stops_no_test(setup: Setup) -> None:
@@ -436,6 +546,91 @@ def test_a_processor_temperature_that_is_lost_ends_the_test(
         setup.link.set_percent(EXHAUST, 50)
     setup.link.end()
     setup.assert_given_back()
+
+
+@pytest.mark.parametrize(
+    ("lost", "said"), [(GPU, "of the graphics card"), (DIMM, "of the memory")]
+)
+@pytest.mark.parametrize("shown", [None, 0.0])
+def test_any_guarded_temperature_that_is_lost_ends_the_test(
+    setup: Setup, clock: Clock, lost: str, said: str, shown: float | None
+) -> None:
+    """Without a value, its guard in FanControl does nothing."""
+    usage = Sensor("/gpu-nvidia/0/load/0", "UsagePercent", "GPU Core", "Card", 60.0)
+    setup.fake.add(usage)
+    setup.link.begin([EXHAUST], 10)
+    setup.fake.set_value(lost, shown)
+    clock.now += 9
+    setup.link.read()
+    clock.now += 1
+    with pytest.raises(
+        FanControlError, match=f"no longer shows the temperature {said}"
+    ):
+        setup.link.read()
+    setup.link.end()
+    setup.assert_given_back()
+
+
+CARD_USAGE = "/gpu-nvidia/0/load/0"
+CARD_POWER = "/gpu-nvidia/0/power/0"
+
+
+@pytest.mark.parametrize("shows", ["nothing", "that it is idle"])
+def test_an_idle_card_may_go_to_sleep_during_a_test(
+    setup: Setup, clock: Clock, shows: str
+) -> None:
+    setup.fake.add(Sensor(CARD_USAGE, "UsagePercent", "GPU Core", "Some Card", 1.0))
+    setup.fake.add(Sensor(CARD_POWER, "Power", "GPU Package", "Some Card", 12.0))
+    setup.link.begin([EXHAUST], 10)
+    setup.link.read()
+    asleep = [GPU, CARD_USAGE, CARD_POWER] if shows == "nothing" else [GPU]
+    for sensor in asleep:
+        setup.fake.set_value(sensor, None)
+    for _ in range(10):
+        clock.now += 9
+        setup.link.read()
+    setup.fake.set_value(GPU, 80.0)
+    assert setup.link.read().percent[EXHAUST] == 50.0, "awake, its guard acts again"
+
+
+@pytest.mark.parametrize(("sensor", "value"), [(CARD_USAGE, 90.0), (CARD_POWER, 150.0)])
+def test_a_card_at_work_does_not_sleep(
+    setup: Setup, clock: Clock, sensor: str, value: float
+) -> None:
+    setup.fake.add(Sensor(CARD_USAGE, "UsagePercent", "GPU Core", "Some Card", 1.0))
+    setup.fake.add(Sensor(CARD_POWER, "Power", "GPU Package", "Some Card", 12.0))
+    setup.link.begin([EXHAUST], 10)
+    setup.fake.set_value(GPU, None)
+    clock.now += 30
+    setup.link.read()
+    setup.fake.set_value(sensor, value)
+    with pytest.raises(FanControlError, match="temperature of the graphics card"):
+        setup.link.read()
+
+
+def test_a_card_that_was_warm_does_not_sleep(setup: Setup, clock: Clock) -> None:
+    setup.link.begin([EXHAUST], 10)
+    setup.fake.set_value(GPU, 68.0)
+    setup.link.read()
+    setup.fake.set_value(GPU, None)
+    clock.now += 10
+    with pytest.raises(FanControlError, match="temperature of the graphics card"):
+        setup.link.read()
+
+
+def test_a_card_that_woke_up_is_watched_like_the_others(
+    setup: Setup, clock: Clock
+) -> None:
+    setup.fake.set_value(GPU, None)
+    setup.link.begin([EXHAUST], 10)
+    clock.now += 60
+    setup.link.read()
+    setup.fake.set_value(GPU, 70.0)
+    setup.link.read()
+    setup.fake.set_value(GPU, None)
+    clock.now += 10
+    with pytest.raises(FanControlError, match="temperature of the graphics card"):
+        setup.link.read()
 
 
 def test_a_short_gap_in_the_processors_temperature_does_not_matter(
@@ -848,6 +1043,69 @@ def wait_until(done: Callable[[], bool]) -> None:
     while not done():
         assert time.monotonic() < deadline
         time.sleep(0.001)
+
+
+def test_says_at_once_that_fancontrol_does_not_take_the_fans_back(
+    setup: Setup, clock: Clock
+) -> None:
+    told: list[float] = []
+    setup.link.begin([EXHAUST], 0)
+    setup.fake.answers = False
+    start = clock.now
+
+    def come_back() -> None:
+        setup.fake.answers = clock.now > start + 60
+
+    clock.on_sleep = come_back
+    setup.link.end(lambda: told.append(clock.now - start))
+    assert told == [0], "once, and before it waits"
+    setup.assert_given_back()
+
+
+def test_a_locked_file_does_not_hide_that_the_fans_are_back(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([EXHAUST], 0)
+    unlink = Path.unlink
+
+    def locked(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "restore.json":
+            raise PermissionError(13, "Access is denied")
+        unlink(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    setup.link.end()
+    assert setup.fake.current_config() == setup.fake.config
+    monkeypatch.undo()
+    # The file that is left does no harm to the next test.
+    setup.new_link().begin([EXHAUST], 0)
+    assert len(setup.fake.loads) == 3
+
+
+def test_says_nothing_when_the_fans_come_back_at_once(setup: Setup) -> None:
+    told: list[str] = []
+    setup.link.begin([EXHAUST], 0)
+    setup.link.end(lambda: told.append("trouble"))
+    assert told == []
+    setup.assert_given_back()
+
+
+@pytest.mark.parametrize("shown", ["", "."])
+def test_a_fancontrol_that_is_still_starting_has_not_left_the_test(
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch, shown: str
+) -> None:
+    """It answers before it has loaded a config, and then loads the test's again."""
+    setup.link.begin([EXHAUST], 0)
+    current = setup.fake.current_config
+    start = clock.now
+
+    def starting() -> Path:
+        return current() if clock.now > start + 5 else setup.fake.config.parent / shown
+
+    monkeypatch.setattr(setup.fake, "current_config", starting)
+    setup.link.end()
+    monkeypatch.undo()
+    setup.assert_given_back()
 
 
 def test_end_keeps_trying_for_two_minutes(setup: Setup, clock: Clock) -> None:

@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from .config import objects, section, text
 from .model import FanControlError, Temperature
-from .options import drives_read_every_s, is_drive
+from .options import DRIVE, drives_read_every_s, is_drive
 from .rpc import Sensor
 
 GUARD_BAND_C = 10.0
@@ -18,6 +18,9 @@ _WHOLE_CPU = re.compile(r"CPU Package|Core \(T")
 _GPU = re.compile(r"gpu|nvapi|adlx", re.IGNORECASE)
 _MEMORY = re.compile(r"memory|dimm", re.IGNORECASE)
 _WHOLE_GPU = re.compile(r"GPU( Core| Temperature)?$", re.IGNORECASE)
+_WHOLE_MODULE = re.compile("")
+_WHOLE_DRIVE = re.compile(r"(Composite )?Temperature$", re.IGNORECASE)
+"""Its numbered ones are of single chips, and hotter."""
 _LIMITS_C = (
     # These parts of a graphics card run hotter than the chip as a whole.
     (re.compile(r"gpu.*(hot ?spot|junction|memory)", re.IGNORECASE), 100.0),
@@ -58,8 +61,9 @@ def limit_for(identifier: str, name: str = "") -> float:
 def list_temperatures(
     config: Mapping[str, object], sensors: Sequence[Sensor]
 ) -> list[Temperature]:
-    """The guarded ones first: the whole processor's, the graphics card's and those
-    under the user's curves. Then all others, only to be measured.
+    """The guarded ones first: the whole processor's, the graphics card's, those under
+    the user's curves, and the memory's and drives' where they can be right. Then all
+    others, only to be measured: nobody knows what a board's own sensors stand for.
 
     One that FanControl does not have is left out if only a curve that drives no fan
     names it: that is often hardware long gone.
@@ -76,10 +80,14 @@ def list_temperatures(
         text(entry, "Identifier") for entry in objects(inner.get("CustomSensors"))
     }
     hardware = [s for s in known.values() if s.identifier not in custom]
+    believable = [s for s in hardware if is_believable(s.value)]
+    modules = [s for s in believable if is_memory(s.identifier)]
     found = [
         *_whole_devices(hardware, _CPU, _WHOLE_CPU),
         *_whole_devices(hardware, _GPU, _WHOLE_GPU),
         *_beneath(inner, curves),
+        *_whole_devices(modules, _MEMORY, _WHOLE_MODULE),
+        *_whole_devices(believable, DRIVE, _WHOLE_DRIVE),
     ]
     guarded = dict.fromkeys(
         i for i in found if i in known or (i in needed and i not in everything)

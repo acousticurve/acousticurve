@@ -20,8 +20,9 @@ asks it for its sensors and their values, for the config in use, and to load ano
 For a test it copies your config and changes the copy so that each tested fan takes its speed from a small file.
 FanControl reads the file, and the app writes the next speed into it. The same copy has the guards against heat, so
 FanControl applies them without the app. The fans you did not tick keep your curves in it, and get a slowest speed: a
-fan that follows the temperature would otherwise change its sound during the recordings. [How your fans stay
-safe](safety.md) has the details.
+fan that follows the temperature would otherwise change its sound during the recordings. A fan or pump that follows a
+ticked fan in FanControl gets one too, or it would stop with that fan. It still speeds up with it, so its sound is in
+that fan's result, and the result says so. [How your fans stay safe](safety.md) has the details.
 
 FanControl's own files are neither changed nor included in AcoustiCurve. The app loads the parts it needs from your
 installation.
@@ -44,7 +45,8 @@ room is the background too. A new background is recorded for each further fan, e
 and when something else in the PC changed.
 
 On a PC that gets warm too quickly for that, the other tested fans run at 25 % instead. A graphics card that does not let
-its fans stop holds them at that speed as well, or at the slowest that it allows.
+its fans stop holds them at that speed as well, or at the slowest that it allows. If 25 % does not help either, the test
+ends and keeps the fans that are finished.
 
 The background is taken away from each of the fan's recordings. Where the fan is less than 3 dB above it, the result
 says "at most", because the fan can no longer be told apart.

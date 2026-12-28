@@ -18,7 +18,7 @@ from .pages import HeatRow
 
 _LONG_S = 600.0
 _BAR_ENDS_C = 100.0
-_ORDER = ("CPU", "Graphics card", "Memory")
+_ORDER = ("CPU", "Graphics card", "Memory", "Drive")
 
 
 @dataclass(frozen=True)

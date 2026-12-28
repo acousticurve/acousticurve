@@ -22,7 +22,7 @@ from . import processes
 from .dotnet import connect_rpc
 from .model import FanControlError
 from .processes import Identity, Process
-from .restore import give_back, last_beat, load_session
+from .restore import give_back, last_beat, load_session, when_free
 from .rpc import Rpc
 from .startup import RunKey, Startup
 
@@ -69,17 +69,25 @@ class Watchdog:
     def _keep(self) -> None:
         restarts = 0
         while self._helper is not None and not self._over.wait(_LOOK_S):
-            if self._helper.running():
+            # Whatever goes wrong with a helper here, this thread has to live on: it is
+            # what gives the fans back when there is none.
+            running = False
+            with suppress(OSError):
+                running = self._helper.running()
+            if running:
                 continue
             if last_beat(self._state_file) is None:
                 return  # it has given the fans back, or the app has
             _logger.warning("The safety helper has ended in the middle of a test")
-            self._helper.leave()
+            with suppress(OSError):
+                self._helper.leave()
             self._helper = None
             if restarts < _RESTARTS:
                 restarts += 1
-                with suppress(FanControlError):
+                try:
                     self._helper = _start_helper(self._state_file)
+                except (FanControlError, OSError) as error:
+                    _logger.warning("No other safety helper: %s", error)
         if self._helper is None:
             self._give_back()
 
@@ -220,7 +228,8 @@ def watch(
 def _restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> int:
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
-        with suppress(FanControlError):
+        # An OSError when a virus scanner, say, holds one of the test's files.
+        with suppress(FanControlError, OSError):
             session = load_session(state_file)
             if session is not None:
                 give_back(connect(), state_file, session, startup)
@@ -236,8 +245,9 @@ def _start_helper(state_file: Path) -> _Helper:
         ("as a part of the app", _start_child),
     ]
     for how, begin in ways:
-        _ready_path(state_file).unlink(missing_ok=True)
         try:
+            # One that stays would say that the new helper is ready before it is.
+            when_free(lambda: _ready_path(state_file).unlink(missing_ok=True))
             helper = begin(state_file)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             _logger.warning("The safety helper did not start %s: %s", how, error)

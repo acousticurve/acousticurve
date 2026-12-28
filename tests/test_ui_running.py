@@ -179,6 +179,25 @@ def test_a_resumed_test_starts_with_the_finished_fans() -> None:
     assert run.test.text == "Fan 1 of 1."
 
 
+def test_a_test_that_takes_long_says_so() -> None:
+    run = Run()
+    run.start()
+    run.sweep("a", 6)
+    step = Progress("step", "Listening", 0, TOTAL, fan="a", percent=50)
+    before = run.minutes[-1]
+    run.clock.now += 1200
+    run.tell(replace(step, slow=True))
+    assert run.test.text == (
+        "Fan 1 of 2. This takes much longer than planned. At three times the planned "
+        "time, the test ends by itself and keeps the fans that are finished."
+    )
+    now = run.minutes[-1]
+    assert before is not None and now is not None and now > before
+    run.clock.now += 1200
+    run.tell(replace(step, slow=True))
+    assert run.minutes[-1] is not None and run.minutes[-1] <= now
+
+
 @pytest.mark.parametrize("pace", [0.7, 1.0, 1.4])
 def test_minutes_left_only_go_down(pace: float) -> None:
     run = Run(pace=pace)

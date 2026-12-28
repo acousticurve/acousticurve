@@ -1,3 +1,4 @@
+import math
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -628,6 +629,24 @@ def test_fans_that_do_not_come_back_are_reported() -> None:
     assert failure.result.profile.ended is None, "it went to its end"
 
 
+@pytest.mark.parametrize("never", [True, False])
+def test_says_that_the_fans_may_stand_still_while_it_goes_on_trying(
+    never: bool,
+) -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.link.fails_at = 4
+    pc.link.never_ends, pc.link.ends_late = never, True
+    assert pc.failure().fans_back is not never
+    restoring, lost = pc.progress[-2:]
+    assert restoring.stage == lost.stage == "restoring"
+    assert (restoring.lost, lost.lost) == (False, True)
+    assert lost.message == "Your fans may be standing still"
+    assert lost.detail == (
+        "FanControl does not take them back. Start it now if it is closed. "
+        "AcoustiCurve goes on trying, and says when your fans are back."
+    )
+
+
 def resumed(pc: PC, earlier: SoundTestResult) -> PC:
     after = PC(pc.fans, pc.percents)
     after.plan = replace(after.plan, earlier=earlier)
@@ -1071,21 +1090,111 @@ def test_five_minutes_without_a_flush_are_the_most() -> None:
         if percent == 0 and still_since is None:
             still_since = at
         elif percent == 100 and still_since is not None:
-            assert at - still_since < 330
+            assert at - still_since <= 301
             still_since = None
 
 
+@pytest.mark.parametrize("noisy", [False, True])
+def test_the_five_minutes_hold_while_another_fan_keeps_changing(noisy: bool) -> None:
+    pc, card = pc_with_a_card(tuple(float(p) for p in range(20, 101, 4)))
+    intake = simulated_fan("Intake")
+    pc = PC([*pc.fans, intake], pc.percents)
+    pc.link.card = card
+
+    def turn_faster_or_slower() -> None:
+        card.percent = 90 if card.percent == 30 else 30
+
+    changes = {take: turn_faster_or_slower for take in range(16, 200, 3)}
+    microphone = BusyMicrophone(pc, changes)
+    if noisy:
+        microphone.spoiled = set(range(17, 200, 2))
+    pc.run(microphone)
+    off = {"/exhaust": math.inf, "/intake": math.inf}
+    longest = 0.0
+    for at, fan, percent in pc.link.commands:
+        if percent == 0:
+            off[fan] = min(off[fan], at)
+        elif percent == 100 and fan in off:
+            longest = max(longest, at - off.pop(fan, math.inf))
+            off[fan] = math.inf
+    assert 200 < longest <= 301
+
+
 def test_a_pc_that_warms_up_too_fast_keeps_the_other_fans_turning() -> None:
-    pc = warming(Heat(watts=100, joules_per_c=150), (30, 40, 50, 60, 70, 80))
+    pc = warming(Heat(watts=90, joules_per_c=150))
     result = pc.run()
     first, second = result.profile.fans
     assert any(HELD in note for note in first.notes)
     assert any(HELD in note for note in second.notes)
     for fan in (first, second):
-        assert [s.percent for s in fan.steps] == [30, 40, 50, 60, 70, 80]
+        assert [s.percent for s in fan.steps] == [*ALL]
     exhaust = pc.speeds_heard("/exhaust")
     assert 0 in exhaust[1:4] and exhaust[-1] == 25
     assert pc.link.ended == 1
+
+
+def test_a_pc_that_warms_up_too_fast_even_at_25_percent_ends_the_test() -> None:
+    pc = warming(Heat(watts=100, joules_per_c=150))
+    ended = pc.failure()
+    assert str(ended) == (
+        "The test ended, because the PC warms up too fast. Close heavy programs, let "
+        "it cool down and tick fewer fans: the others then go on cooling it."
+    )
+    assert ended.fans_back and ended.result is not None
+    assert ended.result.profile.ended_by == "heat"
+    assert ended.result.profile.unfinished is not None
+    assert flushes(pc) < 12
+    assert pc.link.warmest_c < 82
+
+
+def test_a_finished_fan_is_kept_when_the_pc_warms_up_too_fast() -> None:
+    pc = warming(Heat(watts=15))
+
+    def busier(fan: str, percent: float) -> float:
+        if (fan, percent) == ("/intake", 20):
+            pc.link.heat = Heat(watts=100, joules_per_c=150)
+        return percent
+
+    pc.link.guard = busier
+    result = pc.failure().result
+    assert result is not None
+    assert [f.name for f in result.profile.fans] == ["Exhaust"]
+    assert [f.name for f in result.profile.remaining] == ["Intake"]
+
+
+class SlowMicrophone(FakeMicrophone):
+    """Its driver takes its time, so everything takes a multiple of what it should."""
+
+    def __init__(self, pc: PC, extra_s: float) -> None:
+        super().__init__(pc.link, pc.clock)
+        self._pc = pc
+        self._extra_s = extra_s
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        self._pc.clock.now += self._extra_s
+        return super().record(seconds)
+
+
+def test_a_test_that_takes_much_longer_says_so_and_then_ends() -> None:
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")], ALL)
+    ended = pc.failure(SlowMicrophone(pc, 35))
+    planned_s = estimate_seconds(pc.plan)
+    assert str(ended).startswith(
+        "The test ended, because it took three times as long as planned."
+    )
+    assert planned_s * 3 <= pc.clock.now < planned_s * 3 + 60
+    assert ended.fans_back and ended.result is not None
+    assert [f.name for f in ended.result.profile.fans] == ["Exhaust"]
+    slow = [p.slow for p in pc.progress]
+    assert slow == sorted(slow) and slow[0] is False
+    assert 0.4 < slow.index(True) / len(slow) < 0.9
+
+
+def test_a_test_that_takes_a_little_longer_says_nothing() -> None:
+    pc = PC([simulated_fan("Exhaust")], ALL)
+    pc.run(SlowMicrophone(pc, 8))
+    assert not any(p.slow for p in pc.progress)
 
 
 def test_a_single_fan_has_no_others_to_keep_turning() -> None:
@@ -1114,6 +1223,31 @@ def test_a_resumed_test_flushes_too() -> None:
     after.run()
     stages = [p.stage for p in after.progress]
     assert stages.index("flush") < stages.index("room") < stages.index("step")
+
+
+def test_a_fan_that_follows_a_ticked_one_is_noted() -> None:
+    """It moves along with that one, which is no disturbance."""
+    exhaust, intake = simulated_fan("Exhaust"), simulated_fan("Intake")
+    pump, top = simulated_fan("AIO pump"), simulated_fan("Top")
+    pump.fan = replace(pump.fan, maybe_pump=True, follows=("/top", "/exhaust"))
+    top.fan = replace(top.fan, follows=("/exhaust",))
+    pc = PC([exhaust, intake, pump, top])
+    pc.plan = replace(pc.plan, fans=("/exhaust", "/intake"))
+
+    def follow(fan: str, percent: float) -> float:
+        if fan == "/exhaust":
+            pump.percent = top.percent = max(percent, 40)
+        return percent
+
+    pc.link.guard = follow
+    first, second = pc.run().profile.fans
+    note = (
+        "In FanControl, AIO pump and Top follow Exhaust. They ran along with it, so "
+        "this result has their sound in it, and a hum can be theirs"
+    )
+    assert note in first.notes
+    assert not any("follow" in one for one in second.notes)
+    assert not any("once more" in p.message for p in pc.progress)
 
 
 @pytest.mark.parametrize("signal", [True, False])

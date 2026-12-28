@@ -71,6 +71,35 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         session.close()
 
 
+@pytest.mark.parametrize("way", ["stop", "close"])
+def test_leaving_the_guide_gives_the_fans_back_at_once(
+    tmp_path: Path, way: str
+) -> None:
+    pc = DemoPc(pace=0, far_db=31.0)
+    session = Session(demo_services(tmp_path, pc=pc), pc.clock)
+    try:
+        session.start()
+        until(session, lambda: session.microphone_page().state == "off", 5)
+        session.start_microphone()
+        until(session, lambda: session.test_page().next.enabled, 20)
+        session.start_test()
+        until(session, lambda: session.test_page().place is not None, 60)
+        pc.pace = 1
+        assert pc.taken and set(pc.taken.values()) == {100}
+        asked = time.monotonic()
+        if way == "stop":
+            session.stop_test()
+            until(session, lambda: not session.testing, 5)
+            assert session.page == "results" and session.fans_left is None
+        else:
+            session.ask_to_close()
+            until(session, lambda: session.can_close, 5)
+        assert pc.taken == {}
+        assert time.monotonic() - asked < 2
+    finally:
+        session.close()
+
+
 def test_stopping_the_demo_gives_the_fans_back(tmp_path: Path) -> None:
     services = demo_services(tmp_path, pace=0)
     link = services.connect()

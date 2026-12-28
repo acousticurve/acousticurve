@@ -13,6 +13,11 @@ from .results import LEAST_TOP_DB, fan_strip, judge, loudest_db, quiet_room_db
 _TRUST_PLAN_S = 180.0
 """The plan's word counts for as much as this long measured."""
 
+_SLOW = (
+    "This takes much longer than planned. At three times the planned time, the test "
+    "ends by itself and keeps the fans that are finished."
+)
+
 
 class RunningTest:
     def __init__(
@@ -34,6 +39,8 @@ class RunningTest:
         self._minutes: int | None = None
 
     def add(self, progress: Progress) -> None:
+        if progress.slow and not (self._now is not None and self._now.slow):
+            self._minutes = None
         self._now = progress
         if progress.fan is not None and progress.heard is not None:
             self._heard[progress.fan][progress.heard.percent] = progress.heard
@@ -49,10 +56,18 @@ class RunningTest:
     @property
     def text(self) -> str:
         now = self._now
-        if now is None or now.detail or now.fan is None:
-            return "" if now is None else now.detail
-        place = self._fans.index(now.fan) + 1
-        return f"Fan {place} of {len(self._fans)}."
+        if now is None:
+            return ""
+        text = now.detail
+        if not text and now.fan is not None:
+            text = f"Fan {self._fans.index(now.fan) + 1} of {len(self._fans)}."
+        slow = now.slow and now.stage != "restoring"
+        return f"{text} {_SLOW}".strip() if slow else text
+
+    @property
+    def lost(self) -> bool:
+        """The test is over, but FanControl does not take the fans back."""
+        return self._now is not None and self._now.lost
 
     @property
     def place(self) -> PlaceNow | None:
@@ -81,7 +96,8 @@ class RunningTest:
         return sum(fan.identifier in self._fans for fan in self._profile.fans)
 
     def minutes_left(self) -> int | None:
-        """None until the first fan's turn. It never goes up."""
+        """None until the first fan's turn. It never goes up, but for once when the test
+        turns out to take much longer."""
         if self._ends_at is None:
             return None
         left = max(1, math.ceil((self._ends_at - self._clock()) / 60))

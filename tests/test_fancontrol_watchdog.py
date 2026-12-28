@@ -15,6 +15,8 @@ from acousticurve.fancontrol import processes, restore, watchdog
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.fancontrol.processes import Identity, Process
 from acousticurve.fancontrol.restore import Session, save_session, state_path
+from acousticurve.fancontrol.rpc import Rpc
+from acousticurve.fancontrol.startup import Startup
 
 APP = Path(__file__).with_name("watched_app.py")
 
@@ -147,6 +149,79 @@ def test_a_helper_that_cannot_start(
         watchdog.start(tmp_path / "state.json")
     assert "did not start on its own" in caplog.text
     assert "started as a part of the app, but was never ready" in caplog.text
+
+
+class EndedHelper:
+    """Somebody ended it, and Windows may not even let go of it."""
+
+    def __init__(self, stuck: bool = False) -> None:
+        self._stuck = stuck
+
+    def running(self) -> bool:
+        if self._stuck:
+            raise PermissionError(13, "Access is denied")
+        return False
+
+    def leave(self) -> None:
+        if self._stuck:
+            raise PermissionError(13, "Access is denied")
+
+    def end(self) -> None: ...
+
+
+def gives_back_without_a_helper(
+    state: Path,
+    fake: FakeFanControl,
+    startup: FakeStartup,
+    monkeypatch: pytest.MonkeyPatch,
+    helper: EndedHelper,
+) -> None:
+    monkeypatch.setattr(watchdog, "connect_rpc", lambda: fake)
+    monkeypatch.setattr(watchdog, "RunKey", lambda: startup)
+    monkeypatch.setattr(watchdog, "_LOOK_S", 0.01)
+    keeper = watchdog.Watchdog(state, helper)
+    wait_until(lambda: fake.current_config() == fake.config)
+    keeper.stop()
+    assert not state.exists()
+
+
+@pytest.mark.parametrize("stuck", [False, True])
+def test_a_ready_file_that_is_locked_leaves_no_test_without_a_helper(
+    stuck: bool,
+    tmp_path: Path,
+    fake: FakeFanControl,
+    startup: FakeStartup,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Such as by a virus scanner. The new helper cannot say that it is ready."""
+    state = state_path(tmp_path / "work")
+    state.with_suffix(".ready").mkdir()  # no file, so it cannot be deleted as one
+    gives_back_without_a_helper(state, fake, startup, monkeypatch, EndedHelper(stuck))
+    with pytest.raises(FanControlError, match="safety helper"):
+        watchdog.start(state)
+
+
+def test_a_restore_that_meets_a_locked_file_goes_on(
+    tmp_path: Path,
+    fake: FakeFanControl,
+    startup: FakeStartup,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = state_path(tmp_path / "work")
+    real, failures = watchdog.give_back, [PermissionError(13, "Access is denied")]
+
+    def give_back(
+        rpc: Rpc, state_file: Path, session: Session, startup: Startup
+    ) -> None:
+        if failures:
+            raise failures.pop()
+        real(rpc, state_file, session, startup)
+
+    monkeypatch.setattr(watchdog, "give_back", give_back)
+    assert watchdog.watch(state, lambda: True, fake, startup) == 0
+    assert fake.current_config() == fake.config
 
 
 def test_a_process_is_not_taken_for_a_later_one_with_its_id() -> None:

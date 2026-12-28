@@ -10,7 +10,9 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
 ## Before the test
 
 - The test works on a **copy** of your FanControl config. Your own is never written to.
-- The app looks at the temperatures of the processor and the graphics card, and at those that your own curves use.
+- The app looks at the temperatures of the processor, the graphics card, the memory and the drives, and at those that
+  your own curves use.
+- If FanControl shows no temperature of a drive, the page asks you to close programs that copy or download.
 - Without a believable processor temperature, the test does not start. It has to be between 0 and 120 °C.
 - Another part may show no temperature, as a graphics card does while it sleeps. If it wakes up too warm during the test,
   the test ends.
@@ -35,7 +37,7 @@ The copy gives each tested fan two rules, and the higher speed wins:
 | Graphics card | 85 °C |
 | Hot spot and memory of the graphics card, if a curve of yours uses them | 100 °C |
 | Memory | 70 °C |
-| Anything else | 80 °C |
+| Drives, and anything else that a curve of yours uses | 80 °C |
 
 If a device reports a limit of its own, and 5 °C below that is lower, the lower one counts.
 
@@ -47,19 +49,45 @@ test.
 minutes:
 
 - when the test starts, and before each further fan;
-- when one of the guarded temperatures comes within 5 °C of where its guard starts;
+- when one of the guarded temperatures comes within 5 °C of where its guard starts, and is warmer than after the last
+  time;
 - after 5 minutes at the latest.
 
 Then the test goes on at the speed it had reached. If the PC still warms up too fast, the other ticked fans run at 25 %
-for the rest of the test instead of standing still, and the result says so.
+for the rest of the test instead of standing still, and the result says so. If that does not help either, so that two
+coolings in a row buy fewer than 3 speeds each, the test ends and keeps the fans that are finished.
+
+The whole test has a limit too. When it takes more than twice as long as planned, the page says so. At three times, it
+ends and keeps the fans that are finished. With a single ticked fan there are no others to run at 25 %, so only this limit
+ends a test that has to cool the PC again and again.
+
+**If the microphone hears the fans too little**, the test waits while you look for a better place for it. All ticked fans
+run at full speed meanwhile, for up to 10 minutes, and stop for about half a minute each time you check a place. All
+protections on this page go on, and so do **Stop the test** and closing the window. Without a better place, the test ends
+after the 10 minutes and your own config comes back. This time does not count towards the limit of the whole test.
 
 The app also watches FanControl. If FanControl's readings have not changed for 10 seconds, its guard may be standing
-still too, so the test stops. It also stops if the processor's temperature is lost during the test.
+still too, so the test stops. It also stops if a guarded temperature is lost for 10 seconds, because FanControl then
+leaves its guard out. Only a graphics card may lose it: one that was cool and idle, which Windows can switch off.
+
+A processor's temperature can also get stuck. Standing still is no fault by itself, since many sensors report whole degrees
+and an idle PC can keep one of them for minutes. So the test stops if the temperature has been exactly the same for a
+minute although the processor has had more to do for 10 seconds: its power rose by 15 W, its usage by 25 points, or
+another of its temperatures by 5 °C. A temperature that is stuck while nothing else changes is not noticed.
 
 Fans that you did not tick stay on your own curves the whole time and never run slower than these ask for. So that they
 do not change speed all the time, each also keeps the fastest speed that its curve gave it since the test began. That is
 done in the copy of your config too. These are not touched at all: a fan with "pump" in its name, without a curve, set
-by hand, with a curve in rpm, or with one that follows a ticked fan.
+by hand, or with a curve in rpm.
+
+**A fan or pump can follow another fan** in FanControl, for example with a Sync curve. One that follows a ticked fan would
+stop with it. So it never runs slower than it did when the test began, also if "pump" is in its name. It still speeds up
+with the ticked fan, and the result says so. If FanControl does not show how fast it runs, or if the app cannot tell what
+it follows, the test does not start and says what to change.
+
+Two fans can also run alike without FanControl knowing it, for example when they share a connector. If a fan or pump that
+you did not tick turned before the test and stands still for 10 seconds, although its own curve does not ask for that,
+the test ends. This needs a speed signal. A graphics card's fans are left out, because the card stops them by itself.
 
 ## When something ends the test
 
@@ -67,16 +95,16 @@ by hand, with a curve in rpm, or with one that follows a ticked fan.
 | --- | --- |
 | The test is finished | Your own config comes back. |
 | You press **Stop the test** | The same. It takes a few seconds and never asks "Are you sure?". |
-| You close the window | The same. The window closes once your fans are back. If FanControl does not take them back within 2 minutes, it stays open and says what to do. |
+| You close the window | The same. The window closes once your fans are back. If FanControl does not take them back at once, it stays open and says what to do. Close it a second time to leave the rest to the safety helper. |
 | The microphone is unplugged, or hears no difference | The test ends and your own config comes back. |
 | You choose another config in FanControl | The test ends. FanControl stays on the config you chose. |
 | AcoustiCurve crashes | The safety helper notices within a few seconds and loads your own config. |
 | You end AcoustiCurve in Task Manager | Windows first asks the window to close, and the app gives your fans back before it does anything else. If it is ended before that, the safety helper does it. |
 | Only the safety helper is ended | AcoustiCurve starts it again, and the test goes on. If it does not start, the test ends and your own config comes back. |
-| Both are ended | Your fans stay on the test's settings, with the guard. Open AcoustiCurve again: see below. |
+| Both are ended | Your fans stay on the test's settings, with the guard. Most of them are then **standing still**. Open AcoustiCurve again: see below. |
 | AcoustiCurve hangs | After a minute without a sign of life, the safety helper loads your own config. |
-| FanControl hangs | The app tries for 2 minutes to give the fans back, and the safety helper for 10. |
-| FanControl is closed | The test ends. Without FanControl, nothing here can move your fans. Start it again: see below. |
+| FanControl hangs | The app says at once that your fans may be standing still. It goes on trying to give them back as long as its window is open, and the safety helper for 10 minutes. |
+| FanControl is closed or crashes | The same. Without FanControl, nothing here can move your fans, and most of them may be **standing still**. Start FanControl at once: within seconds, the app gives the fans back and says so. |
 | Windows restarts, or the power goes | After you sign in, AcoustiCurve gives the fans back by itself. See below. |
 
 ## The safety helper
@@ -90,19 +118,21 @@ Leave it alone during a test. It is a separate program, so that **End task** on 
 If it cannot start separately, it starts as a part of AcoustiCurve, and **End task** may then end both. The log
 `acousticurve.log` says so: "The safety helper runs as a part of the app".
 
-**If both are gone** and your fans are still slow, open AcoustiCurve again. As soon as it has connected to FanControl, it
+**If both are gone**, most of the tested fans are standing still. Open AcoustiCurve again at once. As soon as it has connected to FanControl, it
 gives the fans back. You can also choose your own config in FanControl, or sign out of Windows and in again. Until then
 the guard in the test's config still speeds the fans up when a part gets too warm.
 
 ## After a restart, or if FanControl was closed
 
-FanControl may start again with the test's config. The tested fans then stay at the last speed the test asked for. The
-guard is in that config, so FanControl still speeds them up when a part gets too warm.
+FanControl may start again with the test's config. The tested fans then stay at the last speed the test asked for, which
+means standing still for most of them. The guard is in that config, so FanControl still speeds them up when a part gets
+too warm.
 
 After a restart of Windows, AcoustiCurve starts by itself when you sign in, without a window. It waits half a minute, then
 tries for 10 minutes to reach FanControl and load your own config. This works only if FanControl is started too.
 
-If your fans are not back after that, or if only FanControl was closed, start FanControl and do one of these:
+If only FanControl was closed and the window of AcoustiCurve is still open, just start FanControl. If your fans are not
+back after that, do one of these:
 
 - **Start AcoustiCurve.** As soon as it has connected to FanControl, it gives the fans back from the test that did not
   end.
@@ -131,6 +161,7 @@ and the results page tells you to open AcoustiCurve yourself after a restart.
 
 - **Unsaved changes in FanControl** are lost when the test starts. Save them first.
 - **A pump that you tick.** The app then treats it as a fan and stops it for minutes at a time.
-- **Parts without a guard.** The guards know the processor, the graphics card, and the sensors that your own curves use.
-  FanControl has to show them.
+- **Parts without a guard.** The guards know the processor, the graphics card, the memory, the drives, and the sensors
+  that your own curves use. FanControl has to show them. It reads drives only once a minute. A mainboard's own sensors
+  do not count, because nobody can tell what they measure.
 - **Other programs that control the same fans.** Close the mainboard maker's fan program before you test.

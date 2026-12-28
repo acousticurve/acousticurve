@@ -34,6 +34,8 @@ _CARD = (
 _logger = logging.getLogger(__name__)
 
 _READ_EVERY_S = 1.0
+_TRY_AGAIN_S = 5.0
+"""While the fans are not back after a test."""
 _BUSY_READINGS = 5
 """Opening this window keeps a PC busy for a moment, which does not count."""
 
@@ -72,12 +74,17 @@ class Fans:
         self._ticks: dict[str, bool] = {}
         self._reading = False
         self._next_reading = 0.0
+        self._connecting = 0
+        self._next_try = 0.0
         self._warm_since: float | None = None
         self._usage: deque[Mapping[str, float | None]] = deque(maxlen=_BUSY_READINGS)
 
-    def connect(self) -> None:
-        self._state = "connecting"
-        self._needs_install = False
+    def connect(self, *, quietly: bool = False) -> None:
+        """quietly: until it succeeds, the window shows what it showed."""
+        if not quietly:
+            self._state = "connecting"
+            self._needs_install = False
+        self._connecting += 1
         needs_install = False
 
         def connect() -> Found:
@@ -96,11 +103,24 @@ class Fans:
                 link.uses_fahrenheit(),
             )
 
-        def failed(message: str) -> None:
-            self.lose(message)
-            self._needs_install = needs_install
+        def connected(found: Found) -> None:
+            self._connecting -= 1
+            self._connected(found)
 
-        self._worker.submit(connect, self._connected, failed)
+        def failed(message: str) -> None:
+            self._connecting -= 1
+            self._next_try = self._clock() + _TRY_AGAIN_S
+            if not quietly:
+                self.lose(message)
+                self._needs_install = needs_install
+
+        self._worker.submit(connect, connected, failed)
+
+    def keep_trying(self) -> None:
+        """Connecting gives the fans of the last test back."""
+        waits = self._connecting or self._clock() < self._next_try
+        if self.found is None and not waits:
+            self.connect(quietly=True)
 
     def tick(self, identifier: str, ticked: bool) -> None:
         self._ticks[identifier] = ticked
@@ -109,6 +129,7 @@ class Fans:
         _logger.warning("FanControl is lost: %s", message)
         self._state = "missing"
         self._message = message
+        self._next_try = self._clock() + _TRY_AGAIN_S
         self.found = None
         self.readings = None
         self._warm_since = None

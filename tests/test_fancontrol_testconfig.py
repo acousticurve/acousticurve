@@ -130,7 +130,7 @@ def test_guards_are_the_processor_the_graphics_card_and_what_curves_use() -> Non
     ]
 
 
-def test_every_real_temperature_is_listed_but_not_guarded() -> None:
+def test_every_real_temperature_is_listed_and_a_drive_guarded() -> None:
     drive = Sensor("/nvme/0/temperature/0", "Temperature", "Composite", "Disk", 45.0)
     asleep = Sensor("/hdd/0/temperature/0", "Temperature", "Temperature", "Disk", None)
     unreal = [
@@ -140,9 +140,12 @@ def test_every_real_temperature_is_listed_but_not_guarded() -> None:
     ]
     listed = list_temperatures(user_config(), [*sensors(), drive, asleep, *unreal])
     # Slow CPU is the user's own sensor on top of the processor's.
-    assert [t.identifier for t in listed if not t.guarded] == [
+    assert [t.identifier for t in listed if not t.guarded] == [asleep.identifier]
+    assert [t.identifier for t in listed if t.guarded] == [
+        CPU,
+        GPU,
+        DIMM,
         drive.identifier,
-        asleep.identifier,
     ]
 
 

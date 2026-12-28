@@ -4,7 +4,7 @@ Tests and the demo use a stand-in with the same methods, and a change in FanCont
 own connection stays behind this interface.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from threading import Event
 from typing import Literal, Protocol
@@ -40,6 +40,8 @@ class Fan:
     """Percent, from FanControl's calibration; 0 where there is none."""
     for_cpu_cooler: bool = False
     """By name. A water cooler's pump may hang on such a header, and nothing tells."""
+    follows: tuple[str, ...] = ()
+    """The fans, by identifier, that its curve makes it run along with."""
 
 
 @dataclass(frozen=True)
@@ -144,9 +146,12 @@ class FanLink(Protocol):
     ) -> None:
         """Take over these fans at this speed. All others stay on the user's curves.
 
-        hold_others: once a curve has sped one of them up, it stays that fast. Never
-        slower than its curve, and nothing changes for one that could be a pump, has no
-        curve or is set by hand.
+        One that follows a taken fan, also a pump, never runs slower than it did before.
+        If that is not certain, no fan is taken and FanControlError is raised.
+
+        hold_others: once a curve has sped one of the others up, it stays that fast.
+        Never slower than its curve, and nothing changes for one that could be a pump,
+        has no curve or is set by hand.
 
         cancelled: starting takes seconds. If this is set meanwhile, no fan is taken and
         FanControlError is raised.
@@ -157,8 +162,12 @@ class FanLink(Protocol):
         """Takes effect within about 1.5 s. The guard may hold the fan higher."""
         ...
 
-    def end(self) -> None:
-        """Give every fan back to the user's own config. Safe to call twice."""
+    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
+        """Give every fan back to the user's own config. Safe to call twice.
+
+        on_trouble: called once if FanControl does not take them back at once. This goes
+        on trying for two minutes before it raises FanControlError.
+        """
         ...
 
 

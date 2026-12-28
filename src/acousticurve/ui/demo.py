@@ -247,11 +247,11 @@ class _DemoLink:
     def set_percent(self, fan: str, percent: float) -> None:
         self._pc.taken = self._pc.taken | {fan: percent}
 
-    def end(self) -> None:
+    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         if not self._pc.gives_back:
             raise FanControlError(
-                "Your fans are still on the test settings, because FanControl did not "
-                "switch back. Open FanControl and choose your config Quiet.json."
+                "Your fans are still on the test settings and may be standing still. "
+                "Start FanControl now, or choose your config Quiet.json there."
             )
         self._pc.taken = {}
 
@@ -363,7 +363,7 @@ def demo_services(
         return _DemoMicrophone(device, on_block, pc)
 
     def connect() -> FanLink:
-        if pc.fancontrol == "missing":
+        if pc.fancontrol == "missing" or (pc.taken and not pc.gives_back):
             raise FanControlError("FanControl isn't running. Start it, then try again.")
         if pc.fancontrol == "old":
             raise WrongFanControlError(

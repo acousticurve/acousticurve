@@ -1,11 +1,11 @@
 """Turn the user's config into one in which files set the speed of the chosen fans."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from .config import objects, section, text
-from .guards import GUARD_BAND_C, sources
+from .guards import GUARD_BAND_C
 from .model import Temperature
 
 _PREFIX = "AcoustiCurve"
@@ -81,12 +81,11 @@ def make_test_config(
 
 
 def offsets_of_holdable(
-    config: Mapping[str, object], fans: Iterable[str], taken: Iterable[str]
+    config: Mapping[str, object], fans: Collection[str]
 ) -> dict[str, float]:
     """Those of the fans that can get a floor, with the offset that FanControl adds.
 
-    Not one without a curve or set by hand. Nor one whose curve gives rpm, or follows a
-    taken fan: its floor would rise to full speed with that fan, and stay there.
+    Not one without a curve, set by hand, or whose curve gives rpm.
     """
     inner = section(config, "FanControl")
     curves = {text(c, "Name"): c for c in objects(inner.get("FanCurves"))}
@@ -100,8 +99,6 @@ def offsets_of_holdable(
             continue
         parts = _with_parts(own, curves)
         if any(c.get("CommandMode") not in (None, 0) for c in parts):
-            continue
-        if any(source in taken for c in parts for source in sources(c)):
             continue
         offset = control.get("SelectedOffset")
         found[fan] = float(offset) if isinstance(offset, int | float) else 0.0
