@@ -13,6 +13,16 @@ from ..dsp.arrays import Floats
 type Load = Literal["cpu", "gpu", "ram"]
 type HeatSource = Literal["cpu", "gpu"]
 """What reports its power. Memory and voltage regulators usually do not."""
+_LOAD_NAMES: Mapping[Load, str] = {"cpu": "CPU", "gpu": "graphics", "ram": "memory"}
+
+ENDED_EARLY = "The test ended early."
+"""How a note on that begins."""
+
+
+def load_name(loads: Sequence[Load]) -> str:
+    """Such as "CPU, graphics and memory load"."""
+    *others, last = (_LOAD_NAMES[load] for load in loads)
+    return f"{', '.join(others)} and {last} load" if others else f"{last} load"
 
 
 class LoadRunner(Protocol):
@@ -85,7 +95,20 @@ class CoolingStep:
 
 
 @dataclass(frozen=True)
+class LeftOutStep:
+    """A speed that was planned and needs no measuring any more."""
+
+    loads: tuple[Load, ...]
+    fan: str
+    percent: float
+    sensor: str
+    """The one that came close to its limit: this speed is too slow."""
+
+
+@dataclass(frozen=True)
 class CoolingResult:
+    plan: CoolingTestPlan
+    """With the loads that this PC can run. A stopped test has not all its steps."""
     names: Mapping[str, str]
     """Of each sensor when measured. FanControl can renumber sensors in an update, so an
     identifier is only good while its name is still the same."""
@@ -95,5 +118,6 @@ class CoolingResult:
     everyday: TemperatureLog
     load_rises: Sequence[TemperatureLog]
     """From just before a load starts until the temperatures have settled."""
+    left_out: Sequence[LeftOutStep] = ()
     notes: Sequence[str] = ()
     """For the user: what was left out or is less certain."""

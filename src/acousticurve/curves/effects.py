@@ -6,11 +6,13 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..dsp.arrays import Floats
-from ..measure.cooling_model import CoolingStep, Load
+from ..measure.cooling_model import CoolingStep, LeftOutStep, Load
 
 MATTERS_C = 1.0
 """Smaller differences are within what a room does by itself."""
 _UNSETTLED_WEIGHT = 0.25
+_SLOW_ENOUGH = 60.0
+"""Percent. Faster steps alone do not tell what a fan does at a quiet speed."""
 
 
 @dataclass(frozen=True)
@@ -22,10 +24,12 @@ class Effect:
     load where that is most."""
     settled: bool
     """False: the temperature was still changing in the steps this rests on."""
+    too_warm: bool = False
+    """The quiet speed is slower than any that kept this cool enough in the test."""
 
     @property
     def matters(self) -> bool:
-        return self.degrees >= MATTERS_C
+        return self.too_warm or self.degrees >= MATTERS_C
 
 
 @dataclass(frozen=True, eq=False)
@@ -60,8 +64,11 @@ class _Fit:
 class CoolingModel:
     """Adds up what each fan does. Exact where a combination was tested."""
 
-    def __init__(self, steps: Sequence[CoolingStep]) -> None:
+    def __init__(
+        self, steps: Sequence[CoolingStep], left_out: Sequence[LeftOutStep] = ()
+    ) -> None:
         self._steps = [step for step in steps if step.percents]
+        self._left_out = left_out
         everywhere = [set(step.percents) for step in self._steps]
         shared = set.intersection(*everywhere) if everywhere else set[str]()
         self.fans = tuple(f for f in _in_order(self._steps) if f in shared)
@@ -79,6 +86,25 @@ class CoolingModel:
     def slowest(self, fan: str) -> float:
         """The slowest speed in the cooling test."""
         return min(step.percents[fan] for step in self._steps)
+
+    def knows(self, fan: str, loads: tuple[Load, ...]) -> bool:
+        """Whether enough of its speeds were measured under these loads."""
+        speeds = {round(percent) for percent in self._speeds(fan, loads)}
+        return len(speeds) > 1 and min(speeds) <= _SLOW_ENOUGH
+
+    def got_too_warm(self, fan: str, loads: tuple[Load, ...]) -> bool:
+        return any(s.fan == fan and s.loads == loads for s in self._left_out)
+
+    def slowest_safe(self, fan: str, sensor: str | None = None) -> float:
+        """The slowest speed above those that got this, or anything, too warm."""
+        return max(
+            (
+                min(p for p in self._speeds(fan, left.loads) if p > left.percent)
+                for left in self._left_out
+                if left.fan == fan and sensor in (None, left.sensor)
+            ),
+            default=0.0,
+        )
 
     def was_tested(self, percents: Mapping[str, float]) -> bool:
         """Under every load, so that nothing has to be estimated."""
@@ -132,7 +158,11 @@ class CoolingModel:
         settled = self._settled_near(fan, sensor, quiet) and self._settled_near(
             fan, sensor, 100
         )
-        return Effect(fan, sensor, most, settled)
+        too_warm = quiet < self.slowest_safe(fan, sensor)
+        return Effect(fan, sensor, most, settled, too_warm)
+
+    def _speeds(self, fan: str, loads: tuple[Load, ...]) -> list[float]:
+        return [step.percents[fan] for step in self._steps if step.loads == loads]
 
     def _with(self, load: tuple[Load, ...], sensor: str) -> list[CoolingStep]:
         return [s for s in self._steps if s.loads == load and sensor in s.temperatures]

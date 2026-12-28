@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..analysis import FanResult, StepResult
 
@@ -54,6 +54,12 @@ def usable_speeds(fan: FanResult, slowest_cooled: float) -> Speeds:
     levels[FULL] = _full_level(steps)
     gaps = () if hums_everywhere else _gaps(fan, sorted(levels))
     return Speeds(quiet, tuple(sorted(levels)), gaps, levels, hums_everywhere)
+
+
+def at_least(speeds: Speeds, percent: float) -> Speeds:
+    """Without the slower ones. Full speed is always left."""
+    levels = {p: db for p, db in speeds.levels.items() if p >= percent}
+    return replace(speeds, allowed=tuple(sorted(levels)), levels=levels)
 
 
 def total_level(levels_db: Iterable[float]) -> float:

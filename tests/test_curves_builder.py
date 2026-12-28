@@ -32,7 +32,12 @@ from acousticurve.curves.plan import (
     HighestCurve,
     HottestSensor,
 )
-from acousticurve.measure.cooling_model import CoolingStep, TemperatureLog
+from acousticurve.measure.cooling_model import (
+    CoolingStep,
+    LeftOutStep,
+    Load,
+    TemperatureLog,
+)
 
 ALL = (FRONT, REAR, FLOOR)
 LIMITS = {CPU: 85.0, GPU: 80.0, RAM: 55.0}
@@ -327,6 +332,32 @@ def test_fans_missing_from_a_test_stay_on_the_users_curve() -> None:
     made = build_plan(more, cooling(steps, LIMITS), {})
     assert [fan.identifier for fan in made.fans] == [FRONT, REAR]
     assert any("Floor intake" in note for note in made.notes)
+
+
+EVERYTHING: tuple[Load, ...] = ("cpu", "gpu", "ram")
+
+
+def test_a_speed_left_out_for_heat_counts_although_faster_ones_change_little() -> None:
+    """As with fans that stand still at 25 %."""
+    steps = [s for s in STEPS if s.percents[FLOOR] != 25]
+    left_out = [LeftOutStep(EVERYTHING, FLOOR, 25, GPU)]
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, cooling(steps, LIMITS, left_out=left_out), {})
+    (floor,) = [fan for fan in made.fans if fan.identifier == FLOOR]
+    assert floor.needed_percent >= 50
+    assert graph(made, "Floor intake from GPU").points[-1] == (80, 100)
+
+
+def test_a_fan_held_at_a_high_speed_is_not_known() -> None:
+    held = [
+        replace(s, percents={**s.percents, FLOOR: max(s.percents[FLOOR], 78)})
+        for s in STEPS
+    ]
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, cooling(held, LIMITS), {})
+    assert [fan.identifier for fan in made.fans] == [FRONT, REAR]
+    (note,) = made.notes
+    assert note.startswith("Floor intake was not measured at enough speeds")
 
 
 def test_what_the_sound_test_could_not_tell_is_passed_on() -> None:

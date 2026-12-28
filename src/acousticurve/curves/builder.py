@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 
 from ..analysis import FanResult
-from ..measure.cooling_model import CoolingResult
+from ..measure.cooling_model import CoolingResult, load_name
 from ..profile.store import Profile
 from .effects import MATTERS_C, CoolingModel, Effect
 from .plan import (
@@ -21,7 +21,7 @@ from .plan import (
 from .search import quietest_speeds
 from .sensors import Followed, follow, group_alike
 from .shape import curve_points
-from .speeds import FULL, Speeds, total_level, usable_speeds
+from .speeds import FULL, Speeds, at_least, total_level, usable_speeds
 
 MARGIN_C = 3.0
 """The needed speed keeps temperatures this far under their limits."""
@@ -37,13 +37,20 @@ def build_plan(
     profile: Profile, cooling: CoolingResult, config: Mapping[str, object]
 ) -> CurvePlan:
     """config: the user's own, in which a fitting averaged sensor may already exist."""
-    model = CoolingModel(cooling.steps)
+    model = CoolingModel(cooling.steps, cooling.left_out)
     notes: list[str] = []
-    fans = _measured_fans(profile, model, notes)
-    if not fans:
+    measured = _measured_fans(profile, model, notes)
+    if not measured:
         raise CurveError(
             "There is no fan with both a sound test and a cooling test yet. "
             "Please run both tests first."
+        )
+    fans = _known_fans(measured, model, cooling, notes)
+    if not fans:
+        raise CurveError(
+            "No fan was measured at enough speeds, so there are no new curves. If the "
+            "cooling test was stopped, please go on with it. If it is finished, the "
+            "slower speeds got too warm for your limits."
         )
     sensors = _limited_sensors(cooling, model, notes)
     if not sensors:
@@ -72,7 +79,11 @@ def build_plan(
     idle = {f: speeds[f].quiet for f in fans if not any(e.matters for e in effects[f])}
     needed = idle | quietest_speeds(
         model,
-        {fan: one for fan, one in speeds.items() if fan not in idle},
+        {
+            fan: at_least(one, model.slowest_safe(fan))
+            for fan, one in speeds.items()
+            if fan not in idle
+        },
         others | idle,
         targets,
     )
@@ -133,6 +144,32 @@ def _measured_fans(
                 "so it stays on the curve it has now."
             )
     return fans
+
+
+def _known_fans(
+    fans: Mapping[str, FanResult],
+    model: CoolingModel,
+    cooling: CoolingResult,
+    notes: list[str],
+) -> dict[str, FanResult]:
+    """Those whose cooling was measured well enough under every load."""
+    known: dict[str, FanResult] = {}
+    for fan, result in fans.items():
+        unknown = [loads for loads in cooling.plan.loads if not model.knows(fan, loads)]
+        if not unknown:
+            known[fan] = result
+            continue
+        under = " and the ".join(load_name(loads) for loads in unknown)
+        why = (
+            f"{result.name}: a part got too warm at slower speeds under the {under}"
+            if all(model.got_too_warm(fan, loads) for loads in unknown)
+            else f"{result.name} was not measured at enough speeds under the {under}"
+        )
+        notes.append(
+            f"{why}, so it stays on the curve it has now. How warm your PC gets with "
+            "that curve is not in our estimates."
+        )
+    return known
 
 
 def _limited_sensors(

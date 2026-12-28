@@ -11,6 +11,8 @@ from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
+    CoolingTestPlan,
+    LeftOutStep,
     Load,
     TemperatureLog,
 )
@@ -99,6 +101,7 @@ def cooling(
     limits: Mapping[str, float],
     everyday: Mapping[str, Floats] | None = None,
     names: Mapping[str, str] = NAMES,
+    left_out: Sequence[LeftOutStep] = (),
 ) -> CoolingResult:
     """Calm chips and slow memory, unless everyday says otherwise."""
     logs = {CPU: steady(45), GPU: steady(40), RAM: steady(38), RAM2: steady(38)}
@@ -108,10 +111,14 @@ def cooling(
         RAM: chip_rise(38, sudden=0, slow=12),
         RAM2: chip_rise(38, sudden=0, slow=12),
     }
+    fans = dict.fromkeys(fan for step in steps for fan in step.percents)
+    loads = dict.fromkeys(step.loads for step in steps)
     return CoolingResult(
+        CoolingTestPlan(tuple(fans), tuple(loads)),
         names,
         limits,
         steps,
         TemperatureLog(1, {**logs, **(everyday or {})}),
         [TemperatureLog(1, rises)],
+        left_out,
     )

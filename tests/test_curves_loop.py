@@ -31,6 +31,7 @@ from acousticurve.dsp.arrays import Floats
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
+    CoolingTestPlan,
     TemperatureLog,
 )
 
@@ -231,6 +232,7 @@ def measured() -> CoolingResult:
         for percents in settings
     ]
     return CoolingResult(
+        CoolingTestPlan(FANS, (("cpu", "gpu", "ram"),)),
         NAMES,
         LIMITS,
         steps,
