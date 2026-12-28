@@ -330,6 +330,20 @@ A header counts as unused when it reads 0 rpm and has no active curve. 0 rpm alo
 intakes read 0 rpm while running, because they send no speed signal. Headers FanControl does not know stay invisible,
 and a fan may be plugged in but stopped, so the user is asked to check.
 
+### 9.5 Lessons from the owner's profiling (proposed for pieces 3 and 4)
+
+From [the lessons](../research/fan-profiling-lessons-2026-12-28.md):
+
+- **Cooling test:** measure every fan against every temperature, with separate CPU, graphics and RAM loads. Rank changes
+  by decibels saved per degree.
+- **Curve builder:** one helper curve per fan and per temperature that the fan affects, joined by a Max curve; a 20 s
+  averaged CPU sensor; a hottest-of sensor for like parts; quick up and slow down; a flat quiet speed for a fan that
+  affects nothing. Max only: if every helper skips a humming range, their Max does too, but an average may not.
+- **Already in the first version:** the test stops when FanControl's readings freeze, since its guard is then frozen too.
+
+FanControl 291 is the version to test on: it is what users are offered, and it fixes a memory-sensor fault that could
+crash Windows.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
