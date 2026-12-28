@@ -460,7 +460,11 @@ that follow the temperature change speed and spoil recordings. So the sound test
 
 **Unticked fans** never run slower than their own curves make them. During a test each also gets a floor: the speed it had
 at the start, raised to the highest one seen when it moved. So it stays steady when the PC cools down. A fan that could be a
-pump, has no curve, or is set by hand is not touched at all.
+pump, has no curve, or is set by hand is not touched at all, with one exception (safety review, 2026-12-28): **one that
+follows a ticked fan**, by a sync, a mix or a sensor made from it, would stop with it. It gets a fixed floor at the speed it
+had at the start, a possible pump too. If that speed is unknown, or the app cannot tell what the fan follows, the test does
+not start. And if an unticked fan or pump that turned stands still for 10 s without its own curve asking for it, the test
+ends: two connectors can run alike without FanControl knowing.
 
 The heat limits and guards are never relaxed, and there is no expert switch that does so. Before the test the page says
 that the ticked fans stand still for minutes at a time, and that a water cooler's pump must not be among them.
