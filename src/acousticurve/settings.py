@@ -16,6 +16,8 @@ class Settings:
     """For a measurement microphone. Whether its input volume is at 100 % is asked
     every time, because any program can change that."""
     colours: Colours = "windows"
+    water_cooled: bool | None = None
+    """What people said of their CPU's cooler. None until they were asked."""
 
 
 def load_settings(path: Path) -> Settings:
@@ -28,10 +30,12 @@ def load_settings(path: Path) -> Settings:
         return Settings()
     values: dict[object, object] = dict(data)
     calibration = values.get("calibration_file")
+    water = values.get("water_cooled")
     return Settings(
         _unit(values.get("temperature_unit")),
         calibration if isinstance(calibration, str) else None,
         _colours(values.get("colours")),
+        water if isinstance(water, bool) else None,
     )
 
 

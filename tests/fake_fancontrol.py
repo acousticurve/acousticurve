@@ -169,6 +169,8 @@ class FakeFanControl:
         """What the next loads do; when it runs out they succeed."""
         self.gets: Callable[[str, float], float | None] = lambda fan, percent: percent
         """What a fan shows and runs at when a curve asks for a percent."""
+        self.on_look: Callable[[Mapping[str, float | None]], None] = lambda now: None
+        """Gets what each fan on a curve is asked for, before any value is shown."""
         self.load_is_lost = False
         """It says yes, but goes on with the config it had."""
         self.drops_on_load = False
@@ -199,6 +201,10 @@ class FakeFanControl:
             identifier, old.kind, old.name, old.origin, value
         )
 
+    def known(self, identifier: str) -> float | None:
+        """Without a look at the curves."""
+        return self._sensors[identifier].value
+
     def add(self, sensor: Sensor) -> None:
         self._sensors[sensor.identifier] = sensor
 
@@ -221,6 +227,7 @@ class FakeFanControl:
     def values(self, identifiers: Iterable[str]) -> dict[str, float | None]:
         self._check()
         follows = {i: self.gets(i, p) for i, p in self._commands().items()}
+        self.on_look(follows)
         known = {i: s.value for i, s in self._sensors.items()}
         return {i: follows.get(i, known.get(i)) for i in identifiers}
 
@@ -256,6 +263,8 @@ class FakeFanControl:
         controls = {c["Identifier"]: c for c in config["Controls"]}
 
         def temperature(identifier: str) -> float | None:
+            if identifier in files and not files[identifier].exists():
+                return None
             if identifier in files:
                 return float(files[identifier].read_text(encoding="ascii"))
             if identifier in controls:

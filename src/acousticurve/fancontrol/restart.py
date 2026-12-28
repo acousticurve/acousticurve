@@ -7,15 +7,14 @@ import logging
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
-from contextlib import suppress
 from pathlib import Path
 from time import monotonic, sleep
 
 from ..log import log_to
 from . import watchdog
 from .dotnet import connect_rpc
-from .model import FanControlError
-from .restore import give_back, load_session
+from .model import FanControlError, FansStandStillError
+from .restore import give_back, load_session, run_at_full_speed
 from .rpc import Rpc
 from .startup import LONGEST_COMMAND, RunKey, Startup
 
@@ -49,12 +48,16 @@ def main(argv: Sequence[str]) -> int:
 
 def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> int:
     """Wait for FanControl, and load the user's config if it still has the test's."""
-    sleep(_SIGN_IN_S)
     try:
         session = load_session(state_file)
+        if session is not None:
+            # FanControl may be running with the test's config already.
+            run_at_full_speed(state_file, session)
+        sleep(_SIGN_IN_S)
         if session is None:
-            _logger.info("After the sign-in: no test was interrupted")
-            startup.remove()
+            if load_session(state_file) is None:
+                _logger.info("After the sign-in: no test was interrupted")
+                startup.remove()
             return 0
     except (FanControlError, OSError) as error:
         _logger.warning("After the sign-in: %s", error)
@@ -62,14 +65,18 @@ def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> i
     _logger.info("After the sign-in: a test was interrupted")
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
-        with suppress(FanControlError):
+        try:
             rpc = connect()
             if load_session(state_file) != session:
                 return 0  # the app was opened meanwhile and has seen to it
             # While FanControl starts it may not know its config yet.
             if rpc.current_config().is_file():
-                give_back(rpc, state_file, session, startup)
+                give_back(rpc, state_file, session, startup, nobody_looks=True)
                 return 0
+        except FansStandStillError:
+            return 1  # the next start of the app looks again, and tells
+        except FanControlError:
+            pass
         sleep(5)
     _logger.warning("FanControl did not answer; the next sign-in tries again")
     return 1

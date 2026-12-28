@@ -36,6 +36,7 @@ from ..fancontrol.model import (
 from ..fancontrol.options import is_graphics
 from ..fancontrol.warmth import ended_by_heat, starts_below_c, too_warm
 from ..profile.store import FanToTest, HeatAtEnd, Profile
+from . import system
 from .cooling_model import PowerMeter
 from .disturbance import (
     Surroundings,
@@ -79,6 +80,10 @@ _SETTLE_MOST_S = 15.0
 _NO_SIGNAL_WAIT_S = 8.0
 """How long a fan gets whose speed cannot be read."""
 _STOP_MOST_S = 20.0
+_PUSH_S = 3.0
+"""At full speed, for the command to arrive and the fan to start."""
+_STARTS_BY_ITSELF = 60.0
+"""Percent. Below that, a fan that stands still may need a push."""
 _FLUSH_LEAST_S = 20.0
 _FLUSH_MOST_S = 120.0
 _FALLS_C = 0.5
@@ -124,6 +129,13 @@ _TOO_LONG = (
     "The test ended, because it took three times as long as planned. Heat, noise or "
     "other fans that change their speed made it record much again. Close heavy "
     "programs, then test the fans that are left."
+)
+
+_SLEPT_S = 30.0
+"""Much longer than any single wait of a test."""
+_SLEPT = (
+    "The test ended, because the PC slept or stopped for a while. Switch off sleep in "
+    "Windows' power settings, then start again."
 )
 
 _logger = logging.getLogger(__name__)
@@ -172,6 +184,14 @@ def fan_shares(plan: SoundTestPlan) -> list[FanShare]:
 
 class _TooWarmError(SoundTestError):
     """The guard on the heat speeds the fans up, so nothing can be recorded."""
+
+
+class _OtherStandsError(Exception):
+    """Fans that are not in the test stand still, and nobody knows yet why."""
+
+    def __init__(self, names: Sequence[str]) -> None:
+        super().__init__(*names)
+        self.names = names
 
 
 class _TimeUpError(Exception):
@@ -257,6 +277,8 @@ class SoundTest:
         """Of the latest recording, and the rate."""
         self._latest: Readings | None = None
         self._sweeping: _Sweeping | None = None
+        self._let_be: list[str] = []
+        """Fans that are not in the test and stopped by themselves, once told."""
 
         self._flushed_at = 0.0
         self._flushed_to: Mapping[str, float | None] = {}
@@ -266,6 +288,8 @@ class SoundTest:
         self._short_flushes = 0
         """That bought too few speeds, since the others last changed how they turn."""
         self._began_at: float | None = None
+        self._looked_at: float | None = None
+        """None while the fans are taken over or given back, which can take long."""
         self._planned_s = estimate_seconds(plan)
         self._in_vain = 0
         """How often in a row the guard acted before a speed was measured."""
@@ -293,12 +317,16 @@ class SoundTest:
         self._cancelled = cancelled
         why: FanControlError | MicrophoneError | SoundTestError | None = None
         lost: FanControlError | None = None
+        system.keep_awake()
         try:
             self._run()
         except (FanControlError, MicrophoneError, SoundTestError) as error:
-            why = error
+            # After a sleep, everything else that has a limit is over as well.
+            why = SoundTestError(_SLEPT) if self._slept() else error
         finally:
+            self._looked_at = None
             lost = self._give_back()
+            system.let_sleep()
             if self._meter is not None and self._metered:
                 self._meter.stop()
         result = self._result(why)
@@ -317,7 +345,10 @@ class SoundTest:
         lost: FanControlError | None = None
         try:
             self._tell(
-                "restoring", "Giving your fans back", "Your own settings come back."
+                "restoring",
+                "Giving your fans back",
+                "They run at full speed for a moment, so that all of them start. Then "
+                "your own settings come back.",
             )
         finally:
             try:
@@ -483,6 +514,7 @@ class SoundTest:
         """Take the fans, cool the PC, and hear the fans at full speed and the room."""
         everyday = self._around([self._read()], fans)
         chosen = [f.identifier for f in fans]
+        self._looked_at = None
         try:
             self._link.begin(chosen, 100, hold_others=True, cancelled=self._cancelled)
         except FanControlError:
@@ -665,14 +697,39 @@ class SoundTest:
         """Do this again if the guard acts meanwhile, which makes the fans louder."""
         for _ in range(_TAKES - 1):
             try:
-                return work()
+                return self._undisturbed(fans, work)
             except _TooWarmError:
                 self._flush(fans)
-        return work()
+        return self._undisturbed(fans, work)
 
-    def _flush(self, fans: Sequence[Fan], fan: Fan | None = None) -> None:
+    def _undisturbed[T](self, fans: Sequence[Fan], work: Callable[[], T]) -> T:
+        """Each fan that is not in the test can stand still only once."""
+        while True:
+            try:
+                return work()
+            except _OtherStandsError as error:
+                self._look_into(error.names, fans)
+
+    def _look_into(
+        self, names: Sequence[str], fans: Sequence[Fan], fan: Fan | None = None
+    ) -> None:
+        one = len(names) == 1
+        stands, they = ("stands", "It is") if one else ("stand", "They are")
+        runs = "it runs" if one else "they run"
+        why = (
+            f"{they} not ticked. All ticked fans run at full speed, to see if {runs} "
+            "along with them."
+        )
+        self._flush(fans, fan, (f"{in_a_row(names)} {stands} still", why))
+
+    def _flush(
+        self,
+        fans: Sequence[Fan],
+        fan: Fan | None = None,
+        told: tuple[str, str] = _FLUSHING,
+    ) -> None:
         """Blow the heat out of the PC. fan: whose turn it is."""
-        self._tell("flush", *_FLUSHING, fan=fan)
+        self._tell("flush", *told, fan=fan)
         since = self._clock()
         self._set(fans, 100)
         self._wait_until_cooled(since)
@@ -691,6 +748,7 @@ class SoundTest:
                 now - since >= _FLUSH_LEAST_S
                 and now - before_s >= _FALLS_IN_S
                 and not self._falls(before, readings)
+                and not readings.standing
             ):
                 break
             self._pause(_LOOK_EVERY_S)
@@ -787,6 +845,7 @@ class SoundTest:
         self._sweeping = None
         for name, taken in self._of_fan.items():
             self._keep(name, taken)
+        notes += self._new_let_be()
         if self._others_percent:
             notes.append(
                 "The PC got warm too quickly with its fans off, so the other ticked "
@@ -811,12 +870,16 @@ class SoundTest:
         while True:
             near = self._near_guard()
             # At least one speed after each flush, or a warm PC would never get on.
-            if (self._speeds and near) or self._is_late(_SETTLE_MOST_S):
+            if (self._speeds and near) or self._is_late(_PUSH_S + _SETTLE_MOST_S):
                 self._flush_midway(fan, others, notes, warm=near)
             try:
                 step = self._step(fan, percent, stage, message)
             except _TimeUpError:
                 self._flush_midway(fan, others, notes, warm=False)
+                continue
+            except _OtherStandsError as error:
+                self._look_into(error.names, [fan, *others], fan)
+                self._renew_background(fan, others, notes)
                 continue
             except _TooWarmError:
                 self._in_vain += 1
@@ -973,6 +1036,11 @@ class SoundTest:
         Raises _TooWarmError when a guard moves a fan.
         """
         self._tell(stage, message, fan=fan, percent=percent)
+        if percent < _STARTS_BY_ITSELF and self._may_stand(fan):
+            # Fans turn on at speeds at which they do not start. The user's own curve
+            # reaches those from above, so they are heard like that too.
+            self._set([fan], 100)
+            self._pause(_PUSH_S)
         self._set([fan], percent)
         self._settle([fan])
         before = self._read()
@@ -1003,6 +1071,21 @@ class SoundTest:
             background=None if background is None else background.recording,
             disturbance=what,
         )
+
+    def _new_let_be(self) -> list[str]:
+        """What to say of fans that are not in the test, each once."""
+        names = self._read().stopped_by_themselves
+        new = [name for name in names if name not in self._let_be]
+        self._let_be += new
+        return [
+            f"{name} stood still for a while, also when the ticked fans ran at full "
+            "speed. It is not ticked, so the test went on without watching it"
+            for name in new
+        ]
+
+    def _may_stand(self, fan: Fan) -> bool:
+        """Without a speed signal, a fan can have stopped at any slow speed."""
+        return self._asked_to_stop(fan) or not _rpm(fan, self._read())
 
     def _leave_out(self, fan: Fan, percent: float, readings: Readings) -> _LeftOut:
         """Raises for the second speed in a row, unless the fan just runs no slower."""
@@ -1115,10 +1198,18 @@ class SoundTest:
     def _look(self, check: Callable[[Readings], None] = lambda readings: None) -> None:
         """Reading fails when FanControl hangs, and with it the guard on the heat."""
         self._check_cancelled()
+        if self._slept():
+            raise SoundTestError(_SLEPT)
+        self._looked_at = self._clock()
         if self._took() > _TOO_SLOW:
             raise SoundTestError(_TOO_LONG)
         if self._asked:
             check(self._read())
+
+    def _slept(self) -> bool:
+        """The clock goes on while Windows sleeps."""
+        last = self._looked_at
+        return last is not None and self._clock() - last > _SLEPT_S
 
     def _took(self) -> float:
         """Until now, in times of the estimate."""
@@ -1130,7 +1221,13 @@ class SoundTest:
         self._latest = self._link.read()
         return self._latest
 
+    def _check_others(self, readings: Readings) -> None:
+        """Only while the tested fans are slow: full speed is what finds out."""
+        if readings.standing and min(self._asked.values()) < 100:
+            raise _OtherStandsError(readings.standing)
+
     def _check_guard(self, readings: Readings) -> None:
+        self._check_others(readings)
         warm = self._warm(readings)
         if warm is not None and any(
             (readings.percent.get(fan) or 0.0) - asked > _OFF_BY
@@ -1223,7 +1320,7 @@ class SoundTest:
     def _pause(self, seconds: float) -> None:
         end = self._clock() + seconds
         while (left := end - self._clock()) > 0:
-            self._look()
+            self._look(self._check_others)
             self._sleep(min(left, _LOOK_EVERY_S))
         self._check_cancelled()
 

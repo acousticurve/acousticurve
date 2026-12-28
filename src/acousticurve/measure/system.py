@@ -75,10 +75,20 @@ def process_watch(identifier: int) -> Callable[[], bool]:
 
 
 def keep_awake() -> None:
-    """No sleep while the calling thread lives: nobody touches the PC for hours."""
+    """No sleep until let_sleep, or while the calling thread lives: nobody touches the
+    PC for as long as a test takes."""
+    _set_needs(_ES_SYSTEM_REQUIRED)
+
+
+def let_sleep() -> None:
+    """From the thread that has called keep_awake."""
+    _set_needs(0)
+
+
+def _set_needs(what: int) -> None:
     if sys.platform == "win32":
         ctypes.WinDLL("kernel32").SetThreadExecutionState(
-            ctypes.c_uint32(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
+            ctypes.c_uint32(_ES_CONTINUOUS | what)
         )
 
 

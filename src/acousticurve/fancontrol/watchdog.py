@@ -20,9 +20,15 @@ from typing import Protocol
 from ..log import log_to
 from . import processes
 from .dotnet import connect_rpc
-from .model import FanControlError
+from .model import FanControlError, FansStandStillError
 from .processes import Identity, Process
-from .restore import give_back, last_beat, load_session, when_free
+from .restore import (
+    give_back,
+    last_beat,
+    load_session,
+    run_at_full_speed,
+    when_free,
+)
 from .rpc import Rpc
 from .startup import RunKey, Startup
 
@@ -231,8 +237,13 @@ def _restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> 
         # An OSError when a virus scanner, say, holds one of the test's files.
         with suppress(FanControlError, OSError):
             session = load_session(state_file)
-            if session is not None:
-                give_back(connect(), state_file, session, startup)
+            if session is None:
+                return 0
+            run_at_full_speed(state_file, session)
+            try:
+                give_back(connect(), state_file, session, startup, nobody_looks=True)
+            except FansStandStillError:
+                return 1
             return 0
         sleep(5)
     _logger.warning("The fans could not be given back; nobody tries any more")

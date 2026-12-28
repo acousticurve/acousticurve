@@ -41,6 +41,7 @@ from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
 from ..profile.store import FanToTest, Profile, save_profile
 from ..report import save_report
+from ..settings import Settings, save_settings
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
 
@@ -60,6 +61,8 @@ type DemoState = Literal[
     "measurement",
     "unplugged",
     "fans",
+    "fans-air",
+    "fans-water",
     "fans-warm",
     "fans-none",
     "ordinary-fans",
@@ -184,9 +187,6 @@ class DemoPc:
 
     def clock(self) -> float:
         return time.monotonic() + self._skipped_s
-
-    def skip(self, seconds: float) -> None:
-        self._skipped_s += seconds
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds * self.pace)
@@ -498,6 +498,9 @@ class DemoSession(Session):
         self._pc = DemoPc()
         self._folder = folder
         self._change_pc(state, folder)
+        settings = folder / "settings.json"
+        if state != "fans" and not settings.exists():
+            save_settings(Settings(water_cooled=False), settings)
         super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
         self._way = self._go_to(state)
         self._waits_for: Callable[[], bool] = lambda: True
@@ -605,7 +608,10 @@ class DemoSession(Session):
             case "virtual":
                 self.choose_device(len(_REAL))
                 self.show("microphone")
-            case "fans" | "fans-warm" | "ordinary-fans":
+            case "fans-water":
+                self.answer_water("yes")
+                self.show("fans")
+            case "fans" | "fans-air" | "fans-warm" | "ordinary-fans":
                 self.show("fans")
             case "fans-none":
                 for fan in self._pc.fans:
@@ -697,7 +703,6 @@ class DemoSession(Session):
             return
         if state == "ended-microphone":
             yield lambda: self.test_page().place is not None
-            self._pc.skip(600)
             yield lambda: not self.testing
             return
         if state in ("place", "place-good"):

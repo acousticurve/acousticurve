@@ -17,6 +17,7 @@ from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.profile.store import Profile, load_profile, save_profile
+from acousticurve.settings import Settings, save_settings
 from acousticurve.ui.bridge import Bridge
 from acousticurve.ui.demo import DemoPc, demo_services
 from acousticurve.ui.real import open_window, real_services
@@ -160,6 +161,7 @@ def test_the_log_says_what_people_saw(
 
     def window(session: Session, folder: Path) -> int:
         bridge = Bridge(session)
+        save_settings(Settings(water_cooled=False), folder / "settings.json")
         session.start()
         until(session, lambda: session.microphone_page().state == "off", bridge.tick)
         session.tick("demo/top", False)

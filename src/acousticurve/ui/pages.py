@@ -58,6 +58,8 @@ class FansStatus:
     """Such as "CPU too warm to test"."""
 
 
+type Water = Literal["", "ask", "yes", "no"]
+"""Whether water cools the CPU. Empty where no fan's name makes that matter."""
 type BarState = Literal["waiting", "measuring", "measured", "hums", "hidden"]
 
 
@@ -159,7 +161,9 @@ class FansPage:
     explained_in: str = ""
     """The page of docs/ that "What this means" opens, about `unused`."""
     pump_note: Message | None = None
-    """That a water cooler's pump may hang on one of the ticked fans."""
+    """That a water cooler's pump may hang on one of the fans."""
+    water: Water = ""
+    """"ask" while the note is a question that waits for an answer."""
 
 
 @dataclass(frozen=True)
@@ -444,6 +448,10 @@ class Pages(Protocol):
     def load_calibration(self, path: Path) -> None: ...
     def confirm_volume(self, confirmed: bool) -> None: ...
     def tick(self, identifier: str, ticked: bool) -> None: ...
+    def answer_water(self, water: Water) -> None:
+        """ "yes" or "no" to whether water cools the CPU, "ask" to be asked again."""
+        ...
+
     def start_test(self) -> None: ...
     def stop_test(self) -> None: ...
     def check_place(self) -> None: ...

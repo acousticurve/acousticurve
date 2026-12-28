@@ -22,6 +22,9 @@ _COOLER_C: dict[Load, float] = {"cpu": 12.0, "gpu": 14.0, "ram": 6.0}
 _CHIP_S, _COOLER_S = 3.0, 40.0
 _CARD_SLOWEST, _CARD_OWN = 30.0, 38.0
 _CARD_TURNS_S, _CARD_RESTS_S = 45.0, 30.0
+STARTS_AT, STOPS_BELOW = 35.0, 12.0
+"""Percent. As a real fan does, one that turns goes on at speeds at which it would not
+start."""
 _FIXED = ("Limit", "Warning", "Critical", "Distance")
 
 
@@ -63,6 +66,16 @@ class RunningPC:
             self.fake, folder / "work", FakeStartup(), lambda state_file: _Watchdog()
         )
         self.fake.gets = self._gets
+        self._turning = dict.fromkeys(pc.fans, True)
+        self.blocked: set[str] = set()
+        """These do not start, whatever they are asked for."""
+        self.board_stops: set[str] = set()
+        """Not on a curve in FanControl, and the board stops them by itself."""
+        self.along: dict[str, str] = {}
+        """Gets what that other fan gets, as on one connector, whatever is shown."""
+        self.sensors_along: dict[str, tuple[str, float]] = {}
+        """Speeds that nothing in FanControl is said to drive: this much of a fan's."""
+        self.fake.on_look = self._turn
         self.now = 0.0
         self._seen = 0.0
         self._loads: tuple[Load, ...] = ()
@@ -77,7 +90,6 @@ class RunningPC:
         if self.now - self._seen >= 1:
             self._seen = self.now
             self._warm()
-            self._turn()
 
     # LiveMicrophone
 
@@ -114,19 +126,45 @@ class RunningPC:
     def _asleep(self, fan: str) -> bool:
         return any(s.identifier == fan and s.value is None for s in self.pc.sensors)
 
-    def _runs_at(self, fan: str) -> float:
-        return self.fake.values([fan])[fan] or 0.0
+    def turns(self, fan: str) -> bool:
+        self.fake.values([])
+        return self._turning[fan]
 
-    def _turn(self) -> None:
-        """A board without a speed signal goes on showing what it shows."""
+    def _runs_at(self, fan: str) -> float:
+        percent = self.fake.values([fan])[fan] or 0.0
+        return percent if self._turning[fan] else 0.0
+
+    def _turn(self, percents: Mapping[str, float | None]) -> None:
+        """Whenever somebody looks. A board without a speed signal goes on showing what
+        it shows."""
         speeds = {s.identifier: s.value for s in self.pc.sensors if s.kind == "Rpm"}
-        percents = self.fake.values(self.pc.fans)
+        for number, fan in enumerate(self.pc.fans):
+            needed = STOPS_BELOW if self._turning[fan] else STARTS_AT
+            if "/gpu-" in fan:
+                needed = 0.1
+            if fan not in percents:
+                continue
+            self._turning[fan] = (percents[fan] or 0.0) >= needed and (
+                self._turning[fan] or fan not in self.blocked
+            )
+        for fan in self.pc.fans:
+            if fan in self.along:
+                self._turning[fan] = self._turning[self.along[fan]]
+            if fan in self.board_stops:
+                self._turning[fan] = False
         for number, fan in enumerate(self.pc.fans):
             sensor = fan.replace("/control/", "/fan/")
             known = speeds.get(sensor)
+            if fan not in percents and fan not in self.board_stops:
+                continue
             if known or (known is not None and "/gpu-" in fan):
-                rpm = _full_rpm(number) * (percents[fan] or 0.0) / 100
+                asked = percents.get(self.along.get(fan, fan)) or 0.0
+                percent = asked if self._turning[fan] else 0.0
+                rpm = _full_rpm(number) * percent / 100
                 self.fake.set_value(sensor, float(round(rpm)))
+        for sensor, (fan, share) in self.sensors_along.items():
+            rpm = self.fake.known(fan.replace("/control/", "/fan/")) or 0.0
+            self.fake.set_value(sensor, float(round(rpm * share)))
 
     # LoadRunner
 

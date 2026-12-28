@@ -17,6 +17,7 @@ from ..fancontrol.model import (
     Fan,
     FanControlError,
     FanLink,
+    FansStandStillError,
     Finding,
     Readings,
     Temperature,
@@ -55,10 +56,11 @@ from .pages import (
     SoundTestPage,
     StartPage,
     StepOfTest,
+    Water,
 )
 from .report import Report
 from .results import (
-    BACK,
+    back_text,
     ended_title,
     fan_page,
     how_it_ended,
@@ -112,6 +114,8 @@ class _Ended:
     text: str = ""
     fans_back: bool = True
     by_microphone: bool = False
+    still: str = ""
+    """That a fan does not turn, although the user's settings are back."""
 
 
 class Session:
@@ -153,7 +157,11 @@ class Session:
         afresh since."""
         self._fans_lost = False
         self._about_fans: Message | None = None
-        """They are not back after the test, or came back late."""
+        """They are not back after the test, or came back late, or do not turn."""
+        self._untold = False
+        """That a fan does not turn, to somebody who is closing the window."""
+        self._unseen: list[str] = []
+        """The fans of the latest test whose speed nobody can see, by name."""
         self._asked_again = False
         self._restart_covered = True
 
@@ -172,6 +180,7 @@ class Session:
     def start(self) -> None:
         self._settings = load_settings(self._services.settings_path)
         self._fans.unit = self._settings.temperature_unit
+        self._fans.answer_water(self._settings.water_cooled)
         if self._settings.calibration_file is not None:
             self._use_calibration(Path(self._settings.calibration_file))
         self._file_worker.submit(
@@ -187,7 +196,7 @@ class Session:
         if self._fans_lost and self._fans.found is not None:
             # Connecting again gives them back first.
             self._fans_lost = False
-            self._about_fans = Message("good", "", BACK)
+            self._came_back(self._fans.found.still)
         if self._fans_lost and not self.testing:
             self._fans.keep_trying()
         self._microphones.watch(testing=self.testing)
@@ -356,6 +365,14 @@ class Session:
         if not self.testing:
             self._fans.tick(identifier, ticked)
 
+    def answer_water(self, water: Water) -> None:
+        if self.testing:
+            return
+        cooled = {"yes": True, "no": False}.get(water)
+        self._fans.answer_water(cooled)
+        self._remember(replace(self._settings, water_cooled=cooled))
+        _logger.info("CPU cooled with water: %s", water)
+
     # The sound test
 
     def test_page(self) -> SoundTestPage:
@@ -503,6 +520,11 @@ class Session:
         self._test = test = RunningTest(plan, names, self._clock)
         self._stopping = self._resuming = False
         self._nothing = self._about_fans = None
+        self._unseen = [
+            f.name
+            for f in found.fans
+            if f.identifier in plan.fans and not f.has_speed_signal
+        ]
         self._cancelled.clear()
         self._given_back.clear()
         self._go("test")
@@ -518,7 +540,7 @@ class Session:
         def run() -> _Ended:
             ended = self._run(link, microphone, plan, progressed)
             self._inbox.put(lambda: self._covered(link.restart_covered))
-            return ended
+            return replace(ended, still=link.still)
 
         self._fan_worker.submit(
             run, self._ended, lambda text: self._ended(_Ended(None, text, False))
@@ -582,19 +604,27 @@ class Session:
             if changed:
                 self._save(result)
         self._fans_lost = not ended.fans_back
-        if ended.fans_back and test is not None and test.lost:
-            self._about_fans = Message("good", "", BACK)
+        if ended.fans_back and (ended.still or (test is not None and test.lost)):
+            self._came_back(ended.still)
         if self._fans_lost:
             self._fans.lose(ended.text)
             fact, rest = split_reason(ended.text)
             self._about_fans = Message("problem", fact, f"{rest} {_HELPER}".strip())
         self._go("results")
 
+    def _came_back(self, still: str) -> None:
+        if still:
+            self._about_fans = Message("problem", *split_reason(still))
+            self._untold = self.closing
+        else:
+            self._about_fans = Message("good", "", back_text(self._unseen))
+
     # Results
 
     def results_page(self) -> ResultsPage:
         about_fans = () if self._about_fans is None else (self._about_fans,)
-        back = self._just_ended and self._about_fans is None
+        says_back = self._just_ended and self._about_fans is None
+        back = back_text(self._unseen) if says_back else ""
         following, again = self._following()
         if self._nothing is not None:
             why = self._nothing.text
@@ -782,7 +812,7 @@ class Session:
         """What happened and what to do, while the fans are not back after a test."""
         if self._test is not None and self._test.lost:
             return Message("problem", f"{self._test.title}.", self._test.text)
-        return self._about_fans if self._fans_lost else None
+        return self._about_fans if self._fans_lost or self._untold else None
 
     def ask_to_close(self) -> None:
         """Go on drawing until can_close, so that people see what is waited for. If the
@@ -801,7 +831,7 @@ class Session:
 
     @property
     def can_close(self) -> bool:
-        waits = self.testing or self._fans_lost
+        waits = self.testing or self._fans_lost or self._untold
         return self.closing and (self._asked_again or not waits)
 
     def close(self) -> None:
@@ -835,6 +865,8 @@ class _SharedLink:
         self._link = link
         self._show = show
         self._given_back = given_back
+        self.still = ""
+        """That a fan does not turn, although the user's settings are back."""
 
     @property
     def restart_covered(self) -> bool:
@@ -874,7 +906,10 @@ class _SharedLink:
         self._link.set_percent(fan, percent)
 
     def end(self, on_trouble: Callable[[], None] | None = None) -> None:
-        self._link.end(on_trouble)
+        try:
+            self._link.end(on_trouble)
+        except FansStandStillError as error:
+            self.still = str(error)
         self._given_back.set()
 
 
@@ -902,8 +937,9 @@ def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
         ),
         StepOfTest(
             "Your own fan settings come back",
-            "Also when you press Stop, or if AcoustiCurve closes.",
-            "A few seconds",
+            "First the ticked fans run at full speed for a moment, so that all of them "
+            "start. The same happens when you press Stop, or if AcoustiCurve closes.",
+            "15 seconds",
         ),
     )
 

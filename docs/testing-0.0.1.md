@@ -17,7 +17,7 @@ controlling your fans, and a webcam, a headset or another microphone.
 3. Close games, other heavy programs and any other fan program.
 4. If you have a water cooler, find out which connector its **pump** is on. It must stay unticked, whatever its name is,
    because a ticked one stands still for minutes, and a pump has to keep running. If you are not sure about a connector,
-   leave it unticked.
+   leave it unticked. The Fans page asks if your CPU is cooled with water.
 5. Unzip AcoustiCurve into a folder of your own, such as Documents. Start FanControl, then `AcoustiCurve.exe`. Windows
    may warn you, because the program is not signed: choose **More info**, then **Run anyway**.
 
@@ -25,10 +25,11 @@ controlling your fans, and a webcam, a headset or another microphone.
 
 1. **Set up the microphone.** Follow the app, and tap the desk to see the bar jump.
 2. **One case fan, about 5 minutes.** It is loud for the first half minute, then quiet. On the Fans page, leave only one
-   case fan ticked, best one that shows its rpm. Start the sound test and let it finish. Then look in FanControl: is it
-   using your own config again?
+   case fan ticked, best one that shows its rpm. Write down the rpm of all your fans, start the sound test and let it finish.
+   Then look in FanControl: is it using your own config again, and do all fans turn as before?
 3. **Stop halfway.** Tick two or three case fans and start again. When the first is finished and the second is being
-   tested, press **Stop the test**. Your fans should be back within seconds. Look in FanControl again.
+   tested, press **Stop the test**. Your fans run at full speed for a moment and are back within 15 seconds. Look at their
+   rpm in FanControl again.
 4. **Go on.** On the Results page, press the button that tests the remaining fans.
 5. **A full test, if you have time.** Tick all your fans, but no pump, and leave the graphics card's fans out. Let it run
    from start to end.
@@ -81,5 +82,5 @@ your microphone, a fan or your config is called after you, your name can be in t
 1. Did you know at each step what to do? Where did you hesitate?
 2. Was a result wrong to your ear: a hum that you do not hear, or one that the app missed?
 3. Did anything worry you, such as a noise, a temperature or a message?
-4. Were your fans back on your own config every time?
+4. Were your fans back on your own config every time, and did all of them turn?
 5. Did the PC get warm while the fans stood still? The log has the temperatures, but tell us if something felt wrong.

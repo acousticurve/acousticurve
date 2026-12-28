@@ -9,7 +9,7 @@ from pathlib import Path
 
 import linux_processes
 import pytest
-from fake_fancontrol import Clock, FakeFanControl, FakeStartup
+from fake_fancontrol import EXHAUST, Clock, FakeFanControl, FakeStartup
 
 from acousticurve.fancontrol import processes, restore, watchdog
 from acousticurve.fancontrol.model import FanControlError
@@ -213,11 +213,16 @@ def test_a_restore_that_meets_a_locked_file_goes_on(
     real, failures = watchdog.give_back, [PermissionError(13, "Access is denied")]
 
     def give_back(
-        rpc: Rpc, state_file: Path, session: Session, startup: Startup
+        rpc: Rpc,
+        state_file: Path,
+        session: Session,
+        startup: Startup,
+        *,
+        nobody_looks: bool,
     ) -> None:
         if failures:
             raise failures.pop()
-        real(rpc, state_file, session, startup)
+        real(rpc, state_file, session, startup, nobody_looks=nobody_looks)
 
     monkeypatch.setattr(watchdog, "give_back", give_back)
     assert watchdog.watch(state, lambda: True, fake, startup) == 0
@@ -353,6 +358,18 @@ def test_an_app_that_ends_its_test(tmp_path: Path) -> None:
         helper.close()
         app.gets_its_fans_back()
     assert "AcoustiCurve is gone" not in app.log.read_text(encoding="utf-8")
+
+
+def test_an_app_that_is_ended_while_it_gives_the_fans_back(tmp_path: Path) -> None:
+    """As Windows does with one that takes long to close. The fans run by then."""
+    with running_app(tmp_path, "closing") as app:
+        app.says("ready")
+        wait_until(lambda: app.fancontrol.values([EXHAUST])[EXHAUST] == 100)
+        app.process.kill()
+        assert app.fancontrol.current_config() != app.fancontrol.config
+        app.gets_its_fans_back()
+    log = app.log.read_text(encoding="utf-8")
+    assert "AcoustiCurve is gone" in log
 
 
 def test_a_helper_that_is_ended_is_started_again(tmp_path: Path) -> None:

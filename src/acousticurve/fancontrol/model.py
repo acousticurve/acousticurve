@@ -23,6 +23,22 @@ class TooWarmError(FanControlError):
         self.celsius = celsius
 
 
+class FansStandStillError(FanControlError):
+    """The user's settings are back, but a fan that turned before the test does not."""
+
+    def __init__(self, names: Sequence[str]) -> None:
+        one = len(names) == 1
+        does, it, its = (
+            ("does", "it", "its curve") if one else ("do", "them", "their curves")
+        )
+        *first, last = names
+        listed = f"{', '.join(first)} and {last}" if first else last
+        super().__init__(
+            f"{listed} {does} not turn, although FanControl asks {it} to. Set {it} to "
+            f"100 % for a moment in FanControl, then back to {its}."
+        )
+
+
 class WrongFanControlError(FanControlError):
     """FanControl has to be installed or updated first."""
 
@@ -103,6 +119,12 @@ class Readings:
     """Percent of all the "cpu" and "gpu" can do, where FanControl knows it."""
     other_rpm: Mapping[str, float | None] = field(default_factory=dict)
     """By name: the fans it shows but does not set, such as the graphics card's."""
+    standing: tuple[str, ...] = ()
+    """Names of fans that are not in the test but stand still since it began. Run all
+    tested ones at full speed until this is empty: the test ends if one of these turns
+    with them, or if this takes more than a minute."""
+    stopped_by_themselves: tuple[str, ...] = ()
+    """Those that did not turn then. Nobody watches them any more."""
 
 
 class FanLink(Protocol):
@@ -164,6 +186,10 @@ class FanLink(Protocol):
 
     def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         """Give every fan back to the user's own config. Safe to call twice.
+
+        Tested fans first run at full speed for up to 3 s, as many do not start slowly.
+        Then this looks for 10 s if they turn, and raises FansStandStillError if one
+        that turned before still does not after a second try.
 
         on_trouble: called once if FanControl does not take them back at once. This goes
         on trying for two minutes before it raises FanControlError.

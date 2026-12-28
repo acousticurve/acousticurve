@@ -49,6 +49,9 @@ class SimulatedFan:
     stuck_rpm: float | None = None
     """It runs at this speed whatever it is asked for, while FanControl shows what it
     asked."""
+    starts_at: float = 35
+    stops_below: float = 12
+    """Percent. One that turns goes on at speeds at which it would not start."""
     percent: float = 40
     rpm: float = 600
 
@@ -193,7 +196,8 @@ class FakeLink:
                     self._warm(self.heat)
                 for f in self.turning():
                     percent = max(f.percent, 15) if f.never_stops else f.percent
-                    target = percent / 100 * f.full_rpm
+                    needed = f.stops_below if f.rpm else f.starts_at
+                    target = percent / 100 * f.full_rpm if percent >= needed else 0
                     if f.stuck_rpm is not None:
                         target = f.rpm = f.stuck_rpm
                     f.rpm += (target - f.rpm) * (1 - math.exp(-_TICK_S / _INERTIA_S))

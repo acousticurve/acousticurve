@@ -463,8 +463,26 @@ at the start, raised to the highest one seen when it moved. So it stays steady w
 pump, has no curve, or is set by hand is not touched at all, with one exception (safety review, 2026-12-28): **one that
 follows a ticked fan**, by a sync, a mix or a sensor made from it, would stop with it. It gets a fixed floor at the speed it
 had at the start, a possible pump too. If that speed is unknown, or the app cannot tell what the fan follows, the test does
-not start. And if an unticked fan or pump that turned stands still for 10 s without its own curve asking for it, the test
-ends: two connectors can run alike without FanControl knowing.
+not start.
+
+A pump can hang on a header with any name. One that speaks of a CPU cooler ("CPU", "AIO", "water", "liquid", "cooler") is
+ticked only once the person has said on the Fans page that the CPU is cooled with air.
+
+Two connectors can also run alike without FanControl knowing. So every speed that FanControl shows is watched, by its number
+where nobody paired it, rather too many than too few. If one that turned stands still for 10 s, the test ends if it could be
+a pump or a CPU cooler by name. For any other, the ticked fans run at full speed: if it turns again with them, the test
+ends; if not, it stopped by itself, the test goes on without watching it, and a note says so. A second sensor that shows
+the same rpm as a ticked fan is the same fan.
+
+**Giving back** (second safety review, 2026-12-28). A fan turns at speeds at which it does not start, so the user's config
+can leave a fan still that stood still in the test. On every path, the files that set the tested fans' speeds say 100 %
+first, which needs no connection: a FanControl that is started again begins at full speed. After up to 3 s the user's
+config is loaded, and the rpm is compared with that before the test for 10 s. A fan that should turn and does not gets one
+more try, then the app names it. When the user chose another config meanwhile, nothing is loaded, but the rpm is looked at.
+For the same reason, a fan that stands still gets 3 s at full speed before a speed below 60 % is measured.
+
+**Sleep.** Windows is told not to sleep during a test. If more than 30 s are missing between two looks, the PC slept or
+stood still: the test ends and gives that as its reason, not one of the limits that are over by then as well.
 
 The heat limits and guards are never relaxed, and there is no expert switch that does so. Before the test the page says
 that the ticked fans stand still for minutes at a time, and that a water cooler's pump must not be among them.

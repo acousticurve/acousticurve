@@ -37,8 +37,11 @@ More in [Choose and place a microphone](microphone.md).
 
 Most fans are ticked already. Anything with "pump" in its name is not, and neither are a graphics card's fans ([why](fancontrol-settings.md)).
 
-**If you have a water cooler, find out which connector its pump is on, and leave that one unticked.** It can have an
-ordinary name, such as "CPU Fan", and is then ticked. A pump has to keep running, and the Fans page reminds you of it.
+**Is your CPU cooled with water?** The page asks this if a fan's name speaks of the CPU or a cooler, because the pump may be
+connected there. With air, that fan is ticked too. With water, it stays unticked.
+
+**If you have a water cooler, find out which connector its pump is on, and leave that one unticked.** It can also have an
+ordinary name, such as "Fan #3", and is then ticked. A pump has to keep running.
 
 <!-- Screenshot: Fans page, four fans ticked, one possible pump. -->
 
@@ -59,7 +62,7 @@ Press **Start the sound test**, then keep quiet and leave the PC alone. After a 
 4. Speeds with an unclear tone are recorded once more, to make sure.
 5. Between two fans, and whenever the PC gets warm, all ticked fans run at full speed for up to 2 minutes to cool it.
    Then the test goes on where it was.
-6. Your own settings come back.
+6. The ticked fans run at full speed for a moment, so that all of them start. Then your own settings come back.
 
 <!-- Screenshot: Sound test page while it runs, third fan at 50 %. -->
 

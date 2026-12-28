@@ -22,7 +22,7 @@ from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.dsp.thresholds import Thresholds
-from acousticurve.measure import soundtest
+from acousticurve.measure import soundtest, system
 from acousticurve.measure.cooling_model import PowerMeter
 from acousticurve.measure.model import (
     Heard,
@@ -178,6 +178,71 @@ def test_gives_the_fans_back(whole: tuple[PC, SoundTestResult]) -> None:
     assert pc.link.begun == (("/exhaust", "/intake"), 100)
     assert pc.link.holds_others
     assert pc.link.ended == 1
+
+
+def test_a_fan_that_does_not_start_slowly_is_heard_at_its_slow_speeds() -> None:
+    """The user's curve reaches them from above, while the test begins with a fan that
+    stands still."""
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")], (20, 25, 30, 45, 60))
+    for fan in pc.fans:
+        fan.starts_at, fan.stops_below = 40, 22
+    result = pc.run()
+    for fan in result.profile.fans:
+        speeds = [round(step.rpm or 0) for step in fan.steps]
+        assert speeds == pytest.approx([0, 375, 450, 675, 900], abs=15)
+    assert pc.speeds_heard("/exhaust")[FIRST_STEP : FIRST_STEP + 2] == [0, 25]
+
+
+@pytest.mark.parametrize("percent", [30, 50])
+def test_a_pc_that_slept_is_named_as_the_reason(percent: float) -> None:
+    """Its clock goes on, so every other limit is over as well."""
+    pc = PC([simulated_fan("Exhaust")], (30, 40, 50, 60, 70))
+
+    def sleep_for_an_hour() -> None:
+        pc.clock.now += 3600
+
+    when_asked(pc, percent, sleep_for_an_hour)
+    with pytest.raises(SoundTestError) as ended:
+        pc.run()
+    assert str(ended.value) == (
+        "The test ended, because the PC slept or stopped for a while. Switch off "
+        "sleep in Windows' power settings, then start again."
+    )
+    assert ended.value.fans_back and pc.link.ended == 1
+
+
+def test_a_link_that_fails_after_a_sleep_does_not_hide_it() -> None:
+    pc = PC([simulated_fan("Exhaust")], (30, 40, 50, 60, 70))
+
+    def sleep_for_an_hour() -> None:
+        pc.clock.now += 3600
+        pc.link.fails_at = len(pc.link.commands)
+
+    when_asked(pc, 50, sleep_for_an_hour)
+    with pytest.raises(SoundTestError, match="the PC slept"):
+        pc.run()
+
+
+def test_a_short_pause_of_the_pc_ends_nothing() -> None:
+    pc = PC([simulated_fan("Exhaust")], (30, 40, 50, 60, 70))
+
+    def hang() -> None:
+        pc.clock.now += 15
+
+    when_asked(pc, 50, hang)
+    assert len(pc.run().profile.fans[0].steps) == 5
+
+
+def test_the_pc_stays_awake_during_the_test_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(system, "keep_awake", lambda: said.append("awake"))
+    monkeypatch.setattr(system, "let_sleep", lambda: said.append("may sleep"))
+    pc = PC([simulated_fan("Exhaust")], (30, 40, 50, 60, 70))
+    when_asked(pc, 50, lambda: said.append("test"))
+    pc.run()
+    assert said == ["awake", "test", "may sleep"]
 
 
 def test_works_without_a_speed_signal() -> None:
@@ -424,7 +489,8 @@ def test_a_card_that_speeds_up_midway_neither_hums_nor_hides_one(
     (note,) = result.notes
     assert note.startswith("The fans stand out from the room by"), "over the card"
     backgrounds = [p for p in pc.progress if p.stage == "background"]
-    assert [p.detail for p in backgrounds] == ["Card fan changed its speed."]
+    why = [p.detail for p in backgrounds]
+    assert why.count("Card fan changed its speed.") == 1
     assert profile.surroundings["Exhaust/45"].fans["Card fan"].typical < 730
     assert profile.surroundings["Exhaust/60"].fans["Card fan"].typical > 1300
 
@@ -1176,7 +1242,11 @@ class SlowMicrophone(FakeMicrophone):
         return super().record(seconds)
 
 
-def test_a_test_that_takes_much_longer_says_so_and_then_ends() -> None:
+def test_a_test_that_takes_much_longer_says_so_and_then_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A real recording is looked at each second, however long it takes.
+    monkeypatch.setattr(soundtest, "_SLEPT_S", math.inf)
     pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")], ALL)
     ended = pc.failure(SlowMicrophone(pc, 35))
     planned_s = estimate_seconds(pc.plan)
