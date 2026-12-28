@@ -9,7 +9,7 @@ PageFrame {
     required property var actions
     required property var desktop
     readonly property var results: shown.results
-    readonly property bool unfinished: results.remaining !== ""
+    readonly property bool unfinished: results.next ? true : false
 
     // Beside the note about the remaining fans, a small window has no room for the date.
     note: results.saved !== "" ? results.saved : unfinished && width < 780 ? "" : results.measured
@@ -46,18 +46,27 @@ PageFrame {
         Small {
             anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignRight
-            text: page.results.remaining_note
+            text: page.results.next?.note ?? ""
             visible: page.unfinished && text !== ""
             width: Math.min(implicitWidth, Theme.px(200))
         }
 
         Push {
             anchors.verticalCenter: parent.verticalCenter
-            look: "primary"
-            text: page.results.remaining
-            visible: page.unfinished
+            text: page.results.again
+            visible: text !== ""
 
             onClicked: page.actions.resume_test()
+        }
+
+        Push {
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: page.results.next?.enabled ?? false
+            look: "primary"
+            text: page.results.next?.label ?? ""
+            visible: page.unfinished
+
+            onClicked: page.actions.show_next()
         }
     }
 
@@ -69,10 +78,12 @@ PageFrame {
 
     Gap {
         size: 8
+        visible: page.results.text !== ""
     }
 
     Lead {
         text: page.results.text
+        visible: text !== ""
     }
 
     Repeater {
@@ -93,10 +104,19 @@ PageFrame {
         }
     }
 
-    Gap {}
+    Heard {
+        sound: page.results.sound
+        visible: page.unfinished && page.results.sound ? true : false
+        width: parent.width
+    }
+
+    Gap {
+        visible: page.results.rows.length > 0
+    }
 
     Panel {
         height: rows.height
+        visible: page.results.rows.length > 0
         width: parent.width
 
         Column {
@@ -125,6 +145,19 @@ PageFrame {
     }
 
     StripKey {
+        visible: page.results.rows.length > 0
+        width: parent.width
+    }
+
+    HeatPanel {
+        heat: page.results.heat
+        visible: page.results.heat.length > 0
+        width: parent.width
+    }
+
+    Heard {
+        sound: page.results.sound
+        visible: !page.unfinished && page.results.sound ? true : false
         width: parent.width
     }
 }

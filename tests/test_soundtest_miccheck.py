@@ -1,5 +1,3 @@
-import re
-
 import numpy as np
 import pytest
 from scipy.signal import resample_poly
@@ -85,9 +83,7 @@ def test_fans_that_are_not_heard_stop_the_test() -> None:
     noise = fan_audio(2, seed=5)
     text = stopped_by(check(ROOM, ROOM + 0.1 * noise))
     assert "quieter than your room" in text
-    levels = re.findall(r"(?:off|speed): (-\d+\.\d) dB", text)
-    assert len(levels) == 2 and abs(float(levels[0]) - float(levels[1])) < 3
-    assert "At least 3 dB more" in text
+    assert "hears almost no difference" in text
 
 
 def test_a_room_that_gets_quieter_is_no_fault_of_the_microphone() -> None:

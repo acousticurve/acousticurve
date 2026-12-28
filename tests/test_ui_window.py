@@ -188,11 +188,13 @@ def test_from_start_to_a_stopped_test_with_the_keyboard_alone(opened: Open) -> N
 def test_a_test_that_heard_nothing_leads_to_the_microphone(opened: Open) -> None:
     window = opened("ended-microphone")
     window.refresh()
-    message = window.session.test_page().message
-    assert message is not None
+    page = window.session.results_page()
+    (message,) = page.messages
     assert window.focused() == "The test ended"
-    assert f"{message.fact} {message.text}" in window.names()
-    assert "What happens in the sound test" not in window.names()
+    names = window.names()
+    assert f"{message.fact} {message.text}" in names
+    assert page.sound is not None and page.sound.text in names
+    assert "The room and the fans at full speed, by pitch" in " ".join(names)
     window.tab_to("Start again")
     window.click("Go to the Microphone page")
     assert window.session.page == "microphone"
@@ -307,8 +309,8 @@ def test_closing_the_window_a_second_time_closes_it(opened: Open) -> None:
 def test_what_is_left_of_a_stopped_test_is_the_main_button(opened: Open) -> None:
     window = opened("unfinished")
     page = window.session.results_page()
-    assert page.remaining_note in window.names()
-    window.click(page.remaining)
+    assert page.next is not None and page.next.note in window.names()
+    window.click(page.next.label)
     assert window.session.page == "microphone"  # which has to listen first
 
 

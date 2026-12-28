@@ -229,14 +229,13 @@ def _share(pages: Pages) -> float:
 
 
 def _outcome(pages: Pages) -> tuple[str, str]:
-    page = pages.test_page()
-    message = page.message
-    if message is not None and page.ended:
-        return page.title, f"{message.fact} {message.text}"
-    if message is not None:
-        return message.fact, message.text
-    results = pages.results_page()
-    return results.title, results.text
+    page = pages.results_page()
+    message = pages.fans_left
+    if message is None and page.next is not None and page.messages:
+        message = page.messages[0]
+    if message is None:
+        return page.title, page.text
+    return page.title, f"{message.fact} {message.text}".strip()
 
 
 def _one_of[T: str](choices: tuple[T, ...], answer: str) -> T:

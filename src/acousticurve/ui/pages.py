@@ -191,8 +191,6 @@ class SoundTestPage:
     running: bool
     title: str
     text: str
-    message: Message | None
-    """How the last test ended. Above the title, or below it if `ended`."""
     steps: tuple[StepOfTest, ...]
     """What will happen. Shown before a test."""
     warning: Message | None
@@ -201,23 +199,35 @@ class SoundTestPage:
     fans: tuple[FanInTest, ...]
     stopping: bool
     next: Next
-    """Start, or what to do first after a test that ended by itself. While the test
-    runs, the window shows Stop instead."""
-    ended: bool = False
-    """The page is about a test that ended by itself."""
-    again: str = ""
-    """A second button, which starts the test again as it was."""
+    """While the test runs, the window shows Stop instead."""
 
 
 @dataclass(frozen=True)
 class ResultRow:
     index: int
     """For Session.show_fan."""
-    verdict: Literal["hums", "pulses", "fine", "unknown", "not-tested"]
+    verdict: Literal["hums", "pulses", "fine", "unknown", "unfinished", "not-tested"]
     title: str
     text: str
     link: str
     strip: Strip
+
+
+@dataclass(frozen=True)
+class SoundCurves:
+    """By pitch, the ticked fans at full speed and the room with them off. The fields
+    are those of LivePage, for the same chart."""
+
+    freqs: tuple[float, ...]
+    now_db: tuple[float, ...]
+    """At full speed."""
+    peak_freqs: tuple[float, ...]
+    peak_db: tuple[float, ...]
+    """The room."""
+    limits: tuple[float, float]
+    tones: tuple[tuple[float, str], ...]
+    text: str
+    """Both levels, and what the test needs."""
 
 
 @dataclass(frozen=True)
@@ -231,10 +241,14 @@ class ResultsPage:
     can_save: bool
     saved: str
     saved_file: str | None
-    remaining: str = ""
-    """Such as "Test the 2 remaining fans", after a stopped test; otherwise empty."""
-    remaining_note: str = ""
-    """Beside that button: how long it takes, or what has to be done first."""
+    next: Next | None = None
+    """What to do after a test that did not finish, such as "Test the 2 remaining
+    fans"; None after a whole one."""
+    again: str = ""
+    """A second button, which goes on with the test when `next` leads elsewhere."""
+    sound: SoundCurves | None = None
+    heat: tuple[HeatRow, ...] = ()
+    """At the end, if that is why the test ended."""
 
 
 @dataclass(frozen=True)
@@ -325,7 +339,7 @@ class Pages(Protocol):
 
     def show(self, page: Page) -> None: ...
     def show_next(self) -> None:
-        """The main button of Start, Microphone, Fans and Sound test."""
+        """The main button of the page."""
         ...
 
     def show_fan(self, index: int) -> None: ...
@@ -342,7 +356,8 @@ class Pages(Protocol):
     def start_test(self) -> None: ...
     def stop_test(self) -> None: ...
     def resume_test(self) -> None:
-        """Test the remaining fans, or show the page with what has to be done first."""
+        """Test the remaining fans, or all again if none is finished; or show the page
+        with what has to be done first."""
         ...
 
     def save_result(self) -> None: ...

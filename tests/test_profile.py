@@ -13,6 +13,7 @@ from acousticurve.dsp.tones import Series, Tone
 from acousticurve.measure.disturbance import Spread, Surroundings
 from acousticurve.profile.store import (
     FanToTest,
+    HeatAtEnd,
     Profile,
     load_profile,
     load_spectra,
@@ -76,6 +77,19 @@ def test_what_a_later_part_of_the_test_needs_is_kept(tmp_path: Path) -> None:
     assert spectrum.level_db.tolist() == [-90, -80, -85]
 
 
+def test_why_a_test_ended_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    ended = replace(
+        PROFILE,
+        ended="The test ended, because the CPU got too warm. Wait.",
+        ended_by="heat",
+        unfinished=replace(FAN, name="Intake", bad=[], fixed=[]),
+        heat=[HeatAtEnd("/amdcpu/0/temperature/0", "Some CPU", 86.5, 90)],
+    )
+    save_profile(ended, SPECTRA, path)
+    assert load_profile(path) == ended
+
+
 def test_an_older_file_has_no_room(tmp_path: Path) -> None:
     path = tmp_path / "result.json"
     save_profile(PROFILE, SPECTRA, path)
@@ -83,6 +97,8 @@ def test_an_older_file_has_no_room(tmp_path: Path) -> None:
     for added in ("measured", "room_db", "full_speed_db", "dba_offset_db"):
         del fields[added]
     del fields["remaining"], fields["loudness_compares"], fields["surroundings"]
+    for added in ("ended", "ended_by", "unfinished", "heat"):
+        del fields[added]
     del fields["fans"][0]["silent"], fields["fans"][0]["followed"]
     path.write_text(json.dumps(fields), encoding="utf-8")
     assert load_profile(path) == replace(

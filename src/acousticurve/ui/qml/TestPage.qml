@@ -25,16 +25,6 @@ PageFrame {
         spacing: Theme.px(16)
 
         Push {
-            text: page.test.again
-            visible: !page.test.running && page.test.again !== ""
-
-            onClicked: {
-                page.actions.start_test();
-                now.forceActiveFocus(Qt.OtherFocusReason);
-            }
-        }
-
-        Push {
             enabled: page.test.next.enabled
             look: "primary"
             text: page.test.next.label
@@ -65,16 +55,6 @@ PageFrame {
         visible: !page.test.running
         width: parent.width
 
-        Notice {
-            message: page.test.message ?? page.nothing
-            visible: page.test.message && !page.test.ended ? true : false
-            width: parent.width
-        }
-
-        Gap {
-            visible: page.test.message && !page.test.ended ? true : false
-        }
-
         Title {
             id: before
 
@@ -82,18 +62,11 @@ PageFrame {
         }
 
         Gap {
-            size: page.test.ended ? 16 : 8
-        }
-
-        Notice {
-            message: page.test.message ?? page.nothing
-            visible: page.test.message && page.test.ended ? true : false
-            width: parent.width
+            size: 8
         }
 
         Lead {
             text: page.test.text
-            visible: !page.test.ended
         }
 
         Gap {}
@@ -128,7 +101,6 @@ PageFrame {
                     "fact": "Did you change something in FanControl?",
                     "text": "Save it there first. Unsaved changes are lost when the test starts."
                 })
-            visible: !page.test.ended
             width: parent.width
         }
 
@@ -139,7 +111,6 @@ PageFrame {
         Words {
             color: Theme.ink2
             text: "Stay quiet and leave the PC alone until it is done. Windows tells you when it is."
-            visible: !page.test.ended
             width: parent.width
         }
     }

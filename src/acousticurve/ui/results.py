@@ -6,11 +6,17 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
 
+import numpy as np
+
 from ..analysis import FanResult, StepResult, speeds_measured, turning
 from ..dsp.badspeeds import FixedTone
 from ..dsp.thresholds import Thresholds
-from ..fancontrol.model import UnusedHeader
+from ..fancontrol.model import Readings, Temperature, UnusedHeader
+from ..measure.miccheck import LEAST_RISE_DB
+from ..measure.model import STOPPED, SoundTestPlan, SoundTestResult
 from ..profile.store import Profile
+from .heat import heat_rows
+from .live import axis_range, outline
 from .pages import (
     Bar,
     ChartPoint,
@@ -18,6 +24,7 @@ from .pages import (
     Message,
     ResultRow,
     ResultsPage,
+    SoundCurves,
     Strip,
 )
 from .state import count_text, day_text, listed, ranges_text, short_name
@@ -38,6 +45,7 @@ _LINKS: dict[Verdict, str] = {
     "unknown": "Details",
     "fine": "Details",
 }
+BACK = "Your fans are back on your own settings."
 _SWELLS = "Two fans at almost the same speed swell and fade together."
 _FILTERED = (
     "Windows may have filtered this microphone, so a steady hum can read too low."
@@ -121,8 +129,13 @@ def _judged(
     return Judgement(verdict, title, text, short, hums or [], avoidable)
 
 
-def results_page(profile: Profile, today: date) -> ResultsPage:
-    """Without what became of saving it."""
+def results_page(
+    profile: Profile, today: date, *, fahrenheit: bool = False, back: bool = False
+) -> ResultsPage:
+    """Without what became of saving it.
+
+    back: say that the fans are back, right after the test.
+    """
     judged = [judge(fan) for fan in profile.fans]
     percents, top_db = all_percents(profile), loudest_db(profile)
     room_db = quiet_room_db(profile)
@@ -140,6 +153,9 @@ def results_page(profile: Profile, today: date) -> ResultsPage:
         )
         for i in order
     ]
+    unfinished = profile.unfinished
+    if unfinished is not None:
+        rows.append(_begun(unfinished, room_db, percents, top_db))
     rows += [
         ResultRow(
             -1,
@@ -153,8 +169,11 @@ def results_page(profile: Profile, today: date) -> ResultsPage:
             ),
         )
         for fan in profile.remaining
+        if unfinished is None or fan.identifier != unfinished.identifier
     ]
     messages: list[Message] = []
+    if profile.ended is not None:
+        messages += how_it_ended(profile.ended, back=back)
     if profile.mode == "shared":
         messages.append(Message("problem", "", _FILTERED))
     if not profile.loudness_compares:
@@ -167,6 +186,8 @@ def results_page(profile: Profile, today: date) -> ResultsPage:
             )
         )
     title, text = _answer(profile, judged)
+    if profile.ended is not None:
+        title, text = ended_title(profile.ended), ""
     return ResultsPage(
         title,
         text,
@@ -176,6 +197,72 @@ def results_page(profile: Profile, today: date) -> ResultsPage:
         False,
         "",
         None,
+        heat=heat_rows(
+            [Temperature(h.identifier, h.name, h.limit_c) for h in profile.heat],
+            Readings({}, {}, {h.identifier: h.celsius for h in profile.heat}),
+            fahrenheit=fahrenheit,
+        ),
+    )
+
+
+def ended_title(why: str) -> str:
+    return STOPPED.rstrip(".") if why == STOPPED else "The test ended"
+
+
+def how_it_ended(why: str, *, back: bool) -> list[Message]:
+    said_back = BACK if back else ""
+    if why == STOPPED:
+        return [Message("good", "", said_back)] if back else []
+    end = min(
+        (at + 1 for mark in ".?" if (at := why.find(f"{mark} ")) >= 0),
+        default=len(why),
+    )
+    text = f"{said_back} {why[end:].strip()}".strip()
+    return [Message("problem", why[:end], text)]
+
+
+def sound_curves(result: SoundTestResult) -> SoundCurves | None:
+    """What the check of the microphone heard; None in results from before it was kept,
+    and without any sound."""
+    room, full = (result.spectra.get(name) for name in ("room", "full speed"))
+    quiet, loud = result.profile.room_db, result.profile.full_speed_db
+    if room is None or full is None or quiet is None or loud is None:
+        return None
+    if max(quiet, loud) <= _NO_SIGNAL_DB:
+        return None
+    freqs, now = outline(full.freqs, np.maximum(full.level_db, _NO_SIGNAL_DB))
+    room_freqs, below = outline(room.freqs, np.maximum(room.level_db, _NO_SIGNAL_DB))
+    ends = [axis_range(freqs, now), axis_range(room_freqs, below)]
+    # Of the figures shown, so that people can check it.
+    difference = round(round(loud, 1) - round(quiet, 1), 1) + 0.0
+    return SoundCurves(
+        tuple(freqs.tolist()),
+        tuple(now.tolist()),
+        tuple(room_freqs.tolist()),
+        tuple(below.tolist()),
+        (min(low for low, _ in ends), max(high for _, high in ends)),
+        (),
+        f"With the fans off: {quiet:.1f} dB. At full speed: {loud:.1f} dB. "
+        f"The difference is {difference:.1f} dB. "
+        f"The test needs at least {LEAST_RISE_DB:g} dB.",
+    )
+
+
+def _begun(
+    fan: FanResult, room_db: float, percents: Sequence[float], top_db: float
+) -> ResultRow:
+    measured = ranges_text([(fan.steps[0].percent, fan.steps[-1].percent)])
+    strip = Strip(
+        _bars(fan, [], room_db, percents, top_db),
+        f"{fan.name}, loudness at {measured} speed. Not finished.",
+    )
+    return ResultRow(
+        -1,
+        "unfinished",
+        f"{fan.name} is not finished",
+        f"Measured at {measured}. It takes all speeds to tell if it hums.",
+        "",
+        strip,
     )
 
 
@@ -282,21 +369,33 @@ def fan_strip(
 ) -> Strip:
     """percents: every speed of the test, also those this fan did not run at."""
     judged = judge(fan)
-    steps = {s.percent: s for s in fan.steps if s.level_db > _NO_SIGNAL_DB}
-    bars = tuple(
-        Bar(p, 0.0, "hidden" if p in fan.silent else "waiting")
-        if (step := steps.get(p)) is None
-        else Bar(p, _above(step, room_db) / top_db, _state(step, judged.hums))
-        for p in percents
-    )
+    bars = _bars(fan, judged.hums, room_db, percents, top_db)
     speeds = f"{percents[0]:g} to {percents[-1]:g} %" if percents else "0 %"
     return Strip(bars, f"{fan.name}, loudness from {speeds} speed. {judged.title}.")
 
 
+def _bars(
+    fan: FanResult,
+    hums: Ranges,
+    room_db: float,
+    percents: Sequence[float],
+    top_db: float,
+) -> tuple[Bar, ...]:
+    steps = {s.percent: s for s in fan.steps if s.level_db > _NO_SIGNAL_DB}
+    return tuple(
+        Bar(p, 0.0, "hidden" if p in fan.silent else "waiting")
+        if (step := steps.get(p)) is None
+        else Bar(p, _above(step, room_db) / top_db, _state(step, hums))
+        for p in percents
+    )
+
+
 def all_percents(profile: Profile) -> list[float]:
+    """Of an ended test also those that no fan has reached."""
+    planned = () if profile.ended is None else SoundTestPlan(()).percents
     return sorted(
         {s.percent for fan in profile.fans for s in fan.steps}.union(
-            *(fan.silent for fan in profile.fans)
+            planned, *(fan.silent for fan in profile.fans)
         )
     )
 
@@ -317,7 +416,8 @@ def loudest_db(profile: Profile) -> float:
 def _levels(profile: Profile) -> list[float]:
     return [
         s.level_db
-        for fan in profile.fans
+        for fan in [*profile.fans, profile.unfinished]
+        if fan is not None
         for s in fan.steps
         if s.level_db > _NO_SIGNAL_DB
     ]

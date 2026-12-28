@@ -1,16 +1,19 @@
 from dataclasses import replace
 from datetime import date
 
+import numpy as np
 import pytest
 
 from acousticurve.analysis import FanResult, StepResult
 from acousticurve.dsp.badspeeds import BadRange, FixedTone
 from acousticurve.dsp.pulsing import Pulse
+from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.dsp.tones import Tone
 from acousticurve.fancontrol.model import UnusedHeader
-from acousticurve.profile.store import FanToTest, Profile
+from acousticurve.measure.model import SoundTestResult
+from acousticurve.profile.store import FanToTest, HeatAtEnd, Profile
 from acousticurve.ui.pages import Message
-from acousticurve.ui.results import fan_page, judge, results_page
+from acousticurve.ui.results import fan_page, judge, results_page, sound_curves
 
 TODAY = date(2026, 12, 28)
 PULSE = [Pulse(200, 1.5, 6)]
@@ -446,3 +449,103 @@ def test_notes_are_for_everybody() -> None:
             "too low.",
         ),
     )
+
+
+HOT = "The test ended, because the CPU got too warm. Wait."
+
+
+def ended(profile: Profile, why: str = HOT, by: str = "heat") -> Profile:
+    return replace(profile, ended=why, ended_by=by)
+
+
+def test_an_ended_test_shows_every_fan_as_far_as_it_got() -> None:
+    begun = replace(fan("B"), steps=fan("B").steps[:3], identifier="b")
+    result = ended(
+        replace(
+            profile(fan("A", (45, 55))),
+            remaining=[FanToTest("b", "B"), FanToTest("c", "C")],
+            unfinished=begun,
+        )
+    )
+    page = results_page(result, TODAY)
+    assert page.title == "The test ended"
+    assert page.messages == (
+        Message("problem", "The test ended, because the CPU got too warm.", "Wait."),
+    )
+    assert [(r.verdict, r.title, r.index, r.link) for r in page.rows] == [
+        ("hums", "A hums at 45 to 55 %", 0, "How to avoid it"),
+        ("unfinished", "B is not finished", -1, ""),
+        ("not-tested", "C was not tested", -1, ""),
+    ]
+    _, row, _ = page.rows
+    assert row.text == (
+        "Measured at 20 to 30 %. It takes all speeds to tell if it hums."
+    )
+    states = [b.state for b in row.strip.bars]
+    assert states == ["hidden", "hidden", "measured", *["waiting"] * 14]
+    assert "Not finished" in row.strip.spoken
+
+
+def test_a_test_that_heard_no_fan_still_has_all_speeds_as_places() -> None:
+    result = ended(replace(profile(), remaining=[FanToTest("b", "B")]))
+    (row,) = results_page(result, TODAY).rows
+    assert [b.state for b in row.strip.bars] == ["waiting"] * 17
+
+
+def test_a_stopped_test_is_no_fault() -> None:
+    result = ended(profile(fan("A")), "You stopped the test.", "stop")
+    page = results_page(result, TODAY)
+    assert (page.title, page.messages) == ("You stopped the test", ())
+
+
+def test_the_heat_that_ended_a_test() -> None:
+    parts = [
+        HeatAtEnd("/amdcpu/0/temperature/0", "Some CPU", 86.4, 90),
+        HeatAtEnd("/memory/dimm/1/temperature/0", "DIMM A2", 49, 70),
+    ]
+    result = ended(replace(profile(fan("A")), heat=parts))
+    cpu, memory = results_page(result, TODAY).heat
+    assert (cpu.name, cpu.reading, cpu.warm) == ("CPU", "86 °C", True)
+    assert cpu.limit_text == "Fans at full speed from 90 °C"
+    assert (memory.name, memory.warm) == ("Memory", False)
+    (warm, _) = results_page(result, TODAY, fahrenheit=True).heat
+    assert warm.reading == "188 °F"
+
+
+def spectrum(level_db: float) -> Spectrum:
+    freqs = np.arange(0, 24000, 1.5)
+    return Spectrum(freqs, np.full_like(freqs, level_db))
+
+
+def test_what_the_microphone_heard() -> None:
+    result = SoundTestResult(
+        replace(profile(), room_db=-52.1, full_speed_db=-51.0),
+        {"room": spectrum(-90), "full speed": spectrum(-88)},
+    )
+    curves = sound_curves(result)
+    assert curves is not None
+    assert set(curves.now_db) == {-88} and set(curves.peak_db) == {-90}
+    assert curves.limits[0] <= -90 and curves.limits[1] >= -88
+    assert curves.text == (
+        "With the fans off: -52.1 dB. At full speed: -51.0 dB. The difference is "
+        "1.1 dB. The test needs at least 3 dB."
+    )
+
+
+def test_the_difference_fits_the_levels_that_are_shown() -> None:
+    spectra = {"room": spectrum(-90), "full speed": spectrum(-90)}
+    for room, full, difference in ((-74.24, -74.25, "0.0"), (-74.24, -40.46, "33.7")):
+        levels = replace(profile(), room_db=room, full_speed_db=full)
+        curves = sound_curves(SoundTestResult(levels, spectra))
+        assert curves is not None
+        assert f"The difference is {difference} dB." in curves.text
+
+
+def test_no_chart_without_both_recordings() -> None:
+    heard = replace(profile(), full_speed_db=-51.0)
+    for name in ("room", "full speed"):
+        one = SoundTestResult(heard, {name: spectrum(-90)})
+        assert sound_curves(one) is None
+    muted = {"room": spectrum(-300), "full speed": spectrum(-np.inf)}
+    silent = replace(heard, room_db=-300.0, full_speed_db=-300.0)
+    assert sound_curves(SoundTestResult(silent, muted)) is None

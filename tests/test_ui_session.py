@@ -970,7 +970,7 @@ def test_a_test_from_start_to_saved(rig: Rig) -> None:
     assert results.saved == "Saved as Results 28 December."
     assert results.saved_file == str(rig.folder / "Results 28 December.json")
     assert not results.can_save
-    assert results.remaining == ""
+    assert results.next is None
     assert [path for _, path in rig.saved] == [None, Path(results.saved_file)]
     assert session.status().lamp == "own"
 
@@ -1014,31 +1014,33 @@ def test_stopping_before_a_fan_is_finished(rig: Rig) -> None:
     )
     assert rig.session.status().text == "Going back"
     rig.until(lambda: not rig.session.testing)
-    page = rig.session.test_page()
-    assert page.message == Message("good", "You stopped the test.", BACK)
-    assert page.next.label == "Start again"
-    assert rig.session.page == "test"
-    assert rig.session.results_page().rows == ()
+    assert rig.session.page == "results"
+    page = rig.session.results_page()
+    assert (page.title, page.text) == (
+        "You stopped the test",
+        "Nothing was measured yet.",
+    )
+    assert page.messages == (Message("good", "", BACK),)
+    assert (page.next, page.again, page.rows) == (Next("Start again"), "", ())
+    assert rig.saved == []
 
 
 def test_stopping_keeps_the_finished_fans_and_offers_the_others(rig: Rig) -> None:
     rig.begin_test()
     partial = result_with(EXHAUST, remaining=["b"])
     rig.finish_fan(partial)
+    partial = stopped(partial)
     rig.outcome = partial
     rig.session.stop_test()
     rig.until(lambda: not rig.session.testing)
-    message = rig.session.test_page().message
-    assert message is not None
-    assert message.text == (
-        f"{BACK} The fan that is finished is under Results, where you can test the "
-        "others."
-    )
-    rig.session.show("results")
+    assert rig.session.page == "results"
     page = rig.session.results_page()
+    assert (page.title, page.messages) == (
+        "You stopped the test",
+        (Message("good", "", BACK),),
+    )
     assert [r.verdict for r in page.rows] == ["hums", "not-tested"]
-    assert page.remaining == "Test the remaining fan"
-    assert page.remaining_note == "About 5 minutes"
+    assert page.next == Next("Test the remaining fan", "About 5 minutes")
     rig.until(lambda: rig.session.results_page().saved_file is not None)
 
     rig.outcome = None
@@ -1051,73 +1053,115 @@ def test_stopping_keeps_the_finished_fans_and_offers_the_others(rig: Rig) -> Non
     assert rig.plan.still_to_test == ("b",)
     assert rig.session.test_page().fans[0].message.text == "Hums at 45 to 55 %"
     rig.finish(result_with(EXHAUST, INTAKE))
-    rig.until(lambda: len(rig.saved) == 2)
-    assert rig.saved[1][1] == rig.folder / "Results 28 December.json"
+    rig.until(lambda: len(rig.saved) == 3)
+    paths = [path for _, path in rig.saved]
+    assert paths == [None, *[rig.folder / "Results 28 December.json"] * 2]
 
 
-def test_a_test_that_ends_by_itself(rig: Rig) -> None:
+HOT = "The test ended, because the CPU got too warm. Close heavy programs."
+DEAF = "The microphone hears almost no difference. Put the webcam closer to the PC."
+
+
+def stopped(result: SoundTestResult) -> SoundTestResult:
+    return ended(result, "You stopped the test.", "stop")
+
+
+def ended(result: SoundTestResult, why: str, by: str) -> SoundTestResult:
+    return replace(result, profile=replace(result.profile, ended=why, ended_by=by))
+
+
+def test_results_open_however_a_test_ends(rig: Rig) -> None:
     rig.begin_test()
     rig.session.show("live")
-    text = "The test ended, because the CPU got too warm. Close heavy programs."
-    rig.finish(SoundTestError(text))
-    assert rig.session.page == "test"
-    page = rig.session.test_page()
-    assert (page.title, page.ended, page.steps) == ("The test ended", True, ())
-    assert page.message == Message(
-        "problem",
-        "The test ended, because the CPU got too warm.",
-        f"{BACK} Close heavy programs.",
+    result = ended(result_with(remaining=["a", "b"]), HOT, "heat")
+    rig.finish(SoundTestError(HOT, result))
+    assert rig.session.page == "results"
+    page = rig.session.results_page()
+    assert page.title == "The test ended"
+    assert page.messages == (
+        Message(
+            "problem",
+            "The test ended, because the CPU got too warm.",
+            f"{BACK} Close heavy programs.",
+        ),
     )
+    assert [r.verdict for r in page.rows] == ["not-tested", "not-tested"]
     assert (page.next, page.again) == (Next("Start again"), "")
-
-
-DEAF = "The microphone hears almost no difference. Put the webcam closer to the PC."
+    rig.until(lambda: rig.session.results_page().saved != "")
+    assert [r for r, _ in rig.saved] == [result]
+    before = rig.session.test_page()
+    assert len(before.steps) == 4 and before.next == Next("Start the sound test")
 
 
 def test_after_a_test_that_heard_nothing_the_microphone_is_next(rig: Rig) -> None:
     rig.begin_test()
     session = rig.session
-    rig.finish(SoundTestError(DEAF, by_microphone=True))
-    page = session.test_page()
-    assert page.title == "The test ended"
-    assert page.message == Message(
-        "problem",
-        "The microphone hears almost no difference.",
-        f"{BACK} Put the webcam closer to the PC.",
+    result = ended(result_with(remaining=["a", "b"]), DEAF, "microphone")
+    rig.finish(SoundTestError(DEAF, result, by_microphone=True))
+    page = session.results_page()
+    assert page.messages == (
+        Message(
+            "problem",
+            "The microphone hears almost no difference.",
+            f"{BACK} Put the webcam closer to the PC.",
+        ),
     )
     assert page.next == Next("Go to the Microphone page")
     assert page.again == "Start again"
-    for other in ("results", "live", "test"):
-        session.show(other)
-    assert session.test_page() == page, "the reason is still there"
-
     session.show_next()
     assert session.page == "microphone"
-    session.show_next()
-    session.show_next()
-    afresh = session.test_page()
-    assert session.page == "test"
-    assert (afresh.ended, afresh.message, len(afresh.steps)) == (False, None, 4)
-    session.show_next()
+    for _ in range(3):
+        session.show_next()
     assert session.testing
+    rig.until(lambda: rig.plan is not None)
+    assert rig.plan is not None and rig.plan.earlier is None, "all of it afresh"
 
 
 def test_a_test_that_heard_nothing_can_start_again_at_once(rig: Rig) -> None:
     rig.begin_test()
-    rig.finish(SoundTestError(DEAF, by_microphone=True))
-    rig.session.start_test()
-    assert rig.session.testing
-    rig.until(lambda: "Exhaust" in rig.session.test_page().title)
-    assert rig.session.test_page().message is None
+    result = ended(result_with(remaining=["a", "b"]), DEAF, "microphone")
+    rig.finish(SoundTestError(DEAF, result, by_microphone=True))
+    rig.session.resume_test()
+    assert rig.session.testing and rig.session.page == "test"
+
+
+def test_a_microphone_that_was_lost_comes_before_the_remaining_fans(rig: Rig) -> None:
+    rig.begin_test()
+    session = rig.session
+    result = ended(result_with(EXHAUST, remaining=["b"]), DEAF, "microphone")
+    rig.finish(SoundTestError(DEAF, result, by_microphone=True))
+    page = session.results_page()
+    assert page.next == Next("Go to the Microphone page")
+    assert page.again == "Test the remaining fan"
+    session.show_next()
+    assert session.microphone_page().next.label == "Test the remaining fan"
+
+
+def test_a_test_with_nothing_measured_does_not_hide_the_last_result(rig: Rig) -> None:
+    rig.latest = SavedResult(result_with(EXHAUST, INTAKE), rig.folder / "old.json")
+    rig.begin_test()
+    rig.finish(SoundTestError(HOT))
+    page = rig.session.results_page()
+    assert (page.title, page.text) == ("The test ended", "Nothing was measured yet.")
+    assert page.next == Next("Start again")
+    assert rig.saved == []
+    rig.session.show("fans")
+    rig.session.show("results")
+    assert rig.session.results_page().title == "One of your 2 fans hums"
 
 
 def test_after_the_heat_the_test_waits_for_a_cooler_pc(rig: Rig) -> None:
     rig.begin_test()
     rig.link.cpu_c = 84
-    rig.finish(SoundTestError("The test ended, because the CPU got too warm. Wait."))
-    rig.until(lambda: not rig.session.test_page().next.enabled)
-    page = rig.session.test_page()
-    assert page.next.label == "Start again" and "below 75 °C" in page.next.note
+    rig.finish(SoundTestError(HOT))
+
+    def following() -> Next:
+        page = rig.session.results_page()
+        assert page.next is not None
+        return page.next
+
+    rig.until(lambda: not following().enabled)
+    assert following().label == "Start again" and "below 75 °C" in following().note
 
 
 def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
@@ -1125,17 +1169,28 @@ def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
     text = "Your fans are still on the test settings. Open FanControl."
     whole = result_with(EXHAUST, INTAKE)
     rig.finish(SoundTestError(text, whole, fans_back=False))
-    message = rig.session.test_page().message
-    assert message is not None
+    (message,) = rig.session.results_page().messages
     assert message.fact == "Your fans are still on the test settings."
     assert message.text.startswith("Open FanControl. A small helper goes on trying")
-    page = rig.session.test_page()
-    assert (page.title, page.next.label) == ("The test ended", "Go to the Start page")
-    rig.session.show_next()
-    assert rig.session.page == "start"
+    rig.session.show("start")
     assert rig.session.fans_left == message, "until they are back"
     assert rig.session.status().lamp == "lost"
     assert rig.session.results_page().rows != ()
+
+
+def test_says_why_and_that_the_fans_are_not_back(rig: Rig) -> None:
+    rig.begin_test()
+    lost = "Your fans are still on the test settings. Open FanControl."
+    result = ended(result_with(remaining=["a", "b"]), HOT, "heat")
+    rig.finish(SoundTestError(lost, result, fans_back=False))
+    page = rig.session.results_page()
+    fans, why = page.messages
+    assert fans.fact == "Your fans are still on the test settings."
+    assert why.fact == "The test ended, because the CPU got too warm."
+    assert BACK not in why.text
+    assert page.next is not None and page.next.label == "Go to the Start page"
+    rig.session.show_next()
+    assert rig.session.page == "start"
 
 
 def test_a_failure_nobody_foresaw_still_gives_the_fans_back(rig: Rig) -> None:
@@ -1144,17 +1199,16 @@ def test_a_failure_nobody_foresaw_still_gives_the_fans_back(rig: Rig) -> None:
     rig.finish_fan(partial)
     rig.finish(ZeroDivisionError("oops"))
     assert rig.link.ends == 1
-    message = rig.session.test_page().message
-    assert message is not None and "oops" in message.fact
-    assert len(rig.session.results_page().rows) == 2
+    page = rig.session.results_page()
+    assert "oops" in page.messages[0].fact and len(page.rows) == 2
+    assert page.next is not None and page.next.label == "Test the remaining fan"
 
 
 def test_a_failure_nobody_foresaw_with_fans_that_do_not_come_back(rig: Rig) -> None:
     rig.begin_test()
     rig.link.never_ends = True
     rig.finish(ZeroDivisionError("oops"))
-    message = rig.session.test_page().message
-    assert message is not None
+    (message,) = rig.session.results_page().messages
     assert message.fact == "Your fans are still on the test settings."
     assert rig.session.status().lamp == "lost"
 
@@ -1232,8 +1286,8 @@ def test_an_unfinished_result_can_be_finished_after_opening_again(rig: Rig) -> N
     session = rig.session
     assert session.page == "results"
     page = session.results_page()
-    assert page.remaining == "Test the remaining fan"
-    assert page.remaining_note == "Start listening on the Microphone page first."
+    note = "Start listening on the Microphone page first."
+    assert page.next == Next("Test the remaining fan", note)
     session.resume_test()
     assert session.page == "microphone"
     rig.listen()
@@ -1251,7 +1305,7 @@ def test_a_remaining_fan_that_is_gone_is_not_offered(rig: Rig) -> None:
     profile = replace(gone.profile, remaining=[FanToTest("x", "Old fan")])
     rig.latest = SavedResult(replace(gone, profile=profile), rig.folder / "old.json")
     rig.ready()
-    assert rig.session.results_page().remaining == ""
+    assert rig.session.results_page().next is None
 
 
 # The end
@@ -1296,7 +1350,7 @@ def test_closing_later_says_once_more_that_the_fans_are_not_back(rig: Rig) -> No
     rig.link.never_ends = True
     rig.finish(ZeroDivisionError("oops"))
     session = rig.session
-    assert session.test_page().message == session.fans_left == LEFT
+    assert session.results_page().messages == (session.fans_left,) == (LEFT,)
     session.ask_to_close()
     assert not session.can_close
     session.ask_to_close()
@@ -1310,7 +1364,7 @@ def test_connecting_again_gives_the_fans_back(rig: Rig) -> None:
     rig.session.connect()
     rig.until(lambda: rig.session.status().lamp == "own")
     assert rig.session.fans_left is None
-    assert rig.session.test_page().message == Message("good", "", BACK)
+    assert rig.session.results_page().messages == (Message("good", "", BACK),)
     rig.session.ask_to_close()
     assert rig.session.can_close
 

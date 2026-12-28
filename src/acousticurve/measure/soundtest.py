@@ -15,17 +15,25 @@ from ..analysis import (
     analyse_fan,
     in_a_row,
     is_unspoiled,
+    measured_so_far,
     record,
 )
 from ..audio.capture import MicrophoneError
 from ..dsp.arrays import Floats
-from ..dsp.loudness import above_background, measure_loudness
+from ..dsp.loudness import above_background
 from ..dsp.spectrum import Spectrum
 from ..dsp.thresholds import Thresholds
-from ..fancontrol.model import Fan, FanControlError, FanLink, Readings, Temperature
+from ..fancontrol.model import (
+    Fan,
+    FanControlError,
+    FanLink,
+    Readings,
+    Temperature,
+    TooWarmError,
+)
 from ..fancontrol.options import is_graphics
 from ..fancontrol.warmth import ended_by_heat, starts_below_c, too_warm
-from ..profile.store import FanToTest, Profile
+from ..profile.store import FanToTest, HeatAtEnd, Profile
 from .cooling_model import PowerMeter
 from .disturbance import (
     Surroundings,
@@ -36,6 +44,7 @@ from .disturbance import (
 )
 from .miccheck import check_microphone
 from .model import (
+    STOPPED,
     Heard,
     Microphone,
     Progress,
@@ -144,6 +153,17 @@ class _Taken:
 
 
 @dataclass(frozen=True)
+class _Sweeping:
+    """The fan whose turn it is."""
+
+    fan: Fan
+    steps: list[Step]
+    silent: list[float]
+    room: Recording
+    reference: Recording
+
+
+@dataclass(frozen=True)
 class _Room:
     taken: _Taken
     samples: Floats
@@ -192,8 +212,10 @@ class SoundTest:
         self._why_again = ""
         self._of_fan: dict[str, _Taken] = {}
         """Kept with the result once the fan is finished."""
-        self._samples: Floats | None = None
-        """Of the latest recording."""
+        self._samples: tuple[Floats, int] | None = None
+        """Of the latest recording, and the rate."""
+        self._latest: Readings | None = None
+        self._sweeping: _Sweeping | None = None
 
         self._flushed_at = 0.0
         self._speeds = 0
@@ -211,12 +233,11 @@ class SoundTest:
 
         self._started = datetime.now()
         self._fans: list[Fan] = []
-        self._full_speed_db = 0.0
-        self._room_db = 0.0
+        self._full_speed_db: float | None = None
+        self._room_db: float | None = None
         self._finished: list[FanResult] = []
         self._spectra: dict[str, Spectrum] = {}
         self._surroundings: dict[str, Surroundings] = {}
-        self._fans_back = False
 
     def run(
         self, on_progress: Callable[[Progress], None], cancelled: threading.Event
@@ -224,42 +245,45 @@ class SoundTest:
         """Blocks until the test is over; the fans are given back in any case."""
         self._on_progress = on_progress
         self._cancelled = cancelled
+        why: FanControlError | MicrophoneError | SoundTestError | None = None
+        lost: FanControlError | None = None
         try:
-            try:
-                self._run()
-            finally:
-                try:
-                    self._give_back()
-                finally:
-                    if self._meter is not None and self._metered:
-                        self._meter.stop()
+            self._run()
         except (FanControlError, MicrophoneError, SoundTestError) as error:
-            by_microphone = isinstance(error, MicrophoneError) or (
-                isinstance(error, SoundTestError) and error.by_microphone
-            )
+            why = error
+        finally:
+            lost = self._give_back()
+            if self._meter is not None and self._metered:
+                self._meter.stop()
+        result = self._result(why)
+        if (error := lost or why) is not None:
             raise SoundTestError(
                 str(error),
-                self._result(),
-                fans_back=self._fans_back,
-                by_microphone=by_microphone,
+                result,
+                fans_back=lost is None,
+                by_microphone=_ended_by(why) == "microphone",
             ) from error
-        result = self._result()
         assert result is not None
         return result
 
-    def _give_back(self) -> None:
+    def _give_back(self) -> FanControlError | None:
+        """Why they are not back; None if they are."""
+        lost: FanControlError | None = None
         try:
             self._tell(
                 "restoring", "Giving your fans back", "Your own settings come back."
             )
         finally:
-            self._link.end()
-            self._fans_back = True
+            try:
+                self._link.end()
+            except FanControlError as error:
+                lost = error
+        return lost
 
     def _run(self) -> None:
         fans = self._fans = self._chosen_fans()
         self._temperatures = [t for t in self._link.temperatures() if t.guarded]
-        if self._meter is not None and self._link.read().power_w.get("gpu") is None:
+        if self._meter is not None and self._read().power_w.get("gpu") is None:
             self._metered = True
             self._meter.start()
         for left in range(self._plan.countdown_s, 0, -1):
@@ -271,7 +295,6 @@ class SoundTest:
         self._check_cancelled()
         notes: list[str] = []
         room = self._start(fans, notes)
-        self._room_db = room.taken.recording.loudness.level_db
         for fan in fans:
             if fan.identifier not in self._plan.still_to_test:
                 continue
@@ -299,11 +322,17 @@ class SoundTest:
                 result=self._result(),
             )
 
-    def _result(self) -> SoundTestResult | None:
-        """The fans finished so far, with those of an earlier part of the test."""
+    def _result(
+        self, why: FanControlError | MicrophoneError | SoundTestError | None = None
+    ) -> SoundTestResult | None:
+        """Everything so far, with an earlier part of the test. None if nothing was
+        recorded.
+
+        why: what ended the test early.
+        """
         earlier = self._plan.earlier
-        if not self._finished:
-            return earlier
+        if not self._spectra and earlier is None:
+            return None
         done = {f.identifier for f in self._finished}
         calibration = self._plan.calibration
         profile = Profile(
@@ -322,12 +351,44 @@ class SoundTest:
                 if f.identifier in self._plan.still_to_test and f.identifier not in done
             ],
             surroundings=dict(self._surroundings),
+            ended=None if why is None else str(why),
+            ended_by=_ended_by(why),
+            unfinished=None if why is None else self._unfinished(),
+            heat=self._heat_at_end(why),
         )
         if earlier is None:
             return SoundTestResult(profile, dict(self._spectra))
         return SoundTestResult(
-            _joined(earlier.profile, profile), {**self._spectra, **earlier.spectra}
+            _joined(earlier.profile, profile),
+            _with_later(earlier.spectra, self._spectra),
         )
+
+    def _unfinished(self) -> FanResult | None:
+        now = self._sweeping
+        if now is None or not now.steps:
+            return None
+        for name, taken in self._of_fan.items():
+            self._keep(name, taken)
+        return measured_so_far(
+            now.fan.name,
+            now.fan.identifier,
+            now.steps,
+            now.room,
+            now.reference,
+            now.silent,
+        )
+
+    def _heat_at_end(self, why: Exception | None) -> list[HeatAtEnd]:
+        if _ended_by(why) != "heat":
+            return []
+        shown = {} if self._latest is None else dict(self._latest.temperatures)
+        if isinstance(why, TooWarmError):
+            shown[why.temperature.identifier] = why.celsius
+        return [
+            HeatAtEnd(t.identifier, t.name, celsius, t.limit_c)
+            for t in self._temperatures
+            if (celsius := shown.get(t.identifier)) is not None
+        ]
 
     def _chosen_fans(self) -> list[Fan]:
         """With names that differ, since the names are what tells the results apart."""
@@ -356,7 +417,7 @@ class SoundTest:
 
     def _start(self, fans: Sequence[Fan], notes: list[str]) -> _Room:
         """Take the fans, cool the PC, and hear the fans at full speed and the room."""
-        everyday = self._around([self._link.read()], fans)
+        everyday = self._around([self._read()], fans)
         chosen = [f.identifier for f in fans]
         try:
             self._link.begin(chosen, 100, hold_others=True, cancelled=self._cancelled)
@@ -371,28 +432,33 @@ class SoundTest:
             "The ticked fans are at full speed, which also cools your PC.",
         )
         self._settle(fans)
-        fast = self._link.read()
-        loud, rate, full = self._listen(self._plan.record_s, fans)
+        fast = self._read()
+        full = self._record(fans, self._plan.record_s)
+        assert self._samples is not None
+        loud, rate = self._samples
+        self._full_speed_db = full.recording.loudness.level_db
+        self._keep("full speed", full)
         self._done += 1
         self._tell("flush", *_FLUSHING)
         self._wait_until_cooled(since)
         self._done += 1
         room = self._record_room(fans, notes)
-        slow = self._link.read()
-        self._linked = faster_fans(full, room.taken.around)
+        slow = self._read()
+        self._linked = faster_fans(full.around, room.taken.around)
         # One that had slowed down before, at full speed, has a will of its own.
-        self._linked -= faster_fans(everyday, full)
+        self._linked -= faster_fans(everyday, full.around)
 
         kind = self._plan.microphone_kind
         ignoring = [f.name for f in fans if _ignores(f, slow, fast)]
         check = self._watched(
-            lambda: check_microphone(room.samples, loud, rate, kind, ignoring)
+            lambda: check_microphone(
+                room.samples, loud, rate, kind, ignoring, self._correction
+            )
         )
         if not check.usable:
             text = " ".join(check.warnings)
             raise SoundTestError(text, by_microphone=not check.fans_at_fault)
         notes[:0] = check.warnings
-        self._full_speed_db = measure_loudness(loud, rate, self._correction).level_db
         return room
 
     def _record_room(self, fans: Sequence[Fan], notes: list[str]) -> _Room:
@@ -406,10 +472,11 @@ class SoundTest:
             seconds = self._plan.room_s
             taken = self._record_unspoiled("room", title, fans, seconds=seconds)
             assert self._samples is not None
-            return _Room(taken, self._samples, running | self._running(fans))
+            return _Room(taken, self._samples[0], running | self._running(fans))
 
         room = self._unless_guarded(fans, listen)
         self._notice_cards(room.running)
+        self._room_db = room.taken.recording.loudness.level_db
         self._keep("room", room.taken)
         if names := [f.name for f in fans if f.identifier in room.running]:
             whose = "its" if len(names) == 1 else "their"
@@ -442,10 +509,10 @@ class SoundTest:
 
     def _wait_until_cooled(self, since: float) -> None:
         """since: when the fans were asked for full speed."""
-        first = self._link.read()
+        first = self._read()
         seen = [(self._clock(), first)]
         while (now := self._clock()) - since < _FLUSH_MOST_S:
-            readings = self._link.read()
+            readings = self._read()
             seen.append((now, readings))
             while seen[1][0] <= now - _FALLS_IN_S:
                 seen.pop(0)
@@ -463,7 +530,7 @@ class SoundTest:
             "Flush of %.0f s, from %s to %s",
             self._flushed_at - since,
             self._heat_text(first),
-            self._heat_text(self._link.read()),
+            self._heat_text(self._read()),
         )
 
     def _falls(self, before: Readings, now: Readings) -> bool:
@@ -504,6 +571,7 @@ class SoundTest:
                 f"{fan.stands_still_below:g} %, so slower speeds are silent and were "
                 "not recorded"
             )
+        self._sweeping = _Sweeping(fan, steps, silent, room.taken.recording, reference)
         for percent in silent:
             self._done += 1
             message = f"{fan.name} stands still at {percent:g} %"
@@ -542,6 +610,7 @@ class SoundTest:
                 steps[i] = replace(steps[i], repeat=again.recording)
         if doubtful:
             result = self._watched(analyse)
+        self._sweeping = None
         for name, taken in self._of_fan.items():
             self._keep(name, taken)
         if self._others_percent:
@@ -588,7 +657,7 @@ class SoundTest:
             self._renew_background(fan, others, notes)
 
     def _near_guard(self) -> bool:
-        shown = self._link.read().temperatures
+        shown = self._read().temperatures
         return any(
             (celsius := shown.get(t.identifier)) is not None
             and celsius >= starts_below_c(t) - _NEAR_GUARD_C
@@ -630,7 +699,7 @@ class SoundTest:
             what = f"left out, it ran at {step.got:.0f} %"
         else:
             what = "no rpm" if step.rpm is None else f"{step.rpm:.0f} rpm"
-        heat = self._heat_text(self._link.read())
+        heat = self._heat_text(self._read())
         _logger.info("%s at %g %%: %s; %s", fan.name, step.percent, what, heat)
 
     def _keep(self, name: str, taken: _Taken) -> None:
@@ -706,7 +775,7 @@ class SoundTest:
         self._tell(stage, message, fan=fan, percent=percent)
         self._set([fan], percent)
         self._settle([fan])
-        before = self._link.read()
+        before = self._read()
         if self._is_off(fan, before):
             return self._leave_out(fan, percent, before)
         # A repeat only tells whether a tone is heard again.
@@ -715,7 +784,7 @@ class SoundTest:
         taken = self._record_unspoiled(
             stage, message, [fan], fan=fan, percent=percent, before=level
         )
-        after = self._link.read()
+        after = self._read()
         if self._is_off(fan, after):
             return self._leave_out(fan, percent, after)
         self._last_left_out = None
@@ -788,7 +857,7 @@ class SoundTest:
 
     def _record(self, moved: Sequence[Fan], seconds: float) -> _Taken:
         samples, rate, around = self._listen(seconds, moved)
-        self._samples = samples
+        self._samples = samples, rate
         fans = {n: rpm for n, rpm in around.fans.items() if n not in self._linked}
         around = replace(around, fans=fans)
         recording = self._watched(lambda: record(samples, rate, self._correction))
@@ -811,7 +880,7 @@ class SoundTest:
             seen.append(readings)
 
         samples, rate = self._watched(lambda: self._microphone.record(seconds), look)
-        look(self._link.read())
+        look(self._read())
         return samples, rate, self._around(seen, moved)
 
     def _around(self, seen: Sequence[Readings], moved: Sequence[Fan]) -> Surroundings:
@@ -840,7 +909,11 @@ class SoundTest:
         """Reading fails when FanControl hangs, and with it the guard on the heat."""
         self._check_cancelled()
         if self._asked:
-            check(self._link.read())
+            check(self._read())
+
+    def _read(self) -> Readings:
+        self._latest = self._link.read()
+        return self._latest
 
     def _check_guard(self, readings: Readings) -> None:
         warm = self._warm(readings)
@@ -869,7 +942,7 @@ class SoundTest:
         start = self._clock()
         seen: dict[str, list[tuple[float, float]]] = {f.identifier: [] for f in fans}
         while (elapsed := self._clock() - start) < _SETTLE_MOST_S:
-            readings = self._link.read()
+            readings = self._read()
             steady = [self._is_steady(f, readings, seen, elapsed) for f in fans]
             if elapsed >= _SETTLE_LEAST_S and all(steady):
                 return
@@ -902,7 +975,7 @@ class SoundTest:
     def _wait_until_stopped(self, fans: Sequence[Fan]) -> None:
         start = self._clock()
         while (elapsed := self._clock() - start) < _STOP_MOST_S:
-            readings = self._link.read()
+            readings = self._read()
             blind = any(_rpm(f, readings) is None for f in fans)
             if not self._running(fans, readings) and not (
                 blind and elapsed < _NO_SIGNAL_WAIT_S
@@ -915,7 +988,7 @@ class SoundTest:
     ) -> set[str]:
         """Those known to turn. Without a speed signal, only a fan that shows a higher
         percent than it was asked for is: a graphics card's, held at its minimum."""
-        now = readings or self._link.read()
+        now = readings or self._read()
         running = {f.identifier for f in fans if _rpm(f, now)}
         for fan in fans:
             percent = now.percent.get(fan.identifier) or 0.0
@@ -944,7 +1017,7 @@ class SoundTest:
 
     def _check_cancelled(self) -> None:
         if self._cancelled.is_set():
-            raise SoundTestError("You stopped the test.")
+            raise SoundTestError(STOPPED)
 
     def _tell(
         self,
@@ -977,6 +1050,19 @@ class SoundTest:
         )
 
 
+def _ended_by(why: Exception | None) -> str | None:
+    """As the profile keeps it."""
+    match why:
+        case None:
+            return None
+        case _TooWarmError() | TooWarmError():
+            return "heat"
+        case MicrophoneError() | SoundTestError(by_microphone=True):
+            return "microphone"
+        case _:
+            return "stop" if str(why) == STOPPED else "fault"
+
+
 def _too_warm_error(temperature: Temperature) -> _TooWarmError:
     return _TooWarmError(ended_by_heat(temperature))
 
@@ -1005,18 +1091,37 @@ def _left_out_notes(fan: Fan, left_out: Sequence[_LeftOut]) -> list[str]:
 
 def _joined(earlier: Profile, later: Profile) -> Profile:
     """The room and the microphone check of the first part stand for the whole."""
+    unfinished = later.unfinished
+    if unfinished is None and earlier.unfinished is not None:
+        to_test = {fan.identifier for fan in later.remaining}
+        if earlier.unfinished.identifier in to_test:
+            unfinished = earlier.unfinished
+    compares = later.room_db is None or (
+        earlier.microphone == later.microphone
+        and earlier.mode == later.mode
+        and earlier.calibration == later.calibration
+        and _near(earlier.full_speed_db, later.full_speed_db)
+        and _near(earlier.room_db, later.room_db)
+    )
     return replace(
         earlier,
         fans=[*earlier.fans, *later.fans],
         remaining=later.remaining,
-        surroundings={**later.surroundings, **earlier.surroundings},
-        loudness_compares=earlier.loudness_compares
-        and earlier.microphone == later.microphone
-        and earlier.mode == later.mode
-        and earlier.calibration == later.calibration
-        and _near(earlier.full_speed_db, later.full_speed_db)
-        and _near(earlier.room_db, later.room_db),
+        surroundings=_with_later(earlier.surroundings, later.surroundings),
+        loudness_compares=earlier.loudness_compares and compares,
+        ended=later.ended,
+        ended_by=later.ended_by,
+        unfinished=unfinished,
+        heat=later.heat,
     )
+
+
+def _with_later[T](earlier: Mapping[str, T], later: Mapping[str, T]) -> dict[str, T]:
+    """By recording, such as "room" or "Exhaust/45". A fan that was begun in the earlier
+    part and tested again counts as it was tested last."""
+    again = {name.rpartition("/")[0] for name in later} - {""}
+    kept = {k: v for k, v in earlier.items() if k.rpartition("/")[0] not in again}
+    return {**later, **kept}
 
 
 def _near(one: float | None, other: float | None) -> bool:

@@ -57,9 +57,9 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         until(session, lambda: session.test_page().next.enabled, 5)
         session.start_test()
         until(session, lambda: not session.testing, 240)
-        assert session.test_page().message is None
         assert session.page == "results"
         page = session.results_page()
+        assert page.next is None and page.sound is not None
         assert [r.title for r in page.rows] == [
             "Rear exhaust hums at 45 to 55 %",
             "Front intake pulses from 50 % up",
@@ -99,6 +99,12 @@ def _ignore(samples: object, clipped: bool) -> None:
 
 
 type Look = Callable[[Session], object]
+
+
+def next_of(session: Session) -> str:
+    following = session.results_page().next
+    return "" if following is None else following.label
+
 
 LOOKS: dict[DemoState, tuple[Look, object]] = {
     "start": (lambda s: s.start_page().next.enabled, True),
@@ -151,21 +157,39 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "stopped": (
         lambda s: (
             [r.verdict for r in s.results_page().rows],
-            s.results_page().remaining,
+            next_of(s),
+            s.results_page().sound is not None,
         ),
         (
-            ["fine", "not-tested", "not-tested", "not-tested"],
+            ["fine", "unfinished", "not-tested", "not-tested"],
             "Test the 3 remaining fans",
+            True,
         ),
     ),
-    "stopped-early": (lambda s: s.results_page().rows, ()),
+    "stopped-early": (
+        lambda s: (s.results_page().title, s.results_page().text, next_of(s)),
+        ("You stopped the test", "Nothing was measured yet.", "Start again"),
+    ),
     "ended": (
-        lambda s: getattr(s.test_page().message, "fact", ""),
-        "The test ended, because the CPU got too warm.",
+        lambda s: (
+            s.results_page().messages[0].fact,
+            [r.verdict for r in s.results_page().rows],
+            [(h.name, h.warm) for h in s.results_page().heat],
+        ),
+        (
+            "The test ended, because the CPU got too warm.",
+            ["fine", "unfinished", "not-tested", "not-tested"],
+            [("CPU", True), ("Graphics card", False), ("Memory", False)],
+        ),
     ),
     "ended-microphone": (
-        lambda s: (s.test_page().title, s.test_page().next.label, s.test_page().again),
-        ("The test ended", "Go to the Microphone page", "Start again"),
+        lambda s: (
+            s.results_page().title,
+            next_of(s),
+            s.results_page().again,
+            s.results_page().sound is not None,
+        ),
+        ("The test ended", "Go to the Microphone page", "Start again", True),
     ),
     "not-back": (lambda s: (s.closing, s.can_close), (True, False)),
     "results": (
@@ -173,7 +197,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         ["hums", "hums", "pulses", "unknown", "fine"],
     ),
     "no-hum": (lambda s: s.results_page().title, "None of your 4 fans hums"),
-    "unfinished": (lambda s: s.results_page().remaining, "Test the 2 remaining fans"),
+    "unfinished": (lambda s: next_of(s), "Test the 2 remaining fans"),
     "fan-hums": (lambda s: s.fan_page().title, "Rear exhaust hums at 45 to 55 %"),
     "fan-pulses": (lambda s: s.fan_page().title, "Front intake pulses from 40 % up"),
     "fan-fine": (lambda s: s.fan_page().title, "CPU cooler does not hum"),

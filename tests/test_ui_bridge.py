@@ -171,8 +171,9 @@ def test_says_how_a_stopped_test_ended(reach: Reach) -> None:
     assert ends == []
     bridge.stop_test()
     until(session, lambda: ends != [], bridge.tick)
-    assert ends[0][0] == "You stopped the test."
-    assert "Your fans are back on your own settings." in ends[0][1]
+    assert ends == [
+        ("You stopped the test", "Your fans are back on your own settings.")
+    ]
 
 
 def test_says_why_a_test_ended_by_itself(tmp_path: Path) -> None:
