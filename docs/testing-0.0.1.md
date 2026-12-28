@@ -53,8 +53,8 @@ Send it to whoever gave you the app, or open an issue in the repository, which e
 
 - Mainboard, processor and graphics card, and whether you have a water cooler.
 - Which microphone, and where it was.
-- **A report of each test, always**, also when all went well. On the Results page, press **Save a report** and choose where
-  to save it. That makes one zip file. AcoustiCurve sends nothing by itself.
+- **A report of each test, always**, also when all went well. On the Results page, press **Share**, then **Save a report**,
+  and choose where to save it. That makes one zip file. AcoustiCurve sends nothing by itself.
 - If no test got that far, use **Save a report** in **Settings**. The report then has the logs, which often show why.
 - If the app never reached FanControl, FanControl's version.
 

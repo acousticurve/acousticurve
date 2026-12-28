@@ -75,7 +75,7 @@ its input volume in Windows. In Windows' privacy settings, desktop apps need per
 speed. Where the two lines lie on each other, your room covers the fans. Wait until it is quieter, or tick a louder fan
 too. Move the microphone closer to the PC. Switch off noise removal and automatic volume. [Choose and place a microphone](microphone.md) has more.
 
-**"The microphone goes silent when the sound is steady", or "when there is little to hear".** Something removes steady
+**"The microphone goes silent when there is little to hear or the sound is steady."** Something removes steady
 or quiet sounds, and that is what fans make. Switch off noise removal, or use another microphone.
 
 **The microphone I plugged in is not listed.** Press **Refresh**.
@@ -107,8 +107,8 @@ the fan has a speed sensor that is not paired, pair it in FanControl first.
 Open an issue in this repository. Say what you did, what the app said, and which FanControl version, microphone
 and mainboard you have.
 
-Attach a report: press **Save a report** on the Results page, or in **Settings** if there is no result. That makes one zip
-file with the result you see, the logs, and a short text with the versions. AcoustiCurve sends nothing by itself. If it does
+Attach a report: press **Share** on the Results page, then **Save a report**. Without a result, use **Settings**. That makes one
+zip file with the result you see, the logs, and a short text with the versions. AcoustiCurve sends nothing by itself. If it does
 not open at all, attach the files whose names begin with `acousticurve` from the `data` folder beside the program.
 
 There is no sound in the report. The logs show paths without their folders, and `<user>` in place of your Windows user name.

@@ -22,10 +22,13 @@ PageFrame {
 
         Push {
             anchors.verticalCenter: parent.verticalCenter
-            text: "Save a report"
-            visible: page.unfinished || page.results.saved_file ? true : false
+            readonly property bool measured: page.shown.sharing.cards.length > 0
 
-            onClicked: page.actions.open_report()
+            // A report helps also when there is no picture to share.
+            text: measured ? "Share" : "Save a report"
+            visible: measured || page.unfinished
+
+            onClicked: measured ? page.actions.open_share() : page.actions.open_report()
         }
 
         Push {

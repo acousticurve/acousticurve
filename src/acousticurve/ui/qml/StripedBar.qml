@@ -6,6 +6,9 @@ Shape {
 
     // The width of one stripe and its gap, across and down.
     property real period: 5.66
+    property real corner: 3
+    property color hum: Theme.hum
+    property color stripe: Theme.stripe
 
     ShapePath {
         strokeWidth: -1
@@ -18,27 +21,27 @@ Shape {
             y2: bar.period
 
             GradientStop {
-                color: Theme.hum
+                color: bar.hum
                 position: 0
             }
             GradientStop {
-                color: Theme.hum
+                color: bar.hum
                 position: 0.62
             }
             GradientStop {
-                color: Theme.stripe
+                color: bar.stripe
                 position: 0.63
             }
             GradientStop {
-                color: Theme.stripe
+                color: bar.stripe
                 position: 1
             }
         }
 
         PathRectangle {
             height: bar.height
-            topLeftRadius: 3
-            topRightRadius: 3
+            topLeftRadius: bar.corner
+            topRightRadius: bar.corner
             width: bar.width
         }
     }

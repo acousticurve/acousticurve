@@ -5,6 +5,9 @@ Shape {
     id: bar
 
     property bool closed: false
+    property color color: Theme.control
+    property real corner: 2
+    property real pen: 1.5
 
     preferredRendererType: Shape.CurveRenderer
 
@@ -12,31 +15,31 @@ Shape {
         capStyle: ShapePath.FlatCap
         dashPattern: [2.5, 2]
         fillColor: "transparent"
-        startX: 0.75
+        startX: bar.pen / 2
         startY: bar.height
-        strokeColor: Theme.control
+        strokeColor: bar.color
         strokeStyle: ShapePath.DashLine
-        strokeWidth: 1.5
+        strokeWidth: bar.pen
 
         PathLine {
             relativeX: 0
-            y: 2.75
+            y: bar.pen / 2 + bar.corner
         }
         PathArc {
-            radiusX: 2
-            radiusY: 2
-            x: 2.75
-            y: 0.75
+            radiusX: bar.corner
+            radiusY: bar.corner
+            x: bar.pen / 2 + bar.corner
+            y: bar.pen / 2
         }
         PathLine {
             relativeY: 0
-            x: bar.width - 2.75
+            x: bar.width - bar.pen / 2 - bar.corner
         }
         PathArc {
-            radiusX: 2
-            radiusY: 2
-            x: bar.width - 0.75
-            y: 2.75
+            radiusX: bar.corner
+            radiusY: bar.corner
+            x: bar.width - bar.pen / 2
+            y: bar.pen / 2 + bar.corner
         }
         PathLine {
             relativeX: 0
@@ -44,7 +47,7 @@ Shape {
         }
         PathLine {
             relativeY: 0
-            x: bar.closed ? 0.75 : bar.width - 0.75
+            x: bar.closed ? bar.pen / 2 : bar.width - bar.pen / 2
         }
     }
 }
