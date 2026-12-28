@@ -40,6 +40,7 @@ FAN = FanResult(
     fixed=[FixedTone(700, (0, 1), False)],
     unavoidable=[FixedTone(440, (0,), True)],
     notes=["The recording at 50 % was unsteady"],
+    followed=False,
     silent=[20.0, 25.0],
 )
 PROFILE = Profile("Desktop Microphone", "webcam", "exclusive", None, [FAN])
@@ -82,9 +83,11 @@ def test_an_older_file_has_no_room(tmp_path: Path) -> None:
     for added in ("measured", "room_db", "full_speed_db", "dba_offset_db"):
         del fields[added]
     del fields["remaining"], fields["loudness_compares"], fields["surroundings"]
-    del fields["fans"][0]["silent"]
+    del fields["fans"][0]["silent"], fields["fans"][0]["followed"]
     path.write_text(json.dumps(fields), encoding="utf-8")
-    assert load_profile(path) == replace(PROFILE, fans=[replace(FAN, silent=[])])
+    assert load_profile(path) == replace(
+        PROFILE, fans=[replace(FAN, followed=True, silent=[])]
+    )
 
 
 def test_a_crash_while_saving_leaves_the_earlier_file(

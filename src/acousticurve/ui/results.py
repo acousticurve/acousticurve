@@ -79,6 +79,13 @@ def judge(fan: FanResult) -> Judgement:
         text = f"It takes {least} speeds, and only {usable} could be measured."
         short = "Too few speeds to tell"
         return Judgement("unknown", f"{short} if {fan.name} hums", text, short, [])
+    if not fan.followed:
+        text = (
+            "FanControl shows no speed for this fan, and its sound does not tell. "
+            "Pair its speed sensor in FanControl if it has one, then test it again."
+        )
+        title = f"Not clear if {fan.name} hums"
+        return Judgement("unknown", title, text, "Not clear if it hums", [])
     text = "Every speed is fine."
     if 2 * sum(s.at_background for s in fan.steps) > len(fan.steps):
         text = (
@@ -162,6 +169,8 @@ def results_page(profile: Profile, today: date) -> ResultsPage:
 
 def _answer(profile: Profile, judged: Sequence[Judgement]) -> tuple[str, str]:
     clear = [j for j in judged if j.verdict != "unknown"]
+    if not clear and not all(fan.followed for fan in profile.fans):
+        return "It is not clear if your fans hum", "Each fan has its own page."
     if not clear:
         return "Too few speeds to tell if your fans hum", "Run the sound test again."
     humming = [i for i, j in enumerate(judged) if j.verdict == "hums"]

@@ -121,6 +121,15 @@ def test_too_few_speeds_is_not_a_clean_result() -> None:
     assert judge(mostly_stalled).verdict == "unknown"
 
 
+def test_a_fan_that_could_not_be_followed_is_not_called_fine() -> None:
+    unclear = replace(fan("Card"), followed=False)
+    judged = judge(unclear)
+    assert (judged.verdict, judged.title) == ("unknown", "Not clear if Card hums")
+    assert "Pair its speed sensor in FanControl" in judged.text
+    page = results_page(profile(unclear), TODAY)
+    assert page.title == "It is not clear if your fans hum"
+
+
 def test_says_when_the_room_was_louder_than_the_fan() -> None:
     steps = [replace(s, at_background=True) for s in fan().steps]
     assert judge(replace(fan(), steps=steps)).text == (
