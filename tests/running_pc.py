@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from fake_fancontrol import FakeFanControl, FakeStartup
-from synth import RATE, fan_audio
+from synth import RATE, fan_audio, room_rumble
 from typical_pcs import TypicalPC
 
 from acousticurve.dsp.arrays import Floats
@@ -82,7 +82,9 @@ class RunningPC:
     # LiveMicrophone
 
     def record(self, seconds: float) -> tuple[Floats, int]:
-        sound = fan_sound(0, 9, self._takes % 4, int(seconds), hums=False).copy()
+        whole = max(int(seconds), 1)
+        sound = fan_sound(0, 9, self._takes % 4, whole, hums=False).copy()
+        sound += room_rumble(self._takes, len(sound))
         for number, fan in enumerate(self.pc.fans):
             percent = self._runs_at(fan)
             if percent:
@@ -90,12 +92,12 @@ class RunningPC:
                     round(_full_rpm(number) * percent / 100),
                     (9, 7, 11)[number % 3],
                     10 * number + self._takes % 4,
-                    int(seconds),
+                    whole,
                     hums=self._hums.get(fan) == percent,
                 )
         self._takes += 1
         self.sleep(seconds)
-        return sound, RATE
+        return sound[: round(seconds * RATE)], RATE
 
     # The fans
 

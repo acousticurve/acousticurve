@@ -187,6 +187,22 @@ class StepOfTest:
 
 
 @dataclass(frozen=True)
+class PlaceNow:
+    """While people look for a better place for the microphone."""
+
+    advice: str
+    share: float
+    """How far the fans stand out from the room, from 0 to 1."""
+    good_from: float
+    """On the same bar."""
+    good: bool
+    can_go_on: bool
+    hint: str
+    waits: str
+    """How long the fans run like this until the test ends by itself."""
+
+
+@dataclass(frozen=True)
 class SoundTestPage:
     running: bool
     title: str
@@ -200,6 +216,7 @@ class SoundTestPage:
     stopping: bool
     next: Next
     """While the test runs, the window shows Stop instead."""
+    place: PlaceNow | None = None
 
 
 @dataclass(frozen=True)
@@ -372,6 +389,11 @@ class Pages(Protocol):
     def tick(self, identifier: str, ticked: bool) -> None: ...
     def start_test(self) -> None: ...
     def stop_test(self) -> None: ...
+    def check_place(self) -> None: ...
+    def go_on_anyway(self) -> None:
+        """Test although the microphone hears the fans only a little."""
+        ...
+
     def resume_test(self) -> None:
         """Test the remaining fans, or all again if none is finished; or show the page
         with what has to be done first."""

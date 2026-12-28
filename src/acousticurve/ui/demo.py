@@ -68,6 +68,8 @@ type DemoState = Literal[
     "before-warm",
     "before-busy",
     "room",
+    "place",
+    "place-good",
     "running",
     "stopping",
     "stopped",
@@ -96,6 +98,8 @@ _NOISE_S = 11
 _BLADES = 9
 _GUARD_PERCENT = 60.0
 _TAP_AFTER_BLOCKS = 40
+_FAR_DB = 31.0
+"""The fans then stand out from the room by a few dB."""
 
 
 @dataclass(frozen=True)
@@ -158,6 +162,8 @@ class DemoPc:
     filtered: bool = False
     deaf: bool = False
     """The microphone hears nothing of the fans."""
+    far_db: float = 0.0
+    """How much weaker it hears them than close to the PC."""
     unplugged: bool = False
     gives_back: bool = True
     """Whether FanControl switches back at the end of a test."""
@@ -172,6 +178,9 @@ class DemoPc:
 
     def clock(self) -> float:
         return time.monotonic() + self._skipped_s
+
+    def skip(self, seconds: float) -> None:
+        self._skipped_s += seconds
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds * self.pace)
@@ -253,15 +262,19 @@ class _Sound:
         def noise() -> Floats:
             return np.fft.irfft(np.fft.rfft(rng.normal(size=size)) / falling, size)
 
-        self._room = noise()
+        rumble = np.fft.rfft(rng.normal(size=size))
+        rumble /= 1 + (np.fft.rfftfreq(size, 1 / _RATE) / 35) ** 4
+        self._room = 1e-3 * noise() + 0.1 * np.fft.irfft(rumble, size)
         self._air = {f.fan.identifier: noise() for f in fans}
         self._at = 0
         self._phases: dict[tuple[str, float, int], float] = {}
 
-    def render(self, count: int, percents: Mapping[str, float]) -> Floats:
+    def render(
+        self, count: int, percents: Mapping[str, float], far_db: float = 0
+    ) -> Floats:
         where = (self._at + np.arange(count)) % len(self._room)
         self._at += count
-        samples: Floats = 1e-3 * self._room[where]
+        samples: Floats = np.zeros(count)
         for fan in self._fans:
             percent = percents[fan.fan.identifier]
             if percent == 0 or fan.fan.maybe_pump:
@@ -271,7 +284,7 @@ class _Sound:
             for ratio in (1.0, fan.second_fan):
                 if ratio is not None:
                     samples += self._blades(count, fan, percent, ratio, strength)
-        return samples
+        return self._room[where] + samples * 10 ** (-far_db / 20)
 
     def _blades(
         self, count: int, fan: _DemoFan, percent: float, ratio: float, strength: float
@@ -313,7 +326,7 @@ class _DemoMicrophone:
         percents = self._pc.percents()
         if self._pc.deaf:
             percents = dict.fromkeys(percents, 0.0)
-        return self._recorded.render(count, percents), _RATE
+        return self._recorded.render(count, percents, self._pc.far_db), _RATE
 
     def stop(self) -> None:
         self._stop.set()
@@ -525,6 +538,8 @@ class DemoSession(Session):
                 pc.filtered = True
             case "ended-microphone":
                 pc.deaf = True
+            case "place" | "place-good":
+                pc.far_db = _FAR_DB
             case (
                 "results"
                 | "fan-hums"
@@ -610,6 +625,8 @@ class DemoSession(Session):
                 self.show("test")
             case (
                 "room"
+                | "place"
+                | "place-good"
                 | "running"
                 | "stopping"
                 | "stopped"
@@ -651,7 +668,23 @@ class DemoSession(Session):
             self._pc.cpu_c = 45
             return
         if state == "ended-microphone":
+            yield lambda: self.test_page().place is not None
+            self._pc.skip(600)
             yield lambda: not self.testing
+            return
+        if state in ("place", "place-good"):
+            yield lambda: self.test_page().place is not None
+            self._pc.pace = 1
+            if state == "place-good":
+                self._pc.far_db = 0
+
+            def arrived() -> bool:
+                now = self.test_page().place
+                if now is None or state == "place-good":
+                    return now is not None and now.good
+                return "closer" in now.advice
+
+            yield arrived
             return
         yield lambda: self.test_page().title == "Listening to Rear exhaust at 50 %"
         self._pc.pace = 1
