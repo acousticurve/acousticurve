@@ -10,6 +10,7 @@ from acousticurve.ui.live import (
     LiveView,
     axis_range,
     level_fraction,
+    make_frame,
     outline,
 )
 
@@ -154,6 +155,20 @@ def test_axis_holds_the_curve_in_round_numbers() -> None:
     freqs: Floats = np.array([20.0, 100.0, 1000.0, 9000.0])
     levels: Floats = np.array([-160.0, -93.0, -81.0, -101.0])
     assert axis_range(freqs, levels) == (-110, -70)
+
+
+def test_the_axis_does_not_shrink_while_listening() -> None:
+    quiet, loud = heard(noise(2)), heard(noise(2, 0.1))
+    first = make_frame(loud, None)
+    second = make_frame(quiet, first)
+    assert second.limits[1] == first.limits[1]
+    assert second.limits[0] < first.limits[0]
+    assert make_frame(quiet, None).limits[1] < first.limits[1]
+
+
+def test_silence_can_be_drawn() -> None:
+    low, high = make_frame(heard(np.zeros(2 * RATE)), None).limits
+    assert -200 < low < high < 0
 
 
 def test_level_bar_stays_within_its_ends() -> None:

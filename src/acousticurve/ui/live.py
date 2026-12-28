@@ -18,6 +18,8 @@ _WINDOW_S = 2
 _MOST_TONES = 5
 _COLUMNS = 500
 """Points in a drawn curve; a screen shows no more."""
+_BOTTOM_DB = -170.0
+"""Silence is drawn no lower."""
 _QUIETEST_DB = -100.0
 """The empty end of the level bar; the other end is full scale."""
 
@@ -93,6 +95,37 @@ class LiveView:
     def reset_peaks(self) -> None:
         with self._lock:
             self._peaks = None
+
+
+@dataclass(frozen=True, eq=False)
+class LiveFrame:
+    """A snapshot, and its curves ready to draw."""
+
+    snapshot: LiveSnapshot
+    freqs: list[float]
+    live_db: list[float]
+    peak_freqs: list[float]
+    peak_db: list[float]
+    limits: tuple[float, float]
+
+
+def make_frame(snapshot: LiveSnapshot, earlier: LiveFrame | None) -> LiveFrame:
+    """The axis only grows from the earlier frame's, so that it does not jump about."""
+    freqs, live = outline(snapshot.spectrum.freqs, snapshot.spectrum.level_db)
+    peak_freqs, peaks = outline(snapshot.spectrum.freqs, snapshot.peak_hold_db)
+    low, high = axis_range(freqs, np.maximum(live, _BOTTOM_DB))
+    high = max(high, axis_range(peak_freqs, np.maximum(peaks, _BOTTOM_DB))[1])
+    if earlier is not None:
+        low = min(low, earlier.limits[0])
+        high = max(high, earlier.limits[1])
+    return LiveFrame(
+        snapshot,
+        freqs.tolist(),
+        live.tolist(),
+        peak_freqs.tolist(),
+        peaks.tolist(),
+        (low, high),
+    )
 
 
 def outline(freqs: Floats, level_db: Floats) -> tuple[Floats, Floats]:
