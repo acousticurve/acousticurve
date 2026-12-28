@@ -12,7 +12,7 @@ from threading import Event, RLock
 from typing import Protocol
 
 from . import restart, stall, watchdog
-from .checks import Check, LostGuards
+from .checks import Check, FrozenProcessor, LostGuards
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
 from .findings import find_gaps
@@ -267,7 +267,10 @@ class FanControlLink:
                         floor.percent,
                         ", as it follows a tested fan" if floor.fixed else "",
                     )
-                checks: list[Check] = [LostGuards(guards, values, stall.monotonic())]
+                checks: list[Check] = [
+                    LostGuards(guards, values, stall.monotonic()),
+                    FrozenProcessor(guards, stall.monotonic()),
+                ]
                 watch = GuardWatch(self._rpc, checks)
                 self._running = replace(self._running, watch=watch)
             except BaseException:

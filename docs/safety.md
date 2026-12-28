@@ -60,6 +60,11 @@ The app also watches FanControl. If FanControl's readings have not changed for 1
 still too, so the test stops. It also stops if a guarded temperature is lost for 10 seconds, because FanControl then
 leaves its guard out. Only a graphics card may lose it: one that was cool and idle, which Windows can switch off.
 
+A processor's temperature can also get stuck. Standing still is no fault by itself, since many sensors report whole degrees
+and an idle PC can keep one of them for minutes. So the test stops if the temperature has been exactly the same for a
+minute although the processor has had more to do for 10 seconds: its power rose by 15 W, its usage by 25 points, or
+another of its temperatures by 5 °C. A temperature that is stuck while nothing else changes is not noticed.
+
 Fans that you did not tick stay on your own curves the whole time and never run slower than these ask for. So that they
 do not change speed all the time, each also keeps the fastest speed that its curve gave it since the test began. That is
 done in the copy of your config too. These are not touched at all: a fan with "pump" in its name, without a curve, set
