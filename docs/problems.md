@@ -94,8 +94,9 @@ curve as it is.
 **Two tests give different results.** Something in the room or the microphone's place may have changed. A range that
 is one step wider or narrower is no surprise, since the test goes in steps of 5 %.
 
-**"Not clear if ... hums."** The app could not follow the fan's sound. This happens mostly with fans that show no speed. If
-the fan has a speed sensor, pair it in FanControl and test again.
+**"Not clear if ... hums."** The room was too loud, or the app could not follow the fan's sound. Test when it is quieter. If
+the fan has a speed sensor that is not paired, pair it in FanControl first.
+[What the app can say](results.md#what-the-app-can-say) lists the reasons.
 
 ## Report a problem
 

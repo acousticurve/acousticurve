@@ -47,8 +47,14 @@ microphone's own electronics. Counting peaks would call every fan bad.
 
 So the app looks for tones that move with the fan. If the speed rises by a tenth, a tone made by the fan rises by a
 tenth too. A tone that does so over several speeds belongs to the fan. Tones that stay where they are at most speeds do
-not. If the fan reports no speed, the app has to work it out from the sound, which is less certain. If it cannot, it says
-that it is not clear whether the fan hums.
+not.
+
+If the fan reports no speed, the app follows its tones from one step to the next by their pitch alone. They have to rise
+smoothly, but may stay level where the fan does. A second fan on the same connector is followed in the same way, since
+it can turn differently from the one that reports its speed.
+
+Many fans do not get faster with every step. Some turn no slower below 30 %, others no faster above 80 %. Steps at the
+same speed count as one.
 
 ## Telling a hum from ordinary noise
 
@@ -59,13 +65,24 @@ above the sound around it. Neighbouring speeds that hum become one range.
 A rattle keeps its pitch and comes at a few speeds only. It could also be something in the room, so the app records
 those speeds again. It counts only if it is there both times.
 
-This is checked with made-up sound of a fan whose speed is known and rises evenly with the percent. The tests find hums of
-15 dB that are one to eight steps wide, and one of 10 dB over six steps. They find none where there is none: with one
-fan, with two, with clicks, and with a steady tone in the room.
+## When it is not clear
 
-Real fans are less tidy. Some report no speed, and some turn at the same speed over part of the range. Such fans are
-harder to judge, so doubt a hum that you cannot hear yourself. The limits come from simulated fans and a few recordings,
-and may still change.
+The app gives no answer rather than a guess. It says that it is not clear whether a fan hums if:
+
+- the room was louder than the fan at most speeds;
+- the fan reports no speed, and its tones cannot be followed;
+- a tone was heard twice, but may as well be the fan's usual sound.
+
+If the fan ran at fewer than five different speeds, the app says that there were too few to tell.
+
+## How this is checked
+
+Only with simulated fans and a few recordings of real ones, not yet with full tests of real fans. The simulated fans
+come in 16 kinds: some keep one speed over part of the range, some rise faster or slower than the percent, some start
+late, and some are two fans on one connector. Each is tried with and without a reported speed. In these tests a hum of
+15 dB at one speed is found every time, and none is found where there is none.
+
+Real fans and rooms are less tidy. Doubt a hum that you cannot hear yourself. The limits may still change.
 
 ## Pulsing
 
