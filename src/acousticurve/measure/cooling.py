@@ -602,6 +602,22 @@ class CoolingTest:
                     )
         self._check_limits()
 
+    def _look_into(self, names: Sequence[str]) -> None:
+        """Fans that are not in the test stand still. With all tested ones at full speed
+        the link finds out whether they run along, and then ends the test."""
+        slower = dict(self._percents)
+        self._set_fans({})
+        while self._link.read().standing:
+            self._sleep(INTERVAL_S)
+        self._set_fans(slower)
+        self._due = self._clock()
+        for name in names:
+            self._note(
+                f"{name} stood still for a while, also when the tested fans ran at "
+                "full speed. It is not in the test, so the test went on without "
+                "watching it."
+            )
+
     def _note_drift(self, name: str, first: CoolingStep, last: CoolingStep) -> None:
         for sensor, before in first.temperatures.items():
             moved = last.temperatures[sensor] - before
@@ -674,6 +690,8 @@ class CoolingTest:
                     f"FanControl no longer shows a value for {name}, so the test "
                     "stopped."
                 )
+        if readings.standing and min(self._percents.values(), default=FULL) < FULL:
+            self._look_into(readings.standing)
         recording.add(self._latest, self._power(readings))
         self._time.tick(INTERVAL_S, loaded=self._loaded)
         self._report()

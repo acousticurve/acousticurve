@@ -69,6 +69,12 @@ class RunningPC:
         self._turning = dict.fromkeys(pc.fans, True)
         self.blocked: set[str] = set()
         """These do not start, whatever they are asked for."""
+        self.board_stops: set[str] = set()
+        """Not on a curve in FanControl, and the board stops them by itself."""
+        self.along: dict[str, str] = {}
+        """Gets what that other fan gets, as on one connector, whatever is shown."""
+        self.sensors_along: dict[str, tuple[str, float]] = {}
+        """Speeds that nothing in FanControl is said to drive: this much of a fan's."""
         self.fake.on_look = self._turn
         self.now = 0.0
         self._seen = 0.0
@@ -141,12 +147,24 @@ class RunningPC:
             self._turning[fan] = (percents[fan] or 0.0) >= needed and (
                 self._turning[fan] or fan not in self.blocked
             )
+        for fan in self.pc.fans:
+            if fan in self.along:
+                self._turning[fan] = self._turning[self.along[fan]]
+            if fan in self.board_stops:
+                self._turning[fan] = False
+        for number, fan in enumerate(self.pc.fans):
             sensor = fan.replace("/control/", "/fan/")
             known = speeds.get(sensor)
+            if fan not in percents and fan not in self.board_stops:
+                continue
             if known or (known is not None and "/gpu-" in fan):
-                percent = (percents[fan] or 0.0) if self._turning[fan] else 0.0
+                asked = percents.get(self.along.get(fan, fan)) or 0.0
+                percent = asked if self._turning[fan] else 0.0
                 rpm = _full_rpm(number) * percent / 100
                 self.fake.set_value(sensor, float(round(rpm)))
+        for sensor, (fan, share) in self.sensors_along.items():
+            rpm = self.fake.known(fan.replace("/control/", "/fan/")) or 0.0
+            self.fake.set_value(sensor, float(round(rpm * share)))
 
     # LoadRunner
 

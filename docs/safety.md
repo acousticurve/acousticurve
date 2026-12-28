@@ -85,9 +85,16 @@ stop with it. So it never runs slower than it did when the test began, also if "
 with the ticked fan, and the result says so. If FanControl does not show how fast it runs, or if the app cannot tell what
 it follows, the test does not start and says what to change.
 
-Two fans can also run alike without FanControl knowing it, for example when they share a connector. If a fan or pump that
-you did not tick turned before the test and stands still for 10 seconds, although its own curve does not ask for that,
-the test ends. This needs a speed signal. A graphics card's fans are left out, because the card stops them by itself.
+**Two fans can also run alike without FanControl knowing it**, for example when they share a connector. So the app watches
+every speed that FanControl shows, also one that is not paired with a fan. If one that you did not tick turned before the
+test and stands still for 10 seconds, it depends on its name:
+
+- **It could be a pump or a CPU cooler**, because "pump", "CPU", "AIO" or "water" is in its name: the test ends.
+- **Any other** may have stopped by itself, as some mainboards do with a cool fan. All ticked fans then run at full speed.
+  If it turns again with them, the test ends. If not, the test goes on without watching it, and the result says so.
+
+A fan that its own curve stops is left alone, but not a pump. Without a speed signal, nothing of this can be noticed. A
+graphics card's fans are left out, because the card stops them by itself.
 
 ## How your fans come back
 

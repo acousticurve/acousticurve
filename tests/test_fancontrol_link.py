@@ -342,6 +342,80 @@ def test_a_pump_that_fancontrol_only_shows_is_watched_too(
         look_for(setup, clock, 10)
 
 
+UNPAIRED = {"Mode": 0, "Identifier": None}
+
+
+@pytest.mark.parametrize("name", ["Cooler pump", "CPU Fan", "AIO"])
+def test_a_possible_pump_that_nobody_paired_is_watched_by_its_number(
+    tmp_path: Path, clock: Clock, name: str
+) -> None:
+    curves = control(PUMP, name, PairedFanSensor=UNPAIRED)
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust"), curves))
+    setup.link.begin([EXHAUST], 0)
+    look_for(setup, clock, 20)
+    setup.fake.set_value(PUMP_SPEED, 0.0)
+    with pytest.raises(FanControlError, match=f"{name} stood still"):
+        look_for(setup, clock, 10)
+
+
+def test_a_pump_that_its_own_curve_stops_ends_the_test_too(
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([EXHAUST], 0)
+    monkeypatch.setattr(setup.fake, "_commands", lambda: {EXHAUST: 0.0, PUMP: 0.0})
+    setup.fake.set_value(PUMP_SPEED, 0.0)
+    with pytest.raises(FanControlError, match="Cooler stood still"):
+        look_for(setup, clock, 10)
+
+
+LEFT_FAN, LEFT_SPEED = "/lpc/chip/0/control/5", "/lpc/chip/0/fan/5"
+
+
+@pytest.fixture
+def left_fan(tmp_path: Path, clock: Clock) -> Setup:
+    """An unticked fan without a pair, which has just stopped in a test."""
+    left = control(LEFT_FAN, "Left", PairedFanSensor=UNPAIRED)
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust"), left))
+    setup.fake.add(Sensor(LEFT_FAN, "Control", "Fan #6", "Some Board", 40.0))
+    setup.fake.add(Sensor(LEFT_SPEED, "Rpm", "Fan #6", "Some Board", 900.0))
+    setup.link.begin([EXHAUST], 0)
+    look_for(setup, clock, 20)
+    assert setup.link.read().standing == ()
+    setup.fake.set_value(LEFT_SPEED, 0.0)
+    look_for(setup, clock, 10)
+    assert setup.link.read().standing == ("Left",)
+    return setup
+
+
+def test_an_unticked_fan_that_turns_again_with_the_ticked_ones_runs_along(
+    left_fan: Setup, clock: Clock
+) -> None:
+    left_fan.link.set_percent(EXHAUST, 100)
+    look_for(left_fan, clock, 3)
+    left_fan.fake.set_value(LEFT_SPEED, 900.0)
+    look_for(left_fan, clock, 8)
+    with pytest.raises(FanControlError, match="Left stood still.*run along"):
+        look_for(left_fan, clock, 3)
+
+
+def test_an_unticked_fan_that_stops_by_itself_is_let_be(
+    left_fan: Setup, clock: Clock
+) -> None:
+    left_fan.link.set_percent(EXHAUST, 100)
+    look_for(left_fan, clock, 13)
+    now = left_fan.link.read()
+    assert (now.standing, now.stopped_by_themselves) == ((), ("Left",))
+    left_fan.link.set_percent(EXHAUST, 0)
+    look_for(left_fan, clock, 100)
+
+
+def test_an_unticked_fan_that_nobody_looks_into_ends_the_test(
+    left_fan: Setup, clock: Clock
+) -> None:
+    with pytest.raises(FanControlError, match="Left stood still"):
+        look_for(left_fan, clock, 60)
+
+
 def test_an_unticked_fan_that_its_own_curve_stops_is_fine(
     setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

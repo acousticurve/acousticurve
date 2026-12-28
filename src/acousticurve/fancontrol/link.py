@@ -5,7 +5,7 @@ import logging
 import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import chain
 from pathlib import Path
 from threading import Event, RLock
@@ -95,6 +95,9 @@ class _Running:
     """They showed nothing at the start, so FanControl does not guard them."""
     watch: GuardWatch | None = None
     """Only once the test config is loaded."""
+    others: OthersSlowDown | None = None
+    asked: dict[str, float] = field(default_factory=dict)
+    """The percent of each tested fan."""
 
 
 def connect(work_folder: Path) -> FanControlLink:
@@ -178,6 +181,7 @@ class FanControlLink:
             ]
         )
         tested: set[str] = set()
+        others = None if self._running is None else self._running.others
         if self._running is not None:
             for fan, floor in self._running.floors.items():
                 floor.follow(values.get(fan), stall.monotonic())
@@ -198,6 +202,8 @@ class FanControlLink:
                 for name, sensor in setup.other_speeds.items()
                 if sensor not in tested
             },
+            () if others is None else others.standing,
+            () if others is None else others.let_be,
         )
 
     def begin(
@@ -225,7 +231,7 @@ class FanControlLink:
             asleep = [t for t in guards if values.get(t.identifier) is None]
             awake = [t for t in guards if t not in asleep]
             floors = self._floors(setup, fans, hold_others=hold_others)
-            others = self._unticked(setup, fans, floors)
+            others = self._others(setup, fans, floors)
             tested = self._tested(setup, fans)
             running = self._prepare(setup.config, tested, percent, awake, floors)
             self._running = replace(running, asleep=asleep)
@@ -252,10 +258,15 @@ class FanControlLink:
                 checks: list[Check] = [
                     LostGuards(guards, values, stall.monotonic()),
                     FrozenProcessor(guards, stall.monotonic()),
-                    OthersSlowDown(others, stall.monotonic()),
+                    others,
                 ]
+                others.begin(stall.monotonic())
+                asked = dict.fromkeys(fans, percent)
+                others.tested_run_at(asked.values(), stall.monotonic())
                 watch = GuardWatch(self._rpc, checks)
-                self._running = replace(self._running, watch=watch)
+                self._running = replace(
+                    self._running, watch=watch, others=others, asked=asked
+                )
             except BaseException:
                 self._finish(reload=loading, slowed=loading)
                 raise
@@ -272,6 +283,9 @@ class FanControlLink:
             when_free(lambda: overwrite(running.files[fan], command))
         except OSError as error:
             raise FanControlError("The fan's speed could not be set.") from error
+        running.asked[fan] = percent
+        if running.others is not None:
+            running.others.tested_run_at(running.asked.values(), stall.monotonic())
 
     def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         with self._lock:
@@ -359,46 +373,73 @@ class FanControlLink:
                 floors[identifier] = Floor(Path(), offset, percent or 0.0)
         return floors
 
-    def _unticked(
+    def _others(
         self, setup: _Setup, fans: Sequence[str], floors: Mapping[str, Floor]
-    ) -> list[Unticked]:
-        """Those to watch. Not a graphics card's: it stops its fans by itself, unless
-        they have to run at least at a floor because they follow a tested fan."""
-        others = [f for f in setup.fans if f.identifier not in fans]
-        tested = {_own_speed(fan) for fan in fans}
-        pumps = {
-            name: sensor
-            for name, sensor in setup.other_speeds.items()
-            if "pump" in name.lower() and sensor not in tested
+    ) -> OthersSlowDown:
+        """All that turns and is not in the test. Not a graphics card's: it stops its
+        fans by itself, unless they have to run at least at a floor because they follow
+        a tested fan."""
+        sensors = self._rpc.sensors()
+        values = {s.identifier: s.value for s in sensors}
+        speeds = {s.identifier: s for s in sensors if s.kind == "Rpm"}
+        # Without a pair, a fan has most likely the sensor with its own number.
+        likely = {
+            f.identifier: setup.speed_sensors.get(
+                f.identifier, _own_speed(f.identifier)
+            )
+            for f in setup.fans
         }
-        sensors = {**setup.speed_sensors}
-        values = self._rpc.values(
-            [*(f.identifier for f in others), *sensors.values(), *pumps.values()]
-        )
+        tested = {likely[fan] for fan in fans}
         found: list[Unticked] = []
-        for fan in others:
+        for fan in setup.fans:
             identifier = fan.identifier
             floor = floors.get(identifier)
             follows = floor is not None and floor.fixed
-            if is_graphics(identifier) and not follows:
+            if identifier in fans or (is_graphics(identifier) and not follows):
                 continue
-            speed_sensor = sensors.get(identifier)
-            turns = speed_sensor is not None and bool(values.get(speed_sensor))
+            sensor = likely[identifier]
+            rpm = None if sensor in tested else values.get(sensor)
+            danger = (
+                "pump" if fan.maybe_pump else "cooler" if fan.for_cpu_cooler else ""
+            )
             found.append(
                 Unticked(
                     fan.name,
                     identifier,
                     values.get(identifier) if floor is None else floor.percent,
-                    speed_sensor if turns else None,
+                    sensor if rpm else None,
+                    rpm or 0.0,
                     held=floor is not None,
+                    danger=danger,
                 )
             )
-        found += [
-            Unticked(name, None, None, sensor, held=False)
-            for name, sensor in pumps.items()
-            if values.get(sensor)
-        ]
-        return found
+        watched = tested | {other.speed_sensor for other in found}
+        for identifier, sensor in speeds.items():
+            if identifier in watched or is_graphics(identifier) or not sensor.value:
+                continue
+            name = f"{sensor.origin} {sensor.name}".strip()
+            pump = "pump" in name.lower()
+            found.append(
+                Unticked(
+                    name,
+                    None,
+                    None,
+                    identifier,
+                    sensor.value,
+                    held=False,
+                    danger="pump" if pump else "",
+                )
+            )
+        return OthersSlowDown(
+            found,
+            {sensor: values.get(sensor) or 0.0 for sensor in tested},
+            [
+                f.name
+                for f in setup.fans
+                if f.identifier in fans and f.identifier not in setup.speed_sensors
+            ],
+            stall.monotonic(),
+        )
 
     def _tested(self, setup: _Setup, fans: Sequence[str]) -> tuple[TestedFan, ...]:
         """With what tells afterwards whether they turn again."""

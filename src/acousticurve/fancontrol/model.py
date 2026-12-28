@@ -119,6 +119,12 @@ class Readings:
     """Percent of all the "cpu" and "gpu" can do, where FanControl knows it."""
     other_rpm: Mapping[str, float | None] = field(default_factory=dict)
     """By name: the fans it shows but does not set, such as the graphics card's."""
+    standing: tuple[str, ...] = ()
+    """Names of fans that are not in the test but stand still since it began. Run all
+    tested ones at full speed until this is empty: the test ends if one of these turns
+    with them, or if this takes more than a minute."""
+    stopped_by_themselves: tuple[str, ...] = ()
+    """Those that did not turn then. Nobody watches them any more."""
 
 
 class FanLink(Protocol):

@@ -201,6 +201,10 @@ class FakeFanControl:
             identifier, old.kind, old.name, old.origin, value
         )
 
+    def known(self, identifier: str) -> float | None:
+        """Without a look at the curves."""
+        return self._sensors[identifier].value
+
     def add(self, sensor: Sensor) -> None:
         self._sensors[sensor.identifier] = sensor
 

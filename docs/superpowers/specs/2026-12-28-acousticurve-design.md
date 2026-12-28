@@ -463,8 +463,13 @@ at the start, raised to the highest one seen when it moved. So it stays steady w
 pump, has no curve, or is set by hand is not touched at all, with one exception (safety review, 2026-12-28): **one that
 follows a ticked fan**, by a sync, a mix or a sensor made from it, would stop with it. It gets a fixed floor at the speed it
 had at the start, a possible pump too. If that speed is unknown, or the app cannot tell what the fan follows, the test does
-not start. And if an unticked fan or pump that turned stands still for 10 s without its own curve asking for it, the test
-ends: two connectors can run alike without FanControl knowing.
+not start.
+
+Two connectors can also run alike without FanControl knowing. So every speed that FanControl shows is watched, by its number
+where nobody paired it, rather too many than too few. If one that turned stands still for 10 s, the test ends if it could be
+a pump or a CPU cooler by name. For any other, the ticked fans run at full speed: if it turns again with them, the test
+ends; if not, it stopped by itself, the test goes on without watching it, and a note says so. A second sensor that shows
+the same rpm as a ticked fan is the same fan.
 
 **Giving back** (second safety review, 2026-12-28). A fan turns at speeds at which it does not start, so the user's config
 can leave a fan still that stood still in the test. On every path, the files that set the tested fans' speeds say 100 %
