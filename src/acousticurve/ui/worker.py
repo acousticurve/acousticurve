@@ -1,0 +1,58 @@
+"""A thread for slow work, whose results come back to the window's own thread."""
+
+import logging
+import threading
+from collections.abc import Callable
+from queue import SimpleQueue
+
+from ..audio.capture import MicrophoneError
+from ..fancontrol.model import FanControlError
+from ..measure.model import SoundTestError
+
+type Action = Callable[[], None]
+
+_logger = logging.getLogger(__name__)
+_FOR_THE_USER = (FanControlError, MicrophoneError, SoundTestError, OSError)
+"""Their texts can be shown as they are."""
+
+
+class Worker:
+    """Does one job after another. The inbox gets what is to follow each of them."""
+
+    def __init__(self, name: str, inbox: SimpleQueue[Action]) -> None:
+        self._inbox = inbox
+        self._jobs: SimpleQueue[Action | None] = SimpleQueue()
+        # A daemon, so that a hanging driver cannot keep the program alive.
+        self._thread = threading.Thread(target=self._run, name=name, daemon=True)
+        self._thread.start()
+
+    def submit[T](
+        self,
+        work: Callable[[], T],
+        done: Callable[[T], None],
+        failed: Callable[[str], None],
+    ) -> None:
+        def job() -> None:
+            try:
+                result = work()
+            except _FOR_THE_USER as error:
+                self._fail(failed, str(error))
+            except Exception as error:
+                _logger.exception("unexpected failure")
+                self._fail(failed, f"Something went wrong: {error}")
+            else:
+                self._inbox.put(lambda: done(result))
+
+        self._jobs.put(job)
+
+    def finish(self, timeout: float | None) -> None:
+        """Wait for the jobs given so far; None waits as long as it takes."""
+        self._jobs.put(None)
+        self._thread.join(timeout)
+
+    def _fail(self, failed: Callable[[str], None], text: str) -> None:
+        self._inbox.put(lambda: failed(text))
+
+    def _run(self) -> None:
+        while (job := self._jobs.get()) is not None:
+            job()
