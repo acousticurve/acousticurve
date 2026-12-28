@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -68,10 +69,13 @@ class LiveInput:
         """Set once the microphone goes away by itself."""
         if self._stream is None:
             return None
+        import sounddevice as sd
+
         # Some drivers end the stream, others just stop delivering.
         silent_for = self._clock() - self._last_block
-        if _is_active(self._stream) and silent_for <= _LONGEST_GAP_S:
-            return None
+        with suppress(sd.PortAudioError):
+            if self._stream.active and silent_for <= _LONGEST_GAP_S:
+                return None
         return f"{self.device.name} stopped. Was it unplugged?"
 
     def _open(self, mode: Mode, rate: int, channels: int) -> bool:
@@ -102,12 +106,3 @@ class LiveInput:
         self._last_block = self._clock()
         samples: Floats = data[:, 0].astype(np.float64)
         self._on_block(samples, bool(np.any(np.abs(samples) >= _CLIPPED)))
-
-
-def _is_active(stream: sd.InputStream) -> bool:
-    import sounddevice as sd
-
-    try:
-        return stream.active
-    except sd.PortAudioError:
-        return False

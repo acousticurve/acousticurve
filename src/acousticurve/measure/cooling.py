@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from threading import Event
 from typing import Literal
 
-from ..fancontrol.model import FanControlError, FanLink, Readings
+from ..fancontrol.model import FanControlError, LongTestLink, Readings
 from .cooling_model import (
     CoolingResult,
     CoolingStep,
@@ -76,7 +76,7 @@ class _TooWarmError(Exception):
 class CoolingTest:
     def __init__(
         self,
-        link: FanLink,
+        link: LongTestLink,
         loads: LoadRunner,
         plan: CoolingTestPlan,
         limits: Mapping[str, float],
@@ -143,7 +143,7 @@ class CoolingTest:
     def _measure(self) -> None:
         load_sets = self._prepare()
         self._everyday = self._record_everyday()
-        self._link.begin(self._plan.fans, _FULL)
+        self._link.begin(self._plan.fans, _FULL, self._limits)
         self._percents = dict.fromkeys(self._plan.fans, _FULL)
         self._due = self._clock()
         for loads in load_sets:

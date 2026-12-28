@@ -111,10 +111,10 @@ def test_unplugging_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     assert setup.input.error == "Desk Mic stopped. Was it unplugged?"
 
 
-def test_a_stream_that_cannot_be_asked_is_gone(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_library_that_fails_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     setup = Setup(install(monkeypatch, EXCLUSIVE))
     setup.input.start()
-    setup.sd.streams[0].broken = True
+    setup.sd.streams[0].lost = True
     assert setup.input.error == "Desk Mic stopped. Was it unplugged?"
 
 

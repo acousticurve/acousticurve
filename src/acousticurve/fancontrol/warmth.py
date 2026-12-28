@@ -7,8 +7,8 @@ from .guards import GUARD_BAND_C
 from .model import Temperature
 
 NO_TEMPERATURE = (
-    "FanControl shows no processor temperature, and your curves use no "
-    "other temperature, so the fans cannot be slowed safely."
+    "FanControl shows no processor or graphics card temperature, and your "
+    "curves use no other temperature, so the fans cannot be slowed safely."
 )
 
 

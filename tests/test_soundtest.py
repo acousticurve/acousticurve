@@ -260,6 +260,15 @@ def test_speeds_below_a_fans_own_minimum_are_left_out() -> None:
     assert "Card does not run below 30 %, so 20 % and 25 % were left out" in first.notes
 
 
+def test_a_warm_part_without_a_guard_does_not_matter() -> None:
+    pc = PC([simulated_fan("Card")], (20, 25, 30, 45, 60))
+    pc.link.guard = lambda fan, percent: max(percent, 30)
+    pc.link.guarded = False
+    pc.link.cpu_c = 90
+    (result,) = pc.run().profile.fans
+    assert [s.percent for s in result.steps] == [30, 45, 60]
+
+
 def test_a_room_with_the_guard_at_work_is_recorded_again() -> None:
     pc = PC([simulated_fan("Exhaust")])
     microphone = WarmMicrophone(pc, {ROOM})

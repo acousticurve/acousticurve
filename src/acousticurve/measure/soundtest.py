@@ -145,7 +145,7 @@ class SoundTest:
 
     def _run(self) -> None:
         fans = self._fans = self._chosen_fans()
-        self._temperatures = self._link.temperatures()
+        self._temperatures = [t for t in self._link.temperatures() if t.guarded]
         for left in range(self._plan.countdown_s, 0, -1):
             seconds = "second" if left == 1 else "seconds"
             self._tell(

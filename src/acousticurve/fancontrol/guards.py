@@ -1,24 +1,31 @@
-"""Which temperatures keep the fans from being too slow during a test."""
+"""Which temperatures there are, and which keep fans from being too slow in a test."""
 
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 
 from .config import objects, section, text
-from .model import Temperature
+from .model import FanControlError, Temperature
 from .rpc import Sensor
 
 GUARD_BAND_C = 10.0
 """A guard starts this far below its limit."""
 
+_CPU = re.compile(r"(amd|intel)cpu", re.IGNORECASE)
+_WHOLE_CPU = re.compile(r"CPU Package|Core \(T")
+_GPU = re.compile(r"gpu|nvapi|adlx", re.IGNORECASE)
+_WHOLE_GPU = re.compile(r"GPU( Core| Temperature)?$", re.IGNORECASE)
 _LIMITS_C = (
-    (re.compile(r"gpu|nvapi|adlx", re.IGNORECASE), 85.0),
-    (re.compile(r"(amd|intel)cpu", re.IGNORECASE), 90.0),
+    # These parts of a graphics card run hotter than the chip as a whole.
+    (re.compile(r"gpu.*(hot ?spot|junction|memory)", re.IGNORECASE), 100.0),
+    (_GPU, 85.0),
+    (_CPU, 90.0),
     (re.compile(r"memory|dimm", re.IGNORECASE), 70.0),
 )
 _OTHER_LIMIT_C = 80.0
-_CPU = re.compile(r"/(?:amd|intel)cpu/\d+/")
-_WHOLE_CPU = re.compile(r"CPU Package|Core \(T")
+_HOTTEST_POSSIBLE_C = 120.0
+"""A header without a sensor often shows a number like 127 or -55."""
 _NOT_MEASURED = re.compile(
     r"\blimit\b|warning temperature|critical temperature|resolution|distance to",
     re.IGNORECASE,
@@ -29,17 +36,18 @@ _DEVICE_LIMIT = re.compile(r"CPU Temperature Limit|Warning Temperature", re.IGNO
 _BELOW_DEVICE_LIMIT_C = 5.0
 
 
-def limit_for(identifier: str) -> float:
+def limit_for(identifier: str, name: str = "") -> float:
     for pattern, limit in _LIMITS_C:
-        if pattern.search(identifier):
+        if pattern.search(f"{identifier} {name}"):
             return limit
     return _OTHER_LIMIT_C
 
 
-def watched_temperatures(
+def list_temperatures(
     config: Mapping[str, object], sensors: Sequence[Sensor]
 ) -> list[Temperature]:
-    """The hardware sensors under the user's curves, and the processor's.
+    """The guarded ones first: the processor's, the graphics card's and the hardware
+    sensors under the user's curves. Then all others, only to be measured.
 
     One that FanControl does not have is left out if only a curve that drives no fan
     names it: that is often hardware long gone.
@@ -52,20 +60,61 @@ def watched_temperatures(
     temperatures = [s for s in sensors if s.kind == "Temperature"]
     known = {s.identifier: s for s in temperatures if not _NOT_MEASURED.search(s.name)}
     device_limits = _device_limits(temperatures)
-    found = [*_cpu_sensors(known.values()), *_beneath(inner, curves)]
+    custom = {
+        text(entry, "Identifier") for entry in objects(inner.get("CustomSensors"))
+    }
+    hardware = [s for s in known.values() if s.identifier not in custom]
+    found = [
+        *_whole_devices(hardware, _CPU, _WHOLE_CPU),
+        *_whole_devices(hardware, _GPU, _WHOLE_GPU),
+        *_beneath(inner, curves),
+    ]
+    guarded = dict.fromkeys(
+        i for i in found if i in known or (i in needed and i not in everything)
+    )
+    measured = [s.identifier for s in hardware if _is_possible(s.value)]
     nicknames = {
         text(entry, "Identifier"): text(entry, "NickName")
         for entry in objects(inner.get("TemperatureSensors"))
     }
-    return [
-        Temperature(
-            i,
-            nicknames.get(i)
-            or (f"{known[i].origin} {known[i].name}".strip() if i in known else i),
-            min(limit_for(i), device_limits.get(_device(i), math.inf)),
+
+    def describe(identifier: str) -> Temperature:
+        sensor = known.get(identifier)
+        name = sensor.name if sensor else ""
+        full_name = f"{sensor.origin} {name}".strip() if sensor else identifier
+        return Temperature(
+            identifier,
+            nicknames.get(identifier) or full_name,
+            min(
+                limit_for(identifier, name),
+                device_limits.get(_device(identifier), math.inf),
+            ),
+            identifier in guarded,
         )
-        for i in dict.fromkeys(found)
-        if i in known or (i in needed and i not in everything)
+
+    return [describe(i) for i in dict.fromkeys([*guarded, *measured])]
+
+
+def with_limits(
+    temperatures: Sequence[Temperature], limits: Mapping[str, float]
+) -> list[Temperature]:
+    """The guards of a test, with the user's own limits where those are lower.
+
+    A lower limit also adds a guard. One that is not lower adds none: the cooling test
+    passes a limit for every temperature, also where the user gave none.
+    """
+    if limits.keys() - {t.identifier for t in temperatures}:
+        raise FanControlError(
+            "FanControl no longer shows a temperature that you gave a limit."
+        )
+    lowered = [
+        replace(t, limit_c=min(t.limit_c, limits.get(t.identifier, t.limit_c)))
+        for t in temperatures
+    ]
+    return [
+        replace(new, guarded=True)
+        for old, new in zip(temperatures, lowered, strict=True)
+        if old.guarded or new.limit_c < old.limit_c
     ]
 
 
@@ -129,18 +178,25 @@ def _sources(entry: Mapping[str, object]) -> list[str]:
     return [i for source in named if (i := text(source, "Identifier")) is not None]
 
 
-def _cpu_sensors(sensors: Iterable[Sensor]) -> list[str]:
-    """One for each processor: the one for all of it, else the hottest."""
-    processors: dict[str, list[Sensor]] = {}
+def _whole_devices(
+    sensors: Iterable[Sensor], kind: re.Pattern[str], whole: re.Pattern[str]
+) -> list[str]:
+    """One for each device of this kind: the one for all of it, else the hottest."""
+    devices: dict[tuple[str, str], list[Sensor]] = {}
     for sensor in sensors:
-        if (match := _CPU.match(sensor.identifier)) is not None:
-            processors.setdefault(match[0], []).append(sensor)
+        if kind.search(f"{sensor.identifier} {sensor.name}"):
+            device = _device(sensor.identifier), sensor.origin
+            devices.setdefault(device, []).append(sensor)
     chosen: list[str] = []
-    for own in processors.values():
-        whole = [s for s in own if _WHOLE_CPU.match(s.name)]
+    for own in devices.values():
+        first = next((s for s in own if whole.match(s.name)), None)
         hottest = max(own, key=lambda s: -math.inf if s.value is None else s.value)
-        chosen.append((whole or [hottest])[0].identifier)
+        chosen.append((first or hottest).identifier)
     return chosen
+
+
+def _is_possible(value: float | None) -> bool:
+    return value is None or 0 < value < _HOTTEST_POSSIBLE_C
 
 
 def _device(identifier: str) -> str:

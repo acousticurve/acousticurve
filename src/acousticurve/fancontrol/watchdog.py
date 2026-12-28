@@ -13,6 +13,7 @@ from .dotnet import connect_rpc
 from .model import FanControlError
 from .restore import give_back, last_beat, load_session
 from .rpc import Rpc
+from .startup import RunKey, Startup
 
 HEARTBEAT_LIMIT_S = 60.0
 _START_LIMIT_S = 30.0
@@ -39,10 +40,15 @@ class Watchdog:
             self._process.wait()
 
 
-def command(state_file: Path) -> list[str]:
+def program() -> list[str]:
+    """What starts this app once more."""
     if getattr(sys, "frozen", False):  # the packaged app has no Python to start
-        return [sys.executable, "--watchdog", str(state_file)]
-    return [sys.executable, "-m", "acousticurve", "--watchdog", str(state_file)]
+        return [sys.executable]
+    return [sys.executable, "-m", "acousticurve"]
+
+
+def command(state_file: Path) -> list[str]:
+    return [*program(), "--watchdog", str(state_file)]
 
 
 def start(state_file: Path) -> Watchdog:
@@ -81,10 +87,12 @@ def main(argv: Sequence[str]) -> int:
     except FanControlError:
         return 1
     _ready_path(state_file).touch()
-    return watch(state_file, app_gone, rpc)
+    return watch(state_file, app_gone, rpc, RunKey())
 
 
-def watch(state_file: Path, app_gone: Callable[[], bool], rpc: Rpc) -> int:
+def watch(
+    state_file: Path, app_gone: Callable[[], bool], rpc: Rpc, startup: Startup
+) -> int:
     """Wait until the app has given the fans back, or do it when the app cannot."""
     seen: int | None = None
     since = monotonic()
@@ -92,18 +100,18 @@ def watch(state_file: Path, app_gone: Callable[[], bool], rpc: Rpc) -> int:
         if beat != seen:
             seen, since = beat, monotonic()
         if app_gone() or monotonic() - since >= HEARTBEAT_LIMIT_S:
-            return _restore(state_file, rpc)
+            return _restore(state_file, rpc, startup)
         sleep(1)
     return 0
 
 
-def _restore(state_file: Path, rpc: Rpc) -> int:
+def _restore(state_file: Path, rpc: Rpc, startup: Startup) -> int:
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
         with suppress(FanControlError):
             session = load_session(state_file)
             if session is not None:
-                give_back(rpc, state_file, session)
+                give_back(rpc, state_file, session, startup)
             return 0
         sleep(5)
     return 1

@@ -20,13 +20,14 @@ class FakeSettings:
 
 class Stream:
     def __init__(self, callback: Callback) -> None:
+        self.lost = False
+        """The library fails even when asked whether the stream still runs."""
         self._active = False
-        self.broken = False
         self._callback = callback
 
     @property
     def active(self) -> bool:
-        if self.broken:
+        if self.lost:
             raise PortAudioError("Unanticipated host error")
         return self._active
 

@@ -68,6 +68,7 @@ class FakeLink:
         """FanControl's own loop hangs: it answers, but nothing moves any more."""
         self.never_ends = False
         """FanControl does not switch back at the end."""
+        self.guarded = True
         self.cpu_c = 45.0
         """The guard starts at 80."""
         self.read_at: list[float] = []
@@ -81,7 +82,7 @@ class FakeLink:
         return [f.fan for f in self.simulated.values()]
 
     def temperatures(self) -> list[Temperature]:
-        return [Temperature("/amdcpu/0/temperature/0", "Some CPU Package", 90)]
+        return [Temperature("/amdcpu/0/temperature/0", "Some CPU Package", 90, self.guarded)]
 
     def unused_headers(self) -> list[UnusedHeader]:
         return []
@@ -100,6 +101,10 @@ class FakeLink:
             {i: f.percent for i, f in fans},
             {"/amdcpu/0/temperature/0": self.cpu_c},
         )
+
+    @property
+    def restart_covered(self) -> bool:
+        return True
 
     def begin(self, fans: Sequence[str], percent: float) -> None:
         self.begun = (tuple(fans), percent)
