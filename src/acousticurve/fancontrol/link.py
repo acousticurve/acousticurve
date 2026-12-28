@@ -22,6 +22,7 @@ from .model import (
     Finding,
     Readings,
     Temperature,
+    TooWarmError,
     UnusedHeader,
 )
 from .options import is_graphics, stands_still_below
@@ -207,8 +208,10 @@ class FanControlLink:
                 floor.follow(values.get(fan))
             tested = {_own_speed(fan) for fan in self._running.files}
             for temperature in self._running.asleep:
-                if too_warm(temperature, values.get(temperature.identifier)):
-                    raise FanControlError(ended_by_heat(temperature))
+                value = values.get(temperature.identifier)
+                if value is not None and too_warm(temperature, value):
+                    text = ended_by_heat(temperature)
+                    raise TooWarmError(text, temperature, value)
         return Readings(
             {f: values.get(setup.speed_sensors.get(f, "")) for f in fans},
             {f: values.get(f) for f in fans},
@@ -398,9 +401,11 @@ def _refuse_unless_safe(
         value = values.get(temperature.identifier)
         if value is not None and too_warm(temperature, value):
             shown = _in_unit(value, fahrenheit)
-            raise FanControlError(
+            raise TooWarmError(
                 f"{temperature.name} is at {shown}, too warm to slow the fans. "
-                "Close what keeps your PC busy, let it cool down and try again."
+                "Close what keeps your PC busy, let it cool down and try again.",
+                temperature,
+                value,
             )
 
 

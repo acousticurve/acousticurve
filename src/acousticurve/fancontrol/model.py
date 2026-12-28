@@ -14,6 +14,15 @@ class FanControlError(Exception):
     """FanControl is not there, or did not do as asked. The text is for the user."""
 
 
+class TooWarmError(FanControlError):
+    """A part of the PC is too warm for its fans to be slowed."""
+
+    def __init__(self, text: str, temperature: Temperature, celsius: float) -> None:
+        super().__init__(text)
+        self.temperature = temperature
+        self.celsius = celsius
+
+
 class WrongFanControlError(FanControlError):
     """FanControl has to be installed or updated first."""
 

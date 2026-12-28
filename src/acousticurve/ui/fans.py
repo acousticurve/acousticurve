@@ -165,7 +165,7 @@ class Fans:
         since = self._warm_since
         warm_for_s = 0.0 if since is None else self._clock() - since
         return obstacle(
-            self.found.temperatures, self.readings, self._fahrenheit, warm_for_s
+            self.found.temperatures, self.readings, self.fahrenheit, warm_for_s
         )
 
     def why_not_ready(self) -> str | None:
@@ -223,7 +223,7 @@ class Fans:
         return heat_text(
             self.found.temperatures,
             self.readings,
-            fahrenheit=self._fahrenheit,
+            fahrenheit=self.fahrenheit,
             long=long,
         )
 
@@ -278,7 +278,7 @@ class Fans:
             ()
             if found is None
             else heat_rows(
-                found.temperatures, self.readings, fahrenheit=self._fahrenheit
+                found.temperatures, self.readings, fahrenheit=self.fahrenheit
             ),
             warning,
             Next("Continue to the sound test", note, waits is None and count > 0),
@@ -307,7 +307,7 @@ class Fans:
         return self._ticks.get(fan.identifier, at_first)
 
     @property
-    def _fahrenheit(self) -> bool:
+    def fahrenheit(self) -> bool:
         fancontrol = self.found is not None and self.found.fahrenheit
         return shows_fahrenheit(self.unit, fancontrol=fancontrol)
 

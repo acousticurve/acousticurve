@@ -129,7 +129,7 @@ def test_keeps_the_spectra_and_the_microphone(
     whole: tuple[PC, SoundTestResult],
 ) -> None:
     pc, result = whole
-    expected = {"room"}
+    expected = {"room", "full speed"}
     for name in ("Exhaust", "Intake"):
         expected |= {f"{name}/{p:g}" for p in pc.plan.percents} | {f"{name}/reference"}
     assert set(result.spectra) == expected
@@ -560,18 +560,53 @@ def test_stopping_keeps_the_fans_that_are_finished() -> None:
         FanToTest("/intake", "Intake"),
         FanToTest("/top", "Top"),
     ]
+    assert (profile.ended, profile.ended_by) == ("You stopped the test.", "stop")
+    assert profile.heat == []
+    unfinished = profile.unfinished
+    assert unfinished is not None and unfinished.name == "Intake"
+    assert [s.percent for s in unfinished.steps] == [30]
+    assert unfinished.steps[0].rpm == pytest.approx(450, abs=15)
     assert "Exhaust/30" in stopped.result.spectra
-    assert not any(key.startswith("Intake") for key in stopped.result.spectra)
+    assert "Intake/30" in stopped.result.spectra
     (finished,) = [p for p in pc.progress if p.finished is not None]
     assert finished.finished == profile.fans[0]
     assert finished.result is not None
-    assert finished.result.profile == profile
+    assert finished.result.profile == replace(
+        profile, ended=None, ended_by=None, unfinished=None
+    )
 
 
-def test_stopping_during_the_first_fan_leaves_no_result() -> None:
+def test_a_fan_without_all_its_speeds_gets_no_verdict() -> None:
+    fan = simulated_fan("Exhaust")
+    fan.hums_at = (50, 55)
+    pc = PC([fan], ALL)
+    pc.cancel_in("/exhaust", 90)
+    result = pc.failure().result
+    assert result is not None
+    unfinished = result.profile.unfinished
+    assert unfinished is not None and len(unfinished.steps) == 14
+    assert unfinished.bad == unfinished.fixed == unfinished.unavoidable == []
+    assert result.profile.fans == []
+    assert result.profile.remaining == [FanToTest("/exhaust", "Exhaust")]
+
+
+def test_nothing_is_left_of_a_test_that_heard_nothing_yet() -> None:
     pc = PC([simulated_fan("Exhaust")])
-    pc.cancel_in("/exhaust", 45)
+    pc.cancelled.set()
     assert pc.failure().result is None
+
+
+def test_what_a_deaf_microphone_heard_is_kept() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    ended = pc.failure(DeafMicrophone(pc.link, pc.clock))
+    assert ended.result is not None
+    profile = ended.result.profile
+    assert profile.ended == str(ended) and profile.ended_by == "microphone"
+    assert set(ended.result.spectra) == {"full speed", "room"}
+    assert profile.full_speed_db is not None and profile.room_db is not None
+    assert profile.full_speed_db - profile.room_db < 3
+    assert (profile.fans, profile.unfinished) == ([], None)
+    assert len(profile.remaining) == 1
 
 
 def test_fans_that_do_not_come_back_are_reported() -> None:
@@ -581,6 +616,7 @@ def test_fans_that_do_not_come_back_are_reported() -> None:
     assert not failure.fans_back
     assert str(failure) == "Your fans are still on the test settings."
     assert failure.result is not None
+    assert failure.result.profile.ended is None, "it went to its end"
 
 
 def resumed(pc: PC, earlier: SoundTestResult) -> PC:
@@ -589,9 +625,9 @@ def resumed(pc: PC, earlier: SoundTestResult) -> PC:
     return after
 
 
-def stopped_result() -> tuple[PC, SoundTestResult]:
+def stopped_result(at: float = 30) -> tuple[PC, SoundTestResult]:
     pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
-    pc.cancel_in("/intake", 30)
+    pc.cancel_in("/intake", at)
     result = pc.failure().result
     assert result is not None
     return pc, result
@@ -624,7 +660,30 @@ def test_stopping_a_resumed_test_at_once_loses_nothing() -> None:
     pc, earlier = stopped_result()
     after = resumed(pc, earlier)
     after.cancelled.set()
-    assert after.failure().result == earlier
+    result = after.failure().result
+    assert result is not None
+    assert result.profile == earlier.profile
+    assert result.spectra == earlier.spectra
+
+
+def test_a_resumed_test_begins_the_unfinished_fan_again() -> None:
+    pc, earlier = stopped_result(at=60)
+    assert earlier.profile.unfinished is not None
+    result = resumed(pc, earlier).run()
+    assert result.profile.unfinished is None and result.profile.ended is None
+    assert [len(f.steps) for f in result.profile.fans] == [3, 3]
+    assert result.spectra["Intake/30"] is not earlier.spectra["Intake/30"]
+    for key in ("room", "full speed", "Exhaust/30"):
+        assert result.spectra[key] is earlier.spectra[key]
+
+
+def test_a_resumed_test_that_is_stopped_at_once_keeps_the_unfinished_fan() -> None:
+    pc, earlier = stopped_result(at=60)
+    after = resumed(pc, earlier)
+    after.cancelled.set()
+    result = after.failure().result
+    assert result is not None and earlier.profile.unfinished is not None
+    assert result.profile.unfinished == earlier.profile.unfinished
 
 
 def test_only_the_remaining_fans_take_time() -> None:
@@ -713,24 +772,23 @@ def test_a_fan_that_ignores_its_command_is_named_instead_of_the_microphone() -> 
     assert not ended.by_microphone, "another microphone would not help"
 
 
+class DeafMicrophone(FakeMicrophone):
+    """It hears the room and nothing of the fans."""
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        samples, rate = super().record(seconds)
+        rng = np.random.default_rng(self.takes)
+        return rng.normal(size=len(samples)) / 99, rate
+
+
 def test_fans_that_did_speed_up_leave_it_to_the_microphone() -> None:
     fan, blind = simulated_fan("Fan"), simulated_fan("Blind", has_speed_signal=False)
     pc = PC([fan, blind])
     pc.microphone.volume = 0.0
     assert "microphone" in pc.fails()
     deaf = PC([simulated_fan("Fan"), simulated_fan("Blind", has_speed_signal=False)])
-
-    class Deaf(FakeMicrophone):
-        """It hears the room and nothing of the fans."""
-
-        @override
-        def record(self, seconds: float) -> tuple[Floats, int]:
-            samples, rate = super().record(seconds)
-            return np.random.default_rng(self.takes).normal(
-                size=len(samples)
-            ) / 99, rate
-
-    ended = deaf.failure(Deaf(deaf.link, deaf.clock))
+    ended = deaf.failure(DeafMicrophone(deaf.link, deaf.clock))
     assert "quieter than your room" in str(ended) and ended.by_microphone
 
 
@@ -1034,6 +1092,10 @@ def test_a_pc_that_no_flush_cools_ends_the_test() -> None:
     assert "the CPU got too warm" in str(ended)
     assert ended.fans_back and not ended.by_microphone
     assert pc.clock.now < 1200
+    assert ended.result is not None and ended.result.profile.ended_by == "heat"
+    (cpu,) = ended.result.profile.heat
+    assert (cpu.name, cpu.limit_c) == ("Some CPU Package", 90)
+    assert cpu.celsius >= 80, "as warm as it was then, not after the fans were back"
 
 
 def test_a_resumed_test_flushes_too() -> None:

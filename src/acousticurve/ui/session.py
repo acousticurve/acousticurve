@@ -46,11 +46,19 @@ from .pages import (
     Page,
     RailStep,
     ResultsPage,
+    SoundCurves,
     SoundTestPage,
     StartPage,
     StepOfTest,
 )
-from .results import fan_page, results_page
+from .results import (
+    BACK,
+    ended_title,
+    fan_page,
+    how_it_ended,
+    results_page,
+    sound_curves,
+)
 from .running import RunningTest
 from .services import LiveMicrophone, SavedResult, Services
 from .state import duration_text, listed, number_of
@@ -70,8 +78,6 @@ _STEPS: tuple[tuple[Page, str], ...] = (
     ("results", "Results"),
 )
 _PATH = [page for page, _ in _STEPS]
-_BACK = "Your fans are back on your own settings."
-_STOPPED = "You stopped the test."
 _HELPER = (
     "A small helper goes on trying for about 10 minutes, also after you close this "
     "window."
@@ -131,12 +137,14 @@ class Session:
         self._stopping = False
         self._cancelled = threading.Event()
         self._given_back = threading.Event()
-        self._test_message: Message | None = None
-        self._ended_by_itself = False
-        """The latest test, and people have not begun afresh since."""
-        self._microphone_first = False
-        """That is what it ended for."""
+        self._just_ended = False
+        """The result is from a test in this window."""
+        self._nothing: _Ended | None = None
+        """The latest test ended before it recorded anything, and people have not begun
+        afresh since."""
         self._fans_lost = False
+        self._about_fans: Message | None = None
+        """They are not back after the test, or came back late."""
         self._asked_again = False
         self._restart_covered = True
 
@@ -146,6 +154,8 @@ class Session:
         self._can_save = False
         self._saved = ""
         self._saved_file: Path | None = None
+        self._curves: tuple[SoundTestResult, SoundCurves | None] | None = None
+        """Of this result, as drawing asks 30 times a second."""
 
     def start(self) -> None:
         self._settings = load_settings(self._services.settings_path)
@@ -165,7 +175,7 @@ class Session:
         if self._fans_lost and self._fans.found is not None:
             # Connecting again gives them back first.
             self._fans_lost = False
-            self._test_message = Message("good", "", _BACK)
+            self._about_fans = Message("good", "", BACK)
         self._microphones.watch(testing=self.testing)
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
@@ -217,8 +227,10 @@ class Session:
                     self._go("fans")
             case "fans" if self.fans_page().next.enabled:
                 self._go("test")
-            case "test" if not self.testing:
-                self._go_on_from_test()
+            case "test":
+                self.start_test()
+            case "results":
+                self._go_on()
             case _:
                 pass
 
@@ -242,8 +254,7 @@ class Session:
             self._came_from = self.page
         self.page = page
         if page in ("start", "microphone", "fans") and not self._fans_lost:
-            self._ended_by_itself = False
-            self._test_message = None
+            self._nothing = None
 
     # Start, and who has the fans
 
@@ -333,7 +344,7 @@ class Session:
     def test_page(self) -> SoundTestPage:
         test = self._test
         if test is None:
-            return self._after_test() if self._ended_by_itself else self._before_test()
+            return self._before_test()
         title, text = test.title, test.text
         if self._stopping:
             title, text = "Stopping", "Giving your fans back to FanControl."
@@ -341,7 +352,6 @@ class Session:
             running=True,
             title=title,
             text=text,
-            message=None,
             steps=(),
             warning=None,
             minutes_left=None if self._stopping else test.minutes_left(),
@@ -366,66 +376,26 @@ class Session:
             running=False,
             title="What happens in the sound test",
             text=text,
-            message=self._test_message,
             steps=_steps(plan, fans),
             warning=self._fans.warning() or self._fans.busy(),
             minutes_left=None,
             parts=(),
             fans=(),
             stopping=False,
-            next=Next(
-                "Start the sound test" if self._test_message is None else "Start again",
-                waits or "",
-                waits is None,
-            ),
+            next=Next("Start the sound test", waits or "", waits is None),
         )
-
-    def _after_test(self) -> SoundTestPage:
-        """The reason stays until people begin afresh, on an earlier page."""
-        waits = self._why_not_start()
-        first = self._first_after_test()
-        again = "Start again"
-        return SoundTestPage(
-            running=False,
-            title="The test ended",
-            text="",
-            message=self._test_message,
-            steps=(),
-            warning=None,
-            minutes_left=None,
-            parts=(),
-            fans=(),
-            stopping=False,
-            next=Next(again, waits or "", waits is None)
-            if first is None
-            else Next(f"Go to the {dict(_STEPS)[first]} page", waits or ""),
-            ended=True,
-            again=again if first is not None and waits is None else "",
-        )
-
-    def _first_after_test(self) -> Page | None:
-        """Where to go before the test can start again, or before it is of any use."""
-        if self._fans.why_not_ready() is not None:
-            return "start"
-        if self._microphone_first or self._microphones.why_not_ready() is not None:
-            return "microphone"
-        return None if self._fans.chosen else "fans"
-
-    def _go_on_from_test(self) -> None:
-        first = self._first_after_test() if self._ended_by_itself else None
-        if first is None:
-            self.start_test()
-        else:
-            self._go(first)
 
     def start_test(self) -> None:
-        if self._why_not_start() is None:
+        if not self.testing and self._why_not_start() is None:
             self._file = _File()
             self._begin(self._plan())
 
     def resume_test(self) -> None:
         plan = self._remaining_plan()
-        if plan is None or self.testing:
+        if plan is None:
+            self.start_test()
+            return
+        if self.testing:
             return
         if self._why_not_run() is None:
             self._begin(plan)
@@ -449,11 +419,13 @@ class Session:
         )
 
     def _remaining_plan(self) -> SoundTestPlan | None:
-        """The whole test again, less the fans that are finished."""
+        """The whole test again, less the fans that are finished. None without any."""
         if self._result is None or self._fans.found is None:
             return None
         there = {f.identifier for f in self._fans.found.fans}
         profile = self._result.profile
+        if not profile.fans:
+            return None
         remaining = [f.identifier for f in profile.remaining if f.identifier in there]
         if not remaining:
             return None
@@ -466,7 +438,7 @@ class Session:
 
     def _remaining_label(self) -> str:
         """Also before FanControl has said which fans are there."""
-        if self._result is None:
+        if self._result is None or not self._result.profile.fans:
             return ""
         count = len(self._result.profile.remaining)
         if self._fans.found is not None:
@@ -500,8 +472,8 @@ class Session:
         tested = listed([names[fan] for fan in plan.still_to_test])
         _logger.info("Sound test of %s, %s", tested, plan.microphone_kind)
         self._test = test = RunningTest(plan, names, self._clock)
-        self._stopping = self._resuming = self._ended_by_itself = False
-        self._test_message = None
+        self._stopping = self._resuming = False
+        self._nothing = self._about_fans = None
         self._cancelled.clear()
         self._given_back.clear()
         self._go("test")
@@ -566,55 +538,116 @@ class Session:
             ended.text or "it went to its end.",
             "" if ended.fans_back else " The fans are not back.",
         )
+        result = ended.result
+        if result is None and test is not None and test.finished and self._result:
+            profile = replace(self._result.profile, ended=ended.text, ended_by="fault")
+            result = replace(self._result, profile=profile)
+        self._nothing = ended if result is None else None
+        self._just_ended = True
         before = None if self._result is None else self._result.profile
-        if ended.result is not None and ended.result.profile != before:
-            self._result = ended.result
-            self._save(ended.result)
+        if result is not None:
+            changed = result.profile != before
+            self._result = result
+            if changed:
+                self._save(result)
         self._fans_lost = not ended.fans_back
         if self._fans_lost:
             self._fans.lose(ended.text)
-        if not ended.text:
-            self._go("results")
-            return
-        finished = 0 if test is None else test.finished
-        self._test_message = _how_it_ended(ended, finished)
-        self._ended_by_itself = ended.text != _STOPPED
-        self._microphone_first = ended.by_microphone
-        self._go("test")
+            (lost,) = how_it_ended(ended.text, back=False)
+            self._about_fans = replace(lost, text=f"{lost.text} {_HELPER}".strip())
+        self._go("results")
 
     # Results
 
     def results_page(self) -> ResultsPage:
-        if self._result is None:
-            return ResultsPage(
-                "No results yet",
-                "They are here once the sound test has finished a fan.",
-                (),
-                (),
-                "",
-                False,
-                "",
-                None,
+        about_fans = () if self._about_fans is None else (self._about_fans,)
+        back = self._just_ended and self._about_fans is None
+        following, again = self._following()
+        if self._nothing is not None:
+            why = self._nothing.text
+            told = how_it_ended(why, back=back) if self._nothing.fans_back else []
+            return replace(
+                _NO_RESULTS,
+                title=ended_title(why),
+                text="Nothing was measured yet.",
+                messages=(*about_fans, *told),
+                next=following,
+                again=again,
             )
-        page = results_page(self._result.profile, self._today())
-        messages = page.messages
+        if self._result is None:
+            return _NO_RESULTS
+        page = results_page(
+            self._result.profile,
+            self._today(),
+            fahrenheit=self._fans.fahrenheit,
+            back=back,
+        )
+        messages = (*about_fans, *page.messages)
         if not self._restart_covered:
             messages = (*messages, Message("unknown", "", _AFTER_A_RESTART))
-        label = self._remaining_label()
-        plan = self._remaining_plan()
-        note = self._why_not_run() if label else ""
-        if note is None and plan is not None:
-            time_text = duration_text(estimate_seconds(plan))
-            note = time_text[0].upper() + time_text[1:]
+        if self._curves is None or self._curves[0] is not self._result:
+            self._curves = self._result, sound_curves(self._result)
         return replace(
             page,
             messages=messages,
             can_save=self._can_save,
             saved=self._saved,
             saved_file=None if self._saved_file is None else str(self._saved_file),
-            remaining=label,
-            remaining_note=note or "",
+            next=following,
+            again=again,
+            sound=self._curves[1],
         )
+
+    def _following(self) -> tuple[Next | None, str]:
+        """The main button after a test that did not finish, and a second one."""
+        label = "" if self._nothing is not None else self._remaining_label()
+        profile = None if self._result is None else self._result.profile
+        ended = profile is not None and profile.ended is not None
+        if self._nothing is None and not label and not ended:
+            return None, ""
+        waits = self._why_not_run() if label else self._why_not_start()
+        first = self._first_page(label)
+        if first is not None:
+            again = (label or "Start again") if waits is None else ""
+            return Next(f"Go to the {dict(_STEPS)[first]} page", waits or ""), again
+        if not label:
+            return Next("Start again", waits or "", waits is None), ""
+        plan = self._remaining_plan()
+        if waits is None and plan is not None:
+            time_text = duration_text(estimate_seconds(plan))
+            waits = time_text[0].upper() + time_text[1:]
+        return Next(label, waits or ""), ""
+
+    def _first_page(self, remaining: str) -> Page | None:
+        """Where to go before the test can go on, or before that is of any use.
+
+        remaining: the button for the remaining fans, which finds the way itself.
+        """
+        if self._nothing is not None:
+            by_microphone = self._nothing.by_microphone
+        else:
+            by_microphone = (
+                self._result is not None
+                and self._result.profile.ended_by == "microphone"
+            )
+        if remaining and not by_microphone:
+            return None
+        if self._fans.why_not_ready() is not None:
+            return "start"
+        if by_microphone or self._microphones.why_not_ready() is not None:
+            return "microphone"
+        return None if self._fans.chosen else "fans"
+
+    def _go_on(self) -> None:
+        following, _ = self._following()
+        if following is None:
+            return
+        label = "" if self._nothing is not None else self._remaining_label()
+        if (first := self._first_page(label)) is not None:
+            self._go(first)
+            self._resuming = bool(label)
+        else:
+            self.resume_test() if label else self.start_test()
 
     def fan_page(self) -> FanPage:
         result = self._result
@@ -687,7 +720,7 @@ class Session:
     @property
     def fans_left(self) -> Message | None:
         """What happened and what to do, while the fans are not back after a test."""
-        return self._test_message if self._fans_lost else None
+        return self._about_fans if self._fans_lost else None
 
     def ask_to_close(self) -> None:
         """Go on drawing until can_close, so that people see what is waited for. If the
@@ -810,21 +843,13 @@ def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
     )
 
 
-def _how_it_ended(ended: _Ended, finished: int) -> Message:
-    end = min(
-        (at + 1 for mark in ".?" if (at := ended.text.find(f"{mark} ")) >= 0),
-        default=len(ended.text),
-    )
-    fact, rest = ended.text[:end], ended.text[end:].strip()
-    if not ended.fans_back:
-        return Message("problem", fact, f"{rest} {_HELPER}".strip())
-    text = " ".join(part for part in (_BACK, rest, _kept(ended, finished)) if part)
-    return Message("good" if ended.text == _STOPPED else "problem", fact, text)
-
-
-def _kept(ended: _Ended, finished: int) -> str:
-    if ended.result is None or finished == 0:
-        return ""
-    fans = f"The {finished} fans that are" if finished > 1 else "The fan that is"
-    where = ", where you can test the others" * bool(ended.result.profile.remaining)
-    return f"{fans} finished {'are' if finished > 1 else 'is'} under Results{where}."
+_NO_RESULTS = ResultsPage(
+    "No results yet",
+    "They are here once the sound test has measured something.",
+    (),
+    (),
+    "",
+    can_save=False,
+    saved="",
+    saved_file=None,
+)

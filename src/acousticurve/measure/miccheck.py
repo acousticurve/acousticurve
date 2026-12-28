@@ -9,14 +9,15 @@ import numpy as np
 from ..analysis import in_a_row
 from ..dsp.arrays import Floats
 from ..dsp.loudness import measure_loudness
-from ..dsp.spectrum import Spectrum, compute_spectrum
+from ..dsp.spectrum import Correction, Spectrum, compute_spectrum
 from .model import MicrophoneKind
 
 _logger = logging.getLogger(__name__)
 
 _NO_SIGNAL_DB = -100.0
 """Quieter than the hiss of any microphone that is on."""
-_LEAST_RISE_DB = 3.0
+LEAST_RISE_DB = 3.0
+"""What the fans at full speed have to add to the room."""
 _FADED_DB = 3.0
 _CLIPPED = 0.999
 _FEWEST_CLIPPED = 10
@@ -55,12 +56,15 @@ def check_microphone(
     rate: int,
     kind: MicrophoneKind,
     ignoring: Sequence[str] = (),
+    correction_db: Correction | None = None,
 ) -> MicrophoneCheck:
     """room: the ticked fans off, as far as they stop. full: at full speed.
 
     ignoring: the names of those whose speed signal shows that they stayed as they were.
     """
-    quiet, loud = (measure_loudness(x, rate).level_db for x in (room, full))
+    quiet, loud = (
+        measure_loudness(x, rate, correction_db).level_db for x in (room, full)
+    )
     _logger.info(
         "Microphone check: %.1f dB with the fans off, %.1f dB at full speed",
         quiet,
@@ -78,7 +82,7 @@ def check_microphone(
         "The fans are too loud for the microphone. Move it a little further away, or "
         "turn its volume down in Windows' sound settings."
     )
-    if loud - quiet < _LEAST_RISE_DB:
+    if loud - quiet < LEAST_RISE_DB:
         if clipped:
             return _stop(too_loud)
         if ignoring:
@@ -87,11 +91,8 @@ def check_microphone(
         advice = place if kind == "measurement" else f"{place} {_SWITCH_OFF}"
         return _stop(
             "The microphone hears almost no difference when the ticked fans run at "
-            f"full speed. With the fans off: {quiet:.1f} dB. "
-            f"At full speed: {loud:.1f} dB. "
-            f"At least {_LEAST_RISE_DB:g} dB more than with them off is needed. "
-            "The ticked fans may be quieter than your room: wait until it is quieter, "
-            f"or tick a louder fan too. {advice}"
+            "full speed. The ticked fans may be quieter than your room: wait until it "
+            f"is quieter, or tick a louder fan too. {advice}"
         )
 
     warnings: list[str] = []

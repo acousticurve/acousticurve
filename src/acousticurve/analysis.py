@@ -167,6 +167,37 @@ def analyse_fan(
     )
 
 
+def measured_so_far(
+    name: str,
+    identifier: str | None,
+    steps: Sequence[Step],
+    room: Recording,
+    reference: Recording,
+    silent: Sequence[float] = (),
+) -> FanResult:
+    """A sweep that did not finish: how loud each speed was, and no verdict."""
+    th = Thresholds()
+    backgrounds = [room.spectrum, reference.spectrum]
+    constants = constant_frequencies([], backgrounds, np.array([]), th)
+    results = [
+        _step_result(s, (s.background or reference).loudness, constants, th)
+        for s in steps
+    ]
+    notes = _notes(steps, th)
+    return FanResult(
+        name,
+        identifier,
+        results,
+        [],
+        [],
+        [],
+        [],
+        notes,
+        followed=False,
+        silent=[*silent],
+    )
+
+
 def _may_be_its_own(
     fixed: FixedTone,
     tones: Sequence[Sequence[Tone]],

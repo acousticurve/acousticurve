@@ -16,6 +16,16 @@ Loudness is shown in dB above your quiet room: 0 is as loud as the room with the
 speeds and fans measured in one test. They do not compare with a sound level meter, or with a test in another room or
 with another microphone.
 
+**What the microphone heard** shows two lines by pitch: the ticked fans at full speed, and your room with them off. The
+wider the gap, the better the microphone hears your fans. Where the lines lie on each other, the room covers them. The
+numbers are levels as the microphone gives them, below its loudest, so they are negative.
+
+## A test that did not finish
+
+Results opens then too, with the reason and the next step. Finished fans have their verdict. The one that was being
+tested shows the speeds it got to, but no verdict, since that takes all of them. If the heat ended the test, the page
+also shows how warm each part was, and its limit.
+
 ## What the app can say
 
 **"Rear exhaust hums at 45 to 55 %."** One tone is much louder at these speeds than at those around them. Avoid them.

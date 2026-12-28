@@ -61,5 +61,9 @@ class JsonObject:
         inner = JsonObject(self._get(key))
         return {str(k): read(JsonObject(v)) for k, v in inner._values.items()}
 
+    def optional[T](self, key: str, read: Callable[[JsonObject], T]) -> T | None:
+        value = self._get(key)
+        return None if value is None else read(JsonObject(value))
+
     def many[T](self, key: str, read: Callable[[JsonObject], T]) -> list[T]:
         return [read(JsonObject(item)) for item in self.items(key)]

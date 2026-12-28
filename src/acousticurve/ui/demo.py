@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import cache
 from pathlib import Path
 from typing import Literal, get_args, override
 
@@ -22,6 +23,7 @@ from ..audio.devices import InputDevice
 from ..dsp.arrays import Floats
 from ..dsp.badspeeds import BadRange, FixedTone
 from ..dsp.pulsing import Pulse
+from ..dsp.spectrum import Spectrum, compute_spectrum
 from ..dsp.thresholds import Thresholds
 from ..dsp.tones import Tone
 from ..fancontrol.model import (
@@ -428,8 +430,20 @@ def example_result() -> SoundTestResult:
             room_db=_ROOM_DB,
             full_speed_db=-55.0,
         ),
-        {},
+        _heard(),
     )
+
+
+@cache
+def _heard() -> dict[str, Spectrum]:
+    """The room, and the usual fans at full speed."""
+    sound = _Sound(_FANS, seed=2)
+    return {
+        name: compute_spectrum(
+            sound.render(4 * _RATE, {f.fan.identifier: percent for f in _FANS}), _RATE
+        )
+        for name, percent in (("room", 0.0), ("full speed", 100.0))
+    }
 
 
 def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
@@ -589,14 +603,18 @@ class DemoSession(Session):
             yield lambda: self.microphone_page().message.mark in tapped
 
     def _run_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
-        self._pc.pace = 0
+        self._pc.pace = 1 if state == "stopped-early" else 0
         self.start_test()
+        if state == "stopped-early":
+            self.stop_test()
+            yield lambda: not self.testing
+            return
         if state == "room":
             yield lambda: self.test_page().title == "The tested fans are off"
             self._pc.pace = 1
             return
         if state == "ended":
-            yield lambda: "Rear exhaust" in self.test_page().title
+            yield lambda: self.test_page().title == "Listening to Rear exhaust at 50 %"
             self._pc.cpu_c = 84
             yield lambda: not self.testing
             self._pc.cpu_c = 45
@@ -604,8 +622,7 @@ class DemoSession(Session):
         if state == "ended-microphone":
             yield lambda: not self.testing
             return
-        fan = "CPU cooler" if state == "stopped-early" else "Rear exhaust"
-        yield lambda: self.test_page().title == f"Listening to {fan} at 50 %"
+        yield lambda: self.test_page().title == "Listening to Rear exhaust at 50 %"
         self._pc.pace = 1
         if state == "not-back":
             self._pc.gives_back = False
@@ -614,7 +631,7 @@ class DemoSession(Session):
             return
         if state != "running":
             self.stop_test()
-        if state in ("stopped", "stopped-early"):
+        if state == "stopped":
             yield lambda: not self.testing
 
 

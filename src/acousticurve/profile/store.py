@@ -31,6 +31,10 @@ _ADDED_LATER: dict[str, object] = {
     "remaining": [],
     "loudness_compares": True,
     "surroundings": {},
+    "ended": None,
+    "ended_by": None,
+    "unfinished": None,
+    "heat": [],
 }
 
 
@@ -41,6 +45,16 @@ _FAN_ADDED_LATER: dict[str, object] = {"followed": True, "silent": []}
 class FanToTest:
     identifier: str
     name: str
+
+
+@dataclass(frozen=True)
+class HeatAtEnd:
+    """How warm a part was when the heat ended the test."""
+
+    identifier: str
+    name: str
+    celsius: float
+    limit_c: float
 
 
 @dataclass(frozen=True)
@@ -68,6 +82,14 @@ class Profile:
     surroundings: Mapping[str, Surroundings] = field(default_factory=dict)
     """What else went on in the PC, to explain a strange figure. The keys are those of
     the spectra, such as "room" or "Exhaust/45"."""
+    ended: str | None = None
+    """Why the test ended early, for the user; None when it went to its end."""
+    ended_by: str | None = None
+    """"stop", "microphone", "heat" or "fault"."""
+    unfinished: FanResult | None = None
+    """The fan that was being tested then, without a verdict. It is in remaining too."""
+    heat: list[HeatAtEnd] = field(default_factory=list)
+    """Only when that is what ended the test."""
 
 
 def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) -> None:
@@ -129,6 +151,10 @@ def load_profile(path: Path) -> Profile:
             data.many("remaining", _fan_to_test),
             data.flag("loudness_compares"),
             data.named("surroundings", _surroundings),
+            data.optional_text("ended"),
+            data.optional_text("ended_by"),
+            data.optional("unfinished", _fan),
+            data.many("heat", _heat),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
@@ -136,6 +162,15 @@ def load_profile(path: Path) -> Profile:
 
 def _fan_to_test(data: JsonObject) -> FanToTest:
     return FanToTest(data.text("identifier"), data.text("name"))
+
+
+def _heat(data: JsonObject) -> HeatAtEnd:
+    return HeatAtEnd(
+        data.text("identifier"),
+        data.text("name"),
+        data.number("celsius"),
+        data.number("limit_c"),
+    )
 
 
 def _surroundings(data: JsonObject) -> Surroundings:

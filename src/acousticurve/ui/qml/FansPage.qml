@@ -14,7 +14,6 @@ PageFrame {
             "fact": "",
             "text": ""
         })
-    readonly property var groups: [...new Set(fans.heat.map(part => part.group))]
 
     goBack: () => actions.back()
     note: fans.next.note
@@ -172,74 +171,10 @@ PageFrame {
         }
     }
 
-    Gap {
-        visible: page.fans.heat.length > 0
-    }
-
-    Heading {
-        text: "Protection against heat"
-        visible: page.fans.heat.length > 0
-    }
-
-    Gap {
-        size: 12
-        visible: page.fans.heat.length > 0
-    }
-
-    Panel {
-        height: heat.height + 2 * Theme.px(16)
+    HeatPanel {
+        heat: page.fans.heat
+        title: "Protection against heat"
         visible: page.fans.heat.length > 0
         width: parent.width
-
-        Column {
-            id: heat
-
-            spacing: Theme.px(16)
-            width: parent.width - 2 * Theme.px(16)
-            x: Theme.px(16)
-            y: Theme.px(16)
-
-            Repeater {
-                model: page.groups.length
-
-                Column {
-                    id: group
-
-                    required property int index
-                    readonly property string kind: page.groups[index] ?? ""
-                    readonly property var parts: page.fans.heat.filter(part => part.group === kind)
-
-                    spacing: Theme.px(12)
-                    width: heat.width
-
-                    Words {
-                        strong: true
-                        text: group.kind
-                        visible: text !== ""
-                        width: parent.width
-                    }
-
-                    Grid {
-                        id: grid
-
-                        columnSpacing: Theme.px(32)
-                        columns: 3
-                        rowSpacing: Theme.px(16)
-                        width: parent.width
-
-                        Repeater {
-                            model: group.parts.length
-
-                            HeatPart {
-                                required property int index
-
-                                value: group.parts[index] ?? ({})
-                                width: (grid.width - 2 * grid.columnSpacing) / 3
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }

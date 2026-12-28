@@ -29,6 +29,9 @@ type Stage = Literal[
 """flush: the ticked fans run at full speed, to cool the PC."""
 
 
+STOPPED = "You stopped the test."
+
+
 class SoundTestError(Exception):
     """The test ended early. The text is for the user."""
 
@@ -42,7 +45,7 @@ class SoundTestError(Exception):
     ) -> None:
         super().__init__(text)
         self.result = result
-        """The fans that were finished before; None if there were none."""
+        """What was measured before; None if nothing was recorded."""
         self.fans_back = fans_back
         """Whether every fan is on the user's own config again."""
         self.by_microphone = by_microphone
@@ -84,7 +87,8 @@ class SoundTestPlan:
     record_s: float = 8.0
     calibration: MicrophoneCalibration | None = None
     earlier: SoundTestResult | None = None
-    """An unfinished result to go on with: its fans are not tested again."""
+    """A result with at least one finished fan to go on with. These are not tested
+    again; the one that was being tested begins afresh."""
 
     @property
     def still_to_test(self) -> tuple[str, ...]:

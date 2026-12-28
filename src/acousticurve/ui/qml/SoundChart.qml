@@ -8,6 +8,10 @@ Panel {
     id: chart
 
     required property var live
+    property string name: "Live sound by pitch."
+    property string first: "Now"
+    property string second: "Highest so far"
+    property bool canClear: true
     readonly property real windowHeight: Window.height
     readonly property var now: curve(live.freqs, live.now_db)
     readonly property var peaks: curve(live.peak_freqs, live.peak_db)
@@ -55,19 +59,21 @@ Panel {
         return found;
     }
 
-    Accessible.name: ["Live sound by pitch.", live.tones.length ? `Steady tones: ${live.tones.map(t => t[1]).join(", ")}.` : "No steady tone."].join(" ")
+    Accessible.name: [name, live.tones.length ? `Steady tones: ${live.tones.map(t => t[1]).join(", ")}.` : canClear ? "No steady tone." : ""].join(" ").trim()
     Accessible.role: Accessible.Chart
     implicitHeight: head.height + area.height + 2 * Theme.px(16) + Theme.px(12)
 
     Item {
         id: head
 
-        height: clear.height
+        height: chart.canClear ? clear.height : legend.height
         width: parent.width - 2 * Theme.px(16)
         x: Theme.px(16)
         y: Theme.px(16)
 
         Row {
+            id: legend
+
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.px(7)
 
@@ -80,7 +86,7 @@ Panel {
 
             Small {
                 rightPadding: Theme.px(13)
-                text: "Now"
+                text: chart.first
             }
 
             Rectangle {
@@ -91,7 +97,7 @@ Panel {
             }
 
             Small {
-                text: "Highest so far"
+                text: chart.second
             }
         }
 
@@ -100,6 +106,7 @@ Panel {
 
             anchors.right: parent.right
             text: "Clear highest"
+            visible: chart.canClear
 
             onClicked: chart.cleared()
         }
