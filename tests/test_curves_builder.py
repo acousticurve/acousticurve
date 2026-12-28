@@ -165,7 +165,7 @@ def test_a_curve_is_quiet_then_rises_to_the_needed_speed_and_to_full() -> None:
     speeds = [y for _, y in curve.points]
     degrees = [x for x, _ in curve.points]
     assert speeds == sorted(speeds)
-    assert all(b - a >= 0.099 for a, b in pairwise(degrees))
+    assert all(b > a for a, b in pairwise(degrees))
 
 
 def test_curves_jump_across_humming_ranges() -> None:
@@ -180,7 +180,7 @@ def test_curves_jump_across_humming_ranges() -> None:
                 if y1 <= low and y2 >= high
             ]
             assert len(crossing) == 1
-            assert crossing[0][1] - crossing[0][0] == pytest.approx(0.1)
+            assert crossing[0][1] - crossing[0][0] == pytest.approx(0.001)
     (front,) = [fan for fan in made.fans if fan.identifier == FRONT]
     assert front.needed_percent not in (35, 40, 45, 70, 75)
 

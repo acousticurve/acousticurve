@@ -9,8 +9,11 @@ from .speeds import FULL, Gap
 
 COLDEST_C = 20.0
 """Where FanControl's graphs begin."""
-_STEP_C = 0.1
-"""The least distance between two points."""
+JUMP_C = 0.001
+"""Two points this far apart make a jump. A temperature may settle between them, and the
+fan then hums for as long as it stays: in simulations that happened in 8 of 49 runs with
+0.1 degrees, and in none with this. FanControl itself saves points with more digits."""
+_GRID_C = 0.1
 
 
 def curve_points(
@@ -27,7 +30,7 @@ def curve_points(
     """
     corners = [
         (COLDEST_C, quiet),
-        (max(start_c, COLDEST_C + _STEP_C), quiet),
+        (max(start_c, COLDEST_C + _GRID_C), quiet),
         (needed_c, needed),
         (limit_c, FULL),
     ]
@@ -39,7 +42,7 @@ def curve_points(
                 jump = _down(x1 + (gap.low - y1) * per_percent)
                 points += [
                     (jump, gap.low),
-                    (jump + _STEP_C, gap.high),
+                    (jump + JUMP_C, gap.high),
                     # Until the straight line gets there, so never slower than it.
                     (_down(x1 + (gap.high - y1) * per_percent), gap.high),
                 ]
@@ -48,17 +51,17 @@ def curve_points(
 
 
 def _down(degrees: float) -> float:
-    return math.floor(degrees / _STEP_C + 1e-6) * _STEP_C
+    return math.floor(degrees / _GRID_C + 1e-6) * _GRID_C
 
 
 def _in_order(points: Sequence[Point]) -> tuple[Point, ...]:
     """Each to the right of the one before it, as a graph needs."""
     kept: list[Point] = []
     for degrees, percent in points:
-        x = round(degrees, 1)
+        x = round(degrees, 3)
         if kept and x <= kept[-1][0]:
             if percent <= kept[-1][1]:
                 continue
-            x = round(kept[-1][0] + _STEP_C, 1)
+            x = round(kept[-1][0] + JUMP_C, 3)
         kept.append((x, percent))
     return tuple(kept)

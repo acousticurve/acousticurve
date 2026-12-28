@@ -51,7 +51,7 @@ def usable_speeds(fan: FanResult, slowest_cooled: float) -> Speeds:
 
     quiet = min(usable, key=loudness).percent
     levels = {s.percent: s.level_db for s in usable if s.percent >= quiet}
-    levels[FULL] = _full_level(fan.steps)
+    levels[FULL] = _full_level(steps)
     gaps = () if hums_everywhere else _gaps(fan, sorted(levels))
     return Speeds(quiet, tuple(sorted(levels)), gaps, levels, hums_everywhere)
 

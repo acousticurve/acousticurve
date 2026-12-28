@@ -63,6 +63,13 @@ def test_spoiled_recordings_are_not_trusted() -> None:
     assert usable_speeds(replace(fan, steps=spoiled), 25).quiet == 25
 
 
+def test_a_spoiled_recording_does_not_make_full_speed_look_quiet() -> None:
+    fan = sound(FRONT)
+    muted = replace(fan.steps[-1], level_db=float("-inf"), steady=False)
+    speeds = usable_speeds(replace(fan, steps=[*fan.steps[:-1], muted]), 25)
+    assert speeds.levels[100] == pytest.approx(-40, abs=0.1)
+
+
 def test_speeds_hidden_by_the_room_count_as_equally_quiet() -> None:
     fan = sound(FRONT)
     hidden = [
