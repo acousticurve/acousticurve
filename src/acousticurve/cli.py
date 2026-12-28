@@ -22,6 +22,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     # The app starts itself again as its own helper; that is not for people to use.
     if given[:1] == ["--watchdog"]:
         return watchdog.main(given[1:])
+    if given[:1] == ["--launch"]:
+        return watchdog.launch(given[1:])
     if given[:1] == ["--restore"]:
         return restart.main(given[1:])
     if given[:1] == ["--load"]:

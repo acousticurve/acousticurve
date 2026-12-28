@@ -15,8 +15,8 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
 - Another part may show no temperature, as a graphics card does while it sleeps. If it wakes up too warm during the test,
   the test ends.
 - If one of these temperatures is within 10 °C of its limit, the test does not start either.
-- A second small program, the safety helper, has to be running and connected to FanControl. If it does not start,
-  neither does the test.
+- A second small program, the [safety helper](#the-safety-helper), has to be running and connected to FanControl. If it
+  does not start, neither does the test.
 - Anything with "pump" in its name is not ticked. The app cannot recognise a pump by anything else. A water cooler's pump
   can be on a connector called "CPU Fan", for example, and is then ticked like a fan. The Fans page reminds you that a
   water cooler's pump must keep running, and asks "Is your CPU cooled with water?" if a ticked name looks like it. Untick
@@ -70,12 +70,28 @@ by hand, with a curve in rpm, or with one that follows a ticked fan.
 | You close the window | The same. The window closes once your fans are back. If FanControl does not take them back within 2 minutes, it stays open and says what to do. |
 | The microphone is unplugged, or hears no difference | The test ends and your own config comes back. |
 | You choose another config in FanControl | The test ends. FanControl stays on the config you chose. |
-| AcoustiCurve crashes | The safety helper notices and loads your own config. |
-| You end AcoustiCurve in Task Manager | Windows first asks the window to close, and the app gives your fans back before it does anything else. If app and helper are both gone before that, your config comes back when you open AcoustiCurve again, or at your next sign-in. |
+| AcoustiCurve crashes, or is ended in Task Manager | If Windows asks the window to close first, the app loads your own config before it does anything else. Otherwise the safety helper notices within a few seconds and loads it. |
+| Only the safety helper is ended | AcoustiCurve starts it again, and the test goes on. If it does not start, the test ends and your own config comes back. |
+| Both are ended | Your fans stay on the test's settings, with the guard. Open AcoustiCurve again: see below. |
 | AcoustiCurve hangs | After a minute without a sign of life, the safety helper loads your own config. |
 | FanControl hangs | The app tries for 2 minutes to give the fans back, and the safety helper for 10. |
 | FanControl is closed | The test ends. Without FanControl, nothing here can move your fans. Start it again: see below. |
 | Windows restarts, or the power goes | After you sign in, AcoustiCurve gives the fans back by itself. See below. |
+
+## The safety helper
+
+While a test runs, Task Manager shows a second program under **Background processes**: **AcoustiCurve safety helper**. It
+has no window. All it does is wait. If AcoustiCurve disappears or hangs, it loads your own config in FanControl, and then
+it ends. It also ends by itself when a test is over.
+
+Leave it alone during a test. It is a separate program, so that **End task** on AcoustiCurve does not end it too.
+
+If it cannot start separately, it starts as a part of AcoustiCurve, and **End task** may then end both. The log
+`acousticurve.log` says so: "The safety helper runs as a part of the app".
+
+**If both are gone** and your fans are still slow, open AcoustiCurve again. As soon as it has connected to FanControl, it
+gives the fans back. You can also choose your own config in FanControl, or sign out of Windows and in again. Until then
+the guard in the test's config still speeds the fans up when a part gets too warm.
 
 ## After a restart, or if FanControl was closed
 

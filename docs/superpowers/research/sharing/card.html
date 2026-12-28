@@ -1,0 +1,129 @@
+<!doctype html>
+<!-- A design study for a picture to share. All data is made up.
+     Open it with ?card=result, before-after or unfinished, and &theme=dark or light. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>AcoustiCurve sharing cards</title>
+<style>
+/* Colours: section 5 of the UI design. Sizes are for a picture 1080 px wide, which a phone shows a third as large. */
+:root {
+  --canvas: #F5F8F8; --surface: #FFFFFF; --line: #D5DEE0; --control: #7A8A90; --ink: #132024; --ink2: #4A5A60;
+  --data: #008A9E; --hum: #C47A00; --humtext: #8A4F00; --ok: #1B7440; --humwash: rgba(232, 150, 10, .17);
+}
+[data-theme="dark"] {
+  --canvas: #12181A; --surface: #1A2225; --line: #2B373B; --control: #6B7D84; --ink: #EDF2F3; --ink2: #A8B6BB;
+  --data: #2FA3B5; --hum: #D08614; --humtext: #F5BC62; --ok: #6CCB8E; --humwash: rgba(208, 134, 20, .18);
+}
+* { box-sizing: border-box; margin: 0; }
+body {
+  width: 1080px; height: 1080px; padding: 50px 62px 42px; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: space-between;
+  background: var(--canvas); color: var(--ink); border: 2px solid var(--line);
+  font: 400 36px/48px "Segoe UI Variable", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;
+}
+h1 { font-size: 72px; line-height: 82px; font-weight: 600; letter-spacing: -.01em; }
+.lead { font-size: 40px; line-height: 52px; color: var(--ink2); margin-top: 10px; }
+svg { display: block; overflow: visible; }
+svg text { font: 400 33px "Segoe UI Variable", "Segoe UI", sans-serif; fill: var(--ink2); }
+svg text.strong { font-weight: 600; font-size: 36px; }
+.key { font-size: 33px; line-height: 44px; color: var(--ink2); margin-top: 10px; }
+.fans { display: grid; gap: 8px; }
+.fan { display: flex; align-items: center; gap: 18px; font-size: 38px; line-height: 50px; }
+.row { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-top: 2px solid var(--line); }
+.row b { display: block; font-weight: 600; font-size: 38px; line-height: 48px; }
+.row span { color: var(--ink2); font-size: 34px; line-height: 43px; }
+.row.end { padding-bottom: 0; }
+footer { border-top: 2px solid var(--line); padding-top: 20px; font-size: 33px; line-height: 43px; color: var(--ink2); }
+.made { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.made b { color: var(--ink); font-weight: 600; font-size: 36px; }
+.made i { margin-left: auto; font-style: normal; }
+</style>
+<body></body>
+<script>
+const asked = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = asked.get("theme") === "light" ? "light" : "dark";
+
+// dB above the quiet room, for 20 to 100 % in steps of 5 %.
+const HUMS = [0.9, 1.2, 1.9, 2.8, 4.2, 12.6, 15.4, 13.1, 8.9, 10.2, 11.6, 12.9, 14.1, 15.3, 16.4, 17.5, 18.5];
+const QUIET = [1, 1.4, 1.9, 2.2, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.9, 5, 6.2, 7.3, 8.4, 9.5, 10.6];
+const HALF = [1, 1.4, 2.2, 3.3, 4.9, 6.6, 8, 9.4, 10.7];
+const TOP_DB = 24; // The app's own rule: the scale reaches at least this far.
+const ICONS = {
+  check: ["--ok", "M2.5 10a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0-15 0M6.8 10.2l2.2 2.2 4.3-4.6"],
+  pulse: ["--humtext", "M2.5 10c1.5-6 3-6 4.5 0s3 6 4.5 0 3-6 4.5 0"],
+};
+const icon = name => `<svg width="44" height="44" viewBox="0 0 20 20" fill="none" stroke="var(${ICONS[name][0]})"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name][1]}"/></svg>`;
+const LOGO = `<svg width="50" height="50" viewBox="0 0 256 256"><path d="M16 222h22C92 222 92 34 128 34s36 188 90 188h22"
+  fill="none" stroke="var(--data)" stroke-width="36"/><rect x="44" y="136" width="168" height="32" rx="6" fill="var(--hum)"/></svg>`;
+
+function strip({ values, hidden = 0, hums = [], width = 952, height = 250, above = 48, axis = true, only = null, marks = "" }) {
+  const gap = width > 600 ? 7 : 4, cell = (width - gap * 16) / 17, at = i => i * (cell + gap);
+  const index = percent => (percent - 20) / 5;
+  const tall = db => Math.max(width > 600 ? .09 : .13, db / TOP_DB) * height;
+  let out = `<defs><pattern id="stripes" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+    <rect width="14" height="14" fill="var(--hum)"/><rect width="14" height="5" fill="var(--canvas)" opacity=".42"/></pattern></defs>`;
+  if (hums.length) {
+    const [a, b] = hums.map(index);
+    out += `<rect x="${at(a) - gap / 2}" width="${at(b) - at(a) + cell + gap}" height="${height}" fill="var(--humwash)"/>`;
+    if (above && !only) out += `<text class="strong" x="${(at(a) + at(b) + cell) / 2}" y="-14" text-anchor="middle" style="fill:var(--humtext)">Hums</text>`;
+  }
+  for (let i = 0; i < 17; i++) {
+    const percent = 20 + 5 * i, x = at(i), db = values[i];
+    const faint = only && !only.includes(percent) ? ` opacity="${percent <= hidden ? .7 : .32}"` : "";
+    const h = db === undefined ? 5 : tall(db), y = height - h, r = Math.min(6, h);
+    const shape = `M${x} ${height}V${y + r}q0-${r} ${r}-${r}H${x + cell - r}q${r} 0 ${r} ${r}V${height}`;
+    if (db === undefined) out += `<path d="${shape}" fill="var(--line)"/>`;
+    else if (percent <= hidden) out += `<path d="${shape}" fill="none" stroke="var(--control)" stroke-width="${width > 600 ? 3 : 2.5}" stroke-dasharray="${width > 600 ? "7 5" : "5 3.5"}"${faint}/>`;
+    else out += `<path d="${shape}" fill="${hums.length && percent >= hums[0] && percent <= hums[1] ? "url(#stripes)" : "var(--data)"}"${faint}/>`;
+  }
+  out += `<rect y="${height}" width="${width}" height="2" fill="var(--control)"/>`;
+  if (axis) for (let p = 20; p <= 100; p += width > 600 ? 20 : 40) {
+    const end = p === 100 ? "end" : p === 20 ? "start" : "middle";
+    const x = p === 100 ? width : p === 20 ? 0 : at(index(p)) + cell / 2;
+    out += `<text x="${x}" y="${height + 40}" text-anchor="${end}">${p}${p === 20 ? " %" : ""}</text>`;
+  }
+  out += typeof marks === "function" ? marks({ at: p => at(index(p)), cell, top: p => height - tall(values[index(p)]) }) : marks;
+  return `<svg width="${width}" height="${height + above + (axis ? 48 : 2)}" viewBox="0 ${-above} ${width} ${height + above + (axis ? 48 : 2)}">${out}</svg>`;
+}
+
+const footer = text => `<footer>${text}<div class="made">${LOGO}<b>AcoustiCurve</b><i>Example, made-up data</i></div></footer>`;
+
+const CARDS = {
+  "result": () => `
+    <header><h1>Rear exhaust hums<br>at 45 to 55 % speed</h1>
+      <p class="lead">Keep it at 40 % or below, or at 60 % or above.</p></header>
+    <div>${strip({ values: HUMS, hidden: 35, hums: [45, 55] })}
+      <p class="key">Taller is louder. Dashed: too quiet to hear in this room.</p></div>
+    <div class="fans">
+      <div class="fan">${icon("pulse")}Front intake pulses from 40 % up</div>
+      <div class="fan">${icon("check")}CPU cooler and Top exhaust do not hum</div></div>
+    ${footer("Measured with a webcam. Loudness compares the speeds of this PC only, not one PC with another.")}`,
+
+  "before-after": () => `
+    <header><h1>Rear exhaust is 11 dB quieter at 40 % than at 50 %</h1>
+      <p class="lead">It hums at 50 %. At 40 %, no hum was heard.</p></header>
+    <div>${strip({ values: HUMS, hidden: 35, hums: [45, 55], only: [40, 50], height: 330, above: 0, marks: ({ at, cell, top }) => `
+        <text class="strong" x="${at(40) + cell - 6}" y="${top(40) - 58}" text-anchor="end" style="fill:var(--ink)">Now</text>
+        <text x="${at(40) + cell - 6}" y="${top(40) - 16}" text-anchor="end">40 %</text>
+        <text class="strong" x="${at(50) + cell / 2}" y="${top(50) - 56}" text-anchor="middle" style="fill:var(--ink)">Before</text>
+        <text x="${at(50) + cell / 2}" y="${top(50) - 16}" text-anchor="middle">50 %</text>` })}
+      <p class="key">Taller is louder. Striped: hums. Dashed: too quiet to hear.</p></div>
+    ${footer("Both speeds were measured in one test, with the same microphone in the same place. This is one fan, not the whole PC. Temperatures were not compared.")}`,
+
+  "unfinished": () => {
+    const small = { width: 460, height: 92, above: 0, axis: false };
+    const row = (name, text, what, end) => `<div class="row ${end ? "end" : ""}"><div><b>${name}</b><span>${text}</span></div>${strip({ ...small, ...what, axis: !!end })}</div>`;
+    return `
+    <header><h1>Test not finished</h1>
+      <p class="lead">2 of 4 fans tested, one with a clear result.</p></header>
+    <div>${row("Rear exhaust", "Hums at 45 to 55 %", { values: HUMS, hidden: 35, hums: [45, 55] })}
+      ${row("CPU cooler", "Not clear: the room was<br>louder at most speeds", { values: QUIET, hidden: 65 })}
+      ${row("Front intake", "Stopped after 60 %", { values: HALF, hidden: 35 })}
+      ${row("Top exhaust", "Not tested", { values: [] }, true)}</div>
+    ${footer("Dashed: too quiet to hear in this room. Measured with a webcam. Loudness compares within this PC only.")}`;
+  },
+};
+document.body.innerHTML = (CARDS[asked.get("card")] ?? CARDS.result)();
+</script>
+</html>
