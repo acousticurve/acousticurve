@@ -1480,6 +1480,96 @@ def test_a_remaining_fan_that_is_gone_is_not_offered(rig: Rig) -> None:
     assert rig.session.results_page().next is None
 
 
+def unfinished_from_another_day(rig: Rig, water: bool | None) -> Session:
+    path = rig.folder / "Results 1 December.json"
+    rig.latest = SavedResult(result_with(EXHAUST, remaining=["b"]), path)
+    fans = () if water is None else ("a", "b", "p")
+    answered = Settings(water_cooled=water, water_fans=fans)
+    save_settings(answered, rig.folder / "settings.json")
+    rig.connected(answer=False)
+    rig.listen()
+    rig.session.show("results")
+    return rig.session
+
+
+@pytest.mark.parametrize(
+    ("water", "why", "here"),
+    [
+        (
+            None,
+            "Answer the question about your CPU on the Fans page first.",
+            "Answer the question about your CPU first.",
+        ),
+        (
+            True,
+            "Tick Intake on the Fans page first, unless it is the pump.",
+            "Tick Intake to go on, unless it is the pump.",
+        ),
+    ],
+)
+def test_the_remaining_fans_wait_until_nobody_can_mistake_a_pump_for_one(
+    rig: Rig, water: bool | None, why: str, here: str
+) -> None:
+    session = unfinished_from_another_day(rig, water)
+    page = session.results_page()
+    assert (page.next, page.again) == (Next("Go to the Fans page", why), "")
+    session.resume_test()
+    assert not session.testing and session.page == "fans"
+    session.show("results")
+    session.show_next()
+    assert session.page == "fans"
+    assert session.fans_page().next == Next("Test the remaining fan", here, False)
+    session.show_next()
+    assert session.page == "fans" and not session.testing
+
+    session.tick("b", True)
+    assert session.fans_page().next == Next(
+        "Test the remaining fan", "About 5 minutes", True
+    )
+    session.show_next()
+    assert session.testing
+    rig.until(lambda: rig.plan is not None)
+    assert rig.plan is not None and rig.plan.earlier is not None
+    assert rig.plan.fans == ("b",), "the finished one is not ticked, so it runs on"
+
+
+def test_with_air_the_remaining_fans_are_tested_at_once(rig: Rig) -> None:
+    session = unfinished_from_another_day(rig, False)
+    assert session.results_page().next == Next(
+        "Test the remaining fan", "About 5 minutes"
+    )
+    session.tick("b", False)
+    page = session.results_page()
+    assert page.next is not None and page.next.label == "Go to the Fans page"
+    session.tick("b", True)
+    session.show_next()
+    rig.until(lambda: rig.plan is not None)
+    assert rig.plan is not None and rig.plan.fans == ("a", "b")
+
+
+def test_saying_air_on_the_way_goes_on_with_the_remaining_fans(rig: Rig) -> None:
+    session = unfinished_from_another_day(rig, None)
+    session.show_next()
+    session.answer_water("no")
+    assert session.fans_page().next.enabled
+    session.show_next()
+    assert session.testing
+
+
+def test_a_poor_microphone_comes_before_the_question(rig: Rig) -> None:
+    result = ended(result_with(EXHAUST, remaining=["b"]), DEAF, "microphone")
+    rig.latest = SavedResult(result, rig.folder / "old.json")
+    rig.connected(answer=False)
+    rig.listen()
+    session = rig.session
+    session.show("results")
+    assert session.results_page().next == Next("Go to the Microphone page")
+    session.show_next()
+    session.show_next()
+    assert session.page == "fans"
+    assert session.fans_page().next.label == "Test the remaining fan"
+
+
 # The end
 
 

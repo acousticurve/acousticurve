@@ -1423,6 +1423,8 @@ def _joined(earlier: Profile, later: Profile) -> Profile:
         to_test = {fan.identifier for fan in later.remaining}
         if earlier.unfinished.identifier in to_test:
             unfinished = earlier.unfinished
+    seen = {fan.identifier for fan in [*later.fans, *later.remaining]}
+    not_now = [fan for fan in earlier.remaining if fan.identifier not in seen]
     compares = later.room_db is None or (
         earlier.microphone == later.microphone
         and earlier.mode == later.mode
@@ -1433,7 +1435,7 @@ def _joined(earlier: Profile, later: Profile) -> Profile:
     return replace(
         earlier,
         fans=[*earlier.fans, *later.fans],
-        remaining=later.remaining,
+        remaining=[*later.remaining, *not_now],
         surroundings=_with_later(earlier.surroundings, later.surroundings),
         loudness_compares=earlier.loudness_compares and compares,
         ended=later.ended,

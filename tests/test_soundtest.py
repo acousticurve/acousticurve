@@ -780,6 +780,19 @@ def test_a_resumed_test_that_is_stopped_at_once_keeps_the_unfinished_fan() -> No
     assert result.profile.unfinished == earlier.profile.unfinished
 
 
+def test_a_remaining_fan_that_is_left_out_now_remains() -> None:
+    """Nobody ticked it again, as it could be the pump."""
+    pc = PC([simulated_fan(name) for name in ("Exhaust", "Intake", "Top")])
+    pc.cancel_in("/intake", 30)
+    earlier = pc.failure().result
+    assert earlier is not None
+    after = PC([simulated_fan("Intake")], pc.percents)
+    after.plan = replace(after.plan, earlier=earlier)
+    result = after.run()
+    assert [f.name for f in result.profile.fans] == ["Exhaust", "Intake"]
+    assert [f.name for f in result.profile.remaining] == ["Top"]
+
+
 def test_only_the_remaining_fans_take_time() -> None:
     pc, earlier = stopped_result()
     both, one = pc.plan, replace(pc.plan, fans=("/intake",))

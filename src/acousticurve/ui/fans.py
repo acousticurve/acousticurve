@@ -24,7 +24,7 @@ from ..units import TemperatureUnit, format_temperature, shows_fahrenheit
 from .heat import Obstacle, heat_rows, heat_text, obstacle
 from .pages import FanRow, FansPage, FansStatus, Message, Need, Next, Water
 from .results import split_reason
-from .state import duration_text, number_of, unused_text
+from .state import duration_text, listed, number_of, unused_text
 from .worker import Worker
 
 type FanControlState = Literal["connecting", "connected", "missing"]
@@ -390,6 +390,27 @@ class Fans:
                 return f"Tick at least one fan that is not the pump{there}."
             case _:
                 return f"Tick at least one fan{there}."
+
+    def may_go_on(self, identifier: str) -> bool:
+        """Whether a test from before may go on with this fan. Then it was ticked, but
+        perhaps on another day, and by somebody who had not thought of the pump."""
+        ticked = self._ticks.get(identifier)
+        if ticked is None:
+            return is_graphics(identifier) or self._water() == "no"
+        return ticked
+
+    def why_not_go_on(self, fans: Sequence[str], *, elsewhere: bool) -> str:
+        """What to do when a test from before may go on with none of these."""
+        if self._water() == "ask":
+            return self.why_none_chosen(elsewhere=elsewhere)
+        found: Sequence[Fan] = () if self.found is None else self.found.fans
+        names = [f.name for f in found if f.identifier in fans]
+        which = listed(names, "or") if len(names) < 3 else "the fans that are left"
+        where = "on the Fans page first" if elsewhere else "to go on"
+        if self._water() == "no":
+            return f"Tick {which} {where}."
+        pump = "unless it is the pump" if len(names) == 1 else "but not the pump"
+        return f"Tick {which} {where}, {pump}."
 
     def _about_the_pump(self) -> Message | None:
         match self._water():

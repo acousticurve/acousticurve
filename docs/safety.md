@@ -23,7 +23,8 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
 - A water cooler's pump can be on a connector with any name. So the Fans page asks: "Is your CPU cooled with water?" No fan
   is ticked before you answer. With air, all are ticked but possible pumps and a graphics card's fans. With water, none is,
   and you tick those that you are sure of. The app remembers your answer, and you can change it on that page. It asks again
-  when FanControl shows a fan that was not there before.
+  when FanControl shows a fan that was not there before. Going on with the remaining fans of an earlier test obeys the
+  answer too: with water, only those are tested that you have ticked again.
 
 ## During the test
 
