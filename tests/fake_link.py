@@ -66,6 +66,10 @@ class FakeLink:
         """The command that finds FanControl gone."""
         self.frozen = False
         """FanControl's own loop hangs: it answers, but nothing moves any more."""
+        self.never_ends = False
+        """FanControl does not switch back at the end."""
+        self.cpu_c = 45.0
+        """The guard starts at 80."""
         self.read_at: list[float] = []
         self._clock = clock
         self._time = clock.now
@@ -77,7 +81,7 @@ class FakeLink:
         return [f.fan for f in self.simulated.values()]
 
     def temperatures(self) -> list[Temperature]:
-        return []
+        return [Temperature("/amdcpu/0/temperature/0", "Some CPU Package", 90)]
 
     def unused_headers(self) -> list[UnusedHeader]:
         return []
@@ -94,7 +98,7 @@ class FakeLink:
         return Readings(
             {i: f.rpm if f.fan.has_speed_signal else None for i, f in fans},
             {i: f.percent for i, f in fans},
-            {},
+            {"/amdcpu/0/temperature/0": self.cpu_c},
         )
 
     def begin(self, fans: Sequence[str], percent: float) -> None:
@@ -112,6 +116,8 @@ class FakeLink:
 
     def end(self) -> None:
         self.ended += 1
+        if self.never_ends:
+            raise FanControlError("Your fans are still on the test settings.")
 
     def catch_up(self) -> None:
         """Move every fan on to the present."""

@@ -5,9 +5,10 @@ Recordings are never kept: they were made in somebody's room.
 
 import json
 import os
-from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 
@@ -21,6 +22,21 @@ from .json_object import JsonObject
 
 FORMAT_VERSION = 1
 
+_ADDED_LATER: dict[str, object] = {
+    "measured": None,
+    "room_db": None,
+    "full_speed_db": None,
+    "dba_offset_db": None,
+    "remaining": [],
+    "loudness_compares": True,
+}
+
+
+@dataclass(frozen=True)
+class FanToTest:
+    identifier: str
+    name: str
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -30,7 +46,20 @@ class Profile:
     mode: str
     """How the microphone was opened: "exclusive", "shared" or "file"."""
     calibration: str | None
+    """The name of the calibration file that the levels were corrected with."""
     fans: list[FanResult]
+    measured: str | None = None
+    """When the test started, as in 2026-12-28T14:32."""
+    room_db: float | None = None
+    """The quiet room, with every tested fan off."""
+    full_speed_db: float | None = None
+    """All tested fans at full speed, to compare a later part of the test with."""
+    dba_offset_db: float | None = None
+    """What turns the levels into dB(A), where that is known."""
+    remaining: list[FanToTest] = field(default_factory=list)
+    """Chosen, but not tested yet when the test ended."""
+    loudness_compares: bool = True
+    """False when the microphone or the room changed between two parts of the test."""
 
 
 def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) -> None:
@@ -38,16 +67,38 @@ def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) 
     for key, spectrum in spectra.items():
         arrays[f"{key}/freqs"] = spectrum.freqs
         arrays[f"{key}/level_db"] = spectrum.level_db
-    beside = path.with_suffix(".spectra.npz")
-    partial = beside.with_name(beside.name + ".tmp")
-    with partial.open("wb") as file:
-        np.savez_compressed(file, allow_pickle=False, **arrays)
-    os.replace(partial, beside)
-
+    _replace(
+        _spectra_path(path),
+        lambda file: np.savez_compressed(file, allow_pickle=False, **arrays),
+    )
     text = json.dumps({"format_version": FORMAT_VERSION, **asdict(profile)}, indent=2)
+    _replace(path, lambda file: file.write(f"{text}\n".encode()))
+
+
+def _spectra_path(path: Path) -> Path:
+    return path.with_suffix(".spectra.npz")
+
+
+def _replace(path: Path, write: Callable[[BinaryIO], object]) -> None:
+    """A crash at any moment leaves the old file or the new one, never half of one."""
     partial = path.with_name(path.name + ".tmp")
-    partial.write_text(text + "\n", encoding="utf-8")
+    with partial.open("wb") as file:
+        write(file)
+        file.flush()
+        os.fsync(file.fileno())
     os.replace(partial, path)
+
+
+def load_spectra(path: Path) -> dict[str, Spectrum]:
+    """Those of the profile at this path."""
+    with np.load(_spectra_path(path), allow_pickle=False) as arrays:
+        keys = [
+            name.removesuffix("/freqs") for name in arrays if name.endswith("/freqs")
+        ]
+        return {
+            key: Spectrum(arrays[f"{key}/freqs"], arrays[f"{key}/level_db"])
+            for key in keys
+        }
 
 
 def load_profile(path: Path) -> Profile:
@@ -56,15 +107,26 @@ def load_profile(path: Path) -> Profile:
         version = data.integer("format_version")
         if version != FORMAT_VERSION:
             raise ValueError(f"it has format version {version}, not {FORMAT_VERSION}")
+        data = data.filled(_ADDED_LATER)
         return Profile(
             data.text("microphone"),
             data.text("microphone_kind"),
             data.text("mode"),
             data.optional_text("calibration"),
             data.many("fans", _fan),
+            data.optional_text("measured"),
+            data.optional_number("room_db"),
+            data.optional_number("full_speed_db"),
+            data.optional_number("dba_offset_db"),
+            data.many("remaining", _fan_to_test),
+            data.flag("loudness_compares"),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
+
+
+def _fan_to_test(data: JsonObject) -> FanToTest:
+    return FanToTest(data.text("identifier"), data.text("name"))
 
 
 def _fan(data: JsonObject) -> FanResult:

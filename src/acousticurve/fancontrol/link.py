@@ -12,7 +12,7 @@ from typing import Protocol
 from . import watchdog
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
-from .guards import GUARD_BAND_C, watched_temperatures
+from .guards import watched_temperatures
 from .model import Fan, FanControlError, Readings, Temperature, UnusedHeader
 from .restore import (
     Session,
@@ -28,6 +28,7 @@ from .restore import (
 from .rpc import Rpc, Sensor
 from .stall import StallWatch
 from .testconfig import make_test_config
+from .warmth import NO_TEMPERATURE, too_warm
 
 _WHOLE_DEVICE = re.compile(r"(CPU |GPU )?Package")
 
@@ -193,10 +194,7 @@ class FanControlLink:
 
     def _refuse_if_hot(self, setup: _Setup) -> None:
         if not setup.temperatures:
-            raise FanControlError(
-                "FanControl shows no processor temperature, and your curves use no "
-                "other temperature, so the fans cannot be slowed safely."
-            )
+            raise FanControlError(NO_TEMPERATURE)
         values = self._rpc.values([t.identifier for t in setup.temperatures])
         for temperature in setup.temperatures:
             value = values.get(temperature.identifier)
@@ -205,7 +203,7 @@ class FanControlLink:
                     f"{temperature.name} shows no temperature right now, "
                     "so the fans cannot be slowed safely."
                 )
-            if value >= temperature.limit_c - GUARD_BAND_C:
+            if too_warm(temperature, value):
                 shown = _in_unit(value, setup.fahrenheit)
                 raise FanControlError(
                     f"{temperature.name} is at {shown}, too warm to slow the fans. "
