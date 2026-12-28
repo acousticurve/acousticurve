@@ -25,6 +25,15 @@ class Fan:
 
 
 @dataclass(frozen=True)
+class UnusedHeader:
+    """A header that seems to have no fan: only the user can be sure."""
+
+    identifier: str
+    name: str
+    """The hardware's own name, such as "System Fan #2", as it helps to find it."""
+
+
+@dataclass(frozen=True)
 class Temperature:
     identifier: str
     name: str
@@ -45,6 +54,13 @@ class Readings:
 class FanLink(Protocol):
     def fans(self) -> list[Fan]:
         """The headers FanControl can set and that are in use."""
+        ...
+
+    def unused_headers(self) -> list[UnusedHeader]:
+        """Headers at 0 rpm that no curve drives, also those hidden in FanControl.
+
+        0 rpm alone is not enough: some fans send no speed signal.
+        """
         ...
 
     def temperatures(self) -> list[Temperature]:
