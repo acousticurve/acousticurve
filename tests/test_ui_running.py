@@ -1,0 +1,183 @@
+from dataclasses import replace
+from itertools import pairwise
+
+import pytest
+
+from acousticurve.analysis import FanResult, StepResult
+from acousticurve.dsp.badspeeds import BadRange
+from acousticurve.fancontrol.model import Readings
+from acousticurve.measure.model import (
+    Heard,
+    Progress,
+    SoundTestPlan,
+    SoundTestResult,
+    Stage,
+)
+from acousticurve.measure.soundtest import fan_seconds, start_seconds
+from acousticurve.profile.store import Profile
+from acousticurve.ui.pages import Message
+from acousticurve.ui.running import RunningTest
+
+PLAN = SoundTestPlan(("a", "b"))
+NAMES = {"a": "Rear exhaust", "b": "Front intake"}
+TOTAL = 3 + 2 * 18
+
+
+class Clock:
+    now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Run:
+    """A test that takes as long as planned, times pace."""
+
+    def __init__(self, plan: SoundTestPlan = PLAN, pace: float = 1.0) -> None:
+        self.clock = Clock()
+        self.pace = pace
+        self.test = RunningTest(plan, NAMES, self.clock)
+        self.done = 0
+        self.minutes: list[int | None] = []
+
+    def say(self, stage: Stage, fan: str | None = None) -> None:
+        self.tell(Progress(stage, "What happens", self.done, TOTAL, fan=fan))
+
+    def tell(self, progress: Progress) -> None:
+        self.test.add(replace(progress, done=self.done))
+        self.minutes.append(self.test.minutes_left())
+
+    def wait(self, seconds: float) -> None:
+        for _ in range(round(seconds * self.pace)):
+            self.clock.now += 1
+            self.minutes.append(self.test.minutes_left())
+
+    def start(self) -> None:
+        for stage in ("countdown", "microphone", "room"):
+            self.say(stage)
+            self.wait(start_seconds(PLAN) / 3)
+        self.done = 3
+
+    def sweep(self, fan: str, speeds: int = 17) -> None:
+        self.say("background", fan)
+        unit = fan_seconds(PLAN) / 18
+        self.wait(unit)
+        self.done += 1
+        for percent in PLAN.percents[:speeds]:
+            told = Progress("step", "Listening", 0, TOTAL, fan=fan, percent=percent)
+            self.tell(told)
+            self.wait(unit)
+            self.done += 1
+            self.tell(replace(told, heard=Heard(percent, percent / 5, percent < 30)))
+
+
+def result_of(name: str, fan: str) -> SoundTestResult:
+    steps = [
+        StepResult(p, p * 15, -80 + p / 5, 1, p < 30, True, [], [])
+        for p in PLAN.percents
+    ]
+    bad = [BadRange(45, 55, None, None)] if fan == "a" else []
+    found = FanResult(name, fan, steps, [], bad, [], [], [])
+    return SoundTestResult(
+        Profile("Mic", "webcam", "exclusive", None, [found], room_db=-80), {}
+    )
+
+
+def test_before_the_first_message() -> None:
+    test = Run().test
+    assert (test.title, test.minutes_left()) == ("Starting", None)
+    assert [p.name for p in test.parts()] == ["Room", "Rear exhaust", "Front intake"]
+    assert sum(p.share for p in test.parts()) == pytest.approx(1)
+    assert [f.message for f in test.fans(None)] == [Message("none", "", "Waiting")] * 2
+
+
+def test_says_what_happens_now() -> None:
+    run = Run()
+    run.tell(Progress("room", "All fans are off", 0, TOTAL, "Hearing your room."))
+    assert (run.test.title, run.test.text) == ("All fans are off", "Hearing your room.")
+    run.start()
+    run.sweep("a", 6)
+    run.tell(
+        Progress(
+            "step",
+            "Listening to Rear exhaust at 50 %",
+            0,
+            TOTAL,
+            fan="a",
+            percent=50,
+        )
+    )
+    assert run.test.text == "Fan 1 of 2. It gets loud at times."
+    now = Readings({"a": 760.4}, {"a": 50.0}, {})
+    rear, front = run.test.fans(now)
+    assert rear.message.text == "Now at 50 %, 760 rpm"
+    assert run.test.fans(None)[0].message.text == "Now at 50 %"
+    assert front.message.text == "Waiting"
+    assert [b.state for b in rear.strip.bars[:8]] == [
+        "hidden",
+        "hidden",
+        "measured",
+        "measured",
+        "measured",
+        "measured",
+        "measuring",
+        "waiting",
+    ]
+    assert rear.strip.spoken == "Rear exhaust: 6 of 17 speeds measured"
+    assert rear.strip.bars[5].height == pytest.approx(9 / 24)
+
+
+def test_parts_fill_up() -> None:
+    run = Run()
+    run.start()
+    run.sweep("a", 8)
+    room, rear, front = run.test.parts()
+    assert (room.done, room.current) == (1, False)
+    assert rear.current and rear.done == pytest.approx(0.5)
+    assert (front.done, front.current) == (0, False)
+
+
+def test_a_finished_fan_shows_its_verdict() -> None:
+    run = Run()
+    run.start()
+    run.sweep("a")
+    result = result_of("Rear exhaust", "a")
+    finished = result.profile.fans[0]
+    done = Progress(
+        "step", "Rear exhaust is finished", 0, TOTAL, fan="a", finished=finished
+    )
+    run.tell(replace(done, result=result))
+    rear = run.test.fans(None)[0]
+    assert rear.message == Message("problem", "", "Hums at 45 to 55 %")
+    assert "hums" in {b.state for b in rear.strip.bars}
+    assert run.test.parts()[1].done == 1
+
+
+def test_a_resumed_test_starts_with_the_finished_fans() -> None:
+    earlier = result_of("Rear exhaust", "a")
+    run = Run(replace(PLAN, earlier=earlier))
+    assert [p.name for p in run.test.parts()] == ["Room", "Front intake"]
+    rear, front = run.test.fans(None)
+    assert rear.message.text == "Hums at 45 to 55 %"
+    assert front.message.text == "Waiting"
+    run.start()
+    run.say("step", "b")
+    assert run.test.text == "Fan 1 of 1. It gets loud at times."
+
+
+@pytest.mark.parametrize("pace", [0.7, 1.0, 1.4])
+def test_minutes_left_only_go_down(pace: float) -> None:
+    run = Run(pace=pace)
+    run.start()
+    assert set(run.minutes) == {None}, "nothing is known before the first fan"
+    run.minutes.clear()
+    run.sweep("a")
+    run.sweep("b")
+    shown = [m for m in run.minutes if m is not None]
+    assert len(shown) == len(run.minutes)
+    assert all(0 <= a - b <= 1 for a, b in pairwise(shown))
+    whole = 2 * fan_seconds(PLAN) / 60
+    assert shown[0] == pytest.approx(whole, abs=1)
+    assert shown[-1] == 1
+    halfway = shown[len(shown) // 2]
+    assert halfway == pytest.approx(whole * pace / 2, abs=1.5)

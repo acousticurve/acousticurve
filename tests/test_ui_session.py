@@ -1,7 +1,10 @@
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
+from datetime import date
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pytest
@@ -10,7 +13,7 @@ from acousticurve.analysis import FanResult, StepResult
 from acousticurve.audio.capture import MicrophoneError
 from acousticurve.audio.devices import InputDevice
 from acousticurve.dsp.arrays import Floats
-from acousticurve.dsp.pulsing import Pulse
+from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.fancontrol.model import (
     Fan,
     FanControlError,
@@ -18,6 +21,7 @@ from acousticurve.fancontrol.model import (
     Readings,
     Temperature,
     UnusedHeader,
+    WrongFanControlError,
 )
 from acousticurve.measure.model import (
     Progress,
@@ -25,16 +29,20 @@ from acousticurve.measure.model import (
     SoundTestPlan,
     SoundTestResult,
 )
-from acousticurve.profile.store import Profile
+from acousticurve.profile.store import FanToTest, Profile
 from acousticurve.settings import Settings, load_settings
-from acousticurve.ui.services import LiveMicrophone, OnBlock, Services
+from acousticurve.ui.pages import Message, Page, Pages
+from acousticurve.ui.services import LiveMicrophone, OnBlock, SavedResult, Services
 from acousticurve.ui.session import Session
-from acousticurve.ui.state import SHARED_MODE
 
 RATE = 8000
-DESK = InputDevice(1, "Blue Yeti", 1, RATE)
+WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, RATE)
 UMIK = InputDevice(2, "Umik-1  Gain: 18dB", 1, RATE)
+USB = InputDevice(3, "Microphone (USB Audio Device)", 1, RATE)
+MIXER = InputDevice(4, "Mixer Out 1 (Virtual Audio)", 1, RATE)
 CALIBRATION = '"Sens Factor =-18.0dB, SERNO: 0"\n10 6\n20000 6\n'
+CPU, GPU = "/amdcpu/0/temperature/0", "/gpu-nvidia/0/temperature/0"
+BACK = "Your fans are back on your own settings."
 
 
 class FakeMicrophone:
@@ -44,37 +52,65 @@ class FakeMicrophone:
     def __init__(self, device: InputDevice, on_block: OnBlock) -> None:
         self.name = device.name
         self.on_block = on_block
-        self.error: str | None = None
+        self.lost: str | None = None
+        self.broken = False
         self.stopped = False
+
+    @property
+    def error(self) -> str | None:
+        if self.broken:
+            raise RuntimeError("Unanticipated host error")
+        return self.lost
 
     def record(self, seconds: float) -> tuple[Floats, int]:
         return np.zeros(int(seconds * RATE)), RATE
 
     def stop(self) -> None:
         self.stopped = True
+        if self.broken:
+            raise RuntimeError("Unanticipated host error")
 
 
 class FakeLink:
     def __init__(self) -> None:
         self.ends = 0
         self.broken = False
+        self.never_ends = False
+        self.restart_covered = True
+        self.cpu_c: float | None = 45.0
+        self.usage: dict[str, float | None] = {}
+        self.reads = 0
 
     def fans(self) -> list[Fan]:
-        return [Fan("a", "Exhaust", True, False), Fan("p", "Pump", True, True)]
+        return [
+            Fan("a", "Exhaust", True, False),
+            Fan("b", "Intake", False, False),
+            Fan("p", "Pump", True, True),
+        ]
 
     def unused_headers(self) -> list[UnusedHeader]:
         return [UnusedHeader("u", "System Fan #2")]
 
     def temperatures(self) -> list[Temperature]:
-        return [Temperature("t", "CPU", 85)]
+        return [
+            Temperature(CPU, "Some CPU Package", 85),
+            Temperature(GPU, "Some Card GPU Core", 80),
+            Temperature("/lpc/x/temperature/1", "Board", 80, guarded=False),
+        ]
 
     def uses_fahrenheit(self) -> bool:
-        return True
+        return False
 
     def read(self) -> Readings:
         if self.broken:
-            raise FanControlError("FanControl went away.")
-        return Readings({"a": 800.0}, {"a": 50.0}, {"t": 45.0})
+            raise FanControlError("FanControl went away. Start it again.")
+        self.reads += 1
+        return Readings(
+            {"a": 800.0, "b": None, "p": 2800.0},
+            {"a": 50.0, "b": 40.0, "p": 100.0},
+            {CPU: self.cpu_c, GPU: 40.0, "/lpc/x/temperature/1": 99.0},
+            usage=self.usage,
+        )
 
     def begin(self, fans: Sequence[str], percent: float) -> None: ...
 
@@ -82,6 +118,37 @@ class FakeLink:
 
     def end(self) -> None:
         self.ends += 1
+        if self.never_ends:
+            raise FanControlError("Your fans are still on the test settings. Help.")
+
+
+def fan_result(identifier: str, name: str, *, hums: bool = False) -> FanResult:
+    steps = [
+        StepResult(p, p * 15, -80 + p / 5, 1, False, True, [], [])
+        for p in SoundTestPlan(()).percents
+    ]
+    bad = [BadRange(45, 55, None, None)] if hums else []
+    return FanResult(name, identifier, steps, [], bad, [], [], [])
+
+
+EXHAUST, INTAKE = fan_result("a", "Exhaust", hums=True), fan_result("b", "Intake")
+
+
+def result_with(*fans: FanResult, remaining: Sequence[str] = ()) -> SoundTestResult:
+    names = {"a": "Exhaust", "b": "Intake"}
+    return SoundTestResult(
+        Profile(
+            WEBCAM.name,
+            "webcam",
+            "exclusive",
+            None,
+            list(fans),
+            measured="2026-12-28T14:32",
+            room_db=-80.0,
+            remaining=[FanToTest(i, names[i]) for i in remaining],
+        ),
+        {},
+    )
 
 
 class Rig:
@@ -89,17 +156,20 @@ class Rig:
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
-        self.devices = [DESK]
+        self.devices = [WEBCAM]
         self.link = FakeLink()
         self.opened: list[FakeMicrophone] = []
         self.connect_error: Exception | None = None
         self.open_error: Exception | None = None
-        self.test_error: Exception | None = None
         self.save_error: Exception | None = None
-        self.release = threading.Event()
+        self.latest: SavedResult | None = None
+        self.saved: list[tuple[SoundTestResult, Path | None]] = []
         self.plan: SoundTestPlan | None = None
-        self.cancelled = False
-        self.steps: list[StepResult] = []
+        self.cancelled = threading.Event()
+        self.on_progress: Callable[[Progress], None] = lambda progress: None
+        self.outcome: SoundTestResult | Exception | None = None
+        self.release = threading.Event()
+        self.ahead_s = 0.0
         self.session = Session(
             Services(
                 list_microphones=lambda: self.devices,
@@ -108,8 +178,11 @@ class Rig:
                 connect=self.connect,
                 run_sound_test=self.run,
                 save_profile=self.save,
+                load_latest=lambda: self.latest,
                 settings_path=folder / "settings.json",
-            )
+            ),
+            clock=lambda: time.monotonic() + self.ahead_s,
+            today=lambda: date(2026, 12, 28),
         )
 
     def refresh(self) -> list[InputDevice]:
@@ -135,44 +208,87 @@ class Rig:
         on_progress: Callable[[Progress], None],
         cancelled: threading.Event,
     ) -> SoundTestResult:
-        self.plan = plan
-        on_progress(Progress("step", "Exhaust at 45 %", 3, 10))
+        self.plan, self.on_progress, self.cancelled = plan, on_progress, cancelled
+        link.read()
+        on_progress(
+            Progress("step", "Listening to Exhaust at 45 %", 9, 39, fan="a", percent=45)
+        )
         while not self.release.wait(0.005):
             if cancelled.is_set():
-                self.cancelled = True
-                raise SoundTestError("Test stopped.")
-        if self.test_error is not None:
-            raise self.test_error
-        fan = FanResult("Exhaust", "a", self.steps, [], [], [], [], [])
-        profile = Profile(microphone.name, plan.microphone_kind, "shared", None, [fan])
-        return SoundTestResult(profile, {})
+                partial = self.outcome
+                assert partial is None or isinstance(partial, SoundTestResult)
+                raise SoundTestError("You stopped the test.", partial)
+        self.release.clear()
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        assert self.outcome is not None
+        return self.outcome
 
-    def save(self, result: SoundTestResult) -> Path:
+    def save(self, result: SoundTestResult, path: Path | None) -> Path:
         if self.save_error is not None:
             raise self.save_error
-        return self.folder / "result.json"
+        self.saved.append((result, path))
+        return path or self.folder / "Results 28 December.json"
 
     def until(self, condition: Callable[[], bool]) -> None:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 10
         while not condition():
             assert time.monotonic() < deadline, "it never happened"
             self.session.pump()
             time.sleep(0.002)
 
-    def ready(self) -> None:
+    def connected(self) -> None:
         self.session.start()
-        self.until(lambda: self.session.fancontrol == "connected")
-        self.until(lambda: self.session.microphone_state == "off")
+        self.until(lambda: "°C" in self.session.status().detail)
+        self.until(lambda: self.session.microphone_page().state == "off")
+
+    def read(self, times: int) -> None:
+        """Let the window ask FanControl this often, once a second."""
+        for _ in range(times + 1):  # the last one only shows the one before
+            before = self.link.reads
+            self.ahead_s += 1
+            self.until(lambda before=before: self.link.reads > before)
+
+    def ready(self) -> None:
+        """Set up, with a microphone that hears."""
+        self.connected()
         self.listen()
 
     def listen(self) -> None:
         self.session.start_microphone()
-        self.until(lambda: self.session.microphone_state != "busy")
+        self.until(lambda: self.session.microphone_page().state == "on")
+        self.hear(0.01)
+        self.until(lambda: self.session.microphone_page().next.enabled)
+
+    def hear(self, loudness: float, seconds: float = 2) -> None:
+        noise = np.random.default_rng(1).normal(size=int(seconds * RATE)) * loudness
+        self.opened[-1].on_block(noise, False)
 
     def begin_test(self) -> None:
         self.ready()
+        self.session.show("test")
         self.session.start_test()
-        self.until(lambda: self.session.progress is not None)
+        self.until(lambda: "Exhaust" in self.session.test_page().title)
+
+    def finish(self, outcome: SoundTestResult | Exception) -> None:
+        self.outcome = outcome
+        self.release.set()
+        self.until(lambda: not self.session.testing)
+
+    def finish_fan(self, result: SoundTestResult) -> None:
+        """As the sound test reports it."""
+        fan = result.profile.fans[-1]
+        self.on_progress(
+            Progress(
+                "step",
+                f"{fan.name} is finished",
+                21,
+                39,
+                fan=fan.identifier,
+                finished=fan,
+                result=result,
+            )
+        )
 
 
 @pytest.fixture
@@ -182,245 +298,805 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
     rig.session.close()
 
 
-def test_starting_opens_no_microphone(rig: Rig) -> None:
-    rig.session.start()
-    rig.until(lambda: rig.session.device == DESK)
-    assert rig.session.kind == "desk"
-    assert rig.opened == []
+def test_has_every_page_the_window_asks_for(rig: Rig) -> None:
+    pages: Pages = rig.session
+    pages.start_page()
+    pages.microphone_page()
+    pages.fans_page()
+    pages.test_page()
+    pages.results_page()
+    pages.fan_page()
+    pages.live_page()
+    assert pages.page == "start"
 
 
-def test_lists_what_fancontrol_reports(rig: Rig) -> None:
-    rig.session.start()
-    rig.until(lambda: rig.session.readings is not None)
-    assert [(c.fan.name, c.ticked) for c in rig.session.fans] == [
-        ("Exhaust", True),
-        ("Pump", False),
+# Start
+
+
+def test_start_when_all_is_there(rig: Rig) -> None:
+    rig.devices = [WEBCAM, UMIK, USB, MIXER]
+    rig.connected()
+    page = rig.session.start_page()
+    assert [(n.name, n.message, n.button) for n in page.needs] == [
+        ("FanControl", Message("good", "", "Running, with 3 fans"), ""),
+        (
+            "A microphone",
+            Message("good", "", "HD Webcam, Umik-1  Gain: 18dB and 1 more"),
+            "",
+        ),
+        ("A cool PC", Message("good", "", "CPU 45 °C, graphics card 40 °C"), ""),
     ]
-    assert [h.name for h in rig.session.unused] == ["System Fan #2"]
-    assert rig.session.temperature_rows() == [("CPU", "113 °F", "185 °F")]
-    rig.session.choose_unit("celsius")
-    assert rig.session.temperature_rows() == [("CPU", "45 °C", "85 °C")]
-    assert load_settings(rig.folder / "settings.json").temperature_unit == "celsius"
+    assert page.next.label == "Set up the microphone"
+    assert page.next.note == "About 20 to 30 minutes, mostly waiting"
+    assert page.next.enabled
+    rig.session.show_next()
+    assert rig.session.page == "microphone"
 
 
 def test_without_fancontrol_one_can_try_again(rig: Rig) -> None:
-    rig.connect_error = FanControlError()
+    rig.connect_error = FanControlError("FanControl is not answering. Start it.")
     rig.session.start()
-    rig.until(lambda: rig.session.fancontrol == "missing")
-    assert rig.session.fancontrol_message == (
-        "FanControl isn't running. Start it, then press Try again."
+    need = rig.session.start_page().needs[0]
+    assert need.message == Message("unknown", "", "Looking for FanControl...")
+    rig.until(lambda: rig.session.status().lamp == "lost")
+    page = rig.session.start_page()
+    assert page.needs[0].message.text == "FanControl is not answering. Start it."
+    assert page.needs[0].button == "try-again"
+    assert page.needs[2].message.text == "Shown once FanControl runs."
+    assert (page.next.note, page.next.enabled) == ("Start FanControl first.", False)
+    status = rig.session.status()
+    assert (status.text, status.detail) == (
+        "Not connected",
+        "FanControl is not answering",
     )
+    rig.session.show_next()
+    assert rig.session.page == "start"
     rig.connect_error = None
     rig.session.connect()
-    assert rig.session.fancontrol == "connecting"
-    rig.until(lambda: rig.session.fancontrol == "connected")
+    assert rig.session.status().lamp == "looking"
+    rig.until(lambda: rig.session.status().lamp == "own")
+
+
+def test_a_missing_or_wrong_fancontrol_has_a_way_to_get_it(rig: Rig) -> None:
+    rig.connect_error = WrongFanControlError("Your FanControl is too old.")
+    rig.session.start()
+    rig.until(lambda: rig.session.status().lamp == "lost")
+    need = rig.session.start_page().needs[0]
+    assert (need.button, need.can_retry) == ("get-fancontrol", True)
 
 
 def test_losing_fancontrol_keeps_the_ticks(rig: Rig) -> None:
-    rig.session.start()
-    rig.until(lambda: rig.session.readings is not None)
+    rig.connected()
     rig.session.tick("a", False)
     rig.link.broken = True
-    rig.until(lambda: rig.session.fancontrol == "missing")
-    assert rig.session.fancontrol_message == "FanControl went away."
+    rig.ahead_s += 2
+    rig.until(lambda: rig.session.status().lamp == "lost")
+    assert rig.session.fans_page().fans == ()
     rig.link.broken = False
     rig.session.connect()
-    rig.until(lambda: rig.session.fancontrol == "connected")
-    assert [c.ticked for c in rig.session.fans] == [False, False]
+    rig.until(lambda: rig.session.status().lamp == "own")
+    assert [f.ticked for f in rig.session.fans_page().fans] == [False, True]
 
 
-def test_an_answer_is_not_overruled_by_a_guess(rig: Rig) -> None:
-    rig.devices = [DESK, UMIK]
-    rig.session.start()
-    rig.until(lambda: rig.session.device is not None)
-    rig.session.choose_device(1)
-    assert rig.session.kind == "measurement"
-    rig.session.choose_kind("webcam")
-    rig.session.choose_device(0)
-    assert rig.session.kind == "webcam"
+# Too warm
 
 
-def test_shows_what_the_microphone_hears(rig: Rig) -> None:
+class OrdinaryLink(FakeLink):
+    """A processor and whatever fans; no graphics card, usage, power or curves."""
+
+    def __init__(self, *fans: Fan) -> None:
+        super().__init__()
+        self._fans = list(fans)
+
+    @override
+    def fans(self) -> list[Fan]:
+        return self._fans
+
+    @override
+    def unused_headers(self) -> list[UnusedHeader]:
+        return []
+
+    @override
+    def temperatures(self) -> list[Temperature]:
+        return [Temperature(CPU, "Core (Tctl/Tdie)", 90)]
+
+    @override
+    def read(self) -> Readings:
+        return Readings({f.identifier: None for f in self._fans}, {}, {CPU: 40.0})
+
+
+@pytest.mark.parametrize("count", [1, 3, 8])
+def test_an_ordinary_pc_can_start_with_what_it_has(rig: Rig, count: int) -> None:
+    rig.link = OrdinaryLink(
+        *(Fan(str(i), f"Fan #{i}", False, False) for i in range(1, count + 1))
+    )
+    rig.devices = [InputDevice(1, "Mikrofon (Some New Device)", 1, RATE)]
     rig.ready()
-    rig.opened[0].on_block(np.full(2 * RATE, 0.01), False)
-    rig.until(lambda: rig.session.live is not None)
+    session = rig.session
+    assert session.microphone_page().kind is None
+    assert session.microphone_page().real[0].label == "Some New Device"
+    assert session.status().detail == "CPU 40 °C"
+    page = session.fans_page()
+    assert [f.name for f in page.fans] == [f"Fan #{i}" for i in range(1, count + 1)]
+    assert {f.speed for f in page.fans} == {"No signal"}
+    assert [row.name for row in page.heat] == ["CPU"]
+    assert (page.unused, page.warning) == ("", None)
+    assert session.test_page().warning is None
+    session.start_test()
+    rig.until(lambda: rig.plan is not None and session.testing)
+    session.stop_test()
+    rig.until(lambda: not session.testing)
+
+
+def test_a_laptop_without_fans_to_set_says_so(rig: Rig) -> None:
+    rig.link = OrdinaryLink()
+    rig.connected()
+    need = rig.session.start_page().needs[0]
+    assert need.message.mark == "problem"
+    assert need.message.text == (
+        "FanControl shows no fan that it can set. Many laptops do not allow it."
+    )
+    assert not rig.session.fans_page().next.enabled
+
+
+def test_a_busy_pc_is_said_but_does_not_block(rig: Rig) -> None:
+    rig.ready()
+    session = rig.session
+    assert session.test_page().warning is None
+    rig.link.usage = {"cpu": 98.0}
+    rig.read(5)
+    assert session.test_page().warning == Message(
+        "problem",
+        "The PC is busy: CPU at 98 %.",
+        "Close heavy programs for a better result.",
+    )
+    assert session.test_page().next.enabled
+    assert session.fans_page().warning is None
+    rig.link.usage = {"cpu": 3.0}
+    rig.read(5)
+    assert session.test_page().warning is None
+
+
+def test_a_short_burst_is_not_busy(rig: Rig) -> None:
+    rig.link.usage = {"cpu": 3.0}
+    rig.ready()
+    rig.read(4)
+    rig.link.usage = {"cpu": 98.0}
+    rig.read(2)
+    assert rig.session.test_page().warning is None
+
+
+def test_too_warm_is_said_everywhere_and_clears_by_itself(rig: Rig) -> None:
+    rig.ready()
+    session = rig.session
+    rig.link.cpu_c = 84
+    rig.ahead_s += 2
+    rig.until(lambda: session.status().too_warm != "")
+    assert session.status().too_warm == "CPU too warm to test"
+    cool = session.start_page().needs[2]
+    assert cool.message == Message(
+        "problem", "The CPU is at 84 °C.", "The test starts below 75 °C."
+    )
+    help_text = "Close games and other heavy programs, then wait a few minutes."
+    assert cool.help == help_text
+    start = session.start_page().next
+    assert start.enabled
+    assert start.note == "You can set everything up while the PC cools down."
+    warning = Message(
+        "problem",
+        "The CPU is at 84 °C.",
+        f"The test starts below 75 °C. {help_text}",
+    )
+    assert session.fans_page().warning == warning
+    assert session.fans_page().heat[0].warm
+    assert session.fans_page().next.enabled
+    assert session.test_page().warning == warning
+    begin = session.test_page().next
+    assert not begin.enabled
+    assert begin.note == "You can start once the CPU is below 75 °C."
+    session.start_test()
+    assert not session.testing
+
+    rig.ahead_s += 601
+    rig.until(lambda: "Task Manager" in session.start_page().needs[2].help)
+    rig.link.cpu_c = 74
+    rig.ahead_s += 2
+    rig.until(lambda: session.status().too_warm == "")
+    assert session.fans_page().warning is None
+    assert session.test_page().next.enabled
+
+
+def test_a_temperature_that_goes_missing_keeps_the_test_from_starting(
+    rig: Rig,
+) -> None:
+    rig.ready()
+    rig.link.cpu_c = None
+    rig.ahead_s += 2
+    rig.until(lambda: rig.session.status().too_warm != "")
+    assert not rig.session.test_page().next.enabled
+
+
+# The microphone
+
+
+def test_starting_opens_no_microphone_and_takes_windows_own_choice(rig: Rig) -> None:
+    rig.devices = [MIXER, WEBCAM, UMIK]
+    rig.connected()
+    page = rig.session.microphone_page()
+    assert [(r.index, r.label, r.chosen) for r in page.real] == [
+        (1, "HD Webcam", True),
+        (2, "Umik-1  Gain: 18dB", False),
+    ]
+    assert [(r.index, r.label, r.chosen) for r in page.virtual] == [
+        (0, "Mixer Out 1 (Virtual Audio)", False)
+    ]
+    assert page.kind == "webcam"
+    assert page.message.text.startswith("Start listening, then tap the desk.")
+    assert (page.next.label, page.next.enabled) == ("Choose the fans", False)
+    assert page.next.note == "Start listening to check the microphone."
+    assert rig.opened == []
+
+
+def test_a_virtual_microphone_is_never_chosen_for_people(rig: Rig) -> None:
+    rig.devices = [MIXER]
+    rig.connected()
+    page = rig.session.microphone_page()
+    assert (page.real, len(page.virtual), page.kind) == ((), 1, None)
+    assert not page.virtual[0].chosen
+    assert page.message.fact == "No real microphone found."
+    assert "press Refresh" in page.message.text
+    need = rig.session.start_page().needs[1]
+    assert need.message.mark == "problem"
+    rig.session.start_microphone()
+    assert rig.opened == []
+
+    rig.session.choose_device(0)
+    page = rig.session.microphone_page()
+    assert page.virtual[0].chosen
+    assert page.message == Message(
+        "problem",
+        "",
+        "Another program makes this sound and may remove the hum from it. "
+        "Choose a real microphone if you can.",
+    )
+    rig.session.start_microphone()
+    rig.until(lambda: rig.session.microphone_page().state == "on")
+    rig.hear(0.01)
+    rig.until(lambda: rig.session.microphone_page().next.enabled)
+
+
+def test_no_microphone_at_all(rig: Rig) -> None:
+    rig.devices = []
+    rig.connected()
+    page = rig.session.microphone_page()
+    assert page.message.fact == "No microphone found."
+
+
+def test_each_new_device_gives_a_new_guess(rig: Rig) -> None:
+    rig.devices = [WEBCAM, UMIK, USB]
+    rig.connected()
+    session = rig.session
+    session.choose_kind("desk")
+    assert session.microphone_page().kind == "desk"
+    session.choose_device(1)
+    assert session.microphone_page().kind == "measurement"
+    session.choose_device(2)
+    unsure = session.microphone_page()
+    assert unsure.kind is None
+    assert unsure.advice == (
+        "Put it near the PC if you can, and do not move it during the test."
+    )
+
+
+def test_a_tap_on_the_desk_proves_that_it_hears(rig: Rig) -> None:
+    rig.ready()
+    page = rig.session.microphone_page()
+    assert page.message == Message("unknown", "", "Tap the desk. The bar should jump.")
+    assert page.level is not None and page.highest is not None
+    rig.hear(0.3, 0.1)
+    rig.until(lambda: rig.session.microphone_page().message.mark == "good")
+    after = rig.session.microphone_page()
+    assert after.message.text == (
+        "It hears you. The bar jumped when you tapped the desk."
+    )
+    assert after.highest is not None and after.highest > page.highest
     rig.session.stop_microphone()
-    assert rig.session.live is None
+    assert rig.session.microphone_page().level is None
     rig.until(lambda: rig.opened[0].stopped)
 
 
+def test_a_filtered_microphone_says_so_once_it_hears(rig: Rig) -> None:
+    rig.ready()
+    rig.opened[0].mode = "shared"
+    rig.hear(0.3, 0.1)
+    rig.until(lambda: rig.session.microphone_page().message.mark == "problem")
+    assert rig.session.microphone_page().message.text == (
+        "It hears you. Windows may be filtering this microphone, so a steady hum "
+        "can read too low."
+    )
+
+
+def test_a_muted_microphone_keeps_the_button_waiting(rig: Rig) -> None:
+    rig.ready()
+    rig.opened[0].on_block(np.zeros(2 * RATE), False)
+    rig.until(lambda: not rig.session.microphone_page().next.enabled)
+    page = rig.session.microphone_page()
+    assert page.message.text == "No signal. Is the microphone muted?"
+    assert page.next.note == "The microphone has to hear something first."
+
+
 def test_choosing_another_device_moves_a_running_microphone(rig: Rig) -> None:
-    rig.devices = [DESK, UMIK]
+    rig.devices = [WEBCAM, UMIK]
     rig.ready()
     rig.session.choose_device(1)
-    rig.until(lambda: len(rig.opened) == 2 and rig.session.listening)
+    rig.until(lambda: len(rig.opened) == 2)
+    rig.until(lambda: rig.session.microphone_page().state == "on")
     assert [m.stopped for m in rig.opened] == [True, False]
-
-
-def test_stopping_keeps_the_choice_between_two_of_one_name(rig: Rig) -> None:
-    rig.devices = [DESK, InputDevice(5, DESK.name, 1, RATE)]
-    rig.ready()
-    rig.session.choose_device(1)
-    rig.until(lambda: len(rig.opened) == 2 and rig.session.listening)
-    rig.session.stop_microphone()
-    rig.until(lambda: rig.session.microphone_state == "off")
-    assert rig.session.device == rig.devices[1]
 
 
 def test_refresh_closes_the_microphone_and_opens_it_again(rig: Rig) -> None:
     rig.ready()
-    moved = InputDevice(7, DESK.name, 1, RATE)
-    rig.devices = [UMIK, moved]
+    rig.session.choose_kind("desk")
+    rig.devices = [UMIK, InputDevice(7, WEBCAM.name, 1, RATE)]
     rig.session.refresh_microphones()
-    rig.until(lambda: len(rig.opened) == 2 and rig.session.listening)
-    assert rig.session.device == moved
+    rig.until(lambda: len(rig.opened) == 2)
+    rig.until(lambda: rig.session.microphone_page().state == "on")
+    page = rig.session.microphone_page()
+    assert [r.chosen for r in page.real] == [False, True]
+    assert page.kind == "desk", "it is the same microphone"
 
 
 def test_refresh_without_the_old_microphone_opens_none(rig: Rig) -> None:
     rig.ready()
     rig.devices = [UMIK]
     rig.session.refresh_microphones()
-    rig.until(lambda: rig.session.device == UMIK)
-    assert rig.session.microphone_state == "off"
+    rig.until(lambda: rig.session.microphone_page().state == "off")
+    assert rig.session.microphone_page().real[0].chosen
     assert len(rig.opened) == 1
 
 
 def test_says_why_a_microphone_does_not_open(rig: Rig) -> None:
     rig.open_error = MicrophoneError("Could not open it.")
-    rig.ready()
-    assert rig.session.microphone_state == "off"
-    assert rig.session.microphone_messages() == ["Could not open it."]
+    rig.connected()
+    rig.session.start_microphone()
+    rig.until(lambda: rig.session.microphone_page().can_retry)
+    assert rig.session.microphone_page().message.text == "Could not open it."
     rig.open_error = None
-    rig.listen()
-    assert rig.session.microphone_messages() == []
+    rig.session.start_microphone()
+    rig.until(lambda: rig.session.microphone_page().state == "on")
+    assert not rig.session.microphone_page().can_retry
 
 
 def test_unplugging_is_noticed(rig: Rig) -> None:
     rig.ready()
-    rig.opened[0].error = "Unplugged?"
-    rig.until(lambda: not rig.session.listening)
-    assert rig.session.microphone_messages() == ["Unplugged?"]
+    rig.opened[0].lost = "Unplugged?"
+    rig.until(lambda: rig.session.microphone_page().state == "off")
+    assert rig.session.microphone_page().message.text == "Unplugged?"
+    live = rig.session.live_page()
+    assert live.message == Message("problem", "", "Unplugged?")
+
+
+def test_a_failing_audio_library_does_not_close_the_window(rig: Rig) -> None:
+    rig.ready()
+    rig.opened[0].broken = True
+    rig.until(lambda: rig.session.microphone_page().can_retry)
+    assert rig.session.microphone_page().message.text == (
+        "HD Webcam stopped. Was it unplugged?"
+    )
+
+
+def test_a_failing_audio_library_does_not_stop_the_window_from_closing(
+    rig: Rig,
+) -> None:
+    rig.ready()
+    rig.opened[0].broken = True
+    rig.session.close()
+    assert rig.opened[0].stopped
 
 
 def test_dba_takes_a_umik_its_file_and_the_tick(rig: Rig) -> None:
     file = rig.folder / "umik.txt"
     file.write_text(CALIBRATION)
-    rig.devices = [UMIK, DESK]
-    rig.ready()
+    rig.devices = [UMIK]
+    rig.connected()
     session = rig.session
     session.load_calibration(file)
-    assert session.dba_offset is None
     session.confirm_volume(True)
-    assert session.dba_offset == pytest.approx(94 + 18 + 3.01 + 18)
-    session.choose_kind("webcam")
-    assert session.dba_offset is None
+    page = session.microphone_page()
+    assert (page.calibration, page.volume_confirmed) == ("umik.txt", True)
     assert load_settings(rig.folder / "settings.json").calibration_file == str(file)
+    rig.listen()
+    session.start_test()
+    rig.until(lambda: rig.plan is not None)
+    assert rig.plan is not None and rig.plan.calibration is not None
+    assert rig.plan.calibration.name == "umik.txt"
+    assert rig.plan.calibration.dba_offset_db == pytest.approx(94 + 18 + 3.01 + 18)
 
 
-def test_the_calibration_changes_the_live_level(rig: Rig) -> None:
-    rig.devices = [UMIK]
-    rig.ready()
-    sound = np.random.default_rng(1).normal(size=2 * RATE) * 0.01
-
-    def level() -> float:
-        rig.opened[0].on_block(sound, False)
-        rig.until(lambda: rig.session.live is not None)
-        assert rig.session.live is not None
-        return rig.session.live.snapshot.level_db
-
-    before = level()
+def test_the_calibration_is_only_for_a_measurement_microphone(rig: Rig) -> None:
     file = rig.folder / "umik.txt"
     file.write_text(CALIBRATION)
     rig.session.load_calibration(file)
-    assert before - level() == pytest.approx(6)
+    rig.begin_test()
+    assert rig.plan is not None and rig.plan.calibration is None
 
 
 def test_a_wrong_calibration_file_is_refused(rig: Rig) -> None:
     rig.session.load_calibration(rig.folder / "none.txt")
     assert rig.session.problem is not None
     assert "none.txt" in rig.session.problem
-    assert rig.session.settings == Settings()
+    assert load_settings(rig.folder / "settings.json") == Settings()
+
+
+# Live sound
+
+
+def test_live_sound(rig: Rig) -> None:
+    assert rig.session.live_page().state == "off"
+    rig.ready()
+    t = np.arange(2 * RATE) / RATE
+    both = 0.05 * np.sin(2 * np.pi * 243 * t) + 0.02 * np.sin(2 * np.pi * 1000 * t)
+    noise = np.random.default_rng(1).normal(size=2 * RATE) * 5e-3
+    rig.opened[0].on_block(both + noise, False)
+    rig.until(lambda: len(rig.session.live_page().tones) == 2)
+    page = rig.session.live_page()
+    assert [label for _, label in page.tones] == ["Tone at 1,000 Hz", "243 Hz"]
+    assert len(page.freqs) == len(page.now_db) > 100
+    assert page.limits[0] < page.limits[1]
+
+
+# Fans
+
+
+def test_the_fans(rig: Rig) -> None:
+    rig.connected()
+    page = rig.session.fans_page()
+    assert [(f.name, f.ticked, f.percent, f.speed) for f in page.fans] == [
+        ("Exhaust", True, 50, "800 rpm"),
+        ("Intake", True, 40, "No signal"),
+    ]
+    assert [(f.name, f.ticked, f.speed) for f in page.maybe_pumps] == [
+        ("Pump", False, "2,800 rpm")
+    ]
+    assert page.unused == "Not listed, because it looks unused: System Fan #2."
+    assert [h.name for h in page.heat] == ["CPU", "Graphics card"]
+    assert page.next.label == "Continue to the sound test"
+    assert page.next.note == "2 fans, about 9 minutes"
+    rig.session.tick("a", False)
+    rig.session.tick("b", False)
+    empty = rig.session.fans_page().next
+    assert (empty.note, empty.enabled) == ("Tick at least one fan.", False)
+
+
+def test_the_unit_and_the_colours_are_remembered(rig: Rig) -> None:
+    rig.connected()
+    rig.session.choose_unit("fahrenheit")
+    rig.session.choose_colours("dark")
+    assert rig.session.status().detail == "CPU 113 °F · Graphics 104 °F"
+    assert (rig.session.temperature_unit, rig.session.colours) == ("fahrenheit", "dark")
+    saved = load_settings(rig.folder / "settings.json")
+    assert saved == Settings("fahrenheit", None, "dark")
+
+
+# Moving around
+
+
+def test_the_rail_shows_what_is_done(rig: Rig) -> None:
+    rig.connected()
+    session = rig.session
+    assert [(s.page, s.label) for s in session.rail()] == [
+        ("start", "Start"),
+        ("microphone", "Microphone"),
+        ("fans", "Fans"),
+        ("test", "Sound test"),
+        ("results", "Results"),
+    ]
+    assert [s.state for s in session.rail()] == ["current", *["later"] * 4]
+    assert all(s.enabled for s in session.rail())
+    rig.listen()
+    session.show("test")
+    states = [s.state for s in session.rail()]
+    assert states == ["done", "done", "done", "current", "later"]
+
+
+def test_every_step_can_be_looked_at(rig: Rig) -> None:
+    session = rig.session
+    session.show("results")
+    page = session.results_page()
+    assert (page.title, page.rows, page.can_save) == ("No results yet", (), False)
+    session.show("test")
+    assert session.test_page().next.note == "Looking for FanControl..."
+
+
+def test_back_goes_one_step_back(rig: Rig) -> None:
+    session = rig.session
+    session.show("test")
+    visited: list[Page] = []
+    for _ in range(4):
+        session.back()
+        visited.append(session.page)
+    assert visited == ["fans", "microphone", "start", "start"]
+    session.show("fans")
+    session.show("live")
+    session.back()
+    assert session.page == "fans"
+
+
+# The sound test
+
+
+def test_before_the_test(rig: Rig) -> None:
+    rig.connected()
+    page = rig.session.test_page()
+    assert not page.running
+    assert page.title == "What happens in the sound test"
+    assert page.text == "It takes about 9 minutes for 2 fans, and works by itself."
+    assert [s.time for s in page.steps] == [
+        "1 minute",
+        "10 seconds",
+        "4 minutes each",
+        "A few seconds",
+    ]
+    assert page.steps[2].text == "Exhaust and Intake."
+    assert page.next.label == "Start the sound test"
+    assert page.next.note == "Start listening on the Microphone page first."
+    assert not page.next.enabled
 
 
 def test_a_test_from_start_to_saved(rig: Rig) -> None:
     rig.begin_test()
     session = rig.session
     assert session.testing
-    assert session.progress is not None
-    assert session.progress.message == "Exhaust at 45 %"
-    assert rig.plan == SoundTestPlan(("a",), "desk")
-    rig.release.set()
-    rig.until(lambda: session.result is not None)
-    assert not session.testing
-    assert session.screen == "results"
-    assert [v.name for v in session.views] == ["Exhaust"]
-    assert session.result_messages() == [SHARED_MODE]
-    session.save_result()
-    rig.until(lambda: session.saved_message is not None)
-    assert session.saved_message == f"Saved to {rig.folder / 'result.json'}"
+    page = session.test_page()
+    assert page.running
+    assert page.title == "Listening to Exhaust at 45 %"
+    assert page.fans[0].message.text == "Now at 45 %, 800 rpm"
+    assert page.minutes_left is not None
+    status = session.status()
+    assert (status.lamp, status.text) == ("test", "Under test")
+    assert status.detail == "CPU 45 °C · Graphics 40 °C"
+    assert rig.plan == SoundTestPlan(("a", "b"), "webcam")
+
+    rig.finish_fan(result_with(EXHAUST, remaining=["b"]))
+    rig.until(lambda: len(rig.saved) == 1)
+    assert rig.saved[0][1] is None
+    assert session.testing, "a crash now would lose nothing"
+
+    whole = result_with(EXHAUST, INTAKE)
+    rig.finish_fan(whole)
+    rig.finish(whole)
+    assert session.page == "results"
+    rig.until(lambda: session.results_page().saved != "")
+    results = session.results_page()
+    assert results.title == "One of your 2 fans hums"
+    assert results.measured == "Measured today with HD Webcam"
+    assert results.saved == "Saved as Results 28 December."
+    assert results.saved_file == str(rig.folder / "Results 28 December.json")
+    assert not results.can_save
+    assert results.remaining == ""
+    assert [path for _, path in rig.saved] == [None, Path(results.saved_file)]
+    assert session.status().lamp == "own"
+
+
+def test_one_fans_page(rig: Rig) -> None:
+    rig.latest = SavedResult(result_with(INTAKE, EXHAUST), rig.folder / "old.json")
+    rig.session.start()
+    rig.until(lambda: rig.session.page == "results")
+    row = rig.session.results_page().rows[0]
+    rig.session.show_fan(row.index)
+    assert rig.session.page == "fan"
+    assert rig.session.fan_page().title == "Exhaust hums at 45 to 55 %"
+    assert [s.state for s in rig.session.rail()][-1] == "current"
+    rig.session.back()
+    assert rig.session.page == "results"
+    rig.session.show_fan(-1)
+    assert rig.session.page == "results"
 
 
 def test_a_result_that_cannot_be_saved_can_be_tried_again(rig: Rig) -> None:
-    rig.begin_test()
-    rig.release.set()
-    rig.until(lambda: rig.session.result is not None)
     rig.save_error = PermissionError("no access")
+    rig.begin_test()
+    rig.finish(result_with(EXHAUST, INTAKE))
+    rig.until(lambda: rig.session.results_page().can_save)
+    page = rig.session.results_page()
+    assert page.saved == "Could not save: no access"
+    rig.save_error = None
     rig.session.save_result()
-    rig.until(lambda: rig.session.saved_message is not None)
-    assert rig.session.saved_message == "Could not save: no access"
-    assert rig.session.can_save
+    rig.until(lambda: rig.session.results_page().saved_file is not None)
+    assert not rig.session.results_page().can_save
 
 
-def test_stopping_a_test(rig: Rig) -> None:
+def test_stopping_before_a_fan_is_finished(rig: Rig) -> None:
     rig.begin_test()
     rig.session.stop_test()
-    assert rig.session.stopping
+    page = rig.session.test_page()
+    assert page.stopping
+    assert (page.title, page.text) == (
+        "Stopping",
+        "Giving your fans back to FanControl.",
+    )
+    assert rig.session.status().text == "Going back"
     rig.until(lambda: not rig.session.testing)
-    assert rig.cancelled
-    assert rig.session.test_message == "Test stopped."
-    assert rig.session.result is None
-    assert rig.link.ends == 0
+    page = rig.session.test_page()
+    assert page.message == Message("good", "You stopped the test.", BACK)
+    assert page.next.label == "Start again"
+    assert rig.session.page == "test"
+    assert rig.session.results_page().rows == ()
+
+
+def test_stopping_keeps_the_finished_fans_and_offers_the_others(rig: Rig) -> None:
+    rig.begin_test()
+    partial = result_with(EXHAUST, remaining=["b"])
+    rig.finish_fan(partial)
+    rig.outcome = partial
+    rig.session.stop_test()
+    rig.until(lambda: not rig.session.testing)
+    message = rig.session.test_page().message
+    assert message is not None
+    assert message.text == (
+        f"{BACK} The fan that is finished is under Results, where you can test the "
+        "others."
+    )
+    rig.session.show("results")
+    page = rig.session.results_page()
+    assert [r.verdict for r in page.rows] == ["hums", "not-tested"]
+    assert page.remaining == "Test the remaining fan"
+    assert page.remaining_note == "About 5 minutes"
+    rig.until(lambda: rig.session.results_page().saved_file is not None)
+
+    rig.outcome = None
+    rig.session.resume_test()
+    rig.until(lambda: rig.session.testing)
+    assert rig.session.page == "test"
+    rig.until(lambda: rig.plan is not None and rig.plan.earlier is not None)
+    assert rig.plan is not None
+    assert rig.plan.earlier == partial
+    assert rig.plan.still_to_test == ("b",)
+    assert rig.session.test_page().fans[0].message.text == "Hums at 45 to 55 %"
+    rig.finish(result_with(EXHAUST, INTAKE))
+    rig.until(lambda: len(rig.saved) == 2)
+    assert rig.saved[1][1] == rig.folder / "Results 28 December.json"
+
+
+def test_a_test_that_ends_by_itself(rig: Rig) -> None:
+    rig.begin_test()
+    rig.session.show("live")
+    text = "The test ended, because the CPU got too warm. Close heavy programs."
+    rig.finish(SoundTestError(text))
+    assert rig.session.page == "test"
+    assert rig.session.test_page().message == Message(
+        "problem",
+        "The test ended, because the CPU got too warm.",
+        f"{BACK} Close heavy programs.",
+    )
+
+
+def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
+    rig.begin_test()
+    text = "Your fans are still on the test settings. Open FanControl."
+    whole = result_with(EXHAUST, INTAKE)
+    rig.finish(SoundTestError(text, whole, fans_back=False))
+    message = rig.session.test_page().message
+    assert message == Message(
+        "problem", "Your fans are still on the test settings.", "Open FanControl."
+    )
+    assert rig.session.status().lamp == "lost"
+    assert rig.session.results_page().rows != ()
 
 
 def test_a_failure_nobody_foresaw_still_gives_the_fans_back(rig: Rig) -> None:
     rig.begin_test()
-    rig.test_error = ZeroDivisionError("oops")
-    rig.release.set()
-    rig.until(lambda: not rig.session.testing)
+    partial = result_with(EXHAUST, remaining=["b"])
+    rig.finish_fan(partial)
+    rig.finish(ZeroDivisionError("oops"))
     assert rig.link.ends == 1
-    assert rig.session.test_message is not None
-    assert "oops" in rig.session.test_message
+    message = rig.session.test_page().message
+    assert message is not None and "oops" in message.fact
+    assert len(rig.session.results_page().rows) == 2
+
+
+def test_a_failure_nobody_foresaw_with_fans_that_do_not_come_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.finish(ZeroDivisionError("oops"))
+    message = rig.session.test_page().message
+    assert message is not None
+    assert message.fact == "Your fans are still on the test settings."
+    assert rig.session.status().lamp == "lost"
+
+
+def test_says_when_a_restart_would_not_give_the_fans_back(rig: Rig) -> None:
+    rig.link.restart_covered = False
+    rig.begin_test()
+    rig.finish(result_with(EXHAUST, INTAKE))
+    assert rig.session.results_page().messages == (
+        Message(
+            "unknown",
+            "",
+            "If the PC restarts during a test, open AcoustiCurve again to get your "
+            "fan settings back.",
+        ),
+    )
 
 
 def test_nothing_changes_under_a_running_test(rig: Rig) -> None:
-    rig.devices = [DESK, UMIK]
+    rig.devices = [WEBCAM, UMIK]
     rig.begin_test()
     session = rig.session
-    session.show("setup")
-    assert session.screen == "test"
+    enabled = [s.page for s in session.rail() if s.enabled]
+    assert enabled == ["test"]
+    session.show("start")
+    session.back()
+    assert session.page == "test"
     session.choose_device(1)
+    session.choose_kind("desk")
     session.stop_microphone()
     session.refresh_microphones()
     session.connect()
+    session.tick("a", False)
     session.start_test()
-    assert session.device == DESK
-    assert session.listening
+    page = session.microphone_page()
+    assert (page.real[0].chosen, page.kind, page.state) == (True, "webcam", "on")
     assert not rig.opened[0].stopped
     session.show("live")
-    assert session.screen == "live"
+    assert session.page == "live"
+    session.back()
+    assert session.page == "test"
 
 
-def test_a_test_does_not_start_until_all_is_ready(rig: Rig) -> None:
+# Opened again
+
+
+def test_opened_again_it_starts_on_the_results(rig: Rig) -> None:
+    path = rig.folder / "Results 1 December.json"
+    result = result_with(EXHAUST, INTAKE)
+    old = replace(result.profile, measured="2026-12-01T10:00")
+    rig.latest = SavedResult(replace(result, profile=old), path)
     rig.session.start()
-    rig.until(lambda: rig.session.fancontrol == "connected")
-    rig.session.start_test()
-    assert not rig.session.testing
-    assert rig.session.why_not_start() is not None
+    rig.until(lambda: rig.session.page == "results")
+    page = rig.session.results_page()
+    assert page.measured == "Measured on 1 December with HD Webcam"
+    assert (page.can_save, page.saved, page.saved_file) == (False, "", str(path))
 
 
-def test_results_can_be_shown_only_when_there_are_some(rig: Rig) -> None:
-    rig.session.show("results")
-    assert rig.session.screen == "setup"
+def test_opening_does_not_pull_people_away(rig: Rig) -> None:
+    rig.latest = SavedResult(result_with(EXHAUST), rig.folder / "old.json")
+    rig.session.start()
+    rig.session.show("microphone")
+    rig.until(lambda: rig.session.results_page().rows != ())
+    assert rig.session.page == "microphone"
+
+
+def test_an_unfinished_result_can_be_finished_after_opening_again(rig: Rig) -> None:
+    path = rig.folder / "Results 1 December.json"
+    rig.latest = SavedResult(result_with(EXHAUST, remaining=["b"]), path)
+    rig.connected()
+    session = rig.session
+    assert session.page == "results"
+    page = session.results_page()
+    assert page.remaining == "Test the remaining fan"
+    assert page.remaining_note == "Start listening on the Microphone page first."
+    session.resume_test()
+    assert session.page == "microphone"
+    rig.listen()
+    assert session.microphone_page().next.label == "Test the remaining fan"
+    session.show_next()
+    assert session.testing
+    rig.until(lambda: rig.plan is not None)
+    rig.finish(result_with(EXHAUST, INTAKE))
+    rig.until(lambda: len(rig.saved) == 1)
+    assert rig.saved[0][1] == path
+
+
+def test_a_remaining_fan_that_is_gone_is_not_offered(rig: Rig) -> None:
+    gone = result_with(EXHAUST)
+    profile = replace(gone.profile, remaining=[FanToTest("x", "Old fan")])
+    rig.latest = SavedResult(replace(gone, profile=profile), rig.folder / "old.json")
+    rig.ready()
+    assert rig.session.results_page().remaining == ""
+
+
+# The end
 
 
 def test_closing_waits_for_the_fans(rig: Rig) -> None:
@@ -429,29 +1105,19 @@ def test_closing_waits_for_the_fans(rig: Rig) -> None:
     assert rig.session.closing
     assert not rig.session.can_close
     rig.until(lambda: rig.session.can_close)
-    assert rig.cancelled
+    assert rig.cancelled.is_set()
 
 
-def test_a_window_that_is_gone_still_waits_for_the_fans(rig: Rig) -> None:
+def test_a_window_that_is_gone_still_waits_for_the_fans_and_saves(rig: Rig) -> None:
     rig.begin_test()
+    rig.outcome = result_with(EXHAUST, remaining=["b"])
     rig.session.close()
-    assert rig.cancelled
+    assert rig.cancelled.is_set()
     assert rig.opened[0].stopped
+    assert [r for r, _ in rig.saved] == [rig.outcome]
 
 
 def test_closing_without_a_test_is_immediate(rig: Rig) -> None:
     rig.ready()
     rig.session.ask_to_close()
     assert rig.session.can_close
-
-
-def test_results_suggest_the_unused_headers(rig: Rig) -> None:
-    pulse = [Pulse(150, 2, 12)]
-    rig.steps = [
-        StepResult(p, p * 15, -60, 1, False, True, [], pulse) for p in (40, 45, 50)
-    ]
-    rig.begin_test()
-    rig.release.set()
-    rig.until(lambda: rig.session.result is not None)
-    (suggestion,) = rig.session.views[0].worth_trying
-    assert "System Fan #2" in suggestion

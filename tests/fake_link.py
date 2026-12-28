@@ -66,6 +66,15 @@ class FakeLink:
         """The command that finds FanControl gone."""
         self.frozen = False
         """FanControl's own loop hangs: it answers, but nothing moves any more."""
+        self.never_ends = False
+        """FanControl does not switch back at the end."""
+        self.guarded = True
+        self.card: SimulatedFan | None = None
+        """A graphics card's fan, which FanControl shows but cannot set."""
+        self.usage: dict[str, float | None] = {}
+        self.power_w: dict[str, float | None] = {}
+        self.cpu_c = 45.0
+        """The guard starts at 80."""
         self.read_at: list[float] = []
         self._clock = clock
         self._time = clock.now
@@ -77,7 +86,9 @@ class FakeLink:
         return [f.fan for f in self.simulated.values()]
 
     def temperatures(self) -> list[Temperature]:
-        return []
+        return [
+            Temperature("/amdcpu/0/temperature/0", "Some CPU Package", 90, self.guarded)
+        ]
 
     def unused_headers(self) -> list[UnusedHeader]:
         return []
@@ -94,8 +105,15 @@ class FakeLink:
         return Readings(
             {i: f.rpm if f.fan.has_speed_signal else None for i, f in fans},
             {i: f.percent for i, f in fans},
-            {},
+            {"/amdcpu/0/temperature/0": self.cpu_c},
+            dict(self.power_w),
+            dict(self.usage),
+            {} if self.card is None else {self.card.fan.name: self.card.rpm},
         )
+
+    @property
+    def restart_covered(self) -> bool:
+        return True
 
     def begin(self, fans: Sequence[str], percent: float) -> None:
         self.begun = (tuple(fans), percent)
@@ -112,6 +130,15 @@ class FakeLink:
 
     def end(self) -> None:
         self.ended += 1
+        if self.never_ends:
+            raise FanControlError("Your fans are still on the test settings.")
+
+    def turning(self) -> list[SimulatedFan]:
+        """Every fan in the PC."""
+        fans = list(self.simulated.values())
+        if self.card is not None and not any(f is self.card for f in fans):
+            fans.append(self.card)
+        return fans
 
     def catch_up(self) -> None:
         """Move every fan on to the present."""
@@ -121,7 +148,7 @@ class FakeLink:
                 while self._pending and self._pending[0][0] <= self._time:
                     _, fan, percent = self._pending.pop(0)
                     self.simulated[fan].percent = percent
-                for f in self.simulated.values():
+                for f in self.turning():
                     percent = max(f.percent, 15) if f.never_stops else f.percent
                     target = percent / 100 * f.full_rpm
                     f.rpm += (target - f.rpm) * (1 - math.exp(-_TICK_S / _INERTIA_S))
@@ -148,7 +175,7 @@ class FakeMicrophone:
         fans = self._link.simulated
         self.heard.append({i: f.rpm for i, f in fans.items()})
         sound = fan_audio(2, seed=1000 + self.takes, seconds=int(seconds))
-        for number, f in enumerate(fans.values()):
+        for number, f in enumerate(self._link.turning()):
             if f.rpm > 0:
                 sound += _sound(f, 100 * number + self.takes, int(seconds))
         if self.takes in self.spoiled:

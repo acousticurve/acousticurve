@@ -4,17 +4,23 @@ Every method and attribute here belongs to the window's own thread. Slow work go
 worker, and what follows from it waits for the next pump().
 """
 
+import logging
 import threading
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 from queue import SimpleQueue
-from typing import Literal
 
-from ..audio.calibration import Calibration, estimated_dba_offset, load_calibration
-from ..audio.devices import InputDevice
-from ..dsp.arrays import Floats
-from ..fancontrol.model import Fan, FanLink, Readings, Temperature, UnusedHeader
+from ..fancontrol.model import (
+    Fan,
+    FanControlError,
+    FanLink,
+    Readings,
+    Temperature,
+    UnusedHeader,
+)
 from ..measure.model import (
     MicrophoneKind,
     Progress,
@@ -22,475 +28,579 @@ from ..measure.model import (
     SoundTestPlan,
     SoundTestResult,
 )
+from ..measure.soundtest import estimate_seconds, fan_seconds
 from ..settings import Settings, load_settings, save_settings
-from ..units import TemperatureUnit, format_temperature, shows_fahrenheit
-from .live import LiveFrame, LiveView, make_frame
-from .results import FanView, fan_view
-from .services import LiveMicrophone, Services
-from .state import (
-    NO_FANCONTROL,
-    FanChoice,
-    choose_fans,
-    guess_kind,
-    microphone_notices,
-    why_not_start,
+from ..units import TemperatureUnit
+from .fans import Fans
+from .microphones import Microphones
+from .pages import (
+    Colours,
+    FanPage,
+    FansPage,
+    FansStatus,
+    LivePage,
+    Message,
+    MicrophonePage,
+    Next,
+    Page,
+    RailStep,
+    ResultsPage,
+    SoundTestPage,
+    StartPage,
+    StepOfTest,
 )
+from .results import fan_page, results_page
+from .running import RunningTest
+from .services import LiveMicrophone, SavedResult, Services
+from .state import duration_text, listed, number_of
 from .worker import Action, Worker
 
-type Screen = Literal["setup", "live", "test", "results"]
-type MicrophoneState = Literal["off", "busy", "on"]
-type FanControlState = Literal["connecting", "connected", "missing"]
-
-_LIVE_EVERY_S = 0.1
-_READ_EVERY_S = 1.0
 _PATIENCE_S = 5.0
 """For a microphone or FanControl that hangs while the window closes."""
+_SAVING_S = 30.0
+
+_STEPS: tuple[tuple[Page, str], ...] = (
+    ("start", "Start"),
+    ("microphone", "Microphone"),
+    ("fans", "Fans"),
+    ("test", "Sound test"),
+    ("results", "Results"),
+)
+_PATH = [page for page, _ in _STEPS]
+_BACK = "Your fans are back on your own settings."
+_STOPPED = "You stopped the test."
+_AFTER_A_RESTART = (
+    "If the PC restarts during a test, open AcoustiCurve again to get your fan "
+    "settings back."
+)
+
+_logger = logging.getLogger(__name__)
+
+
+class _File:
+    """Where a result is saved, once it is. Only the worker that saves looks here."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path
 
 
 @dataclass(frozen=True)
-class _Found:
-    """What FanControl says once, on connecting."""
+class _Ended:
+    """How a sound test ended. No text means that it went to its end."""
 
-    link: FanLink
-    fans: list[Fan]
-    unused: list[UnusedHeader]
-    temperatures: list[Temperature]
-    fahrenheit: bool
+    result: SoundTestResult | None
+    text: str = ""
+    fans_back: bool = True
 
 
 class Session:
-    def __init__(self, services: Services) -> None:
+    """Satisfies Pages."""
+
+    def __init__(
+        self,
+        services: Services,
+        clock: Callable[[], float] = time.monotonic,
+        today: Callable[[], date] = date.today,
+    ) -> None:
         self._services = services
+        self._clock = clock
+        self._today = today
         self._inbox: SimpleQueue[Action] = SimpleQueue()
         self._fan_worker = Worker("fancontrol", self._inbox)
-        self._sound_worker = Worker("microphone", self._inbox)
-        self.settings = Settings()
-        self.screen: Screen = "setup"
+        self._file_worker = Worker("files", self._inbox)
+        self._microphones = Microphones(services, self._inbox)
+        self._fans = Fans(services.connect, self._fan_worker, clock)
+        self._settings = Settings()
+
+        self.page: Page = "start"
+        self._came_from: Page = "start"
+        self._fan_shown = 0
+        self._resuming = False
         self.problem: str | None = None
         self.closing = False
 
-        self.devices: list[InputDevice] = []
-        self.device: InputDevice | None = None
-        self.kind: MicrophoneKind | None = None
-        self.microphone_state: MicrophoneState = "off"
-        self.calibration: Calibration | None = None
-        self.volume_confirmed = False
-        self._answered = False
-        self._microphone: LiveMicrophone | None = None
-        self._microphone_error: str | None = None
-
-        self.live: LiveFrame | None = None
-        self._view: LiveView | None = None
-        self._listener: threading.Thread | None = None
-        self._closed = threading.Event()
-
-        self.fancontrol: FanControlState = "connecting"
-        self.fancontrol_message = ""
-        self.fans: list[FanChoice] = []
-        self.unused: list[UnusedHeader] = []
-        self.readings: Readings | None = None
-        self._found: _Found | None = None
-        self._ticks: dict[str, bool] = {}
-        self._reading = False
-        self._next_reading = 0.0
-
-        self.testing = False
-        self.stopping = False
-        self.progress: Progress | None = None
-        self.test_message: str | None = None
-        self.result: SoundTestResult | None = None
-        self.result_offset: float | None = None
-        self.views: list[FanView] = []
-        self.can_save = False
-        self.saved_message: str | None = None
+        self._test: RunningTest | None = None
+        self._stopping = False
         self._cancelled = threading.Event()
+        self._test_message: Message | None = None
+        self._restart_covered = True
+
+        self._result: SoundTestResult | None = None
+        self._file = _File()
+        self._last_saved: SoundTestResult | None = None
+        self._can_save = False
+        self._saved = ""
+        self._saved_file: Path | None = None
 
     def start(self) -> None:
-        self.settings = load_settings(self._services.settings_path)
-        if self.settings.calibration_file is not None:
-            self._read_calibration(Path(self.settings.calibration_file))
-        self._listener = threading.Thread(target=self._listen, daemon=True)
-        self._listener.start()
-        self.microphone_state = "busy"
-        self._sound_worker.submit(
-            self._services.list_microphones, self._listed, self._microphone_failed
+        self._settings = load_settings(self._services.settings_path)
+        self._fans.unit = self._settings.temperature_unit
+        if self._settings.calibration_file is not None:
+            self._use_calibration(Path(self._settings.calibration_file))
+        self._file_worker.submit(
+            self._services.load_latest, self._loaded, _logger.warning
         )
-        self.connect()
+        self._microphones.start()
+        self._fans.connect()
 
     def pump(self) -> None:
-        """Take in what the workers finished. Call it for every drawn frame."""
+        """Take in what the workers finished. Call it about 30 times a second."""
         while not self._inbox.empty():
             self._inbox.get()()
-        self._watch_microphone()
-        self._ask_for_readings()
+        self._microphones.watch(testing=self.testing)
+        # During a test the connection is the test's alone.
+        if not self.testing and not self.closing:
+            self._fans.ask_for_readings()
+
+    @property
+    def testing(self) -> bool:
+        return self._test is not None
 
     # Moving around
 
-    def show(self, screen: Screen) -> None:
-        if self.can_show(screen):
-            self.screen = screen
+    def rail(self) -> tuple[RailStep, ...]:
+        here = "results" if self.page == "fan" else self.page
+        done = {
+            "start": self._fans.found is not None,
+            "microphone": self._microphones.hears,
+            "fans": bool(self._fans.chosen) and "test" in (here, self._came_from),
+            "test": self._result is not None and not self.testing,
+            "results": False,
+        }
+        return tuple(
+            RailStep(
+                page,
+                label,
+                "current" if page == here else "done" if done[page] else "later",
+                page == "test" or not self.testing,
+            )
+            for page, label in _STEPS
+        )
 
-    def can_show(self, screen: Screen) -> bool:
-        if screen == "setup":
-            return not self.testing
-        return screen != "results" or self.result is not None
+    def show(self, page: Page) -> None:
+        if self.testing and page not in ("test", "live"):
+            return
+        if page == "fan" and self._result is None:
+            return
+        if page not in ("start", "microphone"):
+            self._resuming = False
+        self._go(page)
+
+    def show_next(self) -> None:
+        match self.page:
+            case "start" if self.start_page().next.enabled:
+                self._go("microphone")
+            case "microphone" if self.microphone_page().next.enabled:
+                if self._resuming:
+                    self.resume_test()
+                else:
+                    self._go("fans")
+            case "fans" if self.fans_page().next.enabled:
+                self._go("test")
+            case _:
+                pass
+
+    def show_fan(self, index: int) -> None:
+        if self._result is None:
+            return
+        if 0 <= index < len(self._result.profile.fans):
+            self._fan_shown = index
+            self.show("fan")
+
+    def back(self) -> None:
+        if self.page == "fan":
+            self.show("results")
+        elif self.page in ("live", "settings"):
+            self.show(self._came_from)
+        elif self.page != "start":
+            self.show(_PATH[_PATH.index(self.page) - 1])
+
+    def _go(self, page: Page) -> None:
+        if self.page not in ("live", "settings"):
+            self._came_from = self.page
+        self.page = page
+
+    # Start, and who has the fans
+
+    def start_page(self) -> StartPage:
+        fancontrol, cool = self._fans.needs()
+        waits = self._fans.why_not_ready()
+        note = "About 20 to 30 minutes, mostly waiting"
+        if self._fans.obstacle() is not None:
+            note = "You can set everything up while the PC cools down."
+        return StartPage(
+            (fancontrol, self._microphones.need(), cool),
+            Next("Set up the microphone", waits or note, waits is None),
+        )
+
+    def status(self) -> FansStatus:
+        if self._stopping:
+            return FansStatus("test", "Going back", "To your own settings")
+        if self.testing:
+            return FansStatus("test", "Under test", self._fans.heat_text())
+        return self._fans.status()
+
+    def connect(self) -> None:
+        if not self.testing:
+            self._fans.connect()
 
     # The microphone
 
-    @property
-    def listening(self) -> bool:
-        return self.microphone_state == "on"
+    def microphone_page(self) -> MicrophonePage:
+        page = self._microphones.page()
+        if self._resuming and (label := self._remaining_label()):
+            return replace(page, next=replace(page.next, label=label))
+        return page
 
-    @property
-    def dba_offset(self) -> float | None:
-        """What turns a level into dB(A), where that can be known."""
-        if self.device is None:
-            return None
-        return estimated_dba_offset(
-            self.device.name,
-            self._used_calibration(),
-            volume_confirmed=self.volume_confirmed,
-        )
-
-    def microphone_messages(self) -> list[str]:
-        if self._microphone_error is not None:
-            return [self._microphone_error]
-        if self._microphone is None:
-            return []
-        snapshot = None if self.live is None else self.live.snapshot
-        return microphone_notices(self._microphone.mode, snapshot)
-
-    def choose_kind(self, kind: MicrophoneKind) -> None:
-        if self.testing:
-            return
-        self.kind = kind
-        self._answered = True
-        if self.calibration is not None:
-            self._new_view()
+    def live_page(self) -> LivePage:
+        return self._microphones.live_page()
 
     def choose_device(self, index: int) -> None:
-        if self.testing or self.microphone_state == "busy":
-            return
-        self._use_device(self.devices[index])
-        if self.listening:
-            self.start_microphone()
+        if not self.testing:
+            self._microphones.choose_device(index)
+
+    def choose_kind(self, kind: MicrophoneKind) -> None:
+        if not self.testing:
+            self._microphones.choose_kind(kind)
 
     def refresh_microphones(self) -> None:
-        if self.testing or self.microphone_state == "busy":
-            return
-        old = self._let_go()
-        name = None if old is None else old.name
-
-        def refresh() -> list[InputDevice]:
-            if old is not None:
-                old.stop()
-            return self._services.refresh_microphones()
-
-        def refreshed(devices: list[InputDevice]) -> None:
-            self._listed(devices)
-            if self.device is not None and self.device.name == name:
-                self.start_microphone()
-
-        self._sound_worker.submit(refresh, refreshed, self._microphone_failed)
+        if not self.testing:
+            self._microphones.refresh()
 
     def start_microphone(self) -> None:
-        device = self.device
-        if self.testing or self.microphone_state == "busy" or device is None:
-            return
-        old = self._let_go()
-
-        def reopen() -> LiveMicrophone:
-            if old is not None:
-                old.stop()
-            return self._services.open_microphone(device, self._hear)
-
-        self._sound_worker.submit(reopen, self._opened, self._microphone_failed)
+        if not self.testing:
+            self._microphones.switch_on()
 
     def stop_microphone(self) -> None:
-        if self.testing or self.microphone_state != "on":
-            return
-        old = self._let_go()
-        if old is not None:
-            # One that is gone may not stop either, which is of no use to people.
-            self._sound_worker.submit(old.stop, self._stopped, self._stopped)
+        if not self.testing:
+            self._microphones.switch_off()
 
     def reset_peaks(self) -> None:
-        if self._view is not None:
-            self._view.reset_peaks()
+        self._microphones.reset_peaks()
 
     def load_calibration(self, path: Path) -> None:
-        if self._read_calibration(path):
-            self._remember(replace(self.settings, calibration_file=str(path)))
-            self._new_view()
+        if not self.testing and self._use_calibration(path):
+            self._remember(replace(self._settings, calibration_file=str(path)))
 
     def confirm_volume(self, confirmed: bool) -> None:
-        self.volume_confirmed = confirmed
+        self._microphones.volume_confirmed = confirmed
 
-    def _listed(self, devices: list[InputDevice]) -> None:
-        self.devices = devices
-        self.microphone_state = "off"
-        old = self.device
-        same = [d for d in devices if old is not None and d.name == old.name]
-        if old not in devices:
-            self._use_device(next(iter(same or devices), None))
-
-    def _stopped(self, _: str | None) -> None:
-        self.microphone_state = "off"
-
-    def _use_device(self, device: InputDevice | None) -> None:
-        self.device = device
-        if not self._answered:
-            self.kind = None if device is None else guess_kind(device.name)
-
-    def _let_go(self) -> LiveMicrophone | None:
-        """Forget the microphone, for a worker to stop."""
-        old, self._microphone = self._microphone, None
-        self.microphone_state = "busy"
-        self._microphone_error = None
-        self._view = None
-        self.live = None
-        return old
-
-    def _opened(self, microphone: LiveMicrophone) -> None:
-        self._microphone = microphone
-        self.microphone_state = "on"
-        self._new_view()
-
-    def _microphone_failed(self, message: str) -> None:
-        self.microphone_state = "off"
-        self._microphone_error = message
-
-    def _watch_microphone(self) -> None:
-        if self._microphone is None or (error := self._microphone.error) is None:
-            return
-        self._microphone_error = error
-        if not self.testing:  # a running test has its own say about it
-            self.stop_microphone()
-            self._microphone_error = error
-
-    def _used_calibration(self) -> Calibration | None:
-        return self.calibration if self.kind == "measurement" else None
-
-    def _read_calibration(self, path: Path) -> bool:
-        try:
-            self.calibration = load_calibration(path)
-        except OSError, ValueError:
-            self.problem = f"Could not read {path.name} as a calibration file."
-            return False
-        self.problem = None
-        return True
-
-    def _new_view(self) -> None:
-        if self._microphone is None:
-            return
-        used = self._used_calibration()
-        self.live = None
-        self._view = LiveView(
-            self._microphone.rate, None if used is None else used.correction_db
+    def _use_calibration(self, path: Path) -> bool:
+        used = self._microphones.use_calibration(path)
+        self.problem = (
+            None if used else f"Could not read {path.name} as a calibration file."
         )
+        return used
 
-    def _hear(self, samples: Floats, clipped: bool) -> None:
-        """On the audio library's thread."""
-        view = self._view
-        if view is not None:
-            view.add(samples, clipped)
+    # The fans
 
-    def _listen(self) -> None:
-        """On a thread of its own, so that drawing never waits for a spectrum."""
-        earlier: LiveFrame | None = None
-        while not self._closed.wait(_LIVE_EVERY_S):
-            view = self._view
-            if view is None or (snapshot := view.snapshot()) is None:
-                earlier = None
-                continue
-            earlier = make_frame(snapshot, earlier)
-            self._show_live(view, earlier)
-
-    def _show_live(self, view: LiveView, frame: LiveFrame) -> None:
-        def show() -> None:
-            if view is self._view:
-                self.live = frame
-
-        self._inbox.put(show)
-
-    # FanControl
-
-    def connect(self) -> None:
-        if self.testing:
-            return
-        self.fancontrol = "connecting"
-
-        def connect() -> _Found:
-            link = self._services.connect()
-            return _Found(
-                link,
-                link.fans(),
-                link.unused_headers(),
-                link.temperatures(),
-                link.uses_fahrenheit(),
-            )
-
-        self._fan_worker.submit(connect, self._connected, self._lost)
+    def fans_page(self) -> FansPage:
+        return self._fans.page()
 
     def tick(self, identifier: str, ticked: bool) -> None:
-        if self.testing:
-            return
-        self._ticks[identifier] = ticked
-        self.fans = choose_fans([c.fan for c in self.fans], self._ticks)
-
-    def choose_unit(self, unit: TemperatureUnit) -> None:
-        self._remember(replace(self.settings, temperature_unit=unit))
-
-    def temperature_rows(self) -> list[tuple[str, str, str]]:
-        """Name, reading, and where the fans go to full speed."""
-        if self._found is None:
-            return []
-        fahrenheit = shows_fahrenheit(
-            self.settings.temperature_unit, fancontrol=self._found.fahrenheit
-        )
-        now = self.readings
-        return [
-            (
-                t.name,
-                format_temperature(
-                    None if now is None else now.temperatures.get(t.identifier),
-                    fahrenheit=fahrenheit,
-                ),
-                format_temperature(t.limit_c, fahrenheit=fahrenheit),
-            )
-            for t in self._found.temperatures
-        ]
-
-    def _connected(self, found: _Found) -> None:
-        self._found = found
-        self.fans = choose_fans(found.fans, self._ticks)
-        self.unused = found.unused
-        self.fancontrol = "connected"
-        self.fancontrol_message = ""
-        self._next_reading = 0.0
-
-    def _lost(self, message: str) -> None:
-        self.fancontrol = "missing"
-        self.fancontrol_message = message or NO_FANCONTROL
-        self._found = None
-        self.fans = []
-        self.unused = []
-        self.readings = None
-
-    def _ask_for_readings(self) -> None:
-        # During a test the connection is the test's alone.
-        if self._found is None or self.testing or self._reading or self.closing:
-            return
-        if time.monotonic() < self._next_reading:
-            return
-        found = self._found
-        self._reading = True
-
-        def show(readings: Readings) -> None:
-            self._reading = False
-            self._next_reading = time.monotonic() + _READ_EVERY_S
-            if found is self._found:
-                self.readings = readings
-
-        def lost(message: str) -> None:
-            self._reading = False
-            if found is self._found:
-                self._lost(message)
-
-        self._fan_worker.submit(found.link.read, show, lost)
+        if not self.testing:
+            self._fans.tick(identifier, ticked)
 
     # The sound test
 
-    def result_messages(self) -> list[str]:
-        if self.result is None:
-            return []
-        return microphone_notices(self.result.profile.mode, None)
-
-    def why_not_start(self) -> str | None:
-        return why_not_start(
-            connected=self.fancontrol == "connected",
-            listening=self.listening,
-            fans=self.fans,
+    def test_page(self) -> SoundTestPage:
+        test = self._test
+        if test is None:
+            return self._before_test()
+        title, text = test.title, test.text
+        if self._stopping:
+            title, text = "Stopping", "Giving your fans back to FanControl."
+        return SoundTestPage(
+            running=True,
+            title=title,
+            text=text,
+            message=None,
+            steps=(),
+            warning=None,
+            minutes_left=None if self._stopping else test.minutes_left(),
+            parts=test.parts(),
+            fans=test.fans(self._fans.readings),
+            stopping=self._stopping,
+            next=Next("", ""),
         )
 
-    def plan(self) -> SoundTestPlan:
-        chosen = tuple(c.fan.identifier for c in self.fans if c.ticked)
-        return SoundTestPlan(chosen, self.kind or "unknown")
+    def _before_test(self) -> SoundTestPage:
+        plan = self._plan()
+        fans = self._fans.chosen
+        text = "Tick at least one fan on the Fans page first."
+        if fans:
+            time_text = duration_text(estimate_seconds(plan))
+            text = (
+                f"It takes {time_text} for {number_of(len(fans), 'fan')}, "
+                "and works by itself."
+            )
+        waits = self._why_not_start()
+        return SoundTestPage(
+            running=False,
+            title="What happens in the sound test",
+            text=text,
+            message=self._test_message,
+            steps=_steps(plan, fans),
+            warning=self._fans.warning() or self._fans.busy(),
+            minutes_left=None,
+            parts=(),
+            fans=(),
+            stopping=False,
+            next=Next(
+                "Start the sound test" if self._test_message is None else "Start again",
+                waits or "",
+                waits is None,
+            ),
+        )
 
     def start_test(self) -> None:
-        microphone, found = self._microphone, self._found
-        if self.testing or self.closing or self.why_not_start() is not None:
+        if self._why_not_start() is None:
+            self._file = _File()
+            self._begin(self._plan())
+
+    def resume_test(self) -> None:
+        plan = self._remaining_plan()
+        if plan is None or self.testing:
             return
-        if microphone is None or found is None:
+        if self._why_not_run() is None:
+            self._begin(plan)
             return
-        self.screen = "test"
-        self.testing = True
-        self.stopping = False
-        self.progress = None
-        self.test_message = None
-        self._cancelled.clear()
-        plan, offset = self.plan(), self.dba_offset
-
-        def progressed(progress: Progress) -> None:
-            self._inbox.put(lambda: self._progressed(progress))
-
-        def run() -> SoundTestResult:
-            try:
-                return self._services.run_sound_test(
-                    found.link, microphone, plan, progressed, self._cancelled
-                )
-            except SoundTestError:
-                raise  # it has given the fans back
-            except Exception:
-                found.link.end()
-                raise
-
-        self._fan_worker.submit(
-            run, lambda r: self._finished(r, offset), self._test_failed
-        )
+        if self._fans.why_not_ready() is not None:
+            self._go("start")
+        elif self._microphones.why_not_ready() is not None:
+            self._go("microphone")
+        self._resuming = True
 
     def stop_test(self) -> None:
         if self.testing:
-            self.stopping = True
+            self._stopping = True
             self._cancelled.set()
 
-    def save_result(self) -> None:
-        result = self.result
-        if result is None or not self.can_save:
-            return
-        self.can_save = False
-        self.saved_message = None
-
-        def saved(path: Path) -> None:
-            self.saved_message = f"Saved to {path}"
-
-        def failed(message: str) -> None:
-            self.can_save = True
-            self.saved_message = f"Could not save: {message}"
-
-        self._sound_worker.submit(
-            lambda: self._services.save_profile(result), saved, failed
+    def _plan(self) -> SoundTestPlan:
+        return SoundTestPlan(
+            tuple(f.identifier for f in self._fans.chosen),
+            self._microphones.kind or "unknown",
+            calibration=self._microphones.for_test(),
         )
 
-    def _progressed(self, progress: Progress) -> None:
-        self.progress = progress
+    def _remaining_plan(self) -> SoundTestPlan | None:
+        """The whole test again, less the fans that are finished."""
+        if self._result is None or self._fans.found is None:
+            return None
+        there = {f.identifier for f in self._fans.found.fans}
+        profile = self._result.profile
+        remaining = [f.identifier for f in profile.remaining if f.identifier in there]
+        if not remaining:
+            return None
+        tested = [f.identifier for f in profile.fans if f.identifier in there]
+        return replace(
+            self._plan(),
+            fans=tuple(i for i in [*tested, *remaining] if i is not None),
+            earlier=self._result,
+        )
 
-    def _finished(self, result: SoundTestResult, offset: float | None) -> None:
-        self.testing = self.stopping = False
-        self.result = result
-        # Without the correction in its levels, a result cannot be dB(A).
-        self.result_offset = None if result.profile.calibration is None else offset
-        self.views = [
-            fan_view(fan, self.unused, self.result_offset)
-            for fan in result.profile.fans
-        ]
-        self.can_save = True
-        self.saved_message = None
-        self.screen = "results"
+    def _remaining_label(self) -> str:
+        """Also before FanControl has said which fans are there."""
+        if self._result is None:
+            return ""
+        count = len(self._result.profile.remaining)
+        if self._fans.found is not None:
+            plan = self._remaining_plan()
+            count = 0 if plan is None else len(plan.still_to_test)
+        if count == 0:
+            return ""
+        return f"Test the {f'{count} ' if count > 1 else ''}remaining " + (
+            "fan" if count == 1 else "fans"
+        )
 
-    def _test_failed(self, message: str) -> None:
-        self.testing = self.stopping = False
-        self.test_message = message
+    def _why_not_run(self) -> str | None:
+        """What to do before any test can start; None when it can."""
+        in_the_way = self._fans.obstacle()
+        return (
+            self._fans.why_not_ready()
+            or self._microphones.why_not_ready()
+            or (None if in_the_way is None else in_the_way.note)
+        )
+
+    def _why_not_start(self) -> str | None:
+        if self._fans.why_not_ready() is None and not self._fans.chosen:
+            return "Tick at least one fan."
+        return self._why_not_run()
+
+    def _begin(self, plan: SoundTestPlan) -> None:
+        microphone, found = self._microphones.running, self._fans.found
+        if self.testing or self.closing or microphone is None or found is None:
+            return
+        names = {f.identifier: f.name for f in found.fans}
+        self._test = test = RunningTest(plan, names, self._clock)
+        self._stopping = self._resuming = False
+        self._test_message = None
+        self._cancelled.clear()
+        self._go("test")
+        link = _SharedLink(
+            found.link, lambda now: self._inbox.put(lambda: self._fans.show(now))
+        )
+
+        def progressed(progress: Progress) -> None:
+            self._inbox.put(lambda: self._progressed(test, progress))
+
+        def run() -> _Ended:
+            ended = self._run(link, microphone, plan, progressed)
+            self._inbox.put(lambda: self._covered(link.restart_covered))
+            return ended
+
+        self._fan_worker.submit(
+            run, self._ended, lambda text: self._ended(_Ended(None, text, False))
+        )
+
+    def _run(
+        self,
+        link: FanLink,
+        microphone: LiveMicrophone,
+        plan: SoundTestPlan,
+        progressed: Callable[[Progress], None],
+    ) -> _Ended:
+        """On the worker's thread."""
+        try:
+            return _Ended(
+                self._services.run_sound_test(
+                    link, microphone, plan, progressed, self._cancelled
+                )
+            )
+        except SoundTestError as error:
+            return _Ended(error.result, str(error), error.fans_back)
+        except Exception as error:
+            _logger.exception("the sound test failed")
+            try:
+                link.end()
+            except FanControlError as failure:
+                return _Ended(None, str(failure), False)
+            return _Ended(None, f"The test ended, because something failed: {error}.")
+
+    def _covered(self, covered: bool) -> None:
+        self._restart_covered = covered
+
+    def _progressed(self, test: RunningTest, progress: Progress) -> None:
+        test.add(progress)
+        if progress.result is not None:
+            self._result = progress.result
+            self._save(progress.result)
+
+    def _ended(self, ended: _Ended) -> None:
+        test, self._test = self._test, None
+        self._stopping = False
+        before = None if self._result is None else self._result.profile
+        if ended.result is not None and ended.result.profile != before:
+            self._result = ended.result
+            self._save(ended.result)
+        if not ended.fans_back:
+            self._fans.lose(ended.text)
+        if not ended.text:
+            self._go("results")
+            return
+        finished = 0 if test is None else test.finished
+        self._test_message = _how_it_ended(ended, finished)
+        self._go("test")
+
+    # Results
+
+    def results_page(self) -> ResultsPage:
+        if self._result is None:
+            return ResultsPage(
+                "No results yet",
+                "They are here once the sound test has finished a fan.",
+                (),
+                (),
+                "",
+                False,
+                "",
+                None,
+            )
+        page = results_page(self._result.profile, self._today())
+        messages = page.messages
+        if not self._restart_covered:
+            messages = (*messages, Message("unknown", "", _AFTER_A_RESTART))
+        label = self._remaining_label()
+        plan = self._remaining_plan()
+        note = self._why_not_run() if label else ""
+        if note is None and plan is not None:
+            time_text = duration_text(estimate_seconds(plan))
+            note = time_text[0].upper() + time_text[1:]
+        return replace(
+            page,
+            messages=messages,
+            can_save=self._can_save,
+            saved=self._saved,
+            saved_file=None if self._saved_file is None else str(self._saved_file),
+            remaining=label,
+            remaining_note=note or "",
+        )
+
+    def fan_page(self) -> FanPage:
+        result = self._result
+        if result is None or self._fan_shown >= len(result.profile.fans):
+            return FanPage("No results yet", "", (), (), (), "", 24.0, (), (), ())
+        found = self._fans.found
+        unused = () if found is None else found.unused
+        return fan_page(result.profile, self._fan_shown, unused)
+
+    def save_result(self) -> None:
+        if self._result is not None and self._can_save:
+            self._save(self._result)
+
+    def _save(self, result: SoundTestResult) -> None:
+        file = self._file
+        self._can_save = False
+        self._saved = ""
+
+        def save() -> Path:
+            file.path = self._services.save_profile(result, file.path)
+            return file.path
+
+        def saved(path: Path) -> None:
+            if file is self._file:
+                self._saved = f"Saved as {path.stem}."
+                self._saved_file = path
+
+        def failed(message: str) -> None:
+            if file is self._file:
+                self._can_save = True
+                self._saved = f"Could not save: {message}"
+
+        self._file_worker.submit(save, saved, failed)
+
+    def _loaded(self, latest: SavedResult | None) -> None:
+        if latest is None or self._result is not None:
+            return
+        self._result = latest.result
+        self._file = _File(latest.path)
+        self._saved_file = latest.path
+        if self.page == "start":
+            self._go("results")
+
+    # Settings
+
+    @property
+    def temperature_unit(self) -> TemperatureUnit:
+        return self._settings.temperature_unit
+
+    @property
+    def colours(self) -> Colours:
+        return self._settings.colours
+
+    def choose_unit(self, unit: TemperatureUnit) -> None:
+        self._fans.unit = unit
+        self._remember(replace(self._settings, temperature_unit=unit))
+
+    def choose_colours(self, colours: Colours) -> None:
+        self._remember(replace(self._settings, colours=colours))
+
+    def _remember(self, settings: Settings) -> None:
+        self._settings = settings
+        try:
+            save_settings(settings, self._services.settings_path)
+        except OSError as error:
+            self.problem = f"Could not save your settings: {error}"
 
     # The end
 
@@ -508,19 +618,98 @@ class Session:
         self.closing = True
         self._cancelled.set()
         self._fan_worker.finish(None if self.testing else _PATIENCE_S)
-        self._sound_worker.finish(_PATIENCE_S)
-        self._closed.set()
-        if self._listener is not None:
-            self._listener.join()
+        self._drain()  # a test that just ended may have something to save
+        self._file_worker.finish(_SAVING_S)
+        self._microphones.close(_PATIENCE_S)
+        self._drain()
+        self._microphones.let_go()
+
+    def _drain(self) -> None:
         while not self._inbox.empty():
             self._inbox.get()()
-        if self._microphone is not None:
-            self._microphone.stop()
-            self._microphone = None
 
-    def _remember(self, settings: Settings) -> None:
-        self.settings = settings
-        try:
-            save_settings(settings, self._services.settings_path)
-        except OSError as error:
-            self.problem = f"Could not save your settings: {error}"
+
+class _SharedLink:
+    """The test's connection. The window shows what the test reads."""
+
+    def __init__(self, link: FanLink, show: Callable[[Readings], None]) -> None:
+        self._link = link
+        self._show = show
+
+    @property
+    def restart_covered(self) -> bool:
+        return self._link.restart_covered
+
+    def fans(self) -> list[Fan]:
+        return self._link.fans()
+
+    def unused_headers(self) -> list[UnusedHeader]:
+        return self._link.unused_headers()
+
+    def temperatures(self) -> list[Temperature]:
+        return self._link.temperatures()
+
+    def uses_fahrenheit(self) -> bool:
+        return self._link.uses_fahrenheit()
+
+    def read(self) -> Readings:
+        readings = self._link.read()
+        self._show(readings)
+        return readings
+
+    def begin(self, fans: Sequence[str], percent: float) -> None:
+        self._link.begin(fans, percent)
+
+    def set_percent(self, fan: str, percent: float) -> None:
+        self._link.set_percent(fan, percent)
+
+    def end(self) -> None:
+        self._link.end()
+
+
+def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
+    names = listed([f.name for f in fans])
+    room = f"{plan.room_s:g} seconds"
+    each = number_of(round(fan_seconds(plan) / 60), "minute")
+    return (
+        StepOfTest(
+            "Your microphone is checked",
+            "The fans run quietly, then at full speed once. That is loud.",
+            "1 minute",
+        ),
+        StepOfTest(
+            f"All fans stop for about {room}",
+            "This is to hear how quiet your room is. Pumps keep running.",
+            room,
+        ),
+        StepOfTest(
+            "Each fan runs from slow to fast",
+            f"{names or 'No fan is ticked yet'}.",
+            f"{each} each",
+        ),
+        StepOfTest(
+            "Your own fan settings come back",
+            "Also when you press Stop, or if AcoustiCurve closes.",
+            "A few seconds",
+        ),
+    )
+
+
+def _how_it_ended(ended: _Ended, finished: int) -> Message:
+    end = min(
+        (at + 1 for mark in ".?" if (at := ended.text.find(f"{mark} ")) >= 0),
+        default=len(ended.text),
+    )
+    fact, rest = ended.text[:end], ended.text[end:].strip()
+    if not ended.fans_back:
+        return Message("problem", fact, rest)
+    text = " ".join(part for part in (_BACK, rest, _kept(ended, finished)) if part)
+    return Message("good" if ended.text == _STOPPED else "problem", fact, text)
+
+
+def _kept(ended: _Ended, finished: int) -> str:
+    if ended.result is None or finished == 0:
+        return ""
+    fans = f"The {finished} fans that are" if finished > 1 else "The fan that is"
+    where = ", where you can test the others" * bool(ended.result.profile.remaining)
+    return f"{fans} finished {'are' if finished > 1 else 'is'} under Results{where}."

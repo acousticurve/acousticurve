@@ -6,7 +6,7 @@ from typing import Literal, Protocol
 
 from ..analysis import FanResult
 from ..dsp.arrays import Floats
-from ..dsp.spectrum import Spectrum
+from ..dsp.spectrum import Correction, Spectrum
 from ..profile.store import Profile
 
 type MicrophoneKind = Literal[
@@ -22,15 +22,20 @@ type Stage = Literal[
 
 
 class SoundTestError(Exception):
-    """The test ended early, with every fan back on the user's config.
+    """The test ended early. The text is for the user."""
 
-    The text is for the user.
-    """
-
-    def __init__(self, text: str, result: SoundTestResult | None = None) -> None:
+    def __init__(
+        self,
+        text: str,
+        result: SoundTestResult | None = None,
+        *,
+        fans_back: bool = True,
+    ) -> None:
         super().__init__(text)
         self.result = result
         """The fans that were finished before; None if there were none."""
+        self.fans_back = fans_back
+        """Whether every fan is on the user's own config again."""
 
 
 class Microphone(Protocol):
@@ -45,6 +50,15 @@ class Microphone(Protocol):
         ...
 
 
+@dataclass(frozen=True, eq=False)
+class MicrophoneCalibration:
+    name: str
+    """Of the file."""
+    correction_db: Correction
+    dba_offset_db: float | None
+    """What to add to a level to get dB(A), where that is known."""
+
+
 @dataclass(frozen=True)
 class SoundTestPlan:
     fans: tuple[str, ...]
@@ -56,6 +70,14 @@ class SoundTestPlan:
     countdown_s: int = 5
     room_s: float = 10.0
     record_s: float = 8.0
+    calibration: MicrophoneCalibration | None = None
+    earlier: SoundTestResult | None = None
+    """An unfinished result to go on with: its fans are not tested again."""
+
+    @property
+    def still_to_test(self) -> tuple[str, ...]:
+        done = () if self.earlier is None else self.earlier.profile.fans
+        return tuple(i for i in self.fans if i not in {f.identifier for f in done})
 
 
 @dataclass(frozen=True)
@@ -70,9 +92,11 @@ class Heard:
 class Progress:
     stage: Stage
     message: str
-    """For the user, such as "Exhaust at 45 %"."""
+    """For the user, such as "Listening to Exhaust at 45 %"."""
     done: int
     total: int
+    detail: str = ""
+    """A second sentence, where there is more to say."""
     fan: str | None = None
     """The identifier of the fan being listened to."""
     percent: float | None = None
@@ -81,6 +105,8 @@ class Progress:
     """Set once, right after a speed was recorded."""
     finished: FanResult | None = None
     """Set once for each fan, when all its speeds are done."""
+    result: SoundTestResult | None = None
+    """Comes with finished: everything so far, to be saved against a crash."""
 
 
 @dataclass(frozen=True)

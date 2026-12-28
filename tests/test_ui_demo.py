@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
@@ -13,7 +14,7 @@ from acousticurve.measure.model import (
     SoundTestPlan,
     SoundTestResult,
 )
-from acousticurve.ui.demo import demo_services
+from acousticurve.ui.demo import DemoPc, DemoSession, DemoState, demo_services, main
 from acousticurve.ui.services import LiveMicrophone
 from acousticurve.ui.session import Session
 
@@ -27,7 +28,8 @@ def until(session: Session, condition: Callable[[], bool], seconds: float) -> No
 
 
 def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
-    services = demo_services(tmp_path, pace=0)
+    pc = DemoPc(pace=0)
+    services = demo_services(tmp_path, pc=pc)
 
     def quick_test(
         link: FanLink,
@@ -44,36 +46,27 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         )
         return services.run_sound_test(link, microphone, short, on_progress, cancelled)
 
-    session = Session(replace(services, run_sound_test=quick_test))
+    session = Session(replace(services, run_sound_test=quick_test), pc.clock)
     try:
         session.start()
-        until(session, lambda: session.fancontrol == "connected", 5)
-        assert [c.fan.name for c in session.fans if not c.fan.maybe_pump] == [
-            "Front intake",
-            "CPU cooler",
-            "Exhaust",
-        ]
-        assert any(c.hint for c in session.fans)
-        assert len(session.unused) == 1
-        until(session, lambda: session.device is not None, 5)
+        until(session, lambda: session.fans_page().fans != (), 5)
+        until(session, lambda: session.microphone_page().state == "off", 5)
         session.start_microphone()
-        until(session, lambda: session.live is not None, 10)
-        assert session.live is not None
-        # The exhaust's hum, at the speed the user's own curve gives it.
-        assert any(abs(t.freq_hz - 112.5) < 3 for t in session.live.snapshot.tones)
-
+        until(session, lambda: session.microphone_page().next.enabled, 20)
+        session.tick("demo/top", False)
+        until(session, lambda: session.test_page().next.enabled, 5)
         session.start_test()
-        until(session, lambda: not session.testing, 120)
-        assert session.test_message is None
-        assert [v.sentence for v in session.views] == [
-            "No humming speeds found",
-            "No humming speeds found",
-            "Exhaust hums at 45-55 %",
+        until(session, lambda: not session.testing, 240)
+        assert session.test_page().message is None
+        assert session.page == "results"
+        page = session.results_page()
+        assert [r.title for r in page.rows] == [
+            "Rear exhaust hums at 45 to 55 %",
+            "Front intake pulses from 50 % up",
+            "CPU cooler does not hum",
         ]
-        assert [bool(v.worth_trying) for v in session.views] == [True, False, False]
-        session.save_result()
-        until(session, lambda: session.saved_message is not None, 5)
-        assert list(tmp_path.glob("*.json"))
+        until(session, lambda: session.results_page().saved_file is not None, 10)
+        assert list(tmp_path.glob("Results*.json"))
     finally:
         session.close()
 
@@ -86,14 +79,14 @@ def test_stopping_the_demo_gives_the_fans_back(tmp_path: Path) -> None:
     cancelled = threading.Event()
 
     def stop_soon(progress: Progress) -> None:
-        if progress.done == 3:
+        if progress.stage == "background":
             cancelled.set()
 
-    with pytest.raises(SoundTestError, match="back to normal"):
+    with pytest.raises(SoundTestError, match="You stopped the test"):
         services.run_sound_test(
             link,
             microphone,
-            SoundTestPlan(("demo/exhaust",)),
+            SoundTestPlan(("demo/rear",)),
             stop_soon,
             cancelled,
         )
@@ -103,3 +96,106 @@ def test_stopping_the_demo_gives_the_fans_back(tmp_path: Path) -> None:
 
 def _ignore(samples: object, clipped: bool) -> None:
     pass
+
+
+type Look = Callable[[Session], object]
+
+LOOKS: dict[DemoState, tuple[Look, object]] = {
+    "start": (lambda s: s.start_page().next.enabled, True),
+    "no-fancontrol": (lambda s: s.start_page().needs[0].button, "try-again"),
+    "old-fancontrol": (lambda s: s.start_page().needs[0].button, "get-fancontrol"),
+    "too-warm": (lambda s: s.status().too_warm, "CPU too warm to test"),
+    "microphone": (lambda s: s.microphone_page().message.mark, "good"),
+    "microphone-off": (lambda s: s.microphone_page().next.enabled, False),
+    "microphone-unsure": (lambda s: s.microphone_page().kind, None),
+    "virtual": (lambda s: s.microphone_page().virtual[0].chosen, True),
+    "only-virtual": (
+        lambda s: s.microphone_page().message.fact,
+        "No real microphone found.",
+    ),
+    "no-signal": (
+        lambda s: s.microphone_page().message.text,
+        "No signal. Is the microphone muted?",
+    ),
+    "filtered": (lambda s: "filtering" in s.microphone_page().message.text, True),
+    "measurement": (lambda s: s.microphone_page().kind, "measurement"),
+    "unplugged": (lambda s: s.microphone_page().can_retry, True),
+    "fans": (lambda s: s.fans_page().next.note, "4 fans, about 18 minutes"),
+    "fans-warm": (lambda s: s.fans_page().warning is not None, True),
+    "fans-none": (lambda s: s.fans_page().next.enabled, False),
+    "ordinary-fans": (
+        lambda s: [(f.name, f.speed) for f in s.fans_page().fans],
+        [("Fan #1", "684 rpm"), ("Fan #2", "630 rpm"), ("Fan #3", "No signal")],
+    ),
+    "laptop": (lambda s: s.start_page().needs[0].message.mark, "problem"),
+    "before": (lambda s: s.test_page().next.enabled, True),
+    "before-warm": (
+        lambda s: s.test_page().next.note,
+        "You can start once the CPU is below 75 °C.",
+    ),
+    "before-busy": (
+        lambda s: getattr(s.test_page().warning, "fact", ""),
+        "The PC is busy: CPU at 98 %.",
+    ),
+    "room": (lambda s: s.test_page().title, "All fans are off"),
+    "running": (
+        lambda s: (
+            s.test_page().fans[0].message.text,
+            s.test_page().fans[1].message.text,
+            s.testing,
+        ),
+        ("No hum at any speed", "Now at 50 %, 750 rpm", True),
+    ),
+    "stopping": (lambda s: s.test_page().title, "Stopping"),
+    "stopped": (
+        lambda s: (
+            [r.verdict for r in s.results_page().rows],
+            s.results_page().remaining,
+        ),
+        (
+            ["fine", "not-tested", "not-tested", "not-tested"],
+            "Test the 3 remaining fans",
+        ),
+    ),
+    "stopped-early": (lambda s: s.results_page().rows, ()),
+    "ended": (
+        lambda s: getattr(s.test_page().message, "fact", ""),
+        "The test ended, because the CPU got too warm.",
+    ),
+    "results": (
+        lambda s: [r.verdict for r in s.results_page().rows],
+        ["hums", "hums", "pulses", "unknown", "fine"],
+    ),
+    "no-hum": (lambda s: s.results_page().title, "None of your 4 fans hums"),
+    "unfinished": (lambda s: s.results_page().remaining, "Test the 2 remaining fans"),
+    "fan-hums": (lambda s: s.fan_page().title, "Rear exhaust hums at 45 to 55 %"),
+    "fan-pulses": (lambda s: s.fan_page().title, "Front intake pulses from 40 % up"),
+    "fan-fine": (lambda s: s.fan_page().title, "CPU cooler does not hum"),
+    "live": (lambda s: len(s.live_page().freqs) > 100, True),
+    "live-off": (lambda s: s.live_page().state, "off"),
+    "settings": (lambda s: s.page, "settings"),
+}
+
+
+@pytest.mark.parametrize("state", LOOKS)
+def test_shows_every_state_of_the_design(tmp_path: Path, state: DemoState) -> None:
+    session = DemoSession(tmp_path, state)
+    try:
+        session.start()
+        until(session, lambda: session.arrived, 120)
+        look, expected = LOOKS[state]
+        assert look(session) == expected
+    finally:
+        session.close()
+
+
+def test_every_state_is_looked_at() -> None:
+    states: tuple[DemoState, ...] = get_args(DemoState.__value__)
+    assert set(LOOKS) == set(states)
+
+
+def test_an_unknown_state_lists_the_known_ones(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["warm"]) == 2
+    assert "too-warm" in capsys.readouterr().err

@@ -1,43 +1,90 @@
 """The window without hardware: simulated fans, one of which hums.
 
-Run it with: python -m acousticurve.ui.demo
+Run it with: python -m acousticurve.ui.demo [state]
+The states are those of the design, such as "too-warm"; see DemoState.
 """
 
 import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
+from typing import Literal, get_args, override
 
 import numpy as np
 
-from ..analysis import FanResult, Recording, Step, analyse_fan, record
+from ..analysis import FanResult, StepResult
+from ..audio.capture import MicrophoneError
 from ..audio.devices import InputDevice
 from ..dsp.arrays import Floats
-from ..dsp.spectrum import Spectrum
+from ..dsp.badspeeds import BadRange, FixedTone
+from ..dsp.pulsing import Pulse
+from ..dsp.thresholds import Thresholds
+from ..dsp.tones import Tone
 from ..fancontrol.model import (
     Fan,
+    FanControlError,
     FanLink,
     Readings,
     Temperature,
     UnusedHeader,
+    WrongFanControlError,
 )
-from ..measure.model import (
-    Progress,
-    SoundTestError,
-    SoundTestPlan,
-    SoundTestResult,
-    Stage,
-)
-from ..profile.store import Profile, save_profile
-from .services import LiveMicrophone, OnBlock, Services
+from ..fancontrol.warmth import too_warm
+from ..measure.model import Progress, SoundTestPlan, SoundTestResult
+from ..measure.soundtest import SoundTest
+from ..profile.store import FanToTest, Profile, save_profile
+from .services import LiveMicrophone, OnBlock, SavedResult, Services
+from .session import Session
+
+type DemoState = Literal[
+    "start",
+    "no-fancontrol",
+    "old-fancontrol",
+    "too-warm",
+    "microphone",
+    "microphone-off",
+    "microphone-unsure",
+    "virtual",
+    "only-virtual",
+    "no-signal",
+    "filtered",
+    "measurement",
+    "unplugged",
+    "fans",
+    "fans-warm",
+    "fans-none",
+    "ordinary-fans",
+    "laptop",
+    "before",
+    "before-warm",
+    "before-busy",
+    "room",
+    "running",
+    "stopping",
+    "stopped",
+    "stopped-early",
+    "ended",
+    "results",
+    "no-hum",
+    "unfinished",
+    "fan-hums",
+    "fan-pulses",
+    "fan-fine",
+    "live",
+    "live-off",
+    "settings",
+]
 
 _RATE = 48000
 _BLOCK_S = 0.1
 _NOISE_S = 11
 _BLADES = 9
+_GUARD_PERCENT = 60.0
+_TAP_AFTER_BLOCKS = 40
 
 
 @dataclass(frozen=True)
@@ -51,56 +98,107 @@ class _DemoFan:
 
 
 _FANS = (
+    _DemoFan(Fan("demo/cpu", "CPU cooler", True, False), 1800, 38),
+    _DemoFan(Fan("demo/rear", "Rear exhaust", True, False), 1500, 42, hums_at=(45, 55)),
     _DemoFan(
-        Fan("demo/intake", "Front intake", True, False), 1400, 30, second_fan=1.012
+        Fan("demo/front", "Front intake", True, False), 1400, 35, second_fan=1.012
     ),
-    _DemoFan(Fan("demo/cpu", "CPU cooler", True, False), 1800, 40),
-    _DemoFan(Fan("demo/exhaust", "Exhaust", True, False), 1500, 50, hums_at=(45, 55)),
+    _DemoFan(Fan("demo/top", "Top exhaust", True, False), 1600, 40),
     _DemoFan(Fan("demo/pump", "AIO pump", True, True), 2800, 100),
+    _DemoFan(Fan("demo/chassis", "Chassis Fan 4", False, True), 1200, 60),
 )
+_ORDINARY_FANS = (
+    _DemoFan(Fan("demo/1", "Fan #1", True, False), 1800, 38),
+    _DemoFan(Fan("demo/2", "Fan #2", True, False), 1500, 42, hums_at=(45, 55)),
+    _DemoFan(Fan("demo/3", "Fan #3", False, False), 1400, 35),
+)
+"""As FanControl names them itself, one of them without a speed signal."""
+_CPU = Temperature("demo/cpu-temp", "CPU package", 85)
 _TEMPERATURES = (
-    (Temperature("demo/cpu-temp", "CPU", 85), 46.0),
-    (Temperature("demo/gpu-temp", "Graphics card", 80), 41.0),
+    (_CPU, 45.0),
+    (Temperature("demo/gpu-temp", "GPU core", 80), 40.0),
+    (Temperature("demo/memory/1", "Memory module 1", 70), 42.0),
+    (Temperature("demo/memory/2", "Memory module 2", 70), 41.0),
+)
+
+_WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, _RATE)
+_UNSURE = InputDevice(3, "Microphone (USB Audio Device)", 1, _RATE)
+_REAL = (_WEBCAM, InputDevice(2, "Headset Microphone (USB Headset)", 1, _RATE), _UNSURE)
+_VIRTUAL = tuple(
+    InputDevice(4 + i, f"{name} (Virtual Audio)", 1, _RATE)
+    for i, name in enumerate(("Mixer Out 1", "Mixer Out 2", "Noise Remover"))
 )
 
 
-class _Pc:
-    """The simulated PC: what FanControl sets and the microphone hears."""
+@dataclass
+class DemoPc:
+    """The simulated PC: what FanControl sets, the microphone hears and goes wrong."""
 
-    def __init__(self) -> None:
-        self.taken: dict[str, float] = {}
+    fans: Sequence[_DemoFan] = _FANS
+    temperatures: Sequence[tuple[Temperature, float]] = _TEMPERATURES
+    unused: tuple[int, ...] = (2, 3)
+    pace: float = 0.05
+    """1 is as slow as a real test."""
+    fancontrol: Literal["running", "missing", "old"] = "running"
+    cpu_c: float = _TEMPERATURES[0][1]
+    cpu_percent: float = 4.0
+    microphones: Sequence[InputDevice] = _REAL + _VIRTUAL
+    muted: bool = False
+    filtered: bool = False
+    unplugged: bool = False
+    latest: SavedResult | None = None
+    taken: dict[str, float] = field(default_factory=dict)
+    _skipped_s: float = 0.0
 
     def percents(self) -> dict[str, float]:
-        everyday = {f.fan.identifier: f.everyday_percent for f in _FANS}
-        return everyday | self.taken
+        slowest = _GUARD_PERCENT if too_warm(_CPU, self.cpu_c) else 0.0
+        everyday = {f.fan.identifier: f.everyday_percent for f in self.fans}
+        return everyday | {f: max(p, slowest) for f, p in self.taken.items()}
+
+    def clock(self) -> float:
+        return time.monotonic() + self._skipped_s
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds * self.pace)
+        self._skipped_s += seconds * (1 - self.pace)
 
 
 class _DemoLink:
-    def __init__(self, pc: _Pc) -> None:
+    restart_covered = True
+
+    def __init__(self, pc: DemoPc) -> None:
         self._pc = pc
 
     def fans(self) -> list[Fan]:
-        return [f.fan for f in _FANS]
+        return [f.fan for f in self._pc.fans]
 
     def unused_headers(self) -> list[UnusedHeader]:
-        return [UnusedHeader("demo/unused", "System Fan #3")]
+        return [
+            UnusedHeader(f"demo/unused/{i}", f"System Fan #{i}")
+            for i in self._pc.unused
+        ]
 
     def temperatures(self) -> list[Temperature]:
-        return [t for t, _ in _TEMPERATURES]
+        return [t for t, _ in self._pc.temperatures]
 
     def uses_fahrenheit(self) -> bool:
         return False
 
     def read(self) -> Readings:
         percents = self._pc.percents()
-        drift = float(np.sin(time.monotonic() / 5))
+        usual = {t.identifier: value for t, value in self._pc.temperatures}
         return Readings(
             {
                 f.fan.identifier: f.full_rpm * percents[f.fan.identifier] / 100
-                for f in _FANS
+                if f.fan.has_speed_signal
+                else None
+                for f in self._pc.fans
             },
             percents,
-            {t.identifier: usual + drift for t, usual in _TEMPERATURES},
+            usual | {_CPU.identifier: self._pc.cpu_c},
+            {"cpu": 38.0, "gpu": 21.0},
+            {"cpu": self._pc.cpu_percent, "gpu": 2.0},
+            {"Graphics card fan": 0.0},
         )
 
     def begin(self, fans: Sequence[str], percent: float) -> None:
@@ -116,7 +214,8 @@ class _DemoLink:
 class _Sound:
     """The PC's sound, continuing from block to block."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, fans: Sequence[_DemoFan], seed: int) -> None:
+        self._fans = fans
         rng = np.random.default_rng(seed)
         size = _NOISE_S * _RATE
         falling = np.sqrt(1 + np.fft.rfftfreq(size, 1 / _RATE) / 300)
@@ -125,7 +224,7 @@ class _Sound:
             return np.fft.irfft(np.fft.rfft(rng.normal(size=size)) / falling, size)
 
         self._room = noise()
-        self._air = {f.fan.identifier: noise() for f in _FANS}
+        self._air = {f.fan.identifier: noise() for f in fans}
         self._at = 0
         self._phases: dict[tuple[str, float, int], float] = {}
 
@@ -133,7 +232,7 @@ class _Sound:
         where = (self._at + np.arange(count)) % len(self._room)
         self._at += count
         samples: Floats = 1e-3 * self._room[where]
-        for fan in _FANS:
+        for fan in self._fans:
             percent = percents[fan.fan.identifier]
             if percent == 0 or fan.fan.maybe_pump:
                 continue
@@ -162,24 +261,24 @@ class _Sound:
 
 
 class _DemoMicrophone:
-    mode = "exclusive"
     rate = _RATE
-    error: str | None = None
 
-    def __init__(
-        self, device: InputDevice, on_block: OnBlock, pc: _Pc, pace: float
-    ) -> None:
+    def __init__(self, device: InputDevice, on_block: OnBlock, pc: DemoPc) -> None:
         self.name = device.name
+        self.mode = "shared" if pc.filtered else "exclusive"
         self._on_block = on_block
         self._pc = pc
-        self._pace = pace
-        self._recorded = _Sound(seed=2)
+        self._recorded = _Sound(pc.fans, seed=2)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._play, daemon=True)
         self._thread.start()
 
+    @property
+    def error(self) -> str | None:
+        return f"{self.name} stopped. Was it unplugged?" if self._pc.unplugged else None
+
     def record(self, seconds: float) -> tuple[Floats, int]:
-        time.sleep(seconds * self._pace)
+        self._pc.sleep(seconds)
         count = int(seconds * _RATE)
         return self._recorded.render(count, self._pc.percents()), _RATE
 
@@ -188,100 +287,304 @@ class _DemoMicrophone:
         self._thread.join()
 
     def _play(self) -> None:
-        sound = _Sound(seed=1)
+        """Somebody taps the desk after a few seconds."""
+        sound = _Sound(self._pc.fans, seed=1)
         count = int(_BLOCK_S * _RATE)
+        played = 0
         while not self._stop.wait(_BLOCK_S):
-            self._on_block(sound.render(count, self._pc.percents()), False)
+            samples = sound.render(count, self._pc.percents())
+            played += 1
+            if played == _TAP_AFTER_BLOCKS:
+                samples[: count // 4] *= 40
+            self._on_block(samples * (not self._pc.muted), False)
 
 
-def demo_services(folder: Path, pace: float = 0.05) -> Services:
+def demo_services(
+    folder: Path, pace: float = 0.05, pc: DemoPc | None = None
+) -> Services:
     """folder: for settings and results. pace: 1 records as slowly as a real test."""
-    pc = _Pc()
-    devices = [
-        InputDevice(1, "Microphone (HD Webcam)", 1, _RATE),
-        InputDevice(2, "Headset Microphone (USB)", 1, _RATE),
-    ]
+    pc = pc or DemoPc(pace=pace)
 
     def open_microphone(device: InputDevice, on_block: OnBlock) -> LiveMicrophone:
-        return _DemoMicrophone(device, on_block, pc, pace)
+        if pc.unplugged:
+            raise MicrophoneError(f"Could not open {device.name}. Is it plugged in?")
+        return _DemoMicrophone(device, on_block, pc)
 
-    def save(result: SoundTestResult) -> Path:
-        path = folder / "demo-result.json"
+    def connect() -> FanLink:
+        if pc.fancontrol == "missing":
+            raise FanControlError("FanControl isn't running. Start it, then try again.")
+        if pc.fancontrol == "old":
+            raise WrongFanControlError(
+                "Your FanControl is too old for AcoustiCurve. Update it and try again."
+            )
+        return _DemoLink(pc)
+
+    def run_sound_test(
+        link: FanLink,
+        microphone: LiveMicrophone,
+        plan: SoundTestPlan,
+        on_progress: Callable[[Progress], None],
+        cancelled: threading.Event,
+    ) -> SoundTestResult:
+        test = SoundTest(link, microphone, plan, Thresholds(), pc.clock, pc.sleep)
+        return test.run(on_progress, cancelled)
+
+    def save(result: SoundTestResult, path: Path | None) -> Path:
+        path = path or folder / "Results 28 December.json"
         save_profile(result.profile, result.spectra, path)
         return path
 
     return Services(
-        list_microphones=lambda: devices,
-        refresh_microphones=lambda: devices,
+        list_microphones=lambda: list(pc.microphones),
+        refresh_microphones=lambda: list(pc.microphones),
         open_microphone=open_microphone,
-        connect=lambda: _DemoLink(pc),
-        run_sound_test=_run_sound_test,
+        connect=connect,
+        run_sound_test=run_sound_test,
         save_profile=save,
+        load_latest=lambda: pc.latest,
         settings_path=folder / "settings.json",
     )
 
 
-def _run_sound_test(
-    link: FanLink,
-    microphone: LiveMicrophone,
-    plan: SoundTestPlan,
-    on_progress: Callable[[Progress], None],
-    cancelled: threading.Event,
-) -> SoundTestResult:
-    """A short stand-in for the real test: the same order, without its checks."""
-    names = {f.identifier: f.name for f in link.fans()}
-    total = 1 + len(plan.fans) * (1 + len(plan.percents))
-    done = 0
-    spectra: dict[str, Spectrum] = {}
+_LOUD = [1.6, 2.4, 3.6, 5.1, 6.8, 8.2, 9.7, 11.0, 12.4, 13.6, 14.9, 16.1, 17.2, 18.4]
+_LOUD += [19.5, 20.6, 21.7]
+_HUMMING = [0.9, 1.2, 1.9, 2.8, 4.2, 12.6, 15.4, 13.1, 8.9, 10.2, 11.6, 12.9, 14.1]
+_HUMMING += [15.3, 16.4, 17.5, 18.5]
+_QUIET = [1.0, 1.4, 2.2, 3.3, 4.9, 6.6, 8.0, 9.4, 10.7, 12.0, 13.3, 14.4, 15.6, 16.7]
+_QUIET += [17.7, 18.8, 19.8]
+_ROOM_DB = -80.0
 
-    def listen(stage: Stage, message: str, key: str, seconds: float) -> Recording:
-        nonlocal done
-        if cancelled.is_set():
-            raise SoundTestError("Test stopped. Your fans are back to normal.")
-        on_progress(Progress(stage, message, done, total))
-        recording = record(*microphone.record(seconds))
-        spectra[key] = recording.spectrum
-        done += 1
-        return recording
 
-    try:
-        link.begin(plan.fans, 0)
-        room = listen("room", "Listening to the room", "room", plan.room_s)
-        results: list[FanResult] = []
-        for fan in plan.fans:
-            name = names[fan]
-            for other in plan.fans:
-                link.set_percent(other, 0 if other == fan else plan.hold_percent)
-            others = listen(
-                "background",
-                f"Listening without {name}",
-                f"{name}/reference",
-                plan.record_s,
-            )
-            steps: list[Step] = []
-            for percent in plan.percents:
-                link.set_percent(fan, percent)
-                heard = listen(
-                    "step",
-                    f"{name} at {percent:g} %",
-                    f"{name}/{percent:g}",
-                    plan.record_s,
-                )
-                steps.append(Step(percent, link.read().rpm[fan], heard))
-            results.append(analyse_fan(name, fan, steps, room, others))
-    finally:
-        link.end()
-    kind = plan.microphone_kind
+def _made_up(fan: _DemoFan, above_room: Sequence[float], hidden_to: float) -> FanResult:
+    percents = SoundTestPlan(()).percents
+    steps = [
+        StepResult(
+            p, fan.full_rpm * p / 100, _ROOM_DB + db, 1.0, p <= hidden_to, True, [], []
+        )
+        for p, db in zip(percents, above_room, strict=False)
+    ]
+    return FanResult(fan.fan.name, fan.fan.identifier, steps, [], [], [], [], [])
+
+
+def example_result() -> SoundTestResult:
+    """Made up, with a fan for every verdict."""
+    cpu, rear, front, top, _, chassis = _FANS
+    hums = _made_up(rear, _HUMMING, 35)
+    hums.steps[6] = replace(hums.steps[6], tones=[Tone(113, -62, 16)])
+    hums = replace(
+        hums,
+        bad=[BadRange(45, 55, 675, 825)],
+        fixed=[FixedTone(1920, (12,), confirmed=False)],
+    )
+    pulses = _made_up(front, _QUIET, 35)
+    pulses = replace(
+        pulses,
+        steps=[
+            replace(s, pulses=[Pulse(150, 1.5, 6)]) if s.percent >= 40 else s
+            for s in pulses.steps
+        ],
+    )
+    drones = replace(
+        _made_up(chassis, _LOUD, 20),
+        unavoidable=[FixedTone(120, tuple(range(17)), confirmed=True)],
+    )
+    few = _made_up(top, _QUIET[:3], 30)
+    fans = [_made_up(cpu, _LOUD, 25), hums, pulses, drones, few]
+    now = f"{datetime.now():%Y-%m-%dT%H:%M}"
     return SoundTestResult(
-        Profile(microphone.name, kind, microphone.mode, None, results), spectra
+        Profile(
+            _WEBCAM.name,
+            "webcam",
+            "exclusive",
+            None,
+            fans,
+            measured=now,
+            room_db=_ROOM_DB,
+            full_speed_db=-55.0,
+        ),
+        {},
     )
 
 
-def main() -> int:
-    from .app import run_window
+def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
+    """The others were not tested yet."""
+    profile = result.profile
+    return replace(
+        result,
+        profile=replace(
+            profile,
+            fans=[f for f in profile.fans if f.name in names],
+            remaining=[
+                FanToTest(f.fan.identifier, f.fan.name)
+                for f in _FANS[:4]
+                if f.fan.name not in names
+            ],
+        ),
+    )
 
-    with tempfile.TemporaryDirectory() as folder:
-        return run_window(demo_services(Path(folder)))
+
+class DemoSession(Session):
+    """Goes to one of the design's states by itself, and stays there."""
+
+    def __init__(self, folder: Path, state: DemoState = "start") -> None:
+        self.arrived = False
+        self._pc = DemoPc()
+        self._change_pc(state, folder)
+        super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
+        self._way = self._go_to(state)
+        self._waits_for: Callable[[], bool] = lambda: True
+
+    @override
+    def pump(self) -> None:
+        super().pump()
+        while not self.arrived and self._waits_for():
+            waits_for = next(self._way, None)
+            if waits_for is None:
+                self.arrived = True
+            else:
+                self._waits_for = waits_for
+
+    def _change_pc(self, state: DemoState, folder: Path) -> None:
+        pc = self._pc
+        result = example_result()
+        latest: SoundTestResult | None = None
+        match state:
+            case "no-fancontrol":
+                pc.fancontrol = "missing"
+            case "old-fancontrol":
+                pc.fancontrol = "old"
+            case "too-warm" | "fans-warm" | "before-warm":
+                pc.cpu_c = 84
+            case "ordinary-fans":
+                pc.fans, pc.unused = _ORDINARY_FANS, ()
+                pc.temperatures = _TEMPERATURES[:1]
+            case "laptop":
+                pc.fans, pc.unused = (), ()
+                pc.temperatures = _TEMPERATURES[:1]
+            case "before-busy":
+                pc.cpu_percent = 98
+            case "only-virtual":
+                pc.microphones = _VIRTUAL
+            case "measurement":
+                name = "Measurement Mic (Umik-1  Gain: 18dB)"
+                pc.microphones = [InputDevice(1, name, 1, _RATE), *_VIRTUAL]
+            case "no-signal":
+                pc.muted = True
+            case "filtered":
+                pc.filtered = True
+            case "results" | "fan-hums" | "fan-pulses" | "fan-fine":
+                latest = result
+            case "no-hum":
+                fine = [
+                    _made_up(fan, levels, 30)
+                    for fan, levels in zip(
+                        _FANS, (_LOUD, _QUIET, _QUIET, _QUIET), strict=False
+                    )
+                ]
+                latest = replace(result, profile=replace(result.profile, fans=fine))
+            case "unfinished":
+                latest = _only(result, "CPU cooler", "Rear exhaust")
+            case _:
+                pass
+        if latest is not None:
+            pc.latest = SavedResult(latest, folder / "Results 28 December.json")
+
+    def _go_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
+        """Yields what to wait for before the next step."""
+        yield (
+            lambda: (
+                (self.status().lamp == "lost" or self._fans.readings is not None)
+                and self.microphone_page().state == "off"
+            )
+        )
+        match state:
+            case "microphone" | "filtered" | "measurement" | "no-signal" | "unplugged":
+                yield from self._listen()
+                if state == "unplugged":
+                    self._pc.unplugged = True
+                    yield lambda: self.microphone_page().can_retry
+            case "microphone-off" | "only-virtual":
+                self.show("microphone")
+            case "microphone-unsure":
+                self.choose_device(self._pc.microphones.index(_UNSURE))
+                yield from self._listen()
+            case "virtual":
+                self.choose_device(len(_REAL))
+                self.show("microphone")
+            case "fans" | "fans-warm" | "ordinary-fans":
+                self.show("fans")
+            case "fans-none":
+                for fan in self._pc.fans:
+                    self.tick(fan.fan.identifier, False)
+                self.show("fans")
+            case "live":
+                yield from self._listen()
+                self.show("live")
+            case "live-off":
+                self.show("live")
+            case "settings":
+                self.show("settings")
+            case "fan-hums":
+                self.show_fan(1)
+            case "fan-pulses":
+                self.show_fan(2)
+            case "fan-fine":
+                self.show_fan(0)
+            case "before" | "before-warm" | "before-busy":
+                yield from self._listen()
+                self.show("test")
+            case (
+                "room" | "running" | "stopping" | "stopped" | "stopped-early" | "ended"
+            ):
+                yield from self._listen()
+                yield from self._run_to(state)
+            case _:
+                pass
+
+    def _listen(self) -> Iterator[Callable[[], bool]]:
+        self.show("microphone")
+        self.start_microphone()
+        if self._pc.muted:
+            yield lambda: self._microphones.why_not_ready() is not None
+            yield lambda: self.microphone_page().message.mark == "problem"
+        else:
+            tapped = ("good", "problem")
+            yield lambda: self.microphone_page().message.mark in tapped
+
+    def _run_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
+        self._pc.pace = 0
+        self.start_test()
+        if state == "room":
+            yield lambda: self.test_page().title == "All fans are off"
+            self._pc.pace = 1
+            return
+        if state == "ended":
+            yield lambda: "Rear exhaust" in self.test_page().title
+            self._pc.cpu_c = 84
+            yield lambda: not self.testing
+            self._pc.cpu_c = 45
+            return
+        fan = "CPU cooler" if state == "stopped-early" else "Rear exhaust"
+        yield lambda: self.test_page().title == f"Listening to {fan} at 50 %"
+        self._pc.pace = 1
+        if state != "running":
+            self.stop_test()
+        if state in ("stopped", "stopped-early"):
+            yield lambda: not self.testing
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from .window import show_pages
+
+    states: tuple[DemoState, ...] = get_args(DemoState.__value__)
+    given = sys.argv[1:] if argv is None else argv
+    state = next((s for s in states if [s] == list(given)), None)
+    if given and state is None:
+        print(f"The states are: {', '.join(states)}", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        return show_pages(DemoSession(folder, state or "start"), folder)
 
 
 if __name__ == "__main__":

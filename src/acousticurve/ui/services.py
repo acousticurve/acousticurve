@@ -42,11 +42,17 @@ class LiveMicrophone(Microphone, Protocol):
 
 
 @dataclass(frozen=True)
+class SavedResult:
+    result: SoundTestResult
+    path: Path
+
+
+@dataclass(frozen=True)
 class Services:
     """All but settings_path may be slow, and are called on worker threads.
 
     FanControl and the sound test share one thread, so their calls never overlap.
-    So do the calls about microphones.
+    So do the calls about microphones, and those about saved results.
     """
 
     list_microphones: Callable[[], list[InputDevice]]
@@ -57,6 +63,7 @@ class Services:
     connect: Callable[[], FanLink]
     """Raises FanControlError."""
     run_sound_test: RunSoundTest
-    save_profile: Callable[[SoundTestResult], Path]
-    """Returns where it was saved."""
+    save_profile: Callable[[SoundTestResult, Path | None], Path]
+    """Where it was saved before, or None for a new file. Returns where it is now."""
+    load_latest: Callable[[], SavedResult | None]
     settings_path: Path

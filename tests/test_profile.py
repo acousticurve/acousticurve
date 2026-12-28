@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,14 @@ from acousticurve.dsp.badspeeds import BadRange, FixedTone
 from acousticurve.dsp.pulsing import Pulse
 from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.dsp.tones import Series, Tone
-from acousticurve.profile.store import Profile, load_profile, save_profile
+from acousticurve.measure.disturbance import Spread, Surroundings
+from acousticurve.profile.store import (
+    FanToTest,
+    Profile,
+    load_profile,
+    load_spectra,
+    save_profile,
+)
 
 FAN = FanResult(
     name="Exhaust",
@@ -41,6 +49,56 @@ def test_profile_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "result.json"
     save_profile(PROFILE, SPECTRA, path)
     assert load_profile(path) == PROFILE
+
+
+def test_what_a_later_part_of_the_test_needs_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    unfinished = replace(
+        PROFILE,
+        measured="2026-12-28T14:32",
+        room_db=-82.5,
+        full_speed_db=-51.0,
+        dba_offset_db=120.0,
+        remaining=[FanToTest("/fan/2", "Intake")],
+        loudness_compares=False,
+        surroundings={
+            "room": Surroundings({"Card fan": Spread(890, 900, 905)}, {}, {}),
+            "Exhaust/45": Surroundings(
+                {}, {"cpu": Spread(1, 3, 9)}, {"gpu": Spread(20, 21.5, 30)}
+            ),
+        },
+    )
+    save_profile(unfinished, SPECTRA, path)
+    assert load_profile(path) == unfinished
+    (spectrum,) = load_spectra(path).values()
+    assert spectrum.level_db.tolist() == [-90, -80, -85]
+
+
+def test_an_older_file_has_no_room(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    save_profile(PROFILE, SPECTRA, path)
+    fields = json.loads(path.read_text(encoding="utf-8"))
+    for added in ("measured", "room_db", "full_speed_db", "dba_offset_db"):
+        del fields[added]
+    del fields["remaining"], fields["loudness_compares"], fields["surroundings"]
+    path.write_text(json.dumps(fields), encoding="utf-8")
+    assert load_profile(path) == PROFILE
+
+
+def test_a_crash_while_saving_leaves_the_earlier_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "result.json"
+    save_profile(PROFILE, SPECTRA, path)
+
+    def crash(file: int) -> None:
+        raise OSError("the power went")
+
+    monkeypatch.setattr("os.fsync", crash)
+    with pytest.raises(OSError, match="power"):
+        save_profile(replace(PROFILE, microphone="Other"), {}, path)
+    assert load_profile(path) == PROFILE
+    assert list(load_spectra(path)) == ["Exhaust/45"]
 
 
 def test_only_spectra_are_kept(tmp_path: Path) -> None:

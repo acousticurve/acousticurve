@@ -1,70 +1,345 @@
-"""One fan's result as a sentence, a chart and notes."""
+"""A result as answers: does a fan hum, what to do about it, and the chart behind it."""
 
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Literal
 
-from ..advice import header_advice
 from ..analysis import FanResult, StepResult
-from ..dsp.badspeeds import BadRange
+from ..dsp.badspeeds import FixedTone
 from ..dsp.thresholds import Thresholds
 from ..fancontrol.model import UnusedHeader
-from .state import level_unit
+from ..profile.store import Profile
+from .pages import (
+    Bar,
+    ChartPoint,
+    FanPage,
+    Message,
+    ResultRow,
+    ResultsPage,
+    Strip,
+)
+from .state import count_text, day_text, listed, ranges_text, short_name
 
+type Verdict = Literal["hums", "pulses", "fine", "unknown"]
+type Ranges = list[tuple[float, float]]
+
+LEAST_TOP_DB = 24.0
+"""The scale of the bars reaches at least this far above the room."""
 _NO_SIGNAL_DB = -150.0
 """Lower than any microphone's own noise: that step was muted."""
+_LEAST_PULSING = 2
+_ORDER: tuple[Verdict, ...] = ("hums", "pulses", "unknown", "fine")
+_LINKS: dict[Verdict, str] = {
+    "hums": "How to avoid it",
+    "pulses": "What you can do",
+    "unknown": "Details",
+    "fine": "Details",
+}
+_SWELLS = "Two fans at almost the same speed swell and fade together."
+_FILTERED = (
+    "Windows may have filtered this microphone, so a steady hum can read too low."
+)
 
 
 @dataclass(frozen=True)
-class FanView:
-    name: str
-    sentence: str
-    percent: list[float]
-    level_db: list[float]
-    hidden_percent: list[float]
-    """Speeds the background hides: the fan is at most as loud as shown."""
-    hidden_level_db: list[float]
-    hums: list[tuple[float, float]]
-    """From and to, in percent, for shading."""
-    level_limits: tuple[float, float]
-    notes: list[str]
-    worth_trying: list[str]
+class Judgement:
+    verdict: Verdict
+    title: str
+    text: str
+    short: str
+    """Without the fan's name."""
+    hums: Ranges
+    """From and to, in percent."""
+    avoidable: bool = True
+    """False for a hum that is there at nearly every speed."""
 
 
-def fan_view(
-    fan: FanResult,
-    unused: Sequence[UnusedHeader] = (),
-    offset_db: float | None = None,
-) -> FanView:
-    offset = offset_db or 0.0
-    steps = [s for s in fan.steps if s.level_db > _NO_SIGNAL_DB]
-    heard = [s for s in steps if not s.at_background]
-    hidden = [s for s in steps if s.at_background]
-    return FanView(
-        fan.name,
-        _sentence(fan),
-        [s.percent for s in heard],
-        [s.level_db + offset for s in heard],
-        [s.percent for s in hidden],
-        [s.level_db + offset for s in hidden],
-        [_shaded(b, [s.percent for s in fan.steps]) for b in fan.bad],
-        _limits([s.level_db + offset for s in steps]),
-        _notes(fan),
-        header_advice(fan, unused),
+def judge(fan: FanResult) -> Judgement:
+    speeds = [s.percent for s in fan.steps]
+    hums = [(b.low_percent, b.high_percent) for b in fan.bad]
+    if hums and not all(_within(p, hums) for p in speeds):
+        where = f"hums at {ranges_text(hums)}"
+        return _judged(fan, "hums", where, _keep(hums, speeds), hums)
+    if hums or fan.unavoidable:
+        tones = [t for t in fan.unavoidable if t.freq_hz]
+        everywhere = bool(hums) or any(len(t.steps) == len(speeds) for t in tones)
+        text = "No speed avoids it."
+        if tones:
+            text += f" The tone is at {tones[0].freq_hz:,.0f} Hz."
+        where = f"hums at {'every speed' if everywhere else 'most speeds'}"
+        return _judged(
+            fan, "hums", where, text, hums or _toned(fan, tones), avoidable=False
+        )
+    if sum(bool(s.pulses) for s in fan.steps) >= _LEAST_PULSING:
+        return _judged(fan, "pulses", _pulsing(fan.steps), _SWELLS)
+    least, usable = Thresholds().min_trend_steps, len(_turning(fan.steps))
+    if usable < least:
+        text = f"It takes {least} speeds, and only {usable} could be measured."
+        short = "Too few speeds to tell"
+        return Judgement("unknown", f"{short} if {fan.name} hums", text, short, [])
+    text = "Every speed is fine."
+    if 2 * sum(s.at_background for s in fan.steps) > len(fan.steps):
+        text = (
+            "The room was louder than this fan at most speeds, so a hum can be missed."
+        )
+    return Judgement(
+        "fine", f"{fan.name} does not hum", text, "No hum at any speed", []
     )
 
 
-def loudness_label(offset_db: float | None) -> str:
-    return f"Loudness, {level_unit(offset_db)}"
+def _judged(
+    fan: FanResult,
+    verdict: Verdict,
+    what: str,
+    text: str,
+    hums: Ranges | None = None,
+    *,
+    avoidable: bool = True,
+) -> Judgement:
+    title, short = f"{fan.name} {what}", what[0].upper() + what[1:]
+    return Judgement(verdict, title, text, short, hums or [], avoidable)
 
 
-def _sentence(fan: FanResult) -> str:
-    if fan.bad:
-        speeds = _speeds([(b.low_percent, b.high_percent) for b in fan.bad])
-        return f"{fan.name} hums at {speeds}"
-    if len(_turning(fan.steps)) < Thresholds().min_trend_steps:
-        return f"Too few speeds to tell if {fan.name} hums"
-    return "No humming speeds found"
+def results_page(profile: Profile, today: date) -> ResultsPage:
+    """Without what became of saving it."""
+    judged = [judge(fan) for fan in profile.fans]
+    percents, top_db = all_percents(profile), loudest_db(profile)
+    room_db = quiet_room_db(profile)
+    order = sorted(
+        range(len(judged)), key=lambda i: (_ORDER.index(judged[i].verdict), i)
+    )
+    rows = [
+        ResultRow(
+            i,
+            judged[i].verdict,
+            judged[i].title,
+            judged[i].text,
+            _LINKS[judged[i].verdict] if judged[i].avoidable else "What you can do",
+            fan_strip(profile.fans[i], room_db, percents, top_db),
+        )
+        for i in order
+    ]
+    rows += [
+        ResultRow(
+            -1,
+            "not-tested",
+            f"{fan.name} was not tested",
+            "The test ended before its turn.",
+            "",
+            Strip(
+                tuple(Bar(p, 0.0, "waiting") for p in percents),
+                f"{fan.name} was not tested.",
+            ),
+        )
+        for fan in profile.remaining
+    ]
+    messages: list[Message] = []
+    if profile.mode == "shared":
+        messages.append(Message("problem", "", _FILTERED))
+    if not profile.loudness_compares:
+        messages.append(
+            Message(
+                "problem",
+                "The microphone or the room changed between the parts of the test.",
+                "So loudness does not compare between their fans. "
+                "Humming speeds still hold.",
+            )
+        )
+    title, text = _answer(profile, judged)
+    return ResultsPage(
+        title,
+        text,
+        tuple(messages),
+        tuple(rows),
+        _measured(profile, today),
+        False,
+        "",
+        None,
+    )
+
+
+def _answer(profile: Profile, judged: Sequence[Judgement]) -> tuple[str, str]:
+    clear = [j for j in judged if j.verdict != "unknown"]
+    if not clear:
+        return "Too few speeds to tell if your fans hum", "Run the sound test again."
+    humming = [i for i, j in enumerate(judged) if j.verdict == "hums"]
+    pulsing = sum(j.verdict == "pulses" for j in judged)
+    whole = len(clear) == len(judged) and not profile.remaining
+    title = _title(len(clear), len(humming), pulsing, whole=whole)
+    if not humming:
+        fine = "You can use every speed. Slower is still quieter."
+        return title, _SWELLS if pulsing else fine
+    if not all(judged[i].avoidable for i in humming):
+        return title, "Each fan has its own page with what you can do."
+    if len(humming) == 1:
+        name, where = profile.fans[humming[0]].name, judged[humming[0]].hums
+        return (
+            title,
+            f"Keep {name} away from {ranges_text(where)}, and the hum is gone.",
+        )
+    return (
+        title,
+        "Keep each of them away from its humming speeds, and the hum is gone.",
+    )
+
+
+def _title(fans: int, humming: int, pulsing: int, *, whole: bool) -> str:
+    """whole: every chosen fan was tested and has a clear result."""
+    if fans == 1:
+        one = "Your fan" if whole else "The one fan with a clear result"
+        does = "hums" if humming else "pulses" if pulsing else "does not hum"
+        return f"{one} {does}"
+    of = f"your {fans} fans" if whole else f"the {fans} fans with a clear result"
+    count, does = (humming, "hum") if humming or not pulsing else (pulsing, "pulse")
+    title = f"{count_text(count)} of {of} {does}{'s' if count < 2 else ''}"
+    if count == fans:
+        title = f"All of {of} {does}"
+        if whole and fans == 2:
+            title = f"Both of your fans {does}"
+    if humming and pulsing:
+        others = count_text(pulsing).lower()
+        title += f", and {others} pulse{'s' if pulsing == 1 else ''}"
+    return title
+
+
+def _measured(profile: Profile, today: date) -> str:
+    when = ""
+    if profile.measured is not None:
+        try:
+            day = datetime.fromisoformat(profile.measured).date()
+        except ValueError:
+            pass
+        else:
+            when = f" {day_text(day, today)}"
+    return f"Measured{when} with {short_name(profile.microphone)}"
+
+
+def fan_page(profile: Profile, index: int, unused: Sequence[UnusedHeader]) -> FanPage:
+    fan = profile.fans[index]
+    judged = judge(fan)
+    room_db = quiet_room_db(profile)
+    heard = [s for s in fan.steps if s.level_db > _NO_SIGNAL_DB]
+    percents = [s.percent for s in fan.steps]
+    notes = _notes(fan, judged)
+    if profile.mode == "shared":
+        notes.append(Message("problem", "", _FILTERED))
+    header = ["Speed", "Turns per minute", "dB above the room", "Hums"]
+    if profile.dba_offset_db is not None:
+        header.append("dB(A), estimated")
+    return FanPage(
+        judged.title,
+        judged.text,
+        tuple(_actions(fan, judged, unused)),
+        tuple(
+            ChartPoint(s.percent, _above(s, room_db), s.rpm, _state(s, judged.hums))
+            for s in heard
+        ),
+        tuple(_shaded(one, percents) for one in judged.hums),
+        f"Hums {ranges_text(judged.hums)}" if len(judged.hums) == 1 else "Hums",
+        math.ceil(loudest_db(profile) / 6) * 6.0,
+        tuple(notes),
+        tuple(header),
+        tuple(
+            _table_row(s, room_db, judged.hums, profile.dba_offset_db) for s in heard
+        ),
+    )
+
+
+def fan_strip(
+    fan: FanResult, room_db: float, percents: Sequence[float], top_db: float
+) -> Strip:
+    """percents: every speed of the test, also those this fan did not run at."""
+    judged = judge(fan)
+    steps = {s.percent: s for s in fan.steps if s.level_db > _NO_SIGNAL_DB}
+    bars = tuple(
+        Bar(p, 0.0, "waiting")
+        if (step := steps.get(p)) is None
+        else Bar(p, _above(step, room_db) / top_db, _state(step, judged.hums))
+        for p in percents
+    )
+    speeds = f"{percents[0]:g} to {percents[-1]:g} %" if percents else "0 %"
+    return Strip(bars, f"{fan.name}, loudness from {speeds} speed. {judged.title}.")
+
+
+def all_percents(profile: Profile) -> list[float]:
+    return sorted({s.percent for fan in profile.fans for s in fan.steps})
+
+
+def quiet_room_db(profile: Profile) -> float:
+    """Results from before the room was kept take the quietest speed for it."""
+    if profile.room_db is not None:
+        return profile.room_db
+    return min(_levels(profile), default=0.0)
+
+
+def loudest_db(profile: Profile) -> float:
+    """Above the room: the top of a scale that all fans share."""
+    room_db = quiet_room_db(profile)
+    return max([LEAST_TOP_DB, *(level - room_db for level in _levels(profile))])
+
+
+def _levels(profile: Profile) -> list[float]:
+    return [
+        s.level_db
+        for fan in profile.fans
+        for s in fan.steps
+        if s.level_db > _NO_SIGNAL_DB
+    ]
+
+
+def _above(step: StepResult, room_db: float) -> float:
+    return max(step.level_db - room_db, 0.0)
+
+
+def _state(step: StepResult, hums: Ranges) -> Literal["measured", "hums", "hidden"]:
+    if _within(step.percent, hums):
+        return "hums"
+    return "hidden" if step.at_background else "measured"
+
+
+def _within(percent: float, ranges: Ranges) -> bool:
+    return any(low <= percent <= high for low, high in ranges)
+
+
+def _runs(steps: Sequence[tuple[float, bool]]) -> Ranges:
+    """The speeds marked True, neighbours together."""
+    runs: Ranges = []
+    previous = False
+    for percent, marked in steps:
+        if marked:
+            start = runs.pop()[0] if previous else percent
+            runs.append((start, percent))
+        previous = marked
+    return runs
+
+
+def _toned(fan: FanResult, tones: Sequence[FixedTone]) -> Ranges:
+    steps = {i for t in tones for i in t.steps}
+    return _runs([(s.percent, i in steps) for i, s in enumerate(fan.steps)])
+
+
+def _keep(hums: Ranges, speeds: Sequence[float]) -> str:
+    good = _runs([(p, not _within(p, hums)) for p in speeds])
+    places: list[str] = []
+    for low, high in good:
+        if low == speeds[0]:
+            places.append(f"at {high:g} % or below")
+        elif high == speeds[-1]:
+            places.append(f"at {low:g} % or above")
+        else:
+            places.append(f"at {ranges_text([(low, high)])}")
+    if len(places) < 2:
+        return f"Keep it {''.join(places)}."
+    return f"Keep it {', '.join(places[:-1])}, or {places[-1]}."
+
+
+def _pulsing(steps: Sequence[StepResult]) -> str:
+    runs = _runs([(s.percent, bool(s.pulses)) for s in steps])
+    if len(runs) == 1 and runs[0][1] == steps[-1].percent:
+        return f"pulses from {runs[0][0]:g} % up"
+    return f"pulses at {ranges_text(runs)}"
 
 
 def _turning(steps: Sequence[StepResult]) -> list[StepResult]:
@@ -73,56 +348,156 @@ def _turning(steps: Sequence[StepResult]) -> list[StepResult]:
     return [s for s in steps if s.rpm or not has_rpm]
 
 
-def _speeds(ranges: Sequence[tuple[float, float]]) -> str:
-    *others, last = [
-        f"{low:g} %" if low == high else f"{low:g}-{high:g} %" for low, high in ranges
-    ]
-    return f"{', '.join(others)} and {last}" if others else last
-
-
-def _pulsing(steps: Sequence[StepResult]) -> list[tuple[float, float]]:
-    ranges: list[tuple[float, float]] = []
-    previous = False
-    for step in steps:
-        if step.pulses:
-            start = ranges.pop()[0] if previous else step.percent
-            ranges.append((start, step.percent))
-        previous = bool(step.pulses)
-    return ranges
-
-
-def _shaded(bad: BadRange, percents: Sequence[float]) -> tuple[float, float]:
+def _shaded(one: tuple[float, float], percents: Sequence[float]) -> tuple[float, float]:
     """Halfway to the neighbouring speeds, so that a single one can be seen."""
-    below = max((p for p in percents if p < bad.low_percent), default=bad.low_percent)
-    above = min((p for p in percents if p > bad.high_percent), default=bad.high_percent)
-    return (below + bad.low_percent) / 2, (above + bad.high_percent) / 2
+    low, high = one
+    below = max((p for p in percents if p < low), default=low)
+    above = min((p for p in percents if p > high), default=high)
+    return (below + low) / 2, (above + high) / 2
 
 
-def _limits(levels: Sequence[float]) -> tuple[float, float]:
-    if not levels:
-        return -100.0, 0.0
-    low = math.floor((min(levels) - 2) / 5) * 5
-    return float(low), float(math.ceil((max(levels) + 2) / 5) * 5)
+def _actions(
+    fan: FanResult, judged: Judgement, unused: Sequence[UnusedHeader]
+) -> list[str]:
+    actions: list[str] = []
+    if judged.verdict == "hums":
+        actions += _avoid(fan, judged.hums) if judged.avoidable else _quieten()
+    if sum(bool(s.pulses) for s in fan.steps) >= _LEAST_PULSING:
+        actions += _separate(unused)
+    if judged.verdict == "unknown":
+        actions.append("Run the sound test again.")
+    return actions or ["Nothing to change."]
 
 
-def _notes(fan: FanResult) -> list[str]:
-    notes = list(fan.notes)
-    if 2 * sum(s.at_background for s in fan.steps) > len(fan.steps):
-        notes.append(
-            "The room was louder than this fan at most speeds, so a hum can be missed."
-        )
-    notes += [
-        f"A tone at {t.freq_hz:.0f} Hz was heard once. "
-        "It may be something else in the room."
-        for t in fan.fixed
-        if not t.confirmed
+def _avoid(fan: FanResult, hums: Ranges) -> list[str]:
+    speeds = [s.percent for s in fan.steps]
+    actions = [f"Open FanControl and choose the curve of {fan.name}."]
+    for low, high in hums:
+        below = max((p for p in speeds if p < low), default=None)
+        above = min((p for p in speeds if p > high), default=None)
+        if below is None:
+            actions.append(
+                f"Let the curve start at {above:g} %, so the fan never runs slower."
+            )
+        elif above is None:
+            actions.append(
+                f"Keep the curve at {below:g} % or below, and let it go to 100 % only "
+                "when the PC gets hot."
+            )
+        else:
+            actions.append(
+                f"Put a point at {below:g} % and the next one at {above:g} %, one "
+                "degree apart, so the fan jumps over the hum."
+            )
+    return [*actions, "Save, then listen while the PC warms up."]
+
+
+def _quieten() -> list[str]:
+    return [
+        "Listen close to the fan, to be sure that the tone comes from it.",
+        "Tighten its screws, or put rubber mounts between the fan and the case.",
+        "Run the sound test again. If the tone is still there, only another fan helps.",
     ]
-    notes += [
-        f"A tone at {t.freq_hz:.0f} Hz is there at most speeds, so no speed avoids it."
-        for t in fan.unavoidable
+
+
+def _separate(unused: Sequence[UnusedHeader]) -> list[str]:
+    again = "Run the sound test again afterwards."
+    if not unused:
+        return [
+            (
+                "Give one of its two fans a header of its own, if your motherboard "
+                "has a free one. Then you can run them at different speeds."
+            ),
+            again,
+        ]
+    names = listed([h.name for h in unused], "or")
+    looks = "looks" if len(unused) == 1 else "look"
+    return [
+        (
+            f"Move one of its two fans to {names}, which {looks} unused. "
+            "Then you can run them at different speeds."
+        ),
+        (
+            "Check first that nothing is plugged in there, and that your motherboard "
+            "manual allows a fan on it."
+        ),
+        again,
     ]
-    if pulsing := _pulsing(fan.steps):
+
+
+def _notes(fan: FanResult, judged: Judgement) -> list[Message]:
+    percents = [s.percent for s in fan.steps]
+    notes: list[Message] = []
+    if judged.avoidable and (loudest := _loudest_tone(fan, judged.hums)) is not None:
+        percent, freq_hz, excess_db = loudest
         notes.append(
-            f"Two fans on this header pulse against each other at {_speeds(pulsing)}."
+            _note(
+                f"The hum is a tone at {freq_hz:,.0f} Hz at {percent:g} %.",
+                f"It is {excess_db:.0f} dB louder than the sounds around it.",
+            )
         )
-    return notes
+    for tone in fan.fixed:
+        if not tone.confirmed:
+            where = listed([f"{percents[i]:g} %" for i in tone.steps])
+            notes.append(
+                _note(
+                    f"A tone at {tone.freq_hz:,.0f} Hz was heard once, at {where}.",
+                    "It may be something else in the room, so it does not count.",
+                )
+            )
+    if judged.avoidable:
+        notes += [
+            _note(
+                f"A tone at {t.freq_hz:,.0f} Hz is there at most speeds.",
+                "No speed avoids it.",
+            )
+            for t in fan.unavoidable
+        ]
+    pulsing = [s.percent for s in fan.steps if s.pulses]
+    if pulsing and judged.verdict != "pulses":
+        where = ranges_text(_runs([(s.percent, bool(s.pulses)) for s in fan.steps]))
+        notes.append(_note(f"At {where}, the sound swells and fades.", ""))
+    if hidden := _runs([(s.percent, s.at_background) for s in fan.steps]):
+        first = len(hidden) == 1 and hidden[0][0] == percents[0]
+        where = f"up to {hidden[0][1]:g} %" if first else f"at {ranges_text(hidden)}"
+        notes.append(
+            _note(
+                f"The room hides this fan {where}.",
+                "It is at most as loud as shown there, so a very quiet hum could be "
+                "missed.",
+            )
+        )
+    return notes + [_note("", f"{note.rstrip('.')}.") for note in fan.notes]
+
+
+def _note(fact: str, text: str) -> Message:
+    return Message("unknown", fact, text)
+
+
+def _loudest_tone(fan: FanResult, hums: Ranges) -> tuple[float, float, float] | None:
+    """Percent, Hz, and dB above the sounds around it."""
+    found = [
+        (tone.excess_db, step.percent, tone.freq_hz)
+        for step in fan.steps
+        if _within(step.percent, hums)
+        for tone in step.tones
+    ]
+    if not found:
+        return None
+    excess_db, percent, freq_hz = max(found)
+    return percent, freq_hz, excess_db
+
+
+def _table_row(
+    step: StepResult, room_db: float, hums: Ranges, dba_offset_db: float | None
+) -> tuple[str, ...]:
+    most = "at most " if step.at_background else ""
+    row = [
+        f"{step.percent:g} %",
+        "" if step.rpm is None else f"{step.rpm:,.0f}",
+        f"{most}{_above(step, room_db):.1f}",
+        "Yes" if _within(step.percent, hums) else "",
+    ]
+    if dba_offset_db is not None:
+        row.append(f"{most}{step.level_db + dba_offset_db:.0f}")
+    return tuple(row)

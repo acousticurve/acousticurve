@@ -81,6 +81,8 @@ class Need:
     help: str = ""
     """A second, smaller line."""
     button: Literal["", "try-again", "get-fancontrol"] = ""
+    can_retry: bool = False
+    """Show Try again beside Get FanControl, for when it is installed."""
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,10 @@ class HeatRow:
     limit_text: str
     full_names: str
     """For the tooltip."""
+    warm: bool = False
+    """Too near the limit to start a test: the bar turns amber."""
+    group: str = ""
+    """A heading above this row and those after it, such as "Others"."""
 
 
 @dataclass(frozen=True)
@@ -213,6 +219,10 @@ class ResultsPage:
     can_save: bool
     saved: str
     saved_file: str | None
+    remaining: str = ""
+    """Such as "Test the 2 remaining fans", after a stopped test; otherwise empty."""
+    remaining_note: str = ""
+    """Beside that button: how long it takes, or what has to be done first."""
 
 
 @dataclass(frozen=True)
@@ -313,6 +323,10 @@ class Pages(Protocol):
     def tick(self, identifier: str, ticked: bool) -> None: ...
     def start_test(self) -> None: ...
     def stop_test(self) -> None: ...
+    def resume_test(self) -> None:
+        """Test the remaining fans, or show the page with what has to be done first."""
+        ...
+
     def save_result(self) -> None: ...
     def reset_peaks(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...

@@ -17,6 +17,7 @@ class _Device(TypedDict):
 
 class _HostApi(TypedDict):
     name: str
+    default_input_device: int
 
 class WasapiSettings:
     def __init__(self, exclusive: bool = False) -> None: ...

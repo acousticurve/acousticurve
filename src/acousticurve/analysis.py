@@ -36,6 +36,10 @@ class Step:
     rpm: float | None
     recording: Recording
     repeat: Recording | None = None
+    background: Recording | None = None
+    """Its own, where the reference no longer fits: another fan has changed since."""
+    disturbance: str | None = None
+    """What else changed the sound meanwhile, such as "Card fan changed its speed"."""
 
 
 @dataclass(frozen=True)
@@ -108,11 +112,15 @@ def analyse_fan(
 ) -> FanResult:
     """room: every fan off. reference: only the other fans running."""
     th = th or Thresholds()
-    backgrounds = [room.spectrum, reference.spectrum]
+    own = {id(s.background): s.background.spectrum for s in steps if s.background}
+    backgrounds = [room.spectrum, reference.spectrum, *own.values()]
     constants = constant_frequencies(
         [s.recording.spectrum for s in steps], backgrounds, th
     )
-    results = [_step_result(s, reference.loudness, constants, th) for s in steps]
+    results = [
+        _step_result(s, (s.background or reference).loudness, constants, th)
+        for s in steps
+    ]
     result = FanResult(name, identifier, results, [], [], [], [], _notes(steps, th))
 
     has_rpm = any(s.rpm for s in steps)
@@ -157,7 +165,7 @@ def _step_result(
         level,
         loudness.spread_db,
         hidden,
-        is_unspoiled(step.recording, th),
+        is_unspoiled(step.recording, th) and step.disturbance is None,
         own,
         [p for p in step.recording.pulses if any(p.freq_hz == t.freq_hz for t in own)],
     )
@@ -165,12 +173,24 @@ def _step_result(
 
 def _notes(steps: Sequence[Step], th: Thresholds) -> list[str]:
     notes: list[str] = []
+    disturbed: dict[str, list[str]] = {}
+    for step in steps:
+        if step.disturbance is not None:
+            disturbed.setdefault(step.disturbance, []).append(f"{step.percent:g} %")
+    for what, speeds in disturbed.items():
+        recordings = "recording" if len(speeds) == 1 else "recordings"
+        notes.append(f"{what} during the {recordings} at {_in_a_row(speeds)}")
     for step in steps:
         if step.recording.loudness.silent:
             notes.append(f"No signal at {step.percent:g} %: was the microphone muted?")
         elif not is_unspoiled(step.recording, th):
             notes.append(f"The recording at {step.percent:g} % was unsteady")
     return notes
+
+
+def _in_a_row(words: Sequence[str]) -> str:
+    *others, last = words
+    return f"{', '.join(others)} and {last}" if others else last
 
 
 def _follow(

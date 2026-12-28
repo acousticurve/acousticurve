@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .find import fancontrol_folder
-from .model import FanControlError
+from .model import FanControlError, WrongFanControlError
 from .rpc import Rpc, Sensor
 
 if TYPE_CHECKING:
@@ -36,14 +36,14 @@ def connect_rpc() -> Rpc:
 
 def check_edition(folder: Path) -> None:
     if not (folder / "FanControl.exe").exists():
-        raise FanControlError(
+        raise WrongFanControlError(
             "FanControl was not found. Install it if you have not yet, start it, "
             "and try again."
         )
     if not all((folder / library).exists() for library in _LIBRARIES):
         raise _too_old()
     if not (folder / _SETTINGS).exists():
-        raise FanControlError(
+        raise WrongFanControlError(
             "This is FanControl's .NET Framework edition, which AcoustiCurve cannot "
             "use. Install the .NET 10 edition of FanControl and try again."
         )
@@ -59,14 +59,14 @@ def _load_libraries(folder: Path) -> None:
         for library in _LIBRARIES:
             clr.AddReference(str(folder / library))
     except Exception as error:  # .NET has its own kinds, unknown until it is loaded
-        raise FanControlError(
+        raise WrongFanControlError(
             "FanControl's connection could not be loaded. Update FanControl, "
             "restart AcoustiCurve and try again."
         ) from error
 
 
-def _too_old() -> FanControlError:
-    return FanControlError(
+def _too_old() -> WrongFanControlError:
+    return WrongFanControlError(
         "Your FanControl is too old for AcoustiCurve. Update it and try again."
     )
 

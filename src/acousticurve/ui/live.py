@@ -1,7 +1,7 @@
 """What the microphone hears right now."""
 
 import threading
-from collections.abc import Sequence
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,12 +20,15 @@ _TONE_EXCESS_DB = 10.0
 """More than a sound test asks for: two seconds average out less of the noise."""
 _COLUMNS = 500
 """Points in a drawn curve; a screen shows no more."""
-_LABEL_WIDTH = 2.4
-"""How far a tone's label reaches on the logarithmic axis, as a ratio."""
 _BOTTOM_DB = -170.0
 """Silence is drawn no lower."""
 _QUIETEST_DB = -100.0
 """The empty end of the level bar; the other end is full scale."""
+_RECENT_BLOCKS = 3
+_BLOCKS_PER_S = 10
+_TAP_DB = 10.0
+_TAP_WITHIN = 20
+"""Levels, ten a second: what rises more slowly than this is no tap."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -33,6 +36,7 @@ class LiveSnapshot:
     spectrum: Spectrum
     peak_hold_db: Floats
     level_db: float
+    """The loudest tenth of the last 0.3 s, so that a tap on the desk shows."""
     silent: bool
     """No signal at all: muted, not quiet."""
     clipped: bool
@@ -74,9 +78,11 @@ class LiveView:
             samples = np.roll(self._buffer, -self._next)
             clipped = self._received < self._clipped_until
         spectrum = compute_spectrum(samples, self._rate, self._correction_db)
-        # The loudness of the whole two seconds would lag behind what people hear.
-        recent = samples[-self._rate // 2 :]
-        level = measure_loudness(recent, self._rate, self._correction_db).level_db
+        size = self._rate // _BLOCKS_PER_S
+        level = max(
+            measure_loudness(block, self._rate, self._correction_db).level_db
+            for block in samples[-_RECENT_BLOCKS * size :].reshape(-1, size)
+        )
         with self._lock:
             held = self._peaks
             peaks = (
@@ -101,15 +107,31 @@ class LiveView:
             self._peaks = None
 
 
+class LevelMeter:
+    """What the level did since the microphone started."""
+
+    def __init__(self) -> None:
+        self.highest_db: float | None = None
+        self.tapped = False
+        """The level jumped at least once, so the microphone hears."""
+        self._recent: deque[float] = deque(maxlen=_TAP_WITHIN)
+
+    def add(self, level_db: float) -> None:
+        self._recent.append(level_db)
+        self.tapped |= level_db - min(self._recent) >= _TAP_DB
+        highest = self.highest_db
+        self.highest_db = level_db if highest is None else max(level_db, highest)
+
+
 @dataclass(frozen=True, eq=False)
 class LiveFrame:
     """A snapshot, and its curves ready to draw."""
 
     snapshot: LiveSnapshot
-    freqs: list[float]
-    live_db: list[float]
-    peak_freqs: list[float]
-    peak_db: list[float]
+    freqs: tuple[float, ...]
+    live_db: tuple[float, ...]
+    peak_freqs: tuple[float, ...]
+    peak_db: tuple[float, ...]
     limits: tuple[float, float]
 
 
@@ -124,10 +146,10 @@ def make_frame(snapshot: LiveSnapshot, earlier: LiveFrame | None) -> LiveFrame:
         high = max(high, earlier.limits[1])
     return LiveFrame(
         snapshot,
-        freqs.tolist(),
-        live.tolist(),
-        peak_freqs.tolist(),
-        peaks.tolist(),
+        tuple(freqs.tolist()),
+        tuple(live.tolist()),
+        tuple(peak_freqs.tolist()),
+        tuple(peaks.tolist()),
         (low, high),
     )
 
@@ -152,17 +174,6 @@ def axis_range(freqs: Floats, level_db: Floats) -> tuple[float, float]:
     low = np.floor(np.min(level_db[middle]) / 10) * 10
     high = np.ceil(np.max(level_db) / 10) * 10
     return float(low), float(high + 10)
-
-
-def label_rows(freqs: Sequence[float]) -> list[int]:
-    """How many labels high to write each tone's, so that close ones do not overlap."""
-    rows = [0] * len(freqs)
-    last: list[float] = []
-    for i in sorted(range(len(freqs)), key=lambda i: freqs[i]):
-        while rows[i] < len(last) and freqs[i] < last[rows[i]] * _LABEL_WIDTH:
-            rows[i] += 1
-        last[rows[i] : rows[i] + 1] = [freqs[i]]
-    return rows
 
 
 def level_fraction(level_db: float) -> float:
