@@ -78,6 +78,13 @@ def test_the_room_does_not_hide_a_speed_that_hums() -> None:
     assert "hides" not in said(fan(hidden_to=25, hums=(20, 40)))
 
 
+def test_another_fan_in_the_background_is_not_called_the_room() -> None:
+    assert said(replace(fan(), alone=False)) == (
+        "At full speed 20 dB above the other sounds. "
+        "Up to 35 % it cannot be told from the other sounds."
+    )
+
+
 def test_full_speed_and_what_the_room_hides() -> None:
     assert said(fan()) == (
         "At full speed 20 dB above your room. Up to 35 % your room hides it."

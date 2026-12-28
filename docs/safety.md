@@ -50,7 +50,8 @@ test.
 **Before it gets that far, the app cools the PC.** All ticked fans run at full speed until it gets no cooler, for up to 2
 minutes:
 
-- when the test starts, and before each further fan;
+- when the test starts;
+- before a further fan, if the PC is warm or the 5 minutes would soon be over;
 - when one of the guarded temperatures comes within 5 °C of where its guard starts, and is warmer than after the last
   time;
 - after 5 minutes at the latest.

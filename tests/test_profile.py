@@ -110,6 +110,16 @@ def test_the_temperatures_are_kept(tmp_path: Path) -> None:
     assert load_profile(path) == kept
 
 
+def test_a_damaged_chart_does_not_cost_the_result(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    history = HeatHistory((0.0,), (PartHeat("CPU", 75, (45.5,)),), (), ())
+    save_profile(replace(PROFILE, temperatures=history), SPECTRA, path)
+    fields = json.loads(path.read_text(encoding="utf-8"))
+    del fields["temperatures"]["phases"]
+    path.write_text(json.dumps(fields), encoding="utf-8")
+    assert load_profile(path) == replace(PROFILE, temperatures=None)
+
+
 def test_an_hour_of_temperatures_is_a_small_file(tmp_path: Path) -> None:
     path = tmp_path / "result.json"
     cpu, memory = "/amdcpu/0/temperature/0", "/memory/dimm/0/temperature/0"
@@ -132,7 +142,8 @@ def test_an_older_file_has_no_room(tmp_path: Path) -> None:
     del fields["remaining"], fields["loudness_compares"], fields["surroundings"]
     for added in ("ended", "ended_by", "unfinished", "heat", "temperatures"):
         del fields[added]
-    del fields["fans"][0]["silent"], fields["fans"][0]["followed"]
+    for added in ("silent", "followed", "alone"):
+        del fields["fans"][0][added]
     path.write_text(json.dumps(fields), encoding="utf-8")
     assert load_profile(path) == replace(
         PROFILE, fans=[replace(FAN, followed=True, silent=[])]

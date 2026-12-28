@@ -75,6 +75,8 @@ class FanResult:
     its tones rise in no clear way, or a faint one is heard only at some speeds."""
     silent: list[float] = field(default_factory=list)
     """Percents at which the fan is known to stand still, so nobody recorded them."""
+    alone: bool = True
+    """No ticked fan was in the recordings that its sound is compared with."""
 
 
 def record(

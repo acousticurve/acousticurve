@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from queue import SimpleQueue
 
@@ -75,7 +75,14 @@ _LOOK_EVERY_S = 0.5
 _NOTICE_IN_S = 0.1
 """That people have stopped the test."""
 _STEADY_FOR_S = 2.0
+"""After a small change."""
+_FAR_STEADY_FOR_S = 4.0
+"""After any other: on a slow board a slow fan gains only some 10 rpm a second."""
 _STEADY_RPM = 15.0
+_HELD_FOR_S = 5.0
+"""A fan that keeps showing another percent than it was asked for keeps it."""
+_DRIFTS, _DRIFTS_RPM = 0.05, 30.0
+"""During a recording, as a share and at least."""
 _SETTLE_LEAST_S = 2.5
 _SETTLE_MOST_S = 15.0
 """For a small change of speed."""
@@ -86,7 +93,7 @@ _NO_SIGNAL_WAIT_S = 8.0
 """How long a fan gets whose speed cannot be read, for a small change."""
 _FAR_S = 20.0
 """The same for any other, such as one from full speed or from standstill."""
-_NEAR = 20.0
+_NEAR = 10.0
 """Percent. A change up to this is small."""
 _STOP_MOST_S = 60.0
 _STOP_LEAST_S = 10.0
@@ -94,9 +101,9 @@ _STOP_LEAST_S = 10.0
 _SLOWS_IN_S = 5.0
 _PUSH_S = 3.0
 """At full speed, for the command to arrive and the fan to start."""
-_START_MOST_S = 8.0
-"""Real fans show 0 rpm for about 3 seconds after they are told to start. One that still
-does after this long does not start."""
+_START_MOST_S = 20.0
+"""Real fans show 0 rpm for about 3 seconds after they are told to start, and longer on
+a slow board. One that still does after this long does not start."""
 _STARTS_BY_ITSELF = 60.0
 """Percent. Below that, a fan that stands still may need a push."""
 _FLUSH_LEAST_S = 20.0
@@ -253,6 +260,30 @@ class _Sweeping:
     reference: Recording
 
 
+@dataclass
+class _Watched:
+    """A fan that takes up a new speed."""
+
+    speeds: list[tuple[float, float]] = field(default_factory=list)
+    """When, and rpm."""
+    held: tuple[float, float] | None = None
+    """Since when, and the percent that it was not asked for."""
+    turned: bool = False
+
+    def is_held(self, percent: float, now: float) -> bool:
+        if self.held is None or abs(self.held[1] - percent) > _SAME_SPEED:
+            self.held = now, percent
+        return now - self.held[0] >= _HELD_FOR_S
+
+    def keeps(self, rpm: float, now: float, for_s: float) -> bool:
+        self.speeds.append((now, rpm))
+        while len(self.speeds) > 1 and self.speeds[1][0] <= now - for_s:
+            self.speeds.pop(0)
+        values = [speed for _, speed in self.speeds]
+        long_enough = now - self.speeds[0][0] >= for_s
+        return long_enough and max(values) - min(values) < _STEADY_RPM
+
+
 @dataclass(frozen=True)
 class _Room:
     taken: _Taken
@@ -325,6 +356,9 @@ class SoundTest:
         self._in_vain = 0
         """How often in a row the guard acted before a speed was measured."""
         self._others_percent = 0.0
+        self._ran_along = False
+        """Some ticked fan, while the background of this one was recorded."""
+        self._room_alone = True
         """What the other tested fans run at while one is swept."""
         self._restless_cards: set[str] = set()
         """Graphics cards that keep or start their fans at 0 %, so that these get a
@@ -721,7 +755,9 @@ class SoundTest:
 
         room = self._unless_guarded(fans, listen)
         self._notice_cards(room.running)
+        self._ran_along = False
         self._notice_running(room.running)
+        self._room_alone = not self._ran_along
         self._room_db = room.taken.recording.loudness.level_db
         self._keep("room", room.taken)
         if names := [f.name for f in fans if f.identifier in room.running]:
@@ -776,6 +812,7 @@ class SoundTest:
         self._tell("flush", *told, fan=fan)
         since = self._clock()
         self._set(fans, 100)
+        self._settle(fans)
         self._wait_until_cooled(since)
 
     def _wait_until_cooled(self, since: float) -> None:
@@ -826,6 +863,7 @@ class SoundTest:
     def _sweep(self, fan: Fan, others: Sequence[Fan], room: _Room) -> FanResult:
         notes: list[str] = []
         self._backgrounds = self._changes = 0
+        self._ran_along = not self._room_alone
         self._why_again = ""
         self._of_fan = {}
         if self._background is None:
@@ -899,7 +937,10 @@ class SoundTest:
                 f"fans ran at {self._others_percent:g} % from then on"
             )
         return replace(
-            result, notes=list(dict.fromkeys([*notes, *result.notes])), silent=silent
+            result,
+            notes=list(dict.fromkeys([*notes, *result.notes])),
+            silent=silent,
+            alone=not (self._ran_along or self._others_percent),
         )
 
     def _measure(
@@ -1015,6 +1056,7 @@ class SoundTest:
         self._restless_cards |= {fan for fan in running if is_graphics(fan)}
 
     def _notice_running(self, running: set[str]) -> None:
+        self._ran_along |= bool(running)
         if running:
             self._note_heat(HeatLog.some_turn)
 
@@ -1104,22 +1146,27 @@ class SoundTest:
             self._push(fan)
         near = self._is_near(fan, percent)
         self._set([fan], percent)
-        if near:
-            self._settle([fan], _NO_SIGNAL_WAIT_S, _SETTLE_MOST_S)
-        else:
-            self._settle([fan])
-        before = self._read()
-        if self._is_off(fan, before):
-            return self._leave_out(fan, percent, before)
         # A repeat only tells whether a tone is heard again.
         background = self._background if stage == "step" else None
         level = None if background is None else background.around
-        taken = self._record_unspoiled(
-            stage, message, [fan], fan=fan, percent=percent, before=level
-        )
-        after = self._read()
-        if self._is_off(fan, after):
-            return self._leave_out(fan, percent, after)
+        takes = 0
+        while True:
+            takes += 1
+            self._settle([fan], near=near)
+            before = self._read()
+            if self._is_off(fan, before):
+                return self._leave_out(fan, percent, before)
+            taken = self._record_unspoiled(
+                stage, message, [fan], fan=fan, percent=percent, before=level
+            )
+            after = self._read()
+            if self._is_off(fan, after):
+                return self._leave_out(fan, percent, after)
+            if takes == _TAKES or not _drifts(_rpm(fan, before), _rpm(fan, after)):
+                break
+            if self._is_late(_FAR_MOST_S):
+                raise _TimeUpError
+            near = False
         self._last_left_out = None
         what = disturbance(taken.around, level)
         if stage == "step":
@@ -1348,53 +1395,37 @@ class SoundTest:
     def _is_near(self, fan: Fan, percent: float) -> bool:
         return abs(percent - self._asked[fan.identifier]) <= _NEAR
 
-    def _settle(
-        self,
-        fans: Sequence[Fan],
-        blind_s: float = _FAR_S,
-        most_s: float = _FAR_MOST_S,
-    ) -> None:
-        """Wait until the fans have taken up their new speed and keep it. blind_s: for
-        one whose speed cannot be read."""
-        if not fans:
-            return
+    def _settle(self, fans: Sequence[Fan], *, near: bool = False) -> None:
+        """Wait until the fans have taken up their new speed and keep it. near: it is a
+        small change."""
         start = self._clock()
-        seen: dict[str, list[tuple[float, float]]] = {f.identifier: [] for f in fans}
-        while (elapsed := self._clock() - start) < most_s:
+        watched = [(fan, _Watched()) for fan in fans]
+        most_s = _SETTLE_MOST_S if near else _FAR_MOST_S
+        while fans and (elapsed := self._clock() - start) < most_s:
             readings = self._read()
             steady = [
-                self._is_steady(f, readings, seen, elapsed, blind_s) for f in fans
+                self._is_steady(fan, readings, seen, elapsed, near=near)
+                for fan, seen in watched
             ]
             if elapsed >= _SETTLE_LEAST_S and all(steady):
                 return
             self._pause(_LOOK_EVERY_S)
 
     def _is_steady(
-        self,
-        fan: Fan,
-        readings: Readings,
-        seen: Mapping[str, list[tuple[float, float]]],
-        now: float,
-        blind_s: float,
+        self, fan: Fan, readings: Readings, seen: _Watched, now: float, *, near: bool
     ) -> bool:
-        rpm = _rpm(fan, readings)
-        if rpm is None:
-            return now >= blind_s
-        speeds = seen[fan.identifier]
         if self._is_off(fan, readings):
             # Until the command has arrived, the old speed looks steady.
-            speeds.clear()
-            return False
-        if rpm == 0 and self._asked[fan.identifier] > 0 and now < _START_MOST_S:
+            seen.speeds.clear()
+            return seen.is_held(readings.percent.get(fan.identifier) or 0.0, now)
+        seen.held = None
+        rpm = _rpm(fan, readings)
+        if rpm is None:
+            return now >= (_NO_SIGNAL_WAIT_S if near else _FAR_S)
+        seen.turned |= rpm > 0
+        if not seen.turned and self._asked[fan.identifier] > 0 and now < _START_MOST_S:
             return False  # it may only be about to start
-        speeds.append((now, rpm))
-        while len(speeds) > 1 and speeds[1][0] <= now - _STEADY_FOR_S:
-            speeds.pop(0)
-        values = [speed for _, speed in speeds]
-        return (
-            now - speeds[0][0] >= _STEADY_FOR_S
-            and max(values) - min(values) < _STEADY_RPM
-        )
+        return seen.keeps(rpm, now, _STEADY_FOR_S if near else _FAR_STEADY_FOR_S)
 
     def _wait_until_stopped(self, fans: Sequence[Fan]) -> None:
         start = self._clock()
@@ -1506,6 +1537,13 @@ def _ended_by(why: Exception | None) -> str | None:
             return "microphone"
         case _:
             return "stop" if str(why) == STOPPED else "fault"
+
+
+def _drifts(before: float | None, after: float | None) -> bool:
+    """Whether a fan changed its speed too much during a recording."""
+    if before is None or after is None:
+        return False
+    return abs(after - before) > max(_DRIFTS_RPM, _DRIFTS * max(before, after))
 
 
 def _runs_on(fan: Fan) -> str:

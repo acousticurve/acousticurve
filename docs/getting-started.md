@@ -60,8 +60,8 @@ Press **Start the sound test**, then keep quiet and leave the PC alone. After a 
    to find a [better place for the microphone](microphone.md#what-the-test-checks), and waits up to 10 minutes for you.
 3. One fan after the other runs from 20 to 100 % in steps of 5 %. The other ticked fans stand still meanwhile.
 4. Speeds with an unclear tone are recorded once more, to make sure.
-5. Between two fans, and whenever the PC gets warm, all ticked fans run at full speed for up to 2 minutes to cool it.
-   Then the test goes on where it was.
+5. Whenever the PC gets warm, and after 5 minutes at the latest, all ticked fans run at full speed for up to 2 minutes
+   to cool it. Then the test goes on where it was.
 6. The ticked fans run at full speed for a moment, so that all of them start. Then your own settings come back.
 
 <!-- Screenshot: Sound test page while it runs, third fan at 50 %. -->

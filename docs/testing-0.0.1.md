@@ -25,7 +25,7 @@ controlling your fans, and a webcam, a headset or another microphone.
 ## What to try
 
 1. **Set up the microphone.** Follow the app, and tap the desk to see the bar jump.
-2. **One case fan, about 5 minutes.** It is loud for the first half minute, then quiet. On the Fans page, leave only one
+2. **One case fan, about 8 minutes.** It is loud for the first half minute, then quiet. On the Fans page, leave only one
    case fan ticked, best one that shows its rpm. Write down the rpm of all your fans, start the sound test and let it finish.
    Then look in FanControl: is it using your own config again, and do all fans turn as before?
 3. **Stop halfway.** Tick two or three case fans and start again. When the first is finished and the second is being

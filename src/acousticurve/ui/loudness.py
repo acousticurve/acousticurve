@@ -38,7 +38,10 @@ class _Difference:
 def fan_loudness(profile: Profile, fan: FanResult) -> str:
     """At its fastest speed, and where the room hides it."""
     hidden = hidden_where(fan)
-    hides = f"{hidden[0].upper()}{hidden[1:]} your room hides it." if hidden else ""
+    why = "your room hides it"
+    if not fan.alone:
+        why = "it cannot be told from the other sounds"
+    hides = f"{hidden[0].upper()}{hidden[1:]} {why}." if hidden else ""
     return f"{at_the_fastest(profile, fan)} {hides}".strip()
 
 
@@ -59,7 +62,7 @@ def at_the_fastest(profile: Profile, fan: FanResult) -> str:
         if profile.room_db is not None:
             above = round(fastest.level_db - profile.room_db)
             louder = f"{above} dB above" if above > 0 else "no louder than"
-            known.append(f"{louder} your room")
+            known.append(f"{louder} {'your room' if fan.alone else 'the other sounds'}")
     if not known:
         slowest = steps[0]
         itself = compared(fastest, slowest, _at(slowest.percent))

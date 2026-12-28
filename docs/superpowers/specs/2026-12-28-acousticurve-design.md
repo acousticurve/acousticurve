@@ -367,7 +367,7 @@ crash Windows.
 
 | Test | Time | Why |
 | --- | --- | --- |
-| Sound | about 5 minutes for one fan, 18 for four, 26 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record |
+| Sound | about 8 minutes for one fan, 30 for four, 40 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record |
 | Cooling | 5 to 7 hours for four to six fans | heat is slow: the owner's 16 full-load steps took 2.5 hours, 9 minutes each |
 
 The first design said 2 to 3 hours for cooling. That was for one load; there are three, with (2 x fans + 2) steps each.

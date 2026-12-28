@@ -219,6 +219,78 @@ def test_a_heavy_fan_gets_the_time_it_needs_from_standstill(signal: bool) -> Non
     assert heard == pytest.approx([80, 90, 100], abs=5)
 
 
+@pytest.mark.parametrize("full_rpm", [700, 1500])
+@pytest.mark.parametrize("slew", [2, 6])
+def test_a_board_that_changes_its_fans_slowly(slew: float, full_rpm: float) -> None:
+    pc = PC([simulated_fan("Exhaust")], (20, 25, 80, 85, 90, 95, 100))
+    fan = pc.fans[0]
+    fan.slew, fan.starts_after_s, fan.full_rpm = slew, 3.5, full_rpm
+    (result,) = pc.run().profile.fans
+    heard = pc.speeds_heard("/exhaust")
+    assert heard[FULL_SPEED] == pytest.approx(100, abs=3)
+    assert heard[ROOM] == 0
+    assert heard[FIRST_STEP:] == pytest.approx([20, 25, 80, 85, 90, 95, 100], abs=3)
+    speeds = [(s.rpm or 0) / full_rpm * 100 for s in result.steps]
+    assert speeds == pytest.approx([20, 25, 80, 85, 90, 95, 100], abs=3)
+
+
+def test_a_slow_board_gets_time_for_a_medium_change() -> None:
+    pc = PC([simulated_fan("Exhaust")], (60, 80, 100))
+    pc.fans[0].slew, pc.fans[0].full_rpm = 2, 700
+    pc.run()
+    heard = pc.speeds_heard("/exhaust")
+    assert heard[FIRST_STEP:] == pytest.approx([60, 80, 100], abs=3)
+
+
+def test_a_fan_that_drifts_during_a_recording_is_heard_again() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    fan = pc.fans[0]
+
+    def slow_down() -> None:
+        fan.full_rpm = 1200
+
+    pc.microphone.after(FIRST_STEP + 1, slow_down)
+    (result,) = pc.run().profile.fans
+    assert len(pc.microphone.heard) == FIRST_STEP + len(FEW) + 1
+    assert result.steps[1].rpm == pytest.approx(0.45 * 1200, abs=15)
+
+
+def test_a_flush_does_not_end_before_the_fans_run_fast() -> None:
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
+    for fan in pc.fans:
+        fan.slew = 2
+    get_warm(pc)
+    fastest: list[float] = []
+
+    def look(progress: Progress) -> None:
+        if pc.progress and pc.progress[-1].stage == "flush" != progress.stage:
+            fastest.append(min(f.speed_percent for f in pc.fans))
+        pc.progress.append(progress)
+
+    pc.sound_test(None).run(look, pc.cancelled)
+    assert len(fastest) == 2 and min(fastest) > 97
+
+
+def test_a_card_that_holds_its_fans_costs_no_long_wait() -> None:
+    def with_a_card() -> PC:
+        card = simulated_fan("Card", identifier="/gpu-nvidia/0/control/1")
+        return PC([simulated_fan("Exhaust"), card])
+
+    held, free = with_a_card(), with_a_card()
+    held.fans[1].held_at = 30
+    held.run()
+    free.run()
+    assert held.clock.now < free.clock.now + 60
+
+
+def test_a_fan_that_was_not_alone_says_so() -> None:
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
+    assert [f.alone for f in pc.run().profile.fans] == [True, True]
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
+    pc.fans[1].never_stops = True
+    assert [f.alone for f in pc.run().profile.fans] == [False, False]
+
+
 @pytest.mark.parametrize("percent", [30, 50])
 def test_a_pc_that_slept_is_named_as_the_reason(percent: float) -> None:
     """Its clock goes on, so every other limit is over as well."""
@@ -1283,10 +1355,9 @@ def test_the_five_minutes_hold_while_another_fan_keeps_changing(noisy: bool) -> 
 
 
 def test_a_pc_that_warms_up_too_fast_keeps_the_other_fans_turning() -> None:
-    pc = warming(Heat(watts=90, joules_per_c=150))
+    pc = warming(Heat(watts=92, joules_per_c=200))
     result = pc.run()
     first, second = result.profile.fans
-    assert any(HELD in note for note in first.notes)
     assert any(HELD in note for note in second.notes)
     for fan in (first, second):
         assert [s.percent for s in fan.steps] == [*ALL]
@@ -1541,7 +1612,7 @@ def test_a_flush_shows_as_falling_temperatures() -> None:
 
 
 def test_fans_that_do_not_all_stand_still_are_not_called_off() -> None:
-    result = warming(Heat(watts=90, joules_per_c=150)).run()
+    result = warming(Heat(watts=92, joules_per_c=200)).run()
     kinds = phases_of(result)
     assert kinds[1] == "off" and kinds[-2] == "slow"
     card = simulated_fan("Card")

@@ -58,6 +58,11 @@ class SimulatedFan:
     starts_after_s: float = 0
     """Of a speed at which it starts. Real ones show 0 rpm for some seconds."""
     waited_s: float = 0
+    slew: float | None = None
+    """Percent a second, if the board changes only so fast what the fan really gets."""
+    duty: float = 40
+    held_at: float | None = None
+    """It shows and gets this percent, whatever it is asked for below it."""
 
     @property
     def speed_percent(self) -> float:
@@ -196,11 +201,17 @@ class FakeLink:
                 self._time += _TICK_S
                 while self._pending and self._pending[0][0] <= self._time:
                     _, fan, percent = self._pending.pop(0)
-                    self.simulated[fan].percent = self._asked[fan] = percent
+                    self._asked[fan] = percent
+                    held = self.simulated[fan].held_at or 0
+                    self.simulated[fan].percent = max(percent, held)
                 if self.heat is not None:
                     self._warm(self.heat)
                 for f in self.turning():
                     percent = max(f.percent, 15) if f.never_stops else f.percent
+                    if f.slew is not None:
+                        most = f.slew * _TICK_S
+                        f.duty += max(-most, min(most, percent - f.duty))
+                        percent = f.duty
                     needed = f.stops_below if f.rpm else f.starts_at
                     target = percent / 100 * f.full_rpm if percent >= needed else 0
                     f.waited_s = f.waited_s + _TICK_S if target and not f.rpm else 0

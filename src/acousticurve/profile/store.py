@@ -4,6 +4,7 @@ Recordings are never kept: they were made in somebody's room.
 """
 
 import json
+import logging
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
@@ -21,6 +22,8 @@ from ..dsp.tones import Series, Tone
 from ..measure.disturbance import Spread, Surroundings
 from ..measure.heat_history import HeatHistory, HeatPhase, PartHeat, PhaseKind
 from .json_object import JsonObject
+
+_logger = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 
@@ -41,7 +44,11 @@ _ADDED_LATER: dict[str, object] = {
 
 _PHASE_KINDS: tuple[PhaseKind, ...] = get_args(PhaseKind.__value__)
 
-_FAN_ADDED_LATER: dict[str, object] = {"followed": True, "silent": []}
+_FAN_ADDED_LATER: dict[str, object] = {
+    "followed": True,
+    "silent": [],
+    "alone": True,
+}
 
 
 @dataclass(frozen=True)
@@ -160,7 +167,7 @@ def load_profile(path: Path) -> Profile:
             data.optional_text("ended_by"),
             data.optional("unfinished", _fan),
             data.many("heat", _heat),
-            data.optional("temperatures", _temperatures),
+            _chart(data),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
@@ -177,6 +184,15 @@ def _heat(data: JsonObject) -> HeatAtEnd:
         data.number("celsius"),
         data.number("limit_c"),
     )
+
+
+def _chart(data: JsonObject) -> HeatHistory | None:
+    """A result is worth more than its chart of the temperatures."""
+    try:
+        return data.optional("temperatures", _temperatures)
+    except (TypeError, ValueError) as error:
+        _logger.warning("a result has lost its temperatures: %s", error)
+        return None
 
 
 def _temperatures(data: JsonObject) -> HeatHistory:
@@ -234,6 +250,7 @@ def _fan(data: JsonObject) -> FanResult:
         [str(note) for note in data.items("notes")],
         data.flag("followed"),
         [float(p) for p in data.items("silent") if isinstance(p, int | float)],
+        data.flag("alone"),
     )
 
 
