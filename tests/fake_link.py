@@ -82,7 +82,9 @@ class FakeLink:
         return [f.fan for f in self.simulated.values()]
 
     def temperatures(self) -> list[Temperature]:
-        return [Temperature("/amdcpu/0/temperature/0", "Some CPU Package", 90, self.guarded)]
+        return [
+            Temperature("/amdcpu/0/temperature/0", "Some CPU Package", 90, self.guarded)
+        ]
 
     def unused_headers(self) -> list[UnusedHeader]:
         return []

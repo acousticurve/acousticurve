@@ -13,6 +13,10 @@ class FanControlError(Exception):
     """FanControl is not there, or did not do as asked. The text is for the user."""
 
 
+class WrongFanControlError(FanControlError):
+    """FanControl has to be installed or updated first."""
+
+
 @dataclass(frozen=True)
 class Fan:
     """One fan header; it may drive several fans."""

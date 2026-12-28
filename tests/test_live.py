@@ -6,10 +6,10 @@ from synth import RATE, fan_audio
 
 from acousticurve.dsp.arrays import Floats
 from acousticurve.ui.live import (
+    LevelMeter,
     LiveSnapshot,
     LiveView,
     axis_range,
-    label_rows,
     level_fraction,
     make_frame,
     outline,
@@ -82,7 +82,7 @@ def test_order_survives_the_wrap_around() -> None:
     assert snapshot_of(view).spectrum.level_db == pytest.approx(expected)
 
 
-def test_level_follows_the_last_half_second() -> None:
+def test_level_follows_what_was_heard_last() -> None:
     view = LiveView(RATE)
     view.add(noise(2), False)
     quiet = snapshot_of(view).level_db
@@ -174,11 +174,31 @@ def test_silence_can_be_drawn() -> None:
     assert -200 < low < high < 0
 
 
-def test_labels_of_close_tones_go_above_each_other() -> None:
-    assert label_rows([]) == []
-    assert label_rows([100, 1000, 10000]) == [0, 0, 0]
-    assert label_rows([1000, 100, 110]) == [0, 0, 1]
-    assert label_rows([100, 110, 120, 1000]) == [0, 1, 2, 0]
+def test_a_tap_on_the_desk_shows() -> None:
+    view = LiveView(RATE)
+    view.add(noise(2), False)
+    before = snapshot_of(view).level_db
+    view.add(np.concatenate([noise(0.05, 0.1), noise(0.2)]), False)
+    assert snapshot_of(view).level_db - before > 15
+
+
+def test_the_meter_tells_a_tap_from_steady_sound() -> None:
+    meter = LevelMeter()
+    assert meter.highest_db is None
+    for level in (-70, -68, -72, -69):
+        meter.add(level)
+    assert not meter.tapped
+    meter.add(-55)
+    meter.add(-70)
+    assert meter.tapped
+    assert meter.highest_db == -55
+
+
+def test_sound_that_rises_slowly_is_no_tap() -> None:
+    meter = LevelMeter()
+    for i in range(100):
+        meter.add(-80 + i / 4)
+    assert not meter.tapped
 
 
 def test_level_bar_stays_within_its_ends() -> None:

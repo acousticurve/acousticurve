@@ -5,6 +5,7 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .ui.pages import Colours
 from .units import TemperatureUnit
 
 
@@ -14,6 +15,7 @@ class Settings:
     calibration_file: str | None = None
     """For a measurement microphone. Whether its input volume is at 100 % is asked
     every time, because any program can change that."""
+    colours: Colours = "windows"
 
 
 def load_settings(path: Path) -> Settings:
@@ -29,6 +31,7 @@ def load_settings(path: Path) -> Settings:
     return Settings(
         _unit(values.get("temperature_unit")),
         calibration if isinstance(calibration, str) else None,
+        _colours(values.get("colours")),
     )
 
 
@@ -37,6 +40,16 @@ def save_settings(settings: Settings, path: Path) -> None:
     partial = path.with_name(path.name + ".tmp")
     partial.write_text(json.dumps(asdict(settings), indent=2) + "\n", encoding="utf-8")
     os.replace(partial, path)
+
+
+def _colours(value: object) -> Colours:
+    match value:
+        case "light":
+            return "light"
+        case "dark":
+            return "dark"
+        case _:
+            return "windows"
 
 
 def _unit(value: object) -> TemperatureUnit:

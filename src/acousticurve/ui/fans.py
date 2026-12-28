@@ -1,0 +1,264 @@
+"""FanControl: whether it is there, its fans and temperatures, and who has the fans."""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from ..fancontrol.model import (
+    Fan,
+    FanLink,
+    Readings,
+    Temperature,
+    UnusedHeader,
+    WrongFanControlError,
+)
+from ..measure.model import SoundTestPlan
+from ..measure.soundtest import estimate_seconds
+from ..units import TemperatureUnit, shows_fahrenheit
+from .heat import Obstacle, heat_rows, heat_text, obstacle
+from .pages import FanRow, FansPage, FansStatus, Message, Need, Next
+from .state import duration_text, number_of, unused_text
+from .worker import Worker
+
+type FanControlState = Literal["connecting", "connected", "missing"]
+
+_READ_EVERY_S = 1.0
+
+
+@dataclass(frozen=True)
+class Found:
+    """What FanControl says once, on connecting."""
+
+    link: FanLink
+    fans: list[Fan]
+    unused: list[UnusedHeader]
+    temperatures: list[Temperature]
+    """The guarded ones: they protect the PC during a test."""
+    fahrenheit: bool
+
+
+class Fans:
+    """Belongs to the window's thread, like the session."""
+
+    def __init__(
+        self,
+        connect: Callable[[], FanLink],
+        worker: Worker,
+        clock: Callable[[], float],
+    ) -> None:
+        self._connect = connect
+        self._worker = worker
+        self._clock = clock
+        self.unit: TemperatureUnit = "same"
+        self.found: Found | None = None
+        self.readings: Readings | None = None
+        self._state: FanControlState = "connecting"
+        self._message = ""
+        self._needs_install = False
+        self._ticks: dict[str, bool] = {}
+        self._reading = False
+        self._next_reading = 0.0
+        self._warm_since: float | None = None
+
+    def connect(self) -> None:
+        self._state = "connecting"
+        self._needs_install = False
+        needs_install = False
+
+        def connect() -> Found:
+            nonlocal needs_install
+            try:
+                link = self._connect()
+            except WrongFanControlError:
+                needs_install = True
+                raise
+            return Found(
+                link,
+                link.fans(),
+                link.unused_headers(),
+                [t for t in link.temperatures() if t.guarded],
+                link.uses_fahrenheit(),
+            )
+
+        def failed(message: str) -> None:
+            self.lose(message)
+            self._needs_install = needs_install
+
+        self._worker.submit(connect, self._connected, failed)
+
+    def tick(self, identifier: str, ticked: bool) -> None:
+        self._ticks[identifier] = ticked
+
+    def lose(self, message: str) -> None:
+        self._state = "missing"
+        self._message = message
+        self.found = None
+        self.readings = None
+        self._warm_since = None
+
+    def ask_for_readings(self) -> None:
+        found = self.found
+        if found is None or self._reading or self._clock() < self._next_reading:
+            return
+        self._reading = True
+
+        def show(readings: Readings) -> None:
+            self._reading = False
+            if found is self.found:
+                self.show(readings)
+
+        def lost(message: str) -> None:
+            self._reading = False
+            if found is self.found:
+                self.lose(message)
+
+        self._worker.submit(found.link.read, show, lost)
+
+    def show(self, readings: Readings) -> None:
+        self.readings = readings
+        self._next_reading = self._clock() + _READ_EVERY_S
+        if self.obstacle() is None:
+            self._warm_since = None
+        elif self._warm_since is None:
+            self._warm_since = self._clock()
+
+    # What the window shows
+
+    @property
+    def chosen(self) -> list[Fan]:
+        if self.found is None:
+            return []
+        return [f for f in self.found.fans if self._is_ticked(f)]
+
+    def obstacle(self) -> Obstacle | None:
+        """What about the temperatures keeps a test from starting."""
+        if self.found is None:
+            return None
+        since = self._warm_since
+        warm_for_s = 0.0 if since is None else self._clock() - since
+        return obstacle(
+            self.found.temperatures, self.readings, self._fahrenheit, warm_for_s
+        )
+
+    def why_not_ready(self) -> str | None:
+        """What to do before a test can use FanControl; None when it can."""
+        match self._state:
+            case "connecting":
+                return "Looking for FanControl..."
+            case "missing":
+                if self._needs_install:
+                    return "Install or update FanControl first."
+                return "Start FanControl first."
+            case "connected":
+                return None
+
+    def warning(self) -> Message | None:
+        found = self.obstacle()
+        if found is None:
+            return None
+        return Message("problem", found.fact, f"{found.text} {found.help}".strip())
+
+    def status(self) -> FansStatus:
+        match self._state:
+            case "connecting":
+                return FansStatus("looking", "Looking for FanControl", "")
+            case "missing":
+                what = self._message.split(". ")[0].rstrip(".")
+                return FansStatus("lost", "Not connected", what)
+            case "connected":
+                found = self.obstacle()
+                return FansStatus(
+                    "own",
+                    "On your own settings",
+                    self.heat_text(),
+                    "" if found is None else found.short,
+                )
+
+    def heat_text(self, *, long: bool = False) -> str:
+        if self.found is None:
+            return ""
+        return heat_text(
+            self.found.temperatures,
+            self.readings,
+            fahrenheit=self._fahrenheit,
+            long=long,
+        )
+
+    def needs(self) -> tuple[Need, Need]:
+        """FanControl itself, and a cool PC."""
+        name, cool = "FanControl", "A cool PC"
+        later = Need(cool, Message("unknown", "", "Shown once FanControl runs."))
+        if self._state == "connecting":
+            looking = Message("unknown", "", "Looking for FanControl...")
+            return Need(name, looking), later
+        if self.found is None:
+            missing = Message("problem", "", self._message)
+            button = "get-fancontrol" if self._needs_install else "try-again"
+            return Need(name, missing, "", button, self._needs_install), later
+        fans = number_of(len(self.found.fans), "fan")
+        running = Need(name, Message("good", "", f"Running, with {fans}"))
+        if not self.found.fans:
+            text = "It sets no fan yet. Set one up in FanControl, then try again."
+            running = Need(name, Message("problem", "", text), "", "try-again")
+        in_the_way = self.obstacle()
+        if in_the_way is not None:
+            message = Message("problem", in_the_way.fact, in_the_way.text)
+            return running, Need(cool, message, in_the_way.help)
+        if self.readings is None:
+            return running, Need(
+                cool, Message("unknown", "", "Reading the temperatures...")
+            )
+        return running, Need(cool, Message("good", "", self.heat_text(long=True)))
+
+    def page(self) -> FansPage:
+        found = self.found
+        waits = self.why_not_ready()
+        fans: list[Fan] = [] if found is None else found.fans
+        count = len(self.chosen)
+        note = waits or "Tick at least one fan."
+        if waits is None and count:
+            plan = SoundTestPlan(tuple(f.identifier for f in self.chosen))
+            note = f"{number_of(count, 'fan')}, {duration_text(estimate_seconds(plan))}"
+        warning = self.warning()
+        if self._state == "missing":
+            warning = Message("problem", "", self._message)
+        return FansPage(
+            self._rows([f for f in fans if not f.maybe_pump]),
+            self._rows([f for f in fans if f.maybe_pump]),
+            "" if found is None else unused_text(found.unused),
+            ()
+            if found is None
+            else heat_rows(
+                found.temperatures, self.readings, fahrenheit=self._fahrenheit
+            ),
+            warning,
+            Next("Continue to the sound test", note, waits is None and count > 0),
+        )
+
+    def _rows(self, fans: Sequence[Fan]) -> tuple[FanRow, ...]:
+        now = self.readings
+        rows: list[FanRow] = []
+        for fan in fans:
+            speed, percent = "", None
+            if now is not None:
+                rpm = now.rpm.get(fan.identifier)
+                speed = "No signal" if rpm is None else f"{rpm:,.0f} rpm"
+                percent = now.percent.get(fan.identifier)
+            rows.append(
+                FanRow(fan.identifier, fan.name, self._is_ticked(fan), percent, speed)
+            )
+        return tuple(rows)
+
+    def _is_ticked(self, fan: Fan) -> bool:
+        return self._ticks.get(fan.identifier, not fan.maybe_pump)
+
+    @property
+    def _fahrenheit(self) -> bool:
+        fancontrol = self.found is not None and self.found.fahrenheit
+        return shows_fahrenheit(self.unit, fancontrol=fancontrol)
+
+    def _connected(self, found: Found) -> None:
+        self.found = found
+        self._state = "connected"
+        self._message = ""
+        self._next_reading = 0.0
