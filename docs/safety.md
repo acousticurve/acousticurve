@@ -10,7 +10,9 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
 ## Before the test
 
 - The test works on a **copy** of your FanControl config. Your own is never written to.
-- The app looks at the temperatures of the processor and the graphics card, and at those that your own curves use.
+- The app looks at the temperatures of the processor, the graphics card, the memory and the drives, and at those that
+  your own curves use.
+- If FanControl shows no temperature of a drive, the page asks you to close programs that copy or download.
 - Without a believable processor temperature, the test does not start. It has to be between 0 and 120 °C.
 - Another part may show no temperature, as a graphics card does while it sleeps. If it wakes up too warm during the test,
   the test ends.
@@ -35,7 +37,7 @@ The copy gives each tested fan two rules, and the higher speed wins:
 | Graphics card | 85 °C |
 | Hot spot and memory of the graphics card, if a curve of yours uses them | 100 °C |
 | Memory | 70 °C |
-| Anything else | 80 °C |
+| Drives, and anything else that a curve of yours uses | 80 °C |
 
 If a device reports a limit of its own, and 5 °C below that is lower, the lower one counts.
 
@@ -47,7 +49,8 @@ test.
 minutes:
 
 - when the test starts, and before each further fan;
-- when one of the guarded temperatures comes within 5 °C of where its guard starts;
+- when one of the guarded temperatures comes within 5 °C of where its guard starts, and is warmer than after the last
+  time;
 - after 5 minutes at the latest.
 
 Then the test goes on at the speed it had reached. If the PC still warms up too fast, the other ticked fans run at 25 %
@@ -136,6 +139,7 @@ and the results page tells you to open AcoustiCurve yourself after a restart.
 
 - **Unsaved changes in FanControl** are lost when the test starts. Save them first.
 - **A pump that you tick.** The app then treats it as a fan and stops it for minutes at a time.
-- **Parts without a guard.** The guards know the processor, the graphics card, and the sensors that your own curves use.
-  FanControl has to show them.
+- **Parts without a guard.** The guards know the processor, the graphics card, the memory, the drives, and the sensors
+  that your own curves use. FanControl has to show them. It reads drives only once a minute. A mainboard's own sensors
+  do not count, because nobody can tell what they measure.
 - **Other programs that control the same fans.** Close the mainboard maker's fan program before you test.

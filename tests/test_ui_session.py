@@ -470,6 +470,23 @@ def test_a_busy_pc_is_said_but_does_not_block(rig: Rig) -> None:
     assert session.test_page().warning is None
 
 
+def test_without_a_drive_temperature_nothing_should_be_copied(rig: Rig) -> None:
+    advice = "Close programs that copy or download."
+    rig.connected()
+    assert rig.session.test_page().text.endswith(advice)
+
+
+def test_a_drive_that_is_watched_needs_no_advice(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drive = Temperature("/nvme/0/temperature/0", "Some Drive Temperature", 79)
+    shown = [*rig.link.temperatures(), drive]
+    monkeypatch.setattr(rig.link, "temperatures", lambda: shown)
+    rig.connected()
+    assert "copy" not in rig.session.test_page().text
+    assert [row.name for row in rig.session.fans_page().heat][-1] == "Drive"
+
+
 def test_a_short_burst_is_not_busy(rig: Rig) -> None:
     rig.link.usage = {"cpu": 3.0}
     rig.ready()
@@ -922,7 +939,10 @@ def test_before_the_test(rig: Rig) -> None:
     page = rig.session.test_page()
     assert not page.running
     assert page.title == "What happens in the sound test"
-    assert page.text == "It takes about 10 minutes for 2 fans, and works by itself."
+    assert page.text == (
+        "It takes about 10 minutes for 2 fans, and works by itself. "
+        "Close programs that copy or download."
+    )
     assert [s.time for s in page.steps] == [
         "1 minute",
         "Most of the test",

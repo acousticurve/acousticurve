@@ -275,6 +275,69 @@ def test_a_processor_temperature_lost_midway_ends_the_sound_test(
     assert running.fake.current_config() == running.fake.config
 
 
+@pytest.mark.parametrize(
+    "part", ["/memory/dimm/1/temperature/0", "/nvme/0/temperature/0"]
+)
+@pytest.mark.parametrize("cools", [True, False])
+def test_warm_memory_or_a_warm_drive_is_flushed_and_ends_the_test(
+    part: str, cools: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """None of the user's curves looks at it."""
+    pc = replace(TYPICAL_PCS[0], heats={})
+    running = RunningPC(pc, tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    limit = pc.guards[part]
+    stages: list[Stage] = []
+
+    def look(progress: Progress) -> None:
+        stages.append(progress.stage)
+        if progress.percent == 50 and "flush" in stages:
+            running.fake.set_value(part, limit - (12 if cools else 1))
+        elif progress.stage == "flush" and cools:
+            running.fake.set_value(part, 40.0)
+
+    test = SoundTest(
+        running.link,
+        running,
+        SoundTestPlan((pc.fans[0],), percents=(30, 40, 50, 60, 70, 80)),
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    if cools:
+        assert len(test.run(look, Event()).profile.fans[0].steps) == 6
+        assert stages.count("flush") > 1
+        return
+    with pytest.raises(SoundTestError, match="got too warm") as ended:
+        test.run(look, Event())
+    assert ended.value.result is not None and ended.value.fans_back
+    assert ended.value.result.profile.ended_by == "heat"
+
+
+def test_a_warm_part_that_no_flush_cools_costs_no_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such as a drive that is always near the limit it reports itself."""
+    pc = replace(TYPICAL_PCS[0], heats={})
+    running = RunningPC(pc, tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    drive = "/nvme/0/temperature/0"
+    running.fake.set_value(drive, pc.guards[drive] - 11)
+    stages: list[Stage] = []
+    test = SoundTest(
+        running.link,
+        running,
+        SoundTestPlan((pc.fans[0],), percents=(30, 40, 50, 60, 70, 80)),
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    test.run(lambda progress: stages.append(progress.stage), Event())
+    assert stages.count("flush") == 1
+
+
 def test_unticked_fans_neither_slow_down_nor_spoil_a_sound_test(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -356,7 +419,6 @@ def test_the_memory_is_guarded_while_the_cooling_test_heats_it(tmp_path: Path) -
     module = "/memory/dimm/1/temperature/0"
     running = RunningPC(TYPICAL_PCS[0], tmp_path)
     fan = running.pc.fans[0]
-    assert module not in running.pc.guards
     plan = CoolingTestPlan((fan,), (("cpu", "ram"),), (25.0,), everyday_s=0)
     began: list[float] = []
 

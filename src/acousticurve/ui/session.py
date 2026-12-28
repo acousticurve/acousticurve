@@ -22,6 +22,7 @@ from ..fancontrol.model import (
     Temperature,
     UnusedHeader,
 )
+from ..fancontrol.options import is_drive
 from ..measure.model import (
     MicrophoneKind,
     Progress,
@@ -371,6 +372,9 @@ class Session:
                 f"It takes {time_text} for {number_of(len(fans), 'fan')}, "
                 "and works by itself."
             )
+        found = self._fans.found
+        if found and not any(is_drive(t.identifier) for t in found.temperatures):
+            text += " Close programs that copy or download."
         waits = self._why_not_start()
         return SoundTestPage(
             running=False,

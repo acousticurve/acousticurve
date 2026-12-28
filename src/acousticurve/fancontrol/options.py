@@ -14,7 +14,7 @@ NVIDIA_SLOWEST = 30.0
 _GRAPHICS = re.compile(r"gpu|nvapi|adlx", re.IGNORECASE)
 _NVIDIA = re.compile(r"nvapi|/gpu-nvidia/", re.IGNORECASE)
 _NVAPI = re.compile(r"nvapi", re.IGNORECASE)
-_DRIVE = re.compile(r"/(nvme|ata|ssd|hdd|scsi|sas|ahci|raid|usb|sd|mmc|disk)/")
+DRIVE = re.compile(r"/(nvme|ata|ssd|hdd|scsi|sas|ahci|raid|usb|sd|mmc|disk)/")
 _TIME_SPAN = re.compile(r"(?:(\d+)\.)?(\d+):(\d+):(\d+(?:\.\d+)?)")
 _USUAL_DRIVES_S = 60.0
 
@@ -38,7 +38,7 @@ def is_nvidia(identifier: str) -> bool:
 
 
 def is_drive(identifier: str) -> bool:
-    return _DRIVE.match(identifier) is not None
+    return DRIVE.match(identifier) is not None
 
 
 def drives_read_every_s(config: Mapping[str, object]) -> float:

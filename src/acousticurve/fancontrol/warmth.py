@@ -7,6 +7,7 @@ from typing import Literal
 
 from .guards import GUARD_BAND_C, device_of, is_believable
 from .model import Temperature
+from .options import DRIVE
 
 NO_CPU_HELP = (
     "The test slows your fans, so it has to see that the CPU stays cool. In "
@@ -34,6 +35,7 @@ _PARTS = (
     # Not a file, which shows what some program once wrote into it.
     (r"^(?!File/).*cpu", Part("CPU", "CPU", "the CPU", source="cpu")),
     (r"memory|dimm", Part("Memory", "Memory", "the memory")),
+    (f"^{DRIVE.pattern}", Part("Drive", "Drive", "the drive")),
 )
 
 

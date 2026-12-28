@@ -226,6 +226,10 @@ def nvidia_card(*fans: int) -> list[Sensor]:
     )
 
 
+MEMORY_GUARDS = {f"/memory/dimm/{slot}/temperature/0": 70.0 for slot in (1, 3)}
+DRIVE_GUARD = {"/nvme/0/temperature/0": 79.0}
+"""Five below the warning temperature that it reports itself."""
+
 NVIDIA = "/gpu-nvidia/0"
 TCTL = "/amdcpu/0/temperature/2"
 PACKAGE = "/intelcpu/0/temperature/4"
@@ -282,6 +286,8 @@ def _ryzen_nvidia() -> TypicalPC:
             TCTL: 90.0,
             "/gpu-amd/0/temperature/0": 85.0,
             f"{NVIDIA}/temperature/0": 85.0,
+            **MEMORY_GUARDS,
+            **DRIVE_GUARD,
         },
         power_w={"cpu": 35.0, "gpu": 22.0},
         usage={"cpu": 4.0, "gpu": 1.0},
@@ -339,6 +345,8 @@ def _water_cooled(*, fahrenheit: bool) -> TypicalPC:
             PACKAGE: 90.0,
             f"{card}/temperature/0": 85.0,
             f"{card}/temperature/7": 100.0,
+            **MEMORY_GUARDS,
+            **DRIVE_GUARD,
         },
         power_w={"cpu": 18.0, "gpu": 24.0},
         usage={"cpu": 3.0, "gpu": 2.0},
@@ -371,7 +379,11 @@ def _one_fan() -> TypicalPC:
         ),
         fans=[fan],
         signals=[fan],
-        guards={PACKAGE: 90.0, f"{card}/temperature/0": 85.0},
+        guards={
+            PACKAGE: 90.0,
+            f"{card}/temperature/0": 85.0,
+            "/ata/0/temperature/0": 79.0,
+        },
         power_w={"cpu": 18.0, "gpu": 15.0},
         usage={"cpu": 3.0, "gpu": 1.0},
         heats={"cpu": "/intelcpu/0", "gpu": card, "ram": "/memory"},
@@ -406,7 +418,7 @@ def _no_speed_signal() -> TypicalPC:
             [{"Name": "Flat", "IsHidden": False, "CommandMode": 0, "Percent": 45}],
         ),
         fans=fans,
-        guards={f"{cpu}/temperature/0": 90.0},
+        guards={f"{cpu}/temperature/0": 90.0, "/ata/0/temperature/0": 79.0},
         power_w={"cpu": 24.0},
         usage={"cpu": 2.0},
         heats={"cpu": cpu},
@@ -456,7 +468,13 @@ def _eight_fans() -> TypicalPC:
         fans=[*names, card],
         signals=[*names],
         pumps=[f"{second}/control/0", f"{second}/control/1"],
-        guards={PACKAGE: 90.0, f"{NVIDIA}/temperature/0": 85.0},
+        guards={
+            PACKAGE: 90.0,
+            f"{NVIDIA}/temperature/0": 85.0,
+            **MEMORY_GUARDS,
+            **DRIVE_GUARD,
+            "/nvme/1/temperature/0": 79.0,
+        },
         power_w={"cpu": 18.0, "gpu": 22.0},
         usage={"cpu": 3.0, "gpu": 1.0},
         heats={"cpu": "/intelcpu/0", "gpu": NVIDIA, "ram": "/memory"},
@@ -479,7 +497,7 @@ def _laptop() -> TypicalPC:
             *drive(),
         ],
         saved([]),
-        guards={PACKAGE: 90.0, f"{graphics}/temperature/0": 85.0},
+        guards={PACKAGE: 90.0, f"{graphics}/temperature/0": 85.0, **DRIVE_GUARD},
         power_w={"cpu": 18.0, "gpu": 1.5},
         usage={"cpu": 3.0, "gpu": 2.0},
         heats={"cpu": "/intelcpu/0", "gpu": graphics},
@@ -512,7 +530,7 @@ def _sleeping_card() -> TypicalPC:
         ),
         fans=[*fans, f"{NVIDIA}/control/1"],
         signals=fans,
-        guards={PACKAGE: 90.0, f"{NVIDIA}/temperature/0": 85.0},
+        guards={PACKAGE: 90.0, f"{NVIDIA}/temperature/0": 85.0, **DRIVE_GUARD},
         power_w={"cpu": 18.0},
         usage={"cpu": 3.0},
         heats={"cpu": "/intelcpu/0", "gpu": NVIDIA},
@@ -581,7 +599,7 @@ def _followers() -> TypicalPC:
         fans=[cpu, pump, front, rear],
         signals=[cpu, pump, front, rear],
         pumps=[pump],
-        guards={PACKAGE: 90.0},
+        guards={PACKAGE: 90.0, **MEMORY_GUARDS, **DRIVE_GUARD},
         power_w={"cpu": 18.0},
         usage={"cpu": 3.0},
         heats={"cpu": "/intelcpu/0", "ram": "/memory"},
@@ -594,8 +612,9 @@ def _no_memory_or_drives() -> TypicalPC:
     left_out = ("/memory/", "/nvme/")
     sensors = [s for s in pc.sensors if not s.identifier.startswith(left_out)]
     heats: Mapping[Load, str] = {"cpu": "/amdcpu/0", "gpu": NVIDIA}
+    guards = {s: limit for s, limit in pc.guards.items() if not s.startswith(left_out)}
     name = "No memory or drive temperatures"
-    return replace(pc, name=name, sensors=sensors, heats=heats)
+    return replace(pc, name=name, sensors=sensors, heats=heats, guards=guards)
 
 
 def _without_processor(pc: TypicalPC, name: str) -> TypicalPC:

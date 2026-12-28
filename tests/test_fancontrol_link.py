@@ -340,6 +340,30 @@ def test_the_guard_uses_the_users_own_limits(setup: Setup) -> None:
         setup.link.begin([EXHAUST], 10, {drive: 60.0})
 
 
+def test_memory_and_drives_are_guarded_also_without_a_curve_on_them(
+    tmp_path: Path,
+) -> None:
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust")))
+    for identifier, name, value in (
+        ("/nvme/0/temperature/0", "Composite Temperature", 41.0),
+        ("/nvme/0/temperature/2", "Temperature #2", 62.0),
+        ("/nvme/0/temperature/10", "Warning Temperature", 75.0),
+        ("/ata/1/temperature/0", "Temperature", 0.0),
+        ("/ata/2/temperature/0", "Temperature", None),
+        ("/memory/dimm/2/temperature/0", "DIMM #2", 127.0),
+        ("/lpc/chip/0/temperature/1", "Temperature #2", 50.0),
+    ):
+        setup.fake.add(Sensor(identifier, "Temperature", name, "", value))
+    guarded = {t.identifier: t.limit_c for t in setup.link.temperatures() if t.guarded}
+    # One for each drive, not its hotter second one; and none that cannot be right.
+    assert guarded == {CPU: 90, GPU: 85, DIMM: 70, "/nvme/0/temperature/0": 70}
+    setup.link.begin([EXHAUST], 0)
+    setup.fake.set_value("/nvme/0/temperature/0", 65.0)
+    assert setup.link.read().percent[EXHAUST] == 50.0
+    setup.fake.set_value(DIMM, 70.0)
+    assert setup.link.read().percent[EXHAUST] == 100.0
+
+
 def test_a_hot_temperature_that_nothing_guards_stops_no_test(setup: Setup) -> None:
     setup.fake.add(Sensor("/lpc/x/temperature/1", "Temperature", "Chipset", "", 95.0))
     setup.link.begin([EXHAUST], 25)

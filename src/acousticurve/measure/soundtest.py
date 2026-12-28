@@ -220,6 +220,8 @@ class SoundTest:
         self._sweeping: _Sweeping | None = None
 
         self._flushed_at = 0.0
+        self._flushed_to: Mapping[str, float | None] = {}
+        """The temperatures at the end of the latest flush."""
         self._speeds = 0
         """Measured since the latest flush."""
         self._short_flushes = 0
@@ -537,11 +539,13 @@ class SoundTest:
             self._pause(_LOOK_EVERY_S)
         self._flushed_at = self._clock()
         self._speeds = 0
+        last = self._read()
+        self._flushed_to = last.temperatures
         _logger.info(
             "Flush of %.0f s, from %s to %s",
             self._flushed_at - since,
             self._heat_text(first),
-            self._heat_text(self._read()),
+            self._heat_text(last),
         )
 
     def _falls(self, before: Readings, now: Readings) -> bool:
@@ -670,12 +674,17 @@ class SoundTest:
             self._renew_background(fan, others, notes)
 
     def _near_guard(self) -> bool:
+        """And warmer than after the latest flush: one that a flush does not cool, such
+        as an idle drive near its limit, needs no other."""
         shown = self._read().temperatures
-        return any(
-            (celsius := shown.get(t.identifier)) is not None
-            and celsius >= starts_below_c(t) - _NEAR_GUARD_C
-            for t in self._temperatures
-        )
+        for t in self._temperatures:
+            celsius = shown.get(t.identifier)
+            if celsius is None or celsius < starts_below_c(t) - _NEAR_GUARD_C:
+                continue
+            coolest = self._flushed_to.get(t.identifier)
+            if coolest is None or celsius - coolest > _FALLS_C:
+                return True
+        return False
 
     def _flush_midway(
         self, fan: Fan, others: Sequence[Fan], notes: list[str], *, warm: bool
