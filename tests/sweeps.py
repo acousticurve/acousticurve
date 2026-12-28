@@ -22,6 +22,26 @@ def background() -> Spectrum:
     return compute_spectrum(fan_audio(2, seed=99), RATE)
 
 
+@cache
+def _spectrum(
+    rpm: float,
+    seed: int,
+    bumps: tuple[tuple[int, float], ...],
+    constant: tuple[tuple[float, float], ...],
+    second_fan: bool,
+    clicks: bool,
+) -> Spectrum:
+    audio = fan_audio(
+        rpm,
+        seed=seed,
+        bumps=dict(bumps),
+        constant=constant,
+        second_fan=second_fan,
+        clicks=clicks,
+    )
+    return compute_spectrum(audio, RATE)
+
+
 def sweep(
     bumps: Mapping[float, Mapping[int, float]] | None = None,
     *,
@@ -32,16 +52,13 @@ def sweep(
 ) -> list[Spectrum]:
     """bumps: {percent: {harmonic: extra dB}}; offset: percent added to the speed."""
     return [
-        compute_spectrum(
-            fan_audio(
-                (percent + offset) * 15,
-                seed=i,
-                bumps=(bumps or {}).get(percent, {}),
-                second_fan=second_fan,
-                constant=constant,
-                clicks=clicks,
-            ),
-            RATE,
+        _spectrum(
+            (percent + offset) * 15,
+            i,
+            tuple((bumps or {}).get(percent, {}).items()),
+            tuple(constant),
+            second_fan,
+            clicks,
         )
         for i, percent in enumerate(PERCENTS.tolist())
     ]

@@ -14,8 +14,9 @@ import numpy as np
 from ..analysis import FanResult, StepResult
 from ..dsp.arrays import Floats
 from ..dsp.badspeeds import BadRange, FixedTone
+from ..dsp.pulsing import Pulse
 from ..dsp.spectrum import Spectrum
-from ..dsp.tones import Tone
+from ..dsp.tones import Series, Tone
 
 FORMAT_VERSION = 1
 
@@ -120,8 +121,9 @@ def _fan(data: _Fields) -> FanResult:
         data.text("name"),
         data.optional_text("identifier"),
         data.many("steps", _step),
+        data.many("series", _series),
         data.many("bad", _range),
-        data.many("unconfirmed", _fixed_tone),
+        data.many("fixed", _fixed_tone),
         data.many("unavoidable", _fixed_tone),
         [str(note) for note in data.items("notes")],
     )
@@ -132,9 +134,21 @@ def _step(data: _Fields) -> StepResult:
         data.number("percent"),
         data.optional_number("rpm"),
         data.number("level_db"),
+        data.number("spread_db"),
         data.flag("at_background"),
         data.flag("steady"),
         data.many("tones", _tone),
+        data.many("pulses", _pulse),
+    )
+
+
+def _series(data: _Fields) -> Series:
+    return Series(data.number("order"), data.integer("run"))
+
+
+def _pulse(data: _Fields) -> Pulse:
+    return Pulse(
+        data.number("freq_hz"), data.number("rate_hz"), data.number("depth_db")
     )
 
 

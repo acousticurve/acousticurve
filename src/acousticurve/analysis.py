@@ -8,6 +8,7 @@ import numpy as np
 from .dsp.arrays import Bools, Floats
 from .dsp.badspeeds import BadRange, FixedTone, bad_steps, fixed_tones, merge_ranges
 from .dsp.loudness import Loudness, above_background, is_steady, measure_loudness
+from .dsp.pulsing import Pulse, find_pulse
 from .dsp.spectrum import Correction, Spectrum, compute_spectrum
 from .dsp.thresholds import Thresholds
 from .dsp.tones import (
@@ -25,6 +26,8 @@ from .dsp.tones import (
 class Recording:
     spectrum: Spectrum
     loudness: Loudness
+    pulses: tuple[Pulse, ...] = ()
+    """Measured from the audio itself: the averaged spectrum cannot show them."""
 
 
 @dataclass(frozen=True)
@@ -40,10 +43,13 @@ class StepResult:
     percent: float
     rpm: float | None
     level_db: float
+    spread_db: float
     at_background: bool
     """The background hides the fan, so its level is at most this."""
     steady: bool
+    """Nothing spoiled the recording; a regular pulse does not."""
     tones: list[Tone]
+    pulses: list[Pulse]
 
 
 @dataclass(frozen=True)
@@ -52,9 +58,11 @@ class FanResult:
     identifier: str | None
     """FanControl's name for the fan, when known."""
     steps: list[StepResult]
+    series: list[Series]
+    """More than one means fans that turn at different speeds."""
     bad: list[BadRange]
-    unconfirmed: list[FixedTone]
-    """Heard at some speeds but not in a second recording; may be the room."""
+    fixed: list[FixedTone]
+    """Rattles and the like, at some speeds. Unconfirmed ones may be the room."""
     unavoidable: list[FixedTone]
     """Heard at most speeds, so no speed avoids them."""
     notes: list[str]
@@ -63,15 +71,31 @@ class FanResult:
 def record(
     samples: Floats, rate: int, correction_db: Correction | None = None
 ) -> Recording:
+    th = Thresholds()
+    spectrum = compute_spectrum(samples, rate, correction_db)
+    pulses = [
+        find_pulse(samples, rate, tone.freq_hz, th)
+        for tone in find_tones(spectrum, th.tone_excess_db)
+    ]
     return Recording(
-        compute_spectrum(samples, rate, correction_db),
+        spectrum,
         measure_loudness(samples, rate, correction_db),
+        tuple(p for p in pulses if p is not None),
+    )
+
+
+def is_unspoiled(recording: Recording, th: Thresholds) -> bool:
+    """Steady, but for the regular pulsing of two fans at nearly one speed."""
+    pulsing = max((p.depth_db for p in recording.pulses), default=0.0)
+    loudness = recording.loudness
+    return is_steady(loudness, th) or (
+        pulsing > 0 and loudness.spread_db <= pulsing + th.max_spread_db
     )
 
 
 def choose_background(candidates: Sequence[Recording], th: Thresholds) -> Recording:
-    """The quietest steady recording."""
-    steady = [c for c in candidates if is_steady(c.loudness, th)]
+    """The quietest unspoiled recording."""
+    steady = [c for c in candidates if is_unspoiled(c, th)]
     if not steady:
         raise ValueError("no steady background recording")
     return min(steady, key=lambda c: c.loudness.level_db)
@@ -92,7 +116,7 @@ def analyse_fan(
         [s.recording.spectrum for s in steps], backgrounds, th
     )
     results = [_step_result(s, reference.loudness, constants, th) for s in steps]
-    result = FanResult(name, identifier, results, [], [], [], _notes(steps, th))
+    result = FanResult(name, identifier, results, [], [], [], [], _notes(steps, th))
 
     has_rpm = any(s.rpm for s in steps)
     # A stalled step has nothing to say about how tones follow speed.
@@ -113,12 +137,9 @@ def analyse_fan(
             bad[list(tone.steps)] = True
     return replace(
         result,
+        series=series,
         bad=merge_ranges(percents, rpms, bad),
-        unconfirmed=[
-            replace(t, steps=tuple(usable[i] for i in t.steps))
-            for t in fixed
-            if not t.confirmed
-        ],
+        fixed=[replace(t, steps=tuple(usable[i] for i in t.steps)) for t in fixed],
         unavoidable=_at_most_speeds(steps, backgrounds, constants, th),
     )
 
@@ -133,9 +154,11 @@ def _step_result(
         step.percent,
         step.rpm,
         level,
+        loudness.spread_db,
         hidden,
-        is_steady(loudness, th),
+        is_unspoiled(step.recording, th),
         without(tones, constants, th),
+        list(step.recording.pulses),
     )
 
 
@@ -144,7 +167,7 @@ def _notes(steps: Sequence[Step], th: Thresholds) -> list[str]:
     for step in steps:
         if step.recording.loudness.silent:
             notes.append(f"No signal at {step.percent:g} %: was the microphone muted?")
-        elif not is_steady(step.recording.loudness, th):
+        elif not is_unspoiled(step.recording, th):
             notes.append(f"The recording at {step.percent:g} % was unsteady")
     return notes
 

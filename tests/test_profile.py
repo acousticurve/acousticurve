@@ -6,19 +6,30 @@ import pytest
 
 from acousticurve.analysis import FanResult, StepResult
 from acousticurve.dsp.badspeeds import BadRange, FixedTone
+from acousticurve.dsp.pulsing import Pulse
 from acousticurve.dsp.spectrum import Spectrum
-from acousticurve.dsp.tones import Tone
+from acousticurve.dsp.tones import Series, Tone
 from acousticurve.profile.store import Profile, load_profile, save_profile
 
 FAN = FanResult(
     name="Exhaust",
     identifier="/lpc/it87952e/control/2",
     steps=[
-        StepResult(45, 700, -60.5, False, True, [Tone(105.2, -70, 12.5)]),
-        StepResult(50, None, -58, True, False, []),
+        StepResult(
+            45,
+            700,
+            -60.5,
+            1.5,
+            False,
+            True,
+            [Tone(105.2, -70, 12.5)],
+            [Pulse(105, 2, 9)],
+        ),
+        StepResult(50, None, -58, 9, True, False, [], []),
     ],
+    series=[Series(9.02, 14)],
     bad=[BadRange(45, 50, 700, None)],
-    unconfirmed=[FixedTone(700, (0, 1), False)],
+    fixed=[FixedTone(700, (0, 1), False)],
     unavoidable=[FixedTone(440, (0,), True)],
     notes=["The recording at 50 % was unsteady"],
 )

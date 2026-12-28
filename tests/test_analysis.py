@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from functools import cache
 
 import numpy as np
 import pytest
@@ -19,6 +20,17 @@ from acousticurve.dsp.loudness import Loudness
 ROOM = record(fan_audio(2, seed=99), RATE)
 
 
+@cache
+def recording(
+    rpm: float,
+    seed: int,
+    bumps: tuple[tuple[int, float], ...] = (),
+    constant: tuple[tuple[float, float], ...] = (),
+) -> Recording:
+    audio = fan_audio(rpm, seed=seed, bumps=dict(bumps), constant=constant)
+    return record(audio, RATE)
+
+
 def analyse(
     bumps: Mapping[float, Mapping[int, float]],
     *,
@@ -31,10 +43,7 @@ def analyse(
         Step(
             p,
             (rpm or {}).get(p, p * 15),
-            record(
-                fan_audio(p * 15, seed=i, bumps=bumps.get(p, {}), constant=constant),
-                RATE,
-            ),
+            recording(p * 15, i, tuple(bumps.get(p, {}).items()), tuple(constant)),
         )
         for i, p in enumerate(percents)
     ]
@@ -100,6 +109,36 @@ def test_silent_step_is_noted() -> None:
     steps = [Step(50, 750, record(np.zeros(8 * RATE), RATE))]
     result = analyse_fan("Fan", None, steps, ROOM, ROOM)
     assert "No signal at 50 %: was the microphone muted?" in result.notes
+
+
+def test_pulsing_fans_are_steady_and_reported() -> None:
+    audio = fan_audio(1300, seed=1, second_fan=True, second_ratio=1.01)
+    audio += 0.05 * np.sin(2 * np.pi * 195 * np.arange(len(audio)) / RATE)
+    audio += 0.05 * np.sin(2 * np.pi * 196.95 * np.arange(len(audio)) / RATE)
+    pulsing = record(audio, RATE)
+    assert pulsing.loudness.spread_db > TH.max_spread_db
+    result = analyse_fan("Fan", None, [Step(85, 1300, pulsing)], ROOM, ROOM)
+    (step,) = result.steps
+    assert step.steady and step.spread_db == pulsing.loudness.spread_db
+    assert step.pulses[0].rate_hz == pytest.approx(1.95, abs=0.15)
+    assert choose_background([pulsing], TH) is pulsing
+
+
+def test_followed_series_are_kept() -> None:
+    (series,) = analyse({}).series
+    assert series.order == pytest.approx(9.0, abs=0.05)
+
+
+def test_confirmed_rattle_is_kept_and_bad() -> None:
+    steps: list[Step] = []
+    for i, p in enumerate(PERCENTS.tolist()):
+        rattle = ((700.0, 2e-3),) if p == 40 else ()
+        once, again = (recording(p * 15, seed, (), rattle) for seed in (i, 50 + i))
+        steps.append(Step(p, p * 15, once, again))
+    result = analyse_fan("Fan", None, steps, ROOM, ROOM)
+    assert result.bad == [BadRange(40, 40, 600, 600)]
+    (tone,) = result.fixed
+    assert tone.confirmed and tone.steps == (6,)
 
 
 def at_level(level_db: float, spread_db: float) -> Recording:

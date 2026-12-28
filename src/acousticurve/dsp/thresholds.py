@@ -22,3 +22,6 @@ class Thresholds:
     max_spread_db: float = 5.0
     """The most a recording may vary and still count as steady."""
     min_trend_steps: int = 5
+    pulse_share: float = 0.6
+    """How much of a tone's swelling must be regular for it to count as a pulse."""
+    min_pulse_depth_db: float = 3.0
