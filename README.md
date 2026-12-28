@@ -7,6 +7,15 @@ curves can skip them.
 It is being built in four pieces. The first one, here, analyses recordings. It does not
 move any fan yet.
 
+## Install
+
+Download `AcoustiCurve-<version>-win64.zip`, unzip it into a folder of your own, such as Documents, and start
+`AcoustiCurve.exe`. There is nothing to install.
+
+Windows may say it protected your PC, because the program is not signed. Choose **More info**, then **Run anyway**.
+
+Everything AcoustiCurve saves is in the `data` folder beside it. To remove it, delete the AcoustiCurve folder.
+
 ## Analyse recordings
 
 Record your fan at a series of speeds, at least 2 seconds each (8 is better), and once with
