@@ -89,3 +89,19 @@ FanControl config.
 | [Developing](docs/developing.md) | Set up, test and build it |
 
 AcoustiCurve is a separate project from FanControl and not made by its author.
+
+## Licence
+
+Copyright (C) 2026 the AcoustiCurve contributors
+
+AcoustiCurve is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version. It comes without any warranty. The full text is in [LICENSE](LICENSE).
+
+Additional permission under GNU GPL version 3 section 7: If you modify this Program, or any covered work, by linking or
+combining it with the libraries of FanControl (or a modified version of those libraries), containing parts covered by
+the terms of the Fan Control License Agreement, the licensors of this Program grant you additional permission to convey
+the resulting work.
+
+FanControl's libraries are not part of AcoustiCurve and do not come with it. It loads them from your own installation of
+FanControl.
