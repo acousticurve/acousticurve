@@ -48,7 +48,7 @@ def find_tones(
 def constant_frequencies(
     steps: Sequence[Spectrum], backgrounds: Sequence[Spectrum], th: Thresholds
 ) -> list[float]:
-    """Frequencies that do not depend on this fan: in the background, or in most steps."""
+    """Frequencies that are not this fan's: in the background, or in most steps."""
     least = th.background_tone_excess_db
     found = [t.freq_hz for b in backgrounds for t in find_tones(b, least)]
     per_step = [np.array([t.freq_hz for t in find_tones(s, least)]) for s in steps]
