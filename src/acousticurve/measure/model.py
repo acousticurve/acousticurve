@@ -123,6 +123,8 @@ class Progress:
     """Set once for each fan, when all its speeds are done."""
     result: SoundTestResult | None = None
     """Comes with finished: everything so far, to be saved against a crash."""
+    slow: bool = False
+    """The test has taken more than twice the estimate, and ends at three times."""
 
 
 @dataclass(frozen=True)

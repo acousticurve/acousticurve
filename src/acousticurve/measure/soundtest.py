@@ -79,7 +79,11 @@ _NEAR_GUARD_C = 5.0
 """A flush comes this far below where a guard on the heat starts to act."""
 _FEW_SPEEDS = 3
 _TOO_SHORT = 2
-"""After as many flushes that bought fewer speeds, the other fans keep turning."""
+"""After as many flushes that bought fewer speeds, the other fans keep turning. After as
+many more in a row, the test ends."""
+_SLOW = 2.0
+_TOO_SLOW = 3.0
+"""Times the estimate: when to say so, and when to end the test."""
 _TAKES = 3
 _OFF_BY = 3.0
 """Percent between what was asked and what the fan got."""
@@ -96,6 +100,16 @@ _CHANGED_DB = 3.0
 _FLUSHING = (
     "Cooling your PC",
     "The ticked fans run at full speed until it gets no cooler, for up to 2 minutes.",
+)
+
+_TOO_FAST = (
+    "The test ended, because the PC warms up too fast. Close heavy programs, let it "
+    "cool down and tick fewer fans: the others then go on cooling it."
+)
+_TOO_LONG = (
+    "The test ended, because it took three times as long as planned. Heat, noise or "
+    "other fans that change their speed made it record much again. Close heavy "
+    "programs, then test the fans that are left."
 )
 
 _logger = logging.getLogger(__name__)
@@ -232,6 +246,9 @@ class SoundTest:
         self._speeds = 0
         """Measured since the latest flush."""
         self._short_flushes = 0
+        """That bought too few speeds, since the others last changed how they turn."""
+        self._began_at: float | None = None
+        self._planned_s = estimate_seconds(plan)
         self._in_vain = 0
         """How often in a row the guard acted before a speed was measured."""
         self._others_percent = 0.0
@@ -292,6 +309,7 @@ class SoundTest:
         return lost
 
     def _run(self) -> None:
+        self._began_at = self._clock()
         fans = self._fans = self._chosen_fans()
         self._temperatures = [t for t in self._link.temperatures() if t.guarded]
         if self._meter is not None and self._read().power_w.get("gpu") is None:
@@ -715,7 +733,12 @@ class SoundTest:
         if warm and others and self._speeds < _FEW_SPEEDS:
             self._short_flushes += 1
             if self._short_flushes == _TOO_SHORT:
+                if self._others_percent:
+                    raise _TooWarmError(_TOO_FAST)
                 self._others_percent = self._plan.hold_percent
+                self._short_flushes = 0
+        elif warm and self._others_percent:
+            self._short_flushes = 0
         self._cool_down(fan, others, notes)
 
     def _cool_down(
@@ -960,8 +983,16 @@ class SoundTest:
     def _look(self, check: Callable[[Readings], None] = lambda readings: None) -> None:
         """Reading fails when FanControl hangs, and with it the guard on the heat."""
         self._check_cancelled()
+        if self._took() > _TOO_SLOW:
+            raise SoundTestError(_TOO_LONG)
         if self._asked:
             check(self._read())
+
+    def _took(self) -> float:
+        """Until now, in times of the estimate."""
+        if self._began_at is None:
+            return 0.0
+        return (self._clock() - self._began_at) / self._planned_s
 
     def _read(self) -> Readings:
         self._latest = self._link.read()
@@ -1098,6 +1129,7 @@ class SoundTest:
                 heard,
                 finished,
                 result,
+                slow=self._took() > _SLOW,
             )
         )
 

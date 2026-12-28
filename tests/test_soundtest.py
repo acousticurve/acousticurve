@@ -1094,16 +1094,80 @@ def test_the_five_minutes_hold_while_another_fan_keeps_changing(noisy: bool) -> 
 
 
 def test_a_pc_that_warms_up_too_fast_keeps_the_other_fans_turning() -> None:
-    pc = warming(Heat(watts=100, joules_per_c=150), (30, 40, 50, 60, 70, 80))
+    pc = warming(Heat(watts=90, joules_per_c=150))
     result = pc.run()
     first, second = result.profile.fans
     assert any(HELD in note for note in first.notes)
     assert any(HELD in note for note in second.notes)
     for fan in (first, second):
-        assert [s.percent for s in fan.steps] == [30, 40, 50, 60, 70, 80]
+        assert [s.percent for s in fan.steps] == [*ALL]
     exhaust = pc.speeds_heard("/exhaust")
     assert 0 in exhaust[1:4] and exhaust[-1] == 25
     assert pc.link.ended == 1
+
+
+def test_a_pc_that_warms_up_too_fast_even_at_25_percent_ends_the_test() -> None:
+    pc = warming(Heat(watts=100, joules_per_c=150))
+    ended = pc.failure()
+    assert str(ended) == (
+        "The test ended, because the PC warms up too fast. Close heavy programs, let "
+        "it cool down and tick fewer fans: the others then go on cooling it."
+    )
+    assert ended.fans_back and ended.result is not None
+    assert ended.result.profile.ended_by == "heat"
+    assert ended.result.profile.unfinished is not None
+    assert flushes(pc) < 12
+    assert pc.link.warmest_c < 82
+
+
+def test_a_finished_fan_is_kept_when_the_pc_warms_up_too_fast() -> None:
+    pc = warming(Heat(watts=15))
+
+    def busier(fan: str, percent: float) -> float:
+        if (fan, percent) == ("/intake", 20):
+            pc.link.heat = Heat(watts=100, joules_per_c=150)
+        return percent
+
+    pc.link.guard = busier
+    result = pc.failure().result
+    assert result is not None
+    assert [f.name for f in result.profile.fans] == ["Exhaust"]
+    assert [f.name for f in result.profile.remaining] == ["Intake"]
+
+
+class SlowMicrophone(FakeMicrophone):
+    """Its driver takes its time, so everything takes a multiple of what it should."""
+
+    def __init__(self, pc: PC, extra_s: float) -> None:
+        super().__init__(pc.link, pc.clock)
+        self._pc = pc
+        self._extra_s = extra_s
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        self._pc.clock.now += self._extra_s
+        return super().record(seconds)
+
+
+def test_a_test_that_takes_much_longer_says_so_and_then_ends() -> None:
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")], ALL)
+    ended = pc.failure(SlowMicrophone(pc, 35))
+    planned_s = estimate_seconds(pc.plan)
+    assert str(ended).startswith(
+        "The test ended, because it took three times as long as planned."
+    )
+    assert planned_s * 3 <= pc.clock.now < planned_s * 3 + 60
+    assert ended.fans_back and ended.result is not None
+    assert [f.name for f in ended.result.profile.fans] == ["Exhaust"]
+    slow = [p.slow for p in pc.progress]
+    assert slow == sorted(slow) and slow[0] is False
+    assert 0.4 < slow.index(True) / len(slow) < 0.9
+
+
+def test_a_test_that_takes_a_little_longer_says_nothing() -> None:
+    pc = PC([simulated_fan("Exhaust")], ALL)
+    pc.run(SlowMicrophone(pc, 8))
+    assert not any(p.slow for p in pc.progress)
 
 
 def test_a_single_fan_has_no_others_to_keep_turning() -> None:

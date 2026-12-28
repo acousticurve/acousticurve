@@ -54,7 +54,12 @@ minutes:
 - after 5 minutes at the latest.
 
 Then the test goes on at the speed it had reached. If the PC still warms up too fast, the other ticked fans run at 25 %
-for the rest of the test instead of standing still, and the result says so.
+for the rest of the test instead of standing still, and the result says so. If that does not help either, so that two
+coolings in a row buy fewer than 3 speeds each, the test ends and keeps the fans that are finished.
+
+The whole test has a limit too. When it takes more than twice as long as planned, the page says so. At three times, it
+ends and keeps the fans that are finished. With a single ticked fan there are no others to run at 25 %, so only this limit
+ends a test that has to cool the PC again and again.
 
 The app also watches FanControl. If FanControl's readings have not changed for 10 seconds, its guard may be standing
 still too, so the test stops. It also stops if a guarded temperature is lost for 10 seconds, because FanControl then
