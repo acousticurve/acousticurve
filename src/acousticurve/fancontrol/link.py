@@ -11,7 +11,8 @@ from pathlib import Path
 from threading import Event, RLock
 from typing import Protocol
 
-from . import restart, watchdog
+from . import restart, stall, watchdog
+from .checks import Check, LostGuards
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
 from .findings import find_gaps
@@ -26,7 +27,7 @@ from .model import (
     TooWarmError,
     UnusedHeader,
 )
-from .options import is_graphics, stands_still_below
+from .options import WHOLE_POWER, WHOLE_USAGE, is_graphics, stands_still_below
 from .restore import (
     Session,
     beat,
@@ -45,21 +46,13 @@ from .testconfig import make_test_config, offsets_of_holdable
 from .warmth import (
     NO_CPU_HELP,
     ended_by_heat,
-    processors,
     too_warm,
     why_unprotected,
 )
 
-_WHOLE_POWER = {
-    "cpu": ("CPU Package", "Package"),
-    "gpu": ("GPU Package", "GPU Power", "GPU PPT", "GPU Core"),
-}
-"""What the power of a whole device is called, the best one first."""
 _CPU_COOLER = re.compile(r"cpu|\baio|water", re.IGNORECASE)
 _MOVED_PERCENT = 1.0
 """A board rounds what it is asked for by less than this."""
-_WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu", "D3D 3D": "gpu"}
-
 
 _logger = logging.getLogger(__name__)
 
@@ -274,7 +267,8 @@ class FanControlLink:
                         floor.percent,
                         ", as it follows a tested fan" if floor.fixed else "",
                     )
-                watch = GuardWatch(self._rpc, processors(guards))
+                checks: list[Check] = [LostGuards(guards, values, stall.monotonic())]
+                watch = GuardWatch(self._rpc, checks)
                 self._running = replace(self._running, watch=watch)
             except BaseException:
                 self._finish(reload=not stopped)
@@ -529,7 +523,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
 def _power_sensors(sensors: Sequence[Sensor]) -> dict[str, list[str]]:
     """One for each processor and graphics card: all of its parts together."""
     found: dict[str, list[str]] = {}
-    for source, names in _WHOLE_POWER.items():
+    for source, names in WHOLE_POWER.items():
         best: dict[str, Sensor] = {}
         for sensor in sensors:
             if sensor.kind != "Power" or sensor.name not in names:
@@ -548,7 +542,7 @@ def _power_sensors(sensors: Sequence[Sensor]) -> dict[str, list[str]]:
 def _usage_sensors(sensors: Sequence[Sensor]) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
     for sensor in sensors:
-        source = _WHOLE_USAGE.get(sensor.name)
+        source = WHOLE_USAGE.get(sensor.name)
         if sensor.kind == "UsagePercent" and source is not None:
             found.setdefault(source, []).append(sensor.identifier)
     return found

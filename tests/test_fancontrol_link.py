@@ -454,6 +454,91 @@ def test_a_processor_temperature_that_is_lost_ends_the_test(
     setup.assert_given_back()
 
 
+@pytest.mark.parametrize(
+    ("lost", "said"), [(GPU, "of the graphics card"), (DIMM, "of the memory")]
+)
+@pytest.mark.parametrize("shown", [None, 0.0])
+def test_any_guarded_temperature_that_is_lost_ends_the_test(
+    setup: Setup, clock: Clock, lost: str, said: str, shown: float | None
+) -> None:
+    """Without a value, its guard in FanControl does nothing."""
+    usage = Sensor("/gpu-nvidia/0/load/0", "UsagePercent", "GPU Core", "Card", 60.0)
+    setup.fake.add(usage)
+    setup.link.begin([EXHAUST], 10)
+    setup.fake.set_value(lost, shown)
+    clock.now += 9
+    setup.link.read()
+    clock.now += 1
+    with pytest.raises(
+        FanControlError, match=f"no longer shows the temperature {said}"
+    ):
+        setup.link.read()
+    setup.link.end()
+    setup.assert_given_back()
+
+
+CARD_USAGE = "/gpu-nvidia/0/load/0"
+CARD_POWER = "/gpu-nvidia/0/power/0"
+
+
+@pytest.mark.parametrize("shows", ["nothing", "that it is idle"])
+def test_an_idle_card_may_go_to_sleep_during_a_test(
+    setup: Setup, clock: Clock, shows: str
+) -> None:
+    setup.fake.add(Sensor(CARD_USAGE, "UsagePercent", "GPU Core", "Some Card", 1.0))
+    setup.fake.add(Sensor(CARD_POWER, "Power", "GPU Package", "Some Card", 12.0))
+    setup.link.begin([EXHAUST], 10)
+    setup.link.read()
+    asleep = [GPU, CARD_USAGE, CARD_POWER] if shows == "nothing" else [GPU]
+    for sensor in asleep:
+        setup.fake.set_value(sensor, None)
+    for _ in range(10):
+        clock.now += 9
+        setup.link.read()
+    setup.fake.set_value(GPU, 80.0)
+    assert setup.link.read().percent[EXHAUST] == 50.0, "awake, its guard acts again"
+
+
+@pytest.mark.parametrize(("sensor", "value"), [(CARD_USAGE, 90.0), (CARD_POWER, 150.0)])
+def test_a_card_at_work_does_not_sleep(
+    setup: Setup, clock: Clock, sensor: str, value: float
+) -> None:
+    setup.fake.add(Sensor(CARD_USAGE, "UsagePercent", "GPU Core", "Some Card", 1.0))
+    setup.fake.add(Sensor(CARD_POWER, "Power", "GPU Package", "Some Card", 12.0))
+    setup.link.begin([EXHAUST], 10)
+    setup.fake.set_value(GPU, None)
+    clock.now += 30
+    setup.link.read()
+    setup.fake.set_value(sensor, value)
+    with pytest.raises(FanControlError, match="temperature of the graphics card"):
+        setup.link.read()
+
+
+def test_a_card_that_was_warm_does_not_sleep(setup: Setup, clock: Clock) -> None:
+    setup.link.begin([EXHAUST], 10)
+    setup.fake.set_value(GPU, 68.0)
+    setup.link.read()
+    setup.fake.set_value(GPU, None)
+    clock.now += 10
+    with pytest.raises(FanControlError, match="temperature of the graphics card"):
+        setup.link.read()
+
+
+def test_a_card_that_woke_up_is_watched_like_the_others(
+    setup: Setup, clock: Clock
+) -> None:
+    setup.fake.set_value(GPU, None)
+    setup.link.begin([EXHAUST], 10)
+    clock.now += 60
+    setup.link.read()
+    setup.fake.set_value(GPU, 70.0)
+    setup.link.read()
+    setup.fake.set_value(GPU, None)
+    clock.now += 10
+    with pytest.raises(FanControlError, match="temperature of the graphics card"):
+        setup.link.read()
+
+
 def test_a_short_gap_in_the_processors_temperature_does_not_matter(
     setup: Setup, clock: Clock
 ) -> None:

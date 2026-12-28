@@ -57,7 +57,8 @@ Then the test goes on at the speed it had reached. If the PC still warms up too 
 for the rest of the test instead of standing still, and the result says so.
 
 The app also watches FanControl. If FanControl's readings have not changed for 10 seconds, its guard may be standing
-still too, so the test stops. It also stops if the processor's temperature is lost during the test.
+still too, so the test stops. It also stops if a guarded temperature is lost for 10 seconds, because FanControl then
+leaves its guard out. Only a graphics card may lose it: one that was cool and idle, which Windows can switch off.
 
 Fans that you did not tick stay on your own curves the whole time and never run slower than these ask for. So that they
 do not change speed all the time, each also keeps the fastest speed that its curve gave it since the test began. That is
