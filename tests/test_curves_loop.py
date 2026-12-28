@@ -251,7 +251,7 @@ def make_config(
             "FanCurves": [],
         }
     }
-    return export_config(plan, empty, NAMES)
+    return export_config(plan, empty, NAMES).config
 
 
 def without_averaging(config: Mapping[str, object]) -> dict[str, object]:

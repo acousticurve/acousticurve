@@ -3,7 +3,7 @@
 import copy
 import math
 from collections.abc import Container, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from .config import identifier, objects, section_name, section_of, text
 from .plan import (
@@ -25,15 +25,32 @@ STEP_DOWN = 3
 _HYSTERESIS_UP_C = 2
 _HYSTERESIS_DOWN_C = 3
 
+_NEUTRAL: Mapping[str, tuple[int, str]] = {
+    "SelectedOffset": (0, "its offset of"),
+    "MinimumPercent": (0, "its minimum of"),
+    "MaximumPercent": (100, "its maximum of"),
+    "SelectedStart": (0, "its start at"),
+    "SelectedStop": (0, "its stop below"),
+}
+"""A fan's settings that change what a curve asks for. The tests ran with these values,
+so the curves were worked out for them."""
+
 _HIGHEST_CURVE = 0
 _HIGHEST_SENSOR = 1
 """FanControl numbers the functions of curves and of sensors differently: 0 would be the
 average here. Others measured this on version 288; it is not documented."""
 
 
+@dataclass(frozen=True)
+class Export:
+    config: dict[str, object]
+    notes: tuple[str, ...]
+    """For the user: which of their own settings the new config does without."""
+
+
 def export_config(
     plan: CurvePlan, config: Mapping[str, object], names_now: Mapping[str, str]
-) -> dict[str, object]:
+) -> Export:
     """names_now: what FanControl calls each temperature today, by identifier.
 
     Raises CurveError when the plan does not fit this FanControl any more.
@@ -72,12 +89,46 @@ def export_config(
         *old_curves,
         *(_curve(c, curve_names, identifiers) for c in plan.curves),
     ]
+    controls = {identifier(c): c for c in objects(section, "Controls")}
+    notes = [_reset_note(fan.name, controls[fan.identifier]) for fan in plan.fans]
     chosen = {fan.identifier: curve_names[fan.curve] for fan in plan.fans}
     section["Controls"] = [
         _control(c, chosen[identifier(c)]) if identifier(c) in chosen else c
         for c in objects(section, "Controls")
     ]
-    return copy.deepcopy({**config, where: section})
+    return Export(
+        copy.deepcopy({**config, where: section}), tuple(note for note in notes if note)
+    )
+
+
+def _reset_note(fan: str, control: Mapping[str, object]) -> str:
+    """Empty if the new curve changes none of these settings."""
+    reset = [
+        f"{words} {value:g} %"
+        for key, (neutral, words) in _NEUTRAL.items()
+        if isinstance(value := control.get(key), int | float) and value != neutral
+    ]
+    if control.get("Calibration") != _without_skips(control).get("Calibration"):
+        reset.append("its speeds to skip")
+    if not reset:
+        return ""
+    *others, last = reset
+    listed = f"{', '.join(others)} and {last}" if others else last
+    return (
+        f"{fan}: the new config does without {listed}, because the new curve was "
+        "worked out without that."
+    )
+
+
+def _without_skips(control: Mapping[str, object]) -> dict[str, object]:
+    """The third value of a point marks a speed that FanControl should skip."""
+    points = control.get("Calibration")
+    if not isinstance(points, list):
+        return {**control}
+    kept = [
+        [*p[:2], False] if isinstance(p, list) and len(p) == 3 else p for p in points
+    ]
+    return {**control, "Calibration": kept}
 
 
 def _check_names(plan: CurvePlan, names_now: Mapping[str, str]) -> None:
@@ -186,7 +237,8 @@ def _curve(
 
 def _control(control: Mapping[str, object], curve: str) -> dict[str, object]:
     return {
-        **control,
+        **_without_skips(control),
+        **{key: neutral for key, (neutral, _) in _NEUTRAL.items()},
         "Enable": True,
         "ManualControl": False,
         "SelectedFanCurve": {"Name": curve},
