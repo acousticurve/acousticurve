@@ -10,12 +10,12 @@ Window {
     required property var desktop
 
     color: Theme.canvas
-    height: Math.min(760, Screen.desktopAvailableHeight - 40)
-    minimumHeight: Math.min(640, Screen.desktopAvailableHeight - 40)
-    minimumWidth: Math.min(900, Screen.desktopAvailableWidth)
+    height: Math.min(760, shown.room_height)
+    minimumHeight: Math.min(640, shown.room_height)
+    minimumWidth: Math.min(900, shown.room_width)
     title: "AcoustiCurve"
     visible: true
-    width: Math.min(1100, Screen.desktopAvailableWidth)
+    width: Math.min(1100, shown.room_width)
 
     onClosing: close => {
         // During a test, the window goes once the fans are back.

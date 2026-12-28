@@ -1,4 +1,5 @@
 import logging
+import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import override
@@ -6,15 +7,15 @@ from typing import override
 import pytest
 from draw_pages import PICTURES, wait
 from example_pages import ExamplePages
-from PySide6.QtCore import QPoint, QPointF, QStandardPaths, Qt
+from PySide6.QtCore import QPoint, QPointF, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication
-from PySide6.QtQuick import QQuickItem
+from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
 from acousticurve.ui import window as window_module
 from acousticurve.ui.bridge import Bridge
 from acousticurve.ui.desktop import Desktop
-from acousticurve.ui.pages import Page
+from acousticurve.ui.pages import FansStatus, Page
 from acousticurve.ui.window import Window, WindowError, check_qml, show_pages
 
 
@@ -244,15 +245,34 @@ def test_the_colours_change_at_once(opened: Open) -> None:
 
 
 @pytest.mark.usefixtures("application")
+@pytest.mark.parametrize("fault", ["start", "pump", "status"])
 def test_a_fault_in_the_session_still_gives_the_fans_back(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, fault: str
 ) -> None:
     class Faulty(ExamplePages):
+        broken = ""
+
+        def check(self, name: str) -> None:
+            if self.broken == name:
+                raise RuntimeError("broken")
+
+        @override
+        def start(self) -> None:
+            super().start()
+            self.check("start")
+
         @override
         def pump(self) -> None:
-            raise RuntimeError("broken")
+            self.check("pump")
+            self.broken = fault
+
+        @override
+        def status(self) -> FansStatus:
+            self.check("status")
+            return super().status()
 
     pages = Faulty("test", "running")
+    pages.broken = "start" if fault == "start" else ""
     with pytest.raises(RuntimeError, match="broken"):
         show_pages(pages, tmp_path)
     assert pages.calls == [("start",), ("close",)]
@@ -270,6 +290,45 @@ def test_a_fault_in_the_drawing_still_gives_the_fans_back(
         show_pages(pages, tmp_path)
     assert pages.calls == [("close",)]
     caplog.clear()
+
+
+def test_the_window_fits_a_small_screen(application: QGuiApplication) -> None:
+    room = application.primaryScreen().availableSize()
+    window = Opened(application, ExamplePages()).window
+    assert window.view.width() <= room.width()
+    assert window.view.height() <= room.height()
+    assert window.view.minimumWidth() <= room.width()
+    window.close()
+
+
+@pytest.mark.usefixtures("application")
+def test_it_works_in_a_folder_with_any_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "Zwölf Lüfter 风扇 #1, 100 %20" / "qml"
+    shutil.copytree(window_module._QML, folder)
+    monkeypatch.setattr(window_module, "_QML", folder)
+    assert "files ready" in check_qml()
+    pages = ExamplePages()
+    pages.closing = pages.can_close = True
+    assert show_pages(pages, tmp_path) == 0
+
+
+def test_a_window_that_cannot_be_drawn_gives_the_fans_back(
+    application: QGuiApplication, tmp_path: Path
+) -> None:
+    pages = ExamplePages("test", "running")
+
+    def fail() -> None:
+        window = application.topLevelWindows()[0]
+        assert isinstance(window, QQuickWindow)
+        kind = QQuickWindow.SceneGraphError.ContextNotAvailable
+        window.sceneGraphError.emit(kind, "No graphics")
+
+    QTimer.singleShot(200, fail)
+    with pytest.raises(WindowError, match="No graphics"):
+        show_pages(pages, tmp_path)
+    assert pages.calls == [("start",), ("close",)]
 
 
 @pytest.mark.usefixtures("application")

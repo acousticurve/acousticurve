@@ -43,6 +43,7 @@ FRONT += (18.3, 19.3)
 TOP = (1, 1.4, 2.2, 3.3, 4.9, 6.6, 8, 9.4, 10.7, 12, 13.3, 14.4, 15.6, 16.7, 17.7)
 TOP += (18.8, 19.8)
 LOUDEST = 22.0
+LONG_NAME = "Микрофон (High Definition Audio Device, Rückseite <links> & rechts)"
 
 _FLOW: tuple[tuple[Page, str], ...] = (
     ("start", "Start"),
@@ -92,7 +93,9 @@ class ExamplePages:
         self.problem: str | None = None
         self.closing = False
         self.can_close = False
-        self.testing = state in ("running", "stopping", "room")
+        self.testing = state in ("running", "stopping", "room") or (
+            page == "test" and state == "many"
+        )
         self.temperature_unit: TemperatureUnit = "same"
         self.colours: Colours = "dark"
         self.minutes_left = 11
@@ -204,11 +207,23 @@ class ExamplePages:
         if measurement:
             kind = "measurement"
             advice = "Put it on a stand near the PC, out of the breeze of the fans."
+        long = state == "long"
         real = (
-            MicrophoneRow(0, "HD Webcam", "webcam", not virtual),
+            MicrophoneRow(0, "HD Webcam", "webcam", not virtual and not long),
             MicrophoneRow(1, "USB Headset", "headset", False),
             MicrophoneRow(2, "USB Audio Device", None, False),
         )
+        if long:
+            real = (
+                *real,
+                MicrophoneRow(6, LONG_NAME, None, True),
+                MicrophoneRow(
+                    7,
+                    "麦克风阵列 (适用于数字麦克风的英特尔智音技术)",
+                    "built-in",
+                    False,
+                ),
+            )
         return MicrophonePage(
             real=() if none else real,
             virtual=(
@@ -233,9 +248,19 @@ class ExamplePages:
         )
 
     def fans_page(self) -> FansPage:
+        if self.state == "empty":
+            next_page = Next(
+                "Continue to the sound test", "Tick at least one fan.", False
+            )
+            return FansPage((), (), "", (), None, next_page)
         warm, none = self.state == "warm", self.state == "none"
+        many = tuple(
+            FanRow(f"{i}", f"{LONG_NAME} {i}", True, 40, "1,040 rpm") for i in range(12)
+        )
         return FansPage(
-            fans=(
+            fans=many
+            if self.state == "many"
+            else (
                 FanRow("cpu", "CPU cooler", not none, 38, "690 rpm"),
                 FanRow("rear", "Rear exhaust", not none, 42, "610 rpm"),
                 FanRow("front", "Front intake", not none, 35, "540 rpm"),
@@ -343,6 +368,8 @@ class ExamplePages:
         )
 
     def _running(self) -> SoundTestPage:
+        if self.state == "many":
+            return self._running_many()
         room = self.state == "room"
         title, text = (
             "Listening to Rear exhaust at 50 %",
@@ -406,6 +433,31 @@ class ExamplePages:
                 ),
             ),
             stopping=self.state == "stopping",
+            next=Next("", ""),
+        )
+
+    def _running_many(self) -> SoundTestPage:
+        waiting = strip(TOP, 30, "0 of 17 speeds measured", done=0)
+        return SoundTestPage(
+            running=True,
+            title=f"Listening to {LONG_NAME} at 50 %",
+            text="Fan 1 of 12. It gets loud at times.",
+            message=None,
+            steps=(),
+            warning=None,
+            minutes_left=52,
+            parts=(
+                PartOfTest("Room", 0.04, 1, False),
+                *(
+                    PartOfTest(f"{LONG_NAME} {i}", 0.08, 0.3 * (i == 0), i == 0)
+                    for i in range(12)
+                ),
+            ),
+            fans=tuple(
+                FanInTest(f"{LONG_NAME} {i}", Message("none", "", "Waiting"), waiting)
+                for i in range(12)
+            ),
+            stopping=False,
             next=Next("", ""),
         )
 

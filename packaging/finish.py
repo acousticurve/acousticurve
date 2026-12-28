@@ -1,0 +1,82 @@
+"""The last step of a package: add the licences, and refuse what must not be in it.
+
+Run by build.ps1 with the folder that PyInstaller made.
+"""
+
+import shutil
+import sys
+from importlib.metadata import Distribution, distribution, version
+from pathlib import Path
+
+from packaging.requirements import Requirement
+from PySide6.QtCore import qVersion
+
+HERE = Path(__file__).parent
+FANCONTROL = ("fancontrol", "grpc", "google.protobuf")
+"""How the files begin that only FanControl's own licence covers."""
+
+
+def main(package: Path) -> int:
+    foreign = [
+        str(file.relative_to(package))
+        for file in package.rglob("*.dll", case_sensitive=False)
+        if file.name.lower().startswith(FANCONTROL)
+    ]
+    if foreign:
+        print(f"FanControl's libraries must not be in the package: {foreign}")
+        return 1
+    write_licences(package / "licences")
+    return 0
+
+
+def write_licences(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(HERE.parent / "LICENSE", folder / "GPL-3.0.txt")
+    shutil.copyfile(HERE / "licences" / "LGPL-3.0.txt", folder / "LGPL-3.0.txt")
+    notice = (HERE / "licences" / "NOTICE.txt").read_text(encoding="utf-8")
+    qt = qVersion()
+    (folder / "NOTICE.txt").write_text(
+        notice.format(
+            qt=qt,
+            qt_minor=qt.rpartition(".")[0],
+            pyside=version("pyside6-essentials"),
+        ),
+        encoding="utf-8",
+    )
+    python = next(
+        file
+        for place in (sys.base_prefix, Path(shutil.__file__).parent)
+        if (file := Path(place) / "LICENSE.txt").exists()
+    )
+    copy(python, folder / "libraries" / "Python" / python.name)
+    for library in libraries("acousticurve", set()):
+        for file in library.files or []:
+            # Qt's are above; its own packages name only the one that costs money.
+            if (
+                ".dist-info" in file.parts[0]
+                and "licen" in file.name.lower()
+                and "Qt-Commercial" not in file.name
+            ):
+                place = folder / "libraries" / library.name / file.name
+                copy(Path(str(file.locate())), place)
+
+
+def libraries(name: str, seen: set[str]) -> list[Distribution]:
+    """What this one needs to run, and what that needs, and so on."""
+    found: list[Distribution] = []
+    for line in distribution(name).requires or []:
+        needed = Requirement(line)
+        if needed.name in seen or (needed.marker and not needed.marker.evaluate()):
+            continue
+        seen.add(needed.name)
+        found += [distribution(needed.name), *libraries(needed.name, seen)]
+    return found
+
+
+def copy(file: Path, to: Path) -> None:
+    to.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(file, to)
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1])))

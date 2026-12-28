@@ -1,12 +1,20 @@
 import runpy
+import subprocess
 import sys
 from pathlib import Path
 
+import PySide6
 import pytest
 
 from acousticurve import cli
 
-ENTRY = Path(__file__).parents[1] / "packaging" / "entry_window.py"
+PACKAGING = Path(__file__).parents[1] / "packaging"
+ENTRY = PACKAGING / "entry_window.py"
+
+
+def finish(package: Path) -> None:
+    """What build.ps1 does with the folder that PyInstaller made."""
+    subprocess.run([sys.executable, PACKAGING / "finish.py", package], check=True)
 
 
 @pytest.mark.parametrize(
@@ -34,3 +42,28 @@ def test_the_window_program_is_also_its_own_helper(
         runpy.run_path(str(ENTRY), run_name="__main__")
     assert ended.value.code == 0
     assert seen == [passed_on]
+
+
+def test_the_package_has_the_licences(tmp_path: Path) -> None:
+    finish(tmp_path)
+    folder = tmp_path / "licences"
+    assert "Version 3, 29 June 2007" in (folder / "GPL-3.0.txt").read_text("utf-8")
+    assert "GNU LESSER" in (folder / "LGPL-3.0.txt").read_text("utf-8")
+    notice = (folder / "NOTICE.txt").read_text("utf-8")
+    assert f"PySide6-{PySide6.__version__}-src" in notice
+    assert "{" not in notice
+    libraries = {file.parent.name for file in folder.glob("libraries/*/*")}
+    assert {"Python", "numpy", "scipy"} <= libraries
+    assert "pytest" not in libraries
+
+
+@pytest.mark.parametrize(
+    "library", ("FanControl.IPC.dll", "Grpc.Core.Api.dll", "Google.Protobuf.DLL")
+)
+def test_a_package_with_fancontrols_libraries_is_refused(
+    tmp_path: Path, library: str
+) -> None:
+    (tmp_path / "_internal").mkdir()
+    (tmp_path / "_internal" / library).touch()
+    with pytest.raises(subprocess.CalledProcessError):
+        finish(tmp_path)

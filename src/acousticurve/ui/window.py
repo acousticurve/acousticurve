@@ -7,13 +7,20 @@ from importlib.metadata import version
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QMessageLogContext, Qt, QtMsgType, qInstallMessageHandler
+from PySide6.QtCore import (
+    QMessageLogContext,
+    Qt,
+    QTimer,
+    QtMsgType,
+    QUrl,
+    qInstallMessageHandler,
+)
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 
 from .bridge import Bridge
-from .desktop import ICON, Desktop, Notification, Taskbar
+from .desktop import ICON, Desktop, Notification, Taskbar, has_direct3d
 from .pages import Colours, Pages
 from .services import Services
 from .session import Session
@@ -21,6 +28,7 @@ from .session import Session
 _QML = Path(__file__).with_name("qml")
 _TEXT_FONTS = ("Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI")
 _TITLE_FONTS = ("Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI")
+_TITLE_BAR = 40
 _SCHEMES: dict[Colours, Qt.ColorScheme] = {
     "windows": Qt.ColorScheme.Unknown,
     "light": Qt.ColorScheme.Light,
@@ -53,7 +61,8 @@ def show_pages(pages: Pages, folder: Path) -> int:
         window = Window(application, bridge, Desktop(folder))
         # quit() would ask the window, which refuses while it waits for the fans.
         bridge.ended.connect(lambda: application.exit(0))
-        bridge.run()
+        # From inside the loop, so that an end during the start is not lost.
+        QTimer.singleShot(0, bridge.run)
         application.exec()
         window.close()  # giving the fans back can take seconds, without drawing
         if bridge.error is not None:
@@ -72,6 +81,8 @@ def make_application() -> QGuiApplication:
     # remove everything.
     os.environ["QML_DISABLE_DISK_CACHE"] = "1"
     os.environ["QSG_RHI_DISABLE_DISK_CACHE"] = "1"
+    if not has_direct3d():
+        os.environ["QT_QUICK_BACKEND"] = "software"
     QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
     application = QGuiApplication(["AcoustiCurve"])
     application.setApplicationName("AcoustiCurve")
@@ -94,6 +105,10 @@ class Window:
             bridge.shown.insert(name, font)
         bridge.shown.insert("text_scale", _text_scale())
         bridge.shown.insert("version", version("acousticurve"))
+        # Without the taskbar, and what a title bar takes.
+        room = application.primaryScreen().availableSize()
+        bridge.shown.insert("room_width", room.width())
+        bridge.shown.insert("room_height", room.height() - _TITLE_BAR)
         self._choose_colours()
         accessibility = self._hints.accessibility()
         self._hints.colorSchemeChanged.connect(self._follow_windows)
@@ -104,7 +119,7 @@ class Window:
         self._engine.setInitialProperties(
             {"shown": bridge.shown, "actions": bridge, "desktop": desktop}
         )
-        self._engine.load(_QML / "Main.qml")
+        self._engine.load(QUrl.fromLocalFile(_QML / "Main.qml"))
         roots = self._engine.rootObjects()
         if not roots or not isinstance(roots[0], QQuickWindow):
             raise WindowError("The window could not be drawn.")
@@ -114,6 +129,8 @@ class Window:
         bridge.changed.connect(self._react)
         bridge.test_ended.connect(self._tell)
         self.view.activeChanged.connect(self._notification.remove)
+        # Without somebody listening, Qt would end the program on the spot.
+        self.view.sceneGraphError.connect(self._cannot_draw)
 
     def close(self) -> None:
         self._notification.remove()
@@ -130,6 +147,9 @@ class Window:
     def _tell(self, title: str, text: str) -> None:
         if not self.view.isActive():
             self._notification.show(title, text)
+
+    def _cannot_draw(self, _: QQuickWindow.SceneGraphError, message: str) -> None:
+        self._bridge.fail(WindowError(message))
 
     def _choose_colours(self) -> None:
         colours: Colours = self._bridge.shown.value("colours")
@@ -159,7 +179,7 @@ def check_qml() -> str:
     engine = QQmlEngine()
     files = sorted(_QML.glob("*.qml"))
     for file in files:
-        component = QQmlComponent(engine, str(file))
+        component = QQmlComponent(engine, QUrl.fromLocalFile(file))
         if not component.isReady():
             raise WindowError(component.errorString())
     del engine, application

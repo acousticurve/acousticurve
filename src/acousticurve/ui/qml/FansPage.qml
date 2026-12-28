@@ -66,6 +66,16 @@ PageFrame {
             x: 1
             y: 1
 
+            Words {
+                bottomPadding: Theme.px(16)
+                color: Theme.ink2
+                text: "No fans to show. FanControl lists the fans that it can control."
+                topPadding: Theme.px(16)
+                visible: page.fans.fans.length + page.fans.maybe_pumps.length === 0
+                width: parent.width - 2 * Theme.px(16)
+                x: Theme.px(16)
+            }
+
             Repeater {
                 model: page.fans.fans.length
 

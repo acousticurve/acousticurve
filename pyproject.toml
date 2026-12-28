@@ -3,6 +3,8 @@ name = "acousticurve"
 version = "0.1.0"
 description = "Finds the quiet speeds of your PC's fans with a microphone"
 readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
     { name = "Shaun Eccles", email = "shauneccles@gmail.com" }
 ]
@@ -55,7 +57,12 @@ extend-select = ["E", "F", "W", "I", "N", "UP", "ANN", "G004"]
 # Complete annotations and no unsafe use of Any, as in LedFx, with audio-hotplug's
 # extra checks. There is no baseline: every error is fixed.
 preset = "strict"
-project-includes = ["src/**/*.py", "tests/**/*.py", "typings/**/*.pyi"]
+project-includes = [
+    "src/**/*.py",
+    "tests/**/*.py",
+    "packaging/*.py",
+    "typings/**/*.pyi",
+]
 search-path = ["src", "tests", "typings"]
 python-version = "3.14"
 python-platform = "all"

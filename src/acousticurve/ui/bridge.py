@@ -167,11 +167,19 @@ class Bridge(QObject):
             self._refresh()
         except Exception as error:
             _logger.exception("The window cannot go on")
-            self.error = error
-        if self.error is not None or self._pages.can_close:
-            self._ended = True
-            self._timer.stop()
-            self.ended.emit()
+            self.fail(error)
+        else:
+            if self._pages.can_close:
+                self._end()
+
+    def fail(self, error: Exception) -> None:
+        self.error = error
+        self._end()
+
+    def _end(self) -> None:
+        self._ended = True
+        self._timer.stop()
+        self.ended.emit()
 
     def _refresh(self) -> None:
         pages = self._pages

@@ -48,6 +48,21 @@ def licences_folder() -> Path:
     return Path(__file__).parents[3]
 
 
+def has_direct3d() -> bool:
+    """Whether Qt can draw as it usually does, with a graphics card or with Windows'
+    own stand-in for one. If not, it has to be told to draw by itself."""
+    if sys.platform != "win32":
+        return True
+    try:
+        create = ctypes.windll.d3d11.D3D11CreateDevice
+    except OSError:
+        return False
+    kinds = (1, 5)  # a card, the stand-in
+    return any(
+        create(None, kind, None, 0, None, 0, 7, None, None, None) >= 0 for kind in kinds
+    )
+
+
 def _open(folder: Path) -> None:
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder.resolve())))
 
