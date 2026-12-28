@@ -8,7 +8,7 @@ COOL_DOWN_S = 300
 BEFORE_LOAD_S = 30
 _WARM_UP_S = COOL_DOWN_S + BEFORE_LOAD_S
 _STEP_S = 2.5 * 3600 / 16
-"""The owner's 16 steps under full load took 2.5 hours."""
+"""Measured on one PC: 16 steps under full load took 2.5 hours."""
 _TRUST = 2
 """That figure counts as much as this many steps measured now."""
 _CATCH_UP_S = 300.0

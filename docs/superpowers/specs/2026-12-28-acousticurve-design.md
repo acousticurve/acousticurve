@@ -423,21 +423,24 @@ reads it, **never changes it**, and speaks up only where a setting changes what 
 | Calibration, start and stop % | the speeds at which the fan starts and stops, measured by FanControl | speeds below the stop value are silent: no need to record them |
 | Offset, minimum, maximum, step up and down | change what a curve asks for | set to neutral in the tests and in exported curves (done) |
 
-**An unticked graphics source can be on purpose.** On the owner's PC it is: with a busy card its driver answered late and
-froze all of FanControl, guards included, for 20 seconds and more. So the app never says "turn it on"; it says what is missing
-without it, and that a PC on which FanControl has frozen should leave it off.
+**Built for ordinary PCs.** **[owner, 2026-12-28]** The usual case is FanControl as it installs itself: its own sensor sources,
+a few mainboard fans, one graphics card or none. That case has to work without a question or a setting. The app has no code
+for a particular plugin, tool or mainboard. The PC it is developed on is unusual (plugins, own scripts, sources turned off) and is
+an example of what must not break the app, not of what to build for.
 
-**The card without FanControl.** For NVIDIA, nvidia-smi gives temperature, fan percent, power and load, without touching
-FanControl's loop. The sound test uses the fan percent to notice that the card's fan sped up (9.7).
+- What FanControl does not show is left out, and said in one line if it changes a result. A missing value never stops the
+  sound test.
+- If the graphics sources are off, the line is: "Your graphics card's fans are not shown, because FanControl does not read the
+  card." **What this means** opens a page of the documentation, which also says why some people turn them off.
+- nvidia-smi is only a fallback for a value FanControl does not give, never required, and never waited for.
+- **A load has to warm what it loads.** When the processor's or graphics card's load starts, that part's temperature must
+  rise within a minute or two. If it does not, the reading cannot be trusted, wherever it comes from, and the cooling test
+  stops. This one rule covers dead sensors, wrong sensors and values that stand still.
 
-**A temperature from a plugin or file can stand still** when the program that feeds it ends; FanControl then goes on with the
-last value, and its guard sleeps. Before a cooling test and during it, a graphics temperature from such a source is
-compared with nvidia-smi's: more than 10 °C apart, or no change while the card's power rose by over 100 W, ends the test.
-Without a second source, a graphics load is not run.
-
-Shown on the Fans page as one line under "Not listed", such as: "Your graphics card's fans are not shown, because
-FanControl does not read the card. That is fine if you turned it off on purpose." with **What this means**, which opens a
-page of the documentation.
+**Typical PCs in the tests.** Each part of the app that reads FanControl is tested with the same set of simulated PCs: AMD and
+Intel processors; NVIDIA, AMD and Intel graphics, and none; mainboards whose fans report rpm, and ones that do not; one fan;
+eight fans; a water cooler's pump; a laptop with no controllable fan; FanControl fresh from the installer, with no curves
+and default names; °F.
 
 ## 10. Changes from the idea document
 
