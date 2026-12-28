@@ -407,6 +407,38 @@ PC to cool down, a processor or card that is already busy is named before hours 
 
 Both results keep these readings, so that a strange figure can be explained later.
 
+### 9.8 What FanControl's own settings mean for the tests **[owner, 2026-12-28]**
+
+The config that is loaded (`Sensors`, `Controls`) says what FanControl reads and how it treats each fan. AcoustiCurve
+reads it, **never changes it**, and speaks up only where a setting changes what a test can find.
+
+| Setting | What it does | What it means here |
+| --- | --- | --- |
+| Sources: CPU, Motherboard, Controller, Embedded EC | processor temperature and power; the mainboard's fans | needed; without them no test |
+| Sources: GPU (LibreHardwareMonitor), NvAPI, ADLX | the graphics card's temperature, load and fans; NvAPI and ADLX also control its fans | off: its fans cannot be tested or get a curve. On: on some PCs a busy card's driver stalls and FanControl stands still with it |
+| Memory, Storage | temperatures of RAM and drives | off: they cannot be protected or measured |
+| Storage update interval (1 minute) | how often drives are read | a drive's temperature is not "settled" just because it has not been read again |
+| 0 % hardware curve override (`ZeroRPMOverride`) | at 0 %, FanControl hands an NVIDIA card's fans back to the card, which can then stop them when it is cool. By hand they cannot go below 30 % | off: no curve for such a fan may contain 0 %. On or off: never 1 to 29 % |
+| Paired speed sensor | which rpm belongs to which fan | none: the app cannot see the fan settle or stop. Suggest pairing it if a sensor is free |
+| Calibration, start and stop % | the speeds at which the fan starts and stops, measured by FanControl | speeds below the stop value are silent: no need to record them |
+| Offset, minimum, maximum, step up and down | change what a curve asks for | set to neutral in the tests and in exported curves (done) |
+
+**An unticked graphics source can be on purpose.** On the owner's PC it is: with a busy card its driver answered late and
+froze all of FanControl, guards included, for 20 seconds and more. So the app never says "turn it on"; it says what is missing
+without it, and that a PC on which FanControl has frozen should leave it off.
+
+**The card without FanControl.** For NVIDIA, nvidia-smi gives temperature, fan percent, power and load, without touching
+FanControl's loop. The sound test uses the fan percent to notice that the card's fan sped up (9.7).
+
+**A temperature from a plugin or file can stand still** when the program that feeds it ends; FanControl then goes on with the
+last value, and its guard sleeps. Before a cooling test and during it, a graphics temperature from such a source is
+compared with nvidia-smi's: more than 10 °C apart, or no change while the card's power rose by over 100 W, ends the test.
+Without a second source, a graphics load is not run.
+
+Shown on the Fans page as one line under "Not listed", such as: "Your graphics card's fans are not shown, because
+FanControl does not read the card. That is fine if you turned it off on purpose." with **What this means**, which opens a
+page of the documentation.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
