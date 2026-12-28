@@ -19,7 +19,9 @@ asks it for its sensors and their values, for the config in use, and to load ano
 
 For a test it copies your config and changes the copy so that each tested fan takes its speed from a small file.
 FanControl reads the file, and the app writes the next speed into it. The same copy has the guards against heat, so
-FanControl applies them without the app. [How your fans stay safe](safety.md) has the details.
+FanControl applies them without the app. The fans you did not tick keep your curves in it, and get a slowest speed: a
+fan that follows the temperature would otherwise change its sound during the recordings. [How your fans stay
+safe](safety.md) has the details.
 
 FanControl's own files are neither changed nor included in AcoustiCurve. The app loads the parts it needs from your
 installation.
@@ -35,7 +37,14 @@ Loudness is weighted by pitch in the way the ear hears it. This is the A in dB(A
 Two recordings tell a fan's sound from everything else:
 
 - **the room**, with all tested fans stopped;
-- **the background of each fan**, with that fan stopped and the others at 25 %.
+- **the background**, with that fan stopped and everything else as it is while the fan is measured.
+
+The other tested fans stand still while one is measured, so that they do not hide a quiet one. For the first fan the
+room is the background too. A new background is recorded for each further fan, each time the PC was cooled in between,
+and when something else in the PC changed.
+
+On a PC that gets warm too quickly for that, the other tested fans run at 25 % instead. A graphics card that does not let
+its fans stop holds them at that speed as well, or at the slowest that it allows.
 
 The background is taken away from each of the fan's recordings. Where the fan is less than 3 dB above it, the result
 says "at most", because the fan can no longer be told apart.
@@ -95,7 +104,8 @@ For each fan: the speeds, their loudness, the tones and the ranges that hum. Bes
 loudness at each pitch, so that a result can be worked out again if the rules get better. The recordings themselves
 are not kept.
 
-Two logs, one of the app and one of its safety helper, note the versions, your fans, the stages of each test, how it ended,
+Two logs, one of the app and one of its safety helper, note the versions, your fans, the stages of each test, the
+temperatures at each speed, how it ended,
 and the warnings in the window. [Report a problem](problems.md#report-a-problem) says which names they leave out. All of
 this is in the `data` folder beside the program.
 

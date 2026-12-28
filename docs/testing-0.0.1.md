@@ -4,8 +4,8 @@ Thank you for trying AcoustiCurve 0.0.1. This is a first version: it has been te
 yours may be among the first real ones. It can give wrong answers, and something may not work at all. Both are worth
 knowing.
 
-Plan about 30 minutes for three case fans, and 15 more for the last step. The app slows your fans and stops them for about
-10 seconds at a time, so **stay at the PC** the whole time.
+Plan about 30 minutes for three case fans, and 15 more for the last step. The ticked fans **stand still for minutes at a
+time**, and in between they run at full speed for up to 2 minutes, so **stay at the PC** the whole time.
 
 You need Windows 10 or 11, [FanControl](https://github.com/Rem0o/FanControl.Releases) in its .NET 10 edition, already
 controlling your fans, and a webcam, a headset or another microphone.
@@ -16,15 +16,17 @@ controlling your fans, and a webcam, a headset or another microphone.
 2. Check that FanControl shows a processor temperature that can be right.
 3. Close games, other heavy programs and any other fan program.
 4. If you have a water cooler, find out which connector its **pump** is on. It must stay unticked, whatever its name is,
-   because a pump has to keep running. If you are not sure about a connector, leave it unticked.
-5. Unzip AcoustiCurve into a folder of your own, such as Documents. Start FanControl, then `AcoustiCurve.exe`. Windows may
-   warn you, because the program is not signed: choose **More info**, then **Run anyway**.
+   because a ticked one stands still for minutes, and a pump has to keep running. If you are not sure about a connector,
+   leave it unticked.
+5. Unzip AcoustiCurve into a folder of your own, such as Documents. Start FanControl, then `AcoustiCurve.exe`. Windows
+   may warn you, because the program is not signed: choose **More info**, then **Run anyway**.
 
 ## What to try
 
 1. **Set up the microphone.** Follow the app, and tap the desk to see the bar jump.
-2. **One case fan, about 5 minutes.** On the Fans page, leave only one case fan ticked, best one that shows its rpm. Start
-   the sound test and let it finish. Then look in FanControl: is it using your own config again?
+2. **One case fan, about 5 minutes.** It is loud for the first half minute, then quiet. On the Fans page, leave only one
+   case fan ticked, best one that shows its rpm. Start the sound test and let it finish. Then look in FanControl: is it
+   using your own config again?
 3. **Stop halfway.** Tick two or three case fans and start again. When the first is finished and the second is being
    tested, press **Stop the test**. Your fans should be back within seconds. Look in FanControl again.
 4. **Go on.** On the Results page, press the button that tests the remaining fans.
@@ -63,7 +65,7 @@ All the files are in the `data` folder beside the program. In the app, **Setting
 | --- | --- |
 | `Results <day>.json` | When you tested. The names of your fans and of the microphone. For each speed: rpm, loudness, tones and hums. How busy the processor and graphics card were, their power, and the speeds of other fans. |
 | `Results <day>.spectra.npz` | The average loudness at each pitch, for each recording. No sound can be played from it. |
-| `acousticurve.log` | Versions of AcoustiCurve, Windows and FanControl. The names of your fans, temperatures, microphone and FanControl config. The stages of each test, what was found and how it ended, the warnings you saw, and faults of the program. |
+| `acousticurve.log` | Versions of AcoustiCurve, Windows and FanControl. The names of your fans, temperatures, microphone and FanControl config. The stages of each test, the temperatures at each speed, what was found and how it ended, the warnings you saw, and faults of the program. |
 | `acousticurve-helper.log` | What the small helper did that gives your fans back if the app cannot. It is there after your first test. |
 
 There are no recordings in any of them. All but the `.npz` open in Notepad, so please look through them before you send
@@ -79,3 +81,4 @@ your microphone, a fan or your config is called after you, your name can be in t
 2. Was a result wrong to your ear: a hum that you do not hear, or one that the app missed?
 3. Did anything worry you, such as a noise, a temperature or a message?
 4. Were your fans back on your own config every time?
+5. Did the PC get warm while the fans stood still? The log has the temperatures, but tell us if something felt wrong.

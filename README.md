@@ -36,19 +36,20 @@ started](docs/getting-started.md) describes each step.
 
 ## What happens in a test
 
-1. The fans you chose run slowly, then at full speed, to check that the microphone hears them. This is loud for a
-   moment.
-2. They stop for about 10 seconds, to hear how quiet your room is.
-3. Each one runs from 20 to 100 % in steps of 5 %, while the others run slowly.
+1. The fans you chose run at full speed for up to 2 minutes. This cools the PC and checks that the microphone hears them.
+2. They stop, to record your room without them.
+3. One after the other runs from 20 to 100 % in steps of 5 %, while the others you chose **stand still, for minutes at a
+   time**. In between, all of them run at full speed to cool the PC.
 4. Your own fan settings come back.
 
 | Fans | Time |
 | --- | --- |
 | 1 | about 5 minutes |
-| 4 | about 18 minutes |
-| 6 | about 26 minutes |
+| 4 | about 20 minutes |
+| 6 | about 30 minutes |
 
-It takes longer if there are noises in the room, since a spoiled recording is made again.
+It takes longer if there are noises in the room, since a spoiled recording is made again, and if the PC has to be cooled
+more often.
 
 ## How it keeps your PC safe
 

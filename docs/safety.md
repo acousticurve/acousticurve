@@ -1,7 +1,7 @@
 # How your fans stay safe
 
-A test runs fans slowly on purpose, and stops them for about 10 seconds. This page says what keeps the PC cool
-meanwhile, and what happens when something goes wrong.
+A test makes the ticked fans **stand still for minutes at a time**, while one after the other runs from slow to fast.
+This page says what keeps the PC cool meanwhile, and what happens when something goes wrong.
 
 These protections are tested with a simulated FanControl. One was also tried on a real PC, before the app was built:
 after the program that set a fan's speed had been ended, FanControl still sped the fan up on a simulated hot reading.
@@ -40,12 +40,26 @@ The copy gives each tested fan two rules, and the higher speed wins:
 If a device reports a limit of its own, and 5 °C below that is lower, the lower one counts.
 
 **FanControl itself applies the guard.** It goes on working if AcoustiCurve hangs, crashes or is closed. If the guard
-speeds up a fan that is being measured, the app leaves that speed out, and it ends the test if this goes on.
+moves a fan during a recording, the app cools the PC and records that speed again. If that does not help, it ends the
+test.
+
+**Before it gets that far, the app cools the PC.** All ticked fans run at full speed until it gets no cooler, for up to 2
+minutes:
+
+- when the test starts, and before each further fan;
+- when one of the guarded temperatures comes within 5 °C of where its guard starts;
+- after 5 minutes at the latest.
+
+Then the test goes on at the speed it had reached. If the PC still warms up too fast, the other ticked fans run at 25 %
+for the rest of the test instead of standing still, and the result says so.
 
 The app also watches FanControl. If FanControl's readings have not changed for 10 seconds, its guard may be standing
 still too, so the test stops. It also stops if the processor's temperature is lost during the test.
 
-Fans that you did not tick stay on your own curves the whole time.
+Fans that you did not tick stay on your own curves the whole time and never run slower than these ask for. So that they
+do not change speed all the time, each also keeps the fastest speed that its curve gave it since the test began. That is
+done in the copy of your config too. These are not touched at all: a fan with "pump" in its name, without a curve, set
+by hand, with a curve in rpm, or with one that follows a ticked fan.
 
 ## When something ends the test
 
@@ -54,7 +68,7 @@ Fans that you did not tick stay on your own curves the whole time.
 | The test is finished | Your own config comes back. |
 | You press **Stop the test** | The same. It takes a few seconds and never asks "Are you sure?". |
 | You close the window | The same. The window closes once your fans are back. If FanControl does not take them back within 2 minutes, it stays open and says what to do. |
-| The microphone is unplugged | The test ends and your own config comes back. |
+| The microphone is unplugged, or hears no difference | The test ends and your own config comes back. |
 | You choose another config in FanControl | The test ends. FanControl stays on the config you chose. |
 | AcoustiCurve crashes, or is ended in Task Manager | The safety helper notices and loads your own config. |
 | AcoustiCurve hangs | After a minute without a sign of life, the safety helper loads your own config. |
@@ -98,7 +112,7 @@ and the results page tells you to open AcoustiCurve yourself after a restart.
 ## What it does not protect against
 
 - **Unsaved changes in FanControl** are lost when the test starts. Save them first.
-- **A pump that you tick.** The app then treats it as a fan and stops it.
+- **A pump that you tick.** The app then treats it as a fan and stops it for minutes at a time.
 - **Parts without a guard.** The guards know the processor, the graphics card, and the sensors that your own curves use.
   FanControl has to show them.
 - **Other programs that control the same fans.** Close the mainboard maker's fan program before you test.
