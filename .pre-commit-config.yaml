@@ -1,0 +1,32 @@
+# Run with `uv run prek run --all-files`, or `uv run prek install` for a git hook.
+# ruff and pyrefly run from the locked versions in uv.lock, so each has one pin.
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --frozen ruff check --force-exclude
+        args: [--fix]
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: pyrefly-check
+        name: pyrefly check
+        entry: uv run --frozen pyrefly check
+        language: system
+        types_or: [python, pyi, toml]
+        pass_filenames: false

@@ -20,6 +20,7 @@
 - Live markers say "tone", never "fan tone".
 - Never commit audio, or the UMIK-1 calibration file. Raw audio is never saved by the app.
 - Nothing in this piece talks to FanControl or moves a fan.
+- **Lint, added by the owner 2026-12-28:** ruff and pyrefly at the LedFx repositories' strictest settings (`pyproject.toml`), on `src`, `tests` and `typings`, with no baseline, `noqa` or `type: ignore`. Every task ends with both clean. Libraries without types get a stub in `typings/`.
 - Linux tests: `uv run pytest`. Windows work happens in a copy at `E:\Build\acousticurve` (`/mnt/e/Build/acousticurve`), with `/mnt/e/scoop/shims/uv.exe`; never share the Linux `.venv`.
 
 ## Review Focus

@@ -1,18 +1,35 @@
 """Simulated fan recordings. Later tests depend on these exact levels."""
 
+from collections.abc import Mapping, Sequence
+
 import numpy as np
+
+from acousticurve.dsp.arrays import Floats
 
 RATE = 48000
 
 
-def _noise(rng, n, amp):
+def _noise(rng: np.random.Generator, n: int, amp: float) -> Floats:
     w = np.fft.rfft(rng.normal(size=n))
     f = np.fft.rfftfreq(n, 1 / RATE)
     return np.fft.irfft(w / np.sqrt(1 + f / 300), n) * amp
 
 
-def fan_audio(rpm, *, seed, blades=9, seconds=8, bumps={}, second_fan=False, constant=(), clicks=False):
-    """bumps: {harmonic: extra dB}; constant: [(hz, amplitude)]; second_fan runs 4.5 % faster."""
+def fan_audio(
+    rpm: float,
+    *,
+    seed: int,
+    blades: int = 9,
+    seconds: int = 8,
+    bumps: Mapping[int, float] = {},
+    second_fan: bool = False,
+    constant: Sequence[tuple[float, float]] = (),
+    clicks: bool = False,
+) -> Floats:
+    """One fan's recording.
+
+    bumps: {harmonic: extra dB}; constant: [(hz, amplitude)]; second_fan: 4.5 % faster.
+    """
     rng = np.random.default_rng(seed)
     n = seconds * RATE
     t = np.arange(n) / RATE
@@ -22,7 +39,13 @@ def fan_audio(rpm, *, seed, blades=9, seconds=8, bumps={}, second_fan=False, con
         for k, a in ((1, 3e-3), (2, 1e-3), (3, 6e-4)):
             a *= g * 10 ** (bumps.get(k, 0) / 20)
             x += a * np.sin(2 * np.pi * rev * blades * k * t + rng.uniform(0, 6))
-    for f, a in [(2000, 1.5e-4), (3000, 1.5e-4), (6000, 1.5e-4), (7000, 1.5e-4), *constant]:  # the mic's own tones
+    for f, a in [
+        (2000, 1.5e-4),
+        (3000, 1.5e-4),
+        (6000, 1.5e-4),
+        (7000, 1.5e-4),
+        *constant,
+    ]:  # the mic's own tones
         x += a * np.sin(2 * np.pi * f * t)
     if clicks:
         for p in rng.integers(0, n - 500, 6):

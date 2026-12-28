@@ -19,7 +19,11 @@ acousticurve = "acousticurve:main"
 
 [dependency-groups]
 dev = [
+    "prek>=0.6.2",
+    "pyrefly==1.5.3",
     "pytest>=9",
+    "ruff==0.17.8",
+    "scipy-stubs>=1.18.1",
     "pyinstaller>=6.22; sys_platform == 'win32'",
 ]
 
@@ -30,3 +34,28 @@ build-backend = "uv_build"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+filterwarnings = ["error"]
+
+[tool.ruff]
+extend-exclude = ["docs/superpowers"] # code samples there are laid out by hand
+
+[tool.ruff.lint]
+# The LedFx repositories' rules together: ruff's defaults, naming, imports, modern
+# syntax, an annotation on everything, and no f-strings in logging calls.
+extend-select = ["E", "F", "W", "I", "N", "UP", "ANN", "G004"]
+
+[tool.pyrefly]
+# Complete annotations and no unsafe use of Any, as in LedFx, with audio-hotplug's
+# extra checks. There is no baseline: every error is fixed.
+preset = "strict"
+project-includes = ["src/**/*.py", "tests/**/*.py", "typings/**/*.pyi"]
+search-path = ["src", "tests", "typings"]
+python-version = "3.14"
+python-platform = "all"
+infer-with-first-use = false
+
+[tool.pyrefly.errors]
+explicit-any = "error"
+no-any-return = "error"
+unannotated-return = "error"
+untyped-function-decorator = "error"

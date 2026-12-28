@@ -10,7 +10,7 @@ class Thresholds:
     tone_excess_db: float = 8.0
     """How far a peak must stand above the local noise floor to be a tone."""
     background_tone_excess_db: float = 6.0
-    """The same for the background, lower so that a faint room tone is still recognised."""
+    """The same for the background; lower, to recognise a faint room tone."""
     same_frequency_hz: float = 3.0
     follow_tolerance: float = 0.03
     """How far a tone may stray from exact proportion to fan speed."""
