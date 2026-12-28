@@ -1,0 +1,292 @@
+# AcoustiCurve design
+
+Date: 2026-12-28. Status: approved by the owner on 2026-12-28.
+
+Source: the owner's `AcoustiCurve idea.md` (2026-12-28). Where this document differs from it, this document wins;
+the differences are listed under "Changes from the idea document".
+
+Tags: **[owner]** decided by the owner, **[call]** decided by the author and open to correction, **[measured]**
+checked on the owner's PC on 2026-12-28 or taken from their recordings.
+
+## 1. Intent
+
+PC fans hum or whine at some speeds and are merely breezy at others. Which speeds are bad depends on the fan, the case
+and the mounting, so nobody can look it up. AcoustiCurve measures it: it steps each fan through its speeds, listens
+with an ordinary microphone, measures how much each fan cools, and writes FanControl curves that are as quiet as
+possible while staying within temperature limits the user sets.
+
+It is run occasionally, for example after a hardware change. FanControl does the daily work.
+
+It is for the owner and, as open source, for other FanControl users **[call: read from the project's location and the
+"standard desktop microphone" wording; the owner was told and did not object]**.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+
+- Find each fan's bad speeds and show them.
+- Measure each fan's effect on every temperature under load. **[owner]**
+- Produce the quietest curves that keep each component under its limit, skipping bad speeds. **[owner]**
+- Work without administrator rights.
+
+**Non-goals**
+
+- Controlling fans day to day, or running in the background.
+- Working without FanControl installed.
+- Laboratory-grade dB(A). Without a calibrated microphone, levels are relative to one another.
+- Machine-learning noise classification.
+
+**Anti-goals: it has failed, even if it works, when**
+
+- a crash or a closed window leaves a PC under load with slow fans;
+- it changes or overwrites the user's own FanControl config;
+- it flags bad speeds that are really the microphone, the room or another fan;
+- it presents an uncalibrated number as true dB(A).
+
+## 3. Approaches considered
+
+How the app moves fans was the main choice.
+
+| | A. Drive a running FanControl (chosen) | B. LibreHardwareMonitor directly | C. A FanControl plugin |
+| --- | --- | --- | --- |
+| Admin rights | No | Yes | To install |
+| Fans not under test | Stay on the user's curves | Unmanaged unless we do it | Stay on the user's curves |
+| Heat protection if we crash | FanControl's guard curve keeps working | None from FanControl | Depends on the plugin |
+| Main risk | FanControl's connection can change | We alone are responsible for cooling | The official interface can only add sensors and fans, so moving existing ones means private internals; a plugin that fails to load can take out every fan |
+
+**Picked: A [owner]**, after a live test (section 5). FanControl's author points outside tools to this connection
+(FanControl.Releases issues #4322 and #4305). It has no formal documentation, and V287 changed how it serves values,
+which broke another developer's plugins (#4290).
+
+## 4. The app as the user meets it
+
+1. **Setup.** Pick the microphone, the fans to test and a maximum temperature per component. Save any unsaved
+   FanControl changes first: loading a config is expected to discard them (not tested), and the app cannot detect them,
+   so it says so.
+2. **Sound test.** PC idle, room quiet. A countdown, then every fan is stopped and the room is recorded for 10 seconds
+   **[owner]**, then each fan in 5 % steps. Roughly 6 minutes a fan.
+3. **Cooling test.** PC under load, about three speeds per fan, waiting for temperatures to settle. Two to three hours;
+   can run unattended.
+4. **Results.** For each fan: loudness against speed with bad speeds shaded, the current curve and the suggested one,
+   which can be adjusted by dragging points.
+5. **Save** as a new FanControl config.
+
+Rules **[call; shown to the owner, no objection]**:
+
+- The user's config is never written to. Results go to a new file.
+- Without a microphone calibration file, loudness is shown as a difference in dB, never labelled dB(A) SPL.
+- Pump headers are excluded unless the user adds them. Fans are stopped only for the short background
+  recordings; 0 % is not one of the tested speeds unless the user allows it.
+
+## 5. What has been verified
+
+**Fan control [measured]**, FanControl 289 in app mode, from an unprivileged PowerShell process:
+
+- `FanControl.IPC.dll` (gRPC over the named pipe `FanControl`) lists sensors, reads values and loads a config by
+  absolute path.
+- A File custom sensor driving a 0-100 → 0-100 % curve moves a fan. The command took effect 1.3-1.5 s after the file
+  was written; the fan's speed settled about 6.5 s after it.
+- With the process that writes the file killed, the fan held its speed. A guard curve in the same config, combined with
+  "Max", then raised it from 45 % to 60 % within 2 s of a **simulated** hot reading. A second guard on the real CPU
+  temperature loaded but was never triggered.
+- Loading the original config again restored it; its file was unchanged. Loading a config resets the hysteresis of
+  every curve, so other fans can shift (CPU fans went from 71 % to 62 %).
+- The pipe gives every local user full access. That is FanControl's own choice and exists without AcoustiCurve.
+
+**Not verified:** calling the connection from Python; the FanControl service mode; the .NET Framework edition of
+FanControl; how FanControl reacts to a missing or malformed sensor file.
+
+**Sound [measured]**, on 31 recordings of 8 s at 48 kHz made on 2026-11-11 with a UMIK-1:
+
+- A plain "peak more than 6-8 dB above its surroundings" rule finds peaks in all 31, the baselines included.
+- Many share steady tones at exact multiples of 1 kHz (2, 3, 6, 7 kHz), present in the baselines too. Probably the
+  microphone's USB electronics.
+- Real fan tones scale with fan speed. The floor intakes show 243 Hz at 1640 rpm and 306 Hz at 2024 rpm, both 9 per
+  revolution. The CPU cooler at 100 % shows 221 and 231 Hz: at 9 per revolution, 1473 and 1540 rpm, against 1474 and
+  1531 rpm in FanControl's own calibration of its two fans.
+- Two of the six baselines were spoiled by room noise (42-43 dB(A) against 28). Spoiled recordings are normal and
+  must be detected.
+
+**Cooling [measured]**, the owner's full-load test of 2026-12-01: 16 measured steps took 2.5 hours; six ran to their
+10-minute limit still drifting. Fans affect parts they do not obviously belong to (slowing the CPU cooler's fans warmed
+the memory by 6 °C). One header reported 0 rpm at every speed, so a fan may have no usable speed signal.
+
+## 6. Architecture
+
+```
+src/acousticurve/
+  audio/      microphones and recording
+  dsp/        weighting, spectrum, fan tones, bad speeds     (pure functions, no I/O)
+  profile/    the saved measurement file: models, load, save
+  fancontrol/ connection, test configs, watchdog, export
+  tests_run/  sound sweep and cooling test sequences
+  curves/     choosing curves                                 (pure functions, no I/O)
+  ui/         Dear PyGui window
+```
+
+- `dsp` and `curves` know nothing about FanControl, audio devices or the window, so they are tested on any platform.
+- Test sequences use FanControl through one small interface (list fans and sensors, read values, set a fan, restore),
+  with a fake implementation for tests. If the connection changes, one module changes.
+- **Stack:** Python 3.14, `uv`, `numpy`, `scipy`, `sounddevice`, `dearpygui`, `pythonnet` (piece 2 onward).
+  Python 3.14 because Dear PyGui 2.3.1 has no Windows wheel for 3.15.
+- `FanControl.IPC.dll` and what it needs are loaded from the user's FanControl folder, never bundled.
+
+**Test safety (pieces 2 and 3)**
+
+- Each test config is a copy of the user's current config, saved in the app's own folder, in which only the tested
+  fan's curve is replaced: the maximum of the commanded speed and a guard curve on the temperatures the user limited.
+- **All-fans-off baseline [owner].** One config sets every fan to 0 %, each still with its guard curve. The 10 seconds
+  start once every speed signal reads 0 rpm, so the fans are off for somewhat longer than 10 seconds. **[call]** for
+  the rest: liquid-cooling pumps keep running; a fan on a pump header counts as a fan once the user says so in setup; it
+  starts only when the PC is idle and temperatures are well below the limits, and ends early if a guard acts. Fans that
+  do not stop at 0 %, and fans FanControl does not control (often the graphics card's and the power supply's), are
+  listed in the results as part of the baseline.
+- **Second reference [call].** While one fan is swept the others run at a fixed quiet speed, so each fan's sweep also
+  starts with a recording of the others alone, the tested fan stopped. The all-off recording gives the true room
+  level; this one is what gets subtracted from that fan's steps.
+- A separate watchdog process restores the user's config if the app disappears, and after a fixed deadline.
+- Before each test the app checks the connection, the sensor list and that a command moves the fan. If anything is
+  off it does not start.
+- After any config load, wait for other fans to steady before measuring.
+
+**Packaging [owner]: a portable zip built with PyInstaller.** No installer; unzip, run, delete when done.
+
+- **[call]** for the rest. PyInstaller's one-folder mode, zipped, not one-file: one-file unpacks itself to a temporary
+  folder on every start, which is slower and more often flagged by antivirus.
+- Everything the app writes (profiles, settings, test configs, logs) goes in a `data` folder beside the program, so
+  deleting the folder removes it all. If that folder is not writable, the app says so and asks for another place.
+- **The exported FanControl config must not live there.** FanControl goes on using it after the app is deleted, so
+  export defaults to FanControl's current config folder and warns if the app's own folder is chosen. If the default is
+  not writable (it needs admin rights under Program Files), the user picks a folder.
+- There is no Python interpreter in the package, so the watchdog is the same program started with a `--watchdog`
+  argument.
+- .NET is not bundled. FanControl's .NET 10 edition already needs it installed.
+- The program is unsigned, so Windows may show a SmartScreen warning on first run; the README says so.
+- PyInstaller only builds for the system it runs on, so the zip is built on Windows, by one script.
+
+## 7. Build order
+
+Each piece gets its own design and plan. Only piece 1 is specified in this document.
+
+1. **Sound analysis** and a live microphone view (section 8), already packaged as a zip so packaging problems show early.
+2. **Fan control and the sound sweep.** Starts by proving the connection from Python.
+3. **Cooling test.** Load generation, temperature cut-offs, waiting for temperatures to settle.
+4. **Curve building and export.** Quietest speeds within the limits, the curve editor, writing the new config.
+   FanControl's own "avoid" regions (V267) are an alternative to bending curves; how they are stored is still to be
+   checked.
+
+## 8. Piece 1: sound analysis
+
+**Delivers:** given recordings of one fan at known speeds, one with every fan off (the room) and one with only the
+other fans running (the reference), say how loud each speed is and which speeds are bad. Plus a window showing the
+chosen microphone live. No fan is moved.
+
+### 8.1 Recording
+
+- List only WASAPI input devices, with a Refresh button (PortAudio must be restarted to see new devices).
+- Open in exclusive mode, because Windows' noise suppression removes exactly the steady noise being measured. If that
+  fails, use shared mode with a visible warning. The profile records which was used. (Windows' RAW shared mode would be
+  better than plain shared, but the released `sounddevice` 0.5.6 cannot request it.)
+- Mono, 48 kHz where supported, otherwise the device's own rate. Stereo microphones use the first channel.
+- Report clipping. A device held by another program gives a plain message, not a traceback.
+- An optional miniDSP-format calibration file corrects the frequency response. Levels stay relative, because true dB(A)
+  also needs the microphone's reference level and the Windows input volume. The one exception is a UMIK-1 with its own
+  file and the input volume confirmed at 100 %: its levels are labelled "dB(A), estimated".
+
+### 8.2 Loudness
+
+- Welch spectrum (Hann window, 50 % overlap), A-weighted per IEC 61672, 20 Hz to 20 kHz or half the sample rate.
+- Loudness is the median over 100 ms blocks, so a click or a cough does not count.
+- If the 90th and 10th percentiles of the blocks differ by more than 5 dB, the recording is marked **unsteady**; the
+  sweep will retake it. On the owner's six baselines this flags exactly the two spoiled ones (19 dB against 2).
+- The reference is subtracted as power. When a fan is less than 3 dB above it, the result is "at or below the
+  background" with an upper bound, never a made-up low number.
+- An unsteady room or reference recording is retaken, never used. For older recordings with several baselines, use the
+  quietest steady one for both, and warn that a fan running during it hides part of its own sound.
+
+### 8.3 Tones
+
+A tone is a narrow peak at least 8 dB above the local noise floor (a running median across frequency) that is not in
+the room or reference recording at the same frequency. There are two kinds:
+
+- **Speed-following.** The frequency moves in proportion to fan speed (3 % tolerance) over at least three neighbouring
+  steps. This establishes the fan's series; its multiples are then measured at **every** step, including where they are
+  under 8 dB, so a harmonic that is loud at a single speed is not lost. Several fans on one header give several series.
+  For a fan with no speed signal, the frequency must rise steadily with the commanded percentage instead, over at least
+  five neighbouring steps. Constant tones and other series are masked while a harmonic is measured.
+- **Fixed.** The frequency stays put but the tone appears only at some speeds: a rattle, a panel or a motor whine. It
+  could also be something else in the room, so it counts only if a second recording of the same step shows it again.
+  Without a second recording it is listed as **unconfirmed** and never makes a speed bad.
+
+### 8.4 Bad speeds
+
+- Every fan has some blade tone that grows with speed, so a tone alone is not bad. For each series, fit a robust trend
+  (Theil-Sen) of tone level against the logarithm of fan speed, or of percent without a speed signal, then refit it
+  without the steps that stand out. A step is **bad** when a tone is at least 6 dB above that trend and at least 8 dB
+  above the noise floor.
+- A confirmed fixed tone makes its steps bad when it appears in fewer than half of them. If it is there at most speeds,
+  avoiding it is impossible, so it is reported instead.
+- Neighbouring bad steps merge into one range, stored in percent (what FanControl uses) and in rpm when known.
+- **Known limit.** A prototype run on simulated audio (19 steps of 5 %) found every step of a 15 dB hum one to four
+  steps wide, with no false alarms. A hum five steps wide, a quarter of the range, was missed altogether, because the
+  trend then follows the hum. The loudness curve still shows it.
+- The thresholds are named settings in one place. They are starting values: the recordings have only five speeds a fan,
+  too few to test this rule on real data, so piece 2's first real sweep must check them.
+
+### 8.5 Saved profile
+
+One JSON file with a format version: microphone and mode, calibration used, per fan its FanControl identifier, name and
+steps (percent, rpm or none, loudness, steadiness, tones), and the bad ranges. Averaged spectra are kept alongside so
+thresholds can be changed without measuring again. Raw audio is **not** saved by default, since it may contain speech.
+
+### 8.6 Window
+
+Microphone picker and Refresh, live level, live spectrum with a peak-hold line, and markers on narrow peaks labelled
+"tone", not "fan tone", because one moment cannot tell them apart. An "Analyse recordings" command-line entry reads a
+folder of WAV files plus a CSV of speeds and writes a profile.
+
+### 8.7 Done when
+
+- On the owner's recordings, with the reference chosen as in 8.2: the 243 and 306 Hz floor-intake tones and the 221 and
+  231 Hz CPU-cooler tones are found, each within 3 Hz, and no 1 kHz-multiple tone is attributed to a fan. With five
+  coarse steps this tests single-recording tone finding and background removal, not the three-step or trend rules.
+- The six baselines, analysed as if they were a sweep with made-up rising speeds, give no speed-following series and no
+  bad speeds. Leftover tones may appear only as unconfirmed.
+- On synthetic sweeps in 5 % steps:
+  - a planted 15 dB resonance one to four steps wide is found to within one step at each end;
+  - a harmonic over 8 dB at only one speed is found;
+  - a fixed tone at a few speeds is bad when repeated and unconfirmed when not;
+  - a constant tone, a steadily growing blade tone and random clicks give no bad speeds;
+  - two fans at slightly different speeds are both followed.
+- A-weighting matches the IEC 61672 table within 0.1 dB at the **exact** base-10 band frequencies (158.49 Hz for
+  "160"). At the rounded nominal ones a correct formula is up to 0.16 dB out.
+- The window shows the owner's microphone live on Windows, and Refresh finds a microphone plugged in afterwards.
+- One script builds the zip. Unzipped into a new folder and started without Python on the PATH, it does the same.
+
+The recordings are in `a local folder`, with speeds in `steps_robust.csv` (none for the front intake). The
+UMIK-1's file is `calibration file` in the owner's own notes. Both stay out of this
+repository: the recordings were made in the owner's room, and the file carries the microphone's serial number. Tests
+use averaged spectra derived from the recordings, which contain no intelligible sound.
+
+### 8.8 Development setup
+
+The repository is in WSL, where Windows microphones are not visible. Tests for `dsp` and `profile` run on Linux.
+The window and recording run on Windows with its own virtual environment, separate from the Linux `.venv`.
+The Windows checkout and builds go in `E:\Build\acousticurve`, the owner's place for native builds.
+
+## 9. Changes from the idea document
+
+| Idea document | Here | Why |
+| --- | --- | --- |
+| LibreHardwareMonitor through pythonnet, admin rights, FanControl closed | FanControl stays running and is driven | Section 3 |
+| Any narrow peak over 6-8 dB is a resonance | A fan tone must follow fan speed, and stand out from neighbouring speeds | The simple rule fired on every recording |
+| No temperature recorded | A cooling test | Needed to know what speed a temperature needs |
+| Maximise airflow per dBA | Quietest within temperature limits | Owner's choice |
+| Python 3.12+ (repository set to 3.15) | 3.14 | Dear PyGui |
+| Restore through `atexit` and signals | A guard inside FanControl plus a watchdog process | `atexit` does not run when a process is killed |
+| No packaging described | Portable PyInstaller zip | Owner's choice |
+
+## 10. Left to the builder
+
+Function and file names inside the modules, block sizes and buffering, the steadiness measure, colours and layout of
+the window, and test tooling. Before publishing, the owner needs to choose a licence.
