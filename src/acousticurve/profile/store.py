@@ -34,7 +34,7 @@ _ADDED_LATER: dict[str, object] = {
 }
 
 
-_FAN_ADDED_LATER: dict[str, object] = {"silent": []}
+_FAN_ADDED_LATER: dict[str, object] = {"followed": True, "silent": []}
 
 
 @dataclass(frozen=True)
@@ -161,6 +161,7 @@ def _fan(data: JsonObject) -> FanResult:
         data.many("fixed", _fixed_tone),
         data.many("unavoidable", _fixed_tone),
         [str(note) for note in data.items("notes")],
+        data.flag("followed"),
         [float(p) for p in data.items("silent") if isinstance(p, int | float)],
     )
 

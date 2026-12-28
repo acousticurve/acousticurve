@@ -1,11 +1,15 @@
-"""A typical PC that runs: loads heat it, and faster fans cool it."""
+"""A typical PC that runs: loads heat it, faster fans cool it, and it can be heard."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from functools import cache
 from pathlib import Path
+from typing import Literal
 
 from fake_fancontrol import FakeFanControl, FakeStartup
+from synth import RATE, fan_audio
 from typical_pcs import TypicalPC
 
+from acousticurve.dsp.arrays import Floats
 from acousticurve.fancontrol.link import FanControlLink
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.measure.cooling_model import Load
@@ -16,7 +20,15 @@ _CHIP_C: dict[Load, float] = {"cpu": 18.0, "gpu": 10.0, "ram": 2.0}
 _COOLER_C: dict[Load, float] = {"cpu": 12.0, "gpu": 14.0, "ram": 6.0}
 """The cooler with every fan at full speed, after some minutes."""
 _CHIP_S, _COOLER_S = 3.0, 40.0
+_CARD_SLOWEST, _CARD_OWN = 30.0, 38.0
+_CARD_TURNS_S, _CARD_RESTS_S = 45.0, 30.0
 _FIXED = ("Limit", "Warning", "Critical", "Distance")
+
+
+type CardFans = Literal["obeys", "held", "stops", "restless"]
+"""What a graphics card does with its fans at 0 %. It holds them at 30 %; or it has them
+back and they stop; or it has them back, and starts and stops them by itself. One that
+obeys shows what FanControl asks for, at any percent."""
 
 
 class _Watchdog:
@@ -25,14 +37,32 @@ class _Watchdog:
 
 
 class RunningPC:
-    """The clock, which only moves in sleep, and the loads."""
+    """The clock, which only moves in sleep and while recording, and the loads. It is
+    also the microphone."""
 
-    def __init__(self, pc: TypicalPC, folder: Path) -> None:
+    name = "Desk Mic"
+    mode = "exclusive"
+    rate = RATE
+    error: str | None = None
+
+    def __init__(
+        self,
+        pc: TypicalPC,
+        folder: Path,
+        *,
+        card: CardFans = "obeys",
+        hums: Mapping[str, float] | None = None,
+    ) -> None:
+        """hums: the fans that hum, each at one percent."""
         self.pc = pc
+        self._card = card
+        self._hums = hums or {}
+        self._takes = 0
         self.fake = FakeFanControl.with_config(folder / "theirs", pc.config, pc.sensors)
         self.link = FanControlLink(
             self.fake, folder / "work", FakeStartup(), lambda state_file: _Watchdog()
         )
+        self.fake.gets = self._gets
         self.now = 0.0
         self._seen = 0.0
         self._loads: tuple[Load, ...] = ()
@@ -47,6 +77,54 @@ class RunningPC:
         if self.now - self._seen >= 1:
             self._seen = self.now
             self._warm()
+            self._turn()
+
+    # LiveMicrophone
+
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        sound = fan_sound(0, 9, self._takes % 4, int(seconds), hums=False).copy()
+        for number, fan in enumerate(self.pc.fans):
+            percent = self._runs_at(fan)
+            if percent:
+                sound += fan_sound(
+                    round(_full_rpm(number) * percent / 100),
+                    (9, 7, 11)[number % 3],
+                    10 * number + self._takes % 4,
+                    int(seconds),
+                    hums=self._hums.get(fan) == percent,
+                )
+        self._takes += 1
+        self.sleep(seconds)
+        return sound, RATE
+
+    # The fans
+
+    def _gets(self, fan: str, percent: float) -> float | None:
+        if "/gpu-" not in fan or self._card == "obeys":
+            return percent
+        if self._asleep(fan):
+            return None
+        if percent > 0 or self._card == "held":
+            return max(percent, _CARD_SLOWEST)
+        starts = self.now % (_CARD_TURNS_S + _CARD_RESTS_S) >= _CARD_RESTS_S
+        return _CARD_OWN if self._card == "restless" and starts else 0.0
+
+    def _asleep(self, fan: str) -> bool:
+        return any(s.identifier == fan and s.value is None for s in self.pc.sensors)
+
+    def _runs_at(self, fan: str) -> float:
+        return self.fake.values([fan])[fan] or 0.0
+
+    def _turn(self) -> None:
+        """A board without a speed signal goes on showing what it shows."""
+        speeds = {s.identifier: s.value for s in self.pc.sensors if s.kind == "Rpm"}
+        percents = self.fake.values(self.pc.fans)
+        for number, fan in enumerate(self.pc.fans):
+            sensor = fan.replace("/control/", "/fan/")
+            known = speeds.get(sensor)
+            if known or (known is not None and "/gpu-" in fan):
+                rpm = _full_rpm(number) * (percents[fan] or 0.0) / 100
+                self.fake.set_value(sensor, float(round(rpm)))
 
     # LoadRunner
 
@@ -93,3 +171,19 @@ class RunningPC:
         elif sensor.kind == "Power":
             more = _WATTS[load] if load in self._loads else 0
             self.fake.set_value(sensor.identifier, sensor.value + more)
+
+
+def _full_rpm(number: int) -> float:
+    return 1300 + 110 * number
+
+
+@cache
+def fan_sound(rpm: int, blades: int, seed: int, seconds: int, *, hums: bool) -> Floats:
+    """Kept, as most fans hold their speed for most of a test."""
+    return fan_audio(
+        rpm,
+        seed=seed,
+        blades=blades,
+        seconds=seconds,
+        bumps={1: 15.0} if hums else {},
+    )

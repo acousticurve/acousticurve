@@ -59,6 +59,10 @@ keep turning.
 
 With the setting off, the fans of an NVIDIA card run at 30 % or faster whenever FanControl sets them.
 
+AcoustiCurve does not tick a graphics card's fans at first. In the sound test all fans have to stop for a moment, and a card
+may keep its fans running or start them by itself. Their sound is then in the other recordings and can hide the hum of
+another fan. To test the card's fans, tick them, and leave out the others to save time.
+
 If you make your own curve with 0 % in it, set both **Start %** and **Stop %** of that fan to 30. The fan then goes from 30 %
 to 0 % without trying the speeds in between. When the setting is on, AcoustiCurve does this for you in
 the config it makes.

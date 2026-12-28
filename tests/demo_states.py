@@ -52,14 +52,24 @@ def _with_many(state: str, folder: Path, turn: Callable[[], object]) -> Session:
     usual = DemoPc()
     result = example_result()
     tested = [
-        replace(result.profile.fans[i % 4], name=f"{LONG_NAME} {i}") for i in range(12)
+        replace(
+            result.profile.fans[i % 4],
+            name=f"{LONG_NAME} {i}",
+            followed=i != 8,
+        )
+        for i in range(12)
     ]
     pc = DemoPc(
         fans=[
             replace(
                 usual.fans[0], fan=Fan(f"demo/{i}", f"{LONG_NAME} {i}", True, i > 9)
             )
-            for i in range(12)
+            for i in range(11)
+        ]
+        + [
+            replace(
+                usual.fans[0], fan=Fan("/gpu-nvidia/0/control/1", "GPU", True, False)
+            )
         ],
         temperatures=[
             *usual.temperatures,

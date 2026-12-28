@@ -185,10 +185,14 @@ def test_fan_that_does_not_stop_is_noted() -> None:
     fan.never_stops = True
     pc = PC([fan])
     (result,) = pc.run().profile.fans
-    assert [n for n in result.notes if "did not stop" in n] == [
-        "Exhaust did not stop, so the recording of the room has its sound in it",
-        "Exhaust did not stop, so the recording of its background has its sound in it",
-    ]
+    room, background = [n for n in result.notes if "did not stop" in n]
+    assert room == (
+        "Exhaust did not stop, so the recording of the room has its sound in it"
+    )
+    assert background == (
+        "Exhaust did not stop, so the recording of its background has its sound in it "
+        "and a hum can be missed"
+    )
 
 
 def test_spoiled_step_is_taken_again() -> None:

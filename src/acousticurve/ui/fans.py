@@ -14,6 +14,7 @@ from ..fancontrol.model import (
     UnusedHeader,
     WrongFanControlError,
 )
+from ..fancontrol.options import is_graphics
 from ..measure.disturbance import busy_with, spreads
 from ..measure.model import SoundTestPlan
 from ..measure.soundtest import estimate_seconds
@@ -25,6 +26,10 @@ from .worker import Worker
 
 type FanControlState = Literal["connecting", "connected", "missing"]
 
+_CARD = (
+    "Graphics card fans are not ticked at first: the card may not let them stop, and "
+    "then other fans are harder to hear."
+)
 _READ_EVERY_S = 1.0
 _BUSY_READINGS = 5
 """Opening this window keeps a PC busy for a moment, which does not count."""
@@ -260,7 +265,7 @@ class Fans:
             ),
             warning,
             Next("Continue to the sound test", note, waits is None and count > 0),
-            "" if found is None or not _unseen(found) else "fancontrol-settings",
+            "fancontrol-settings" if found and _about_the_card(found) else "",
         )
 
     def _rows(self, fans: Sequence[Fan]) -> tuple[FanRow, ...]:
@@ -278,7 +283,10 @@ class Fans:
         return tuple(rows)
 
     def _is_ticked(self, fan: Fan) -> bool:
-        return self._ticks.get(fan.identifier, not fan.maybe_pump)
+        """A graphics card holds or drives its fans as it likes, also when all others
+        are off. That hides the others' hums, so testing them is the user's choice."""
+        at_first = not fan.maybe_pump and not is_graphics(fan.identifier)
+        return self._ticks.get(fan.identifier, at_first)
 
     @property
     def _fahrenheit(self) -> bool:
@@ -293,10 +301,14 @@ class Fans:
 
 
 def _not_listed(found: Found) -> str:
-    """The headers that look unused, and fans that FanControl does not even see."""
-    parts = (unused_text(found.unused), *_unseen(found))
+    """The headers that look unused, and what is to know about a graphics card's."""
+    parts = (unused_text(found.unused), *_about_the_card(found))
     return " ".join(text for text in parts if text)
 
 
-def _unseen(found: Found) -> list[str]:
-    return [f.text for f in found.findings if f.about == "card-fans"]
+def _about_the_card(found: Found) -> list[str]:
+    """That FanControl does not even see its fans, or why they are not ticked."""
+    texts = [f.text for f in found.findings if f.about == "card-fans"]
+    if any(is_graphics(fan.identifier) for fan in found.fans):
+        texts.append(_CARD)
+    return texts

@@ -1,6 +1,6 @@
 """Narrow tones in a spectrum, and which of them follow the fan's speed."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -89,16 +89,26 @@ def find_series(
     min_run: int,
     th: Thresholds,
     orders: tuple[float, float] = (2.0, 20.0),
+    constants: Sequence[float] = (),
 ) -> list[Series]:
-    """Follow tones through the steps, strongest evidence first."""
+    """Follow tones through the steps, strongest evidence first.
+
+    constants: tones that are not among these, and may hide one of them at some steps.
+    """
     # From here on a tone is only its order: its frequency per revolution per second.
     left = [
         np.array([t.freq_hz for t in step]) / rev
         for step, rev in zip(tones, rev_per_s.tolist(), strict=True)
     ]
+    known: Floats = np.array(constants, dtype=np.float64)
+
+    def hidden(order: float) -> list[bool]:
+        away = abs(known - order * rev_per_s[:, np.newaxis])
+        return [bool(near) for near in np.any(away <= th.same_frequency_hz, axis=1)]
+
     found: list[Series] = []
     while (
-        best := _longest_run(left, min_run, th.follow_tolerance, orders)
+        best := _longest_run(left, hidden, min_run, th.follow_tolerance, orders)
     ) is not None:
         found.append(best)
         left = [
@@ -109,7 +119,10 @@ def find_series(
 
 
 def find_series_without_rpm(
-    tones: Sequence[Sequence[Tone]], percents: Floats, th: Thresholds
+    tones: Sequence[Sequence[Tone]],
+    percents: Floats,
+    th: Thresholds,
+    constants: Sequence[float] = (),
 ) -> tuple[Floats, list[Series]]:
     """For a fan with no speed signal: assume speed is proportional to percent + offset.
 
@@ -117,18 +130,33 @@ def find_series_without_rpm(
     """
     best_speeds: Floats = percents / 4
     best: list[Series] = []
+    best_fit = (0, 0.0)
     for offset in range(-5, 21):
         if np.any(percents + offset <= 0):
             continue
         speeds: Floats = (percents + offset) / 4
-        series = find_series(tones, speeds, th.follow_min_steps_no_rpm, th, (1.0, 40.0))
-        if series and (not best or _run(series) > _run(best)):
-            best_speeds, best = speeds, series
+        series = find_series(
+            tones, speeds, th.follow_min_steps_no_rpm, th, (1.0, 40.0), constants
+        )
+        if not series:
+            continue
+        # Several offsets follow the tones equally far, and only one follows them well.
+        longest = max(series, key=lambda s: s.run)
+        fit = longest.run, -_misfit(longest, tones, speeds, th)
+        if not best or fit > best_fit:
+            best_speeds, best, best_fit = speeds, series, fit
     return best_speeds, best
 
 
-def _run(series: Sequence[Series]) -> int:
-    return max(s.run for s in series)
+def _misfit(
+    series: Series, tones: Sequence[Sequence[Tone]], rev_per_s: Floats, th: Thresholds
+) -> float:
+    """How far its tones are from it on average, as a share."""
+    off = [
+        min((abs(t.freq_hz / (series.order * rev) - 1) for t in step), default=np.inf)
+        for step, rev in zip(tones, rev_per_s.tolist(), strict=True)
+    ]
+    return float(np.mean([share for share in off if share <= th.follow_tolerance]))
 
 
 def _is_multiple(series: Series, other: Series) -> bool:
@@ -137,7 +165,11 @@ def _is_multiple(series: Series, other: Series) -> bool:
 
 
 def _longest_run(
-    steps: Sequence[Floats], min_run: int, tolerance: float, orders: tuple[float, float]
+    steps: Sequence[Floats],
+    hidden: Callable[[float], list[bool]],
+    min_run: int,
+    tolerance: float,
+    orders: tuple[float, float],
 ) -> Series | None:
     best: tuple[int, float, float] | None = None
     for step in steps:
@@ -147,7 +179,9 @@ def _longest_run(
                 for s in steps
             ]
             hits = [abs(q / order - 1) <= tolerance for q in nearest]
-            run = _streak(hits)
+            if sum(hits) < min_run:
+                continue
+            run = _streak(hits, hidden(order))
             if run < min_run:
                 continue
             followed = [q for q, hit in zip(nearest, hits, strict=True) if hit]
@@ -158,9 +192,13 @@ def _longest_run(
     return None if best is None else Series(order=best[2], run=best[0])
 
 
-def _streak(hits: Sequence[bool]) -> int:
+def _streak(hits: Sequence[bool], hidden: Sequence[bool]) -> int:
+    """A hidden step neither counts nor ends it."""
     longest = current = 0
-    for hit in hits:
-        current = current + 1 if hit else 0
-        longest = max(longest, current)
+    for hit, unknown in zip(hits, hidden, strict=True):
+        if hit:
+            current += 1
+            longest = max(longest, current)
+        elif not unknown:
+            current = 0
     return longest

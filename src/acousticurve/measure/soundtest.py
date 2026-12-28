@@ -7,7 +7,15 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from ..analysis import FanResult, Recording, Step, analyse_fan, is_unspoiled, record
+from ..analysis import (
+    FanResult,
+    Recording,
+    Step,
+    analyse_fan,
+    in_a_row,
+    is_unspoiled,
+    record,
+)
 from ..audio.capture import MicrophoneError
 from ..dsp.arrays import Floats
 from ..dsp.loudness import above_background, measure_loudness
@@ -301,11 +309,12 @@ class SoundTest:
         room = taken.recording
         self._linked &= faster_fans(self._quiet, taken.around)
         self._keep("room", taken)
-        notes += [
-            f"{f.name} did not stop, so the recording of the room has its sound in it"
-            for f in fans
-            if f.identifier in running
-        ]
+        if names := [f.name for f in fans if f.identifier in running]:
+            whose = "its" if len(names) == 1 else "their"
+            notes.append(
+                f"{in_a_row(names)} did not stop, so the recording of the room has "
+                f"{whose} sound in it"
+            )
         if not is_unspoiled(room, self._th):
             notes.append("The recording of the room was unsteady")
         if (what := disturbance(taken.around, None)) is not None:
@@ -453,7 +462,7 @@ class SoundTest:
         if running | self._running([fan]):
             notes.append(
                 f"{fan.name} did not stop, so the recording of its background has "
-                "its sound in it"
+                "its sound in it and a hum can be missed"
             )
         if not is_unspoiled(background.recording, self._th):
             notes.append("The recording of the background was unsteady")
@@ -665,9 +674,18 @@ class SoundTest:
     def _running(
         self, fans: Sequence[Fan], readings: Readings | None = None
     ) -> set[str]:
-        """Those known to turn; without a speed signal nobody can tell."""
+        """Those known to turn. Without a speed signal, only a fan that shows a higher
+        percent than it was asked for is: a graphics card's, held at its minimum."""
         now = readings or self._link.read()
-        return {f.identifier for f in fans if _rpm(f, now)}
+        running = {f.identifier for f in fans if _rpm(f, now)}
+        for fan in fans:
+            percent = now.percent.get(fan.identifier) or 0.0
+            if (
+                _rpm(fan, now) is None
+                and percent > self._asked[fan.identifier] + _OFF_BY
+            ):
+                running.add(fan.identifier)
+        return running
 
     def _is_off(self, fan: Fan, readings: Readings) -> bool:
         """Whether the fan got another percent than it was asked for."""
@@ -723,8 +741,7 @@ def _left_out_notes(fan: Fan, left_out: Sequence[_LeftOut]) -> list[str]:
     if len(left_out) > 1 and all(
         s.percent < slowest and abs(s.got - slowest) <= _SAME_SPEED for s in left_out
     ):
-        *others, last = [f"{s.percent:g} %" for s in left_out]
-        speeds = f"{', '.join(others)} and {last}"
+        speeds = in_a_row([f"{s.percent:g} %" for s in left_out])
         return [
             f"{fan.name} does not run below {slowest:.0f} %, so {speeds} were left out"
         ]

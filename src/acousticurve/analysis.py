@@ -70,6 +70,9 @@ class FanResult:
     unavoidable: list[FixedTone]
     """Heard at most speeds, so no speed avoids them."""
     notes: list[str]
+    followed: bool = True
+    """False when its tones rise with its speed in no clear way and no speed signal
+    helps. Any of them may be its usual sound, so none is called a hum."""
     silent: list[float] = field(default_factory=list)
     """Percents at which the fan is known to stand still, so nobody recorded them."""
 
@@ -135,10 +138,16 @@ def analyse_fan(
     repeats = [r.spectrum if (r := steps[i].repeat) else None for i in usable]
     percents = [steps[i].percent for i in usable]
     rpms = [steps[i].rpm if has_rpm else None for i in usable]
-    speeds, series = _follow([results[i].tones for i in usable], percents, rpms, th)
+    speeds, series = _follow(
+        [results[i].tones for i in usable], percents, rpms, constants, th
+    )
 
     bad = bad_steps(spectra, speeds, series, constants, th)
     fixed = fixed_tones(spectra, repeats, speeds, series, constants, th)
+    toned = sum(bool(results[i].tones) for i in usable)
+    followed = has_rpm or bool(series) or toned < th.follow_min_steps
+    if not followed:
+        fixed.clear()
     if not has_rpm:
         # Heard at one speed only, it may as well be the fan's own.
         fixed = [replace(t, confirmed=t.confirmed and len(t.steps) > 1) for t in fixed]
@@ -151,6 +160,7 @@ def analyse_fan(
         bad=merge_ranges(percents, rpms, bad),
         fixed=[replace(t, steps=tuple(usable[i] for i in t.steps)) for t in fixed],
         unavoidable=_at_most_speeds(steps, backgrounds, constants, th),
+        followed=followed,
     )
 
 
@@ -169,7 +179,23 @@ def _step_result(
         hidden,
         is_unspoiled(step.recording, th) and step.disturbance is None,
         own,
-        [p for p in step.recording.pulses if any(p.freq_hz == t.freq_hz for t in own)],
+        [
+            p
+            for p in step.recording.pulses
+            if any(p.freq_hz == t.freq_hz for t in own)
+            and not _pulses_with_others(p, constants, th)
+        ],
+    )
+
+
+def _pulses_with_others(
+    pulse: Pulse, constants: Sequence[float], th: Thresholds
+) -> bool:
+    """Its partner is as many Hz away as it swells a second. A partner that sounds all
+    the time is another fan's, at the one speed where they happen to meet."""
+    return any(
+        abs(abs(pulse.freq_hz - freq) - pulse.rate_hz) <= th.same_frequency_hz
+        for freq in constants
     )
 
 
@@ -181,7 +207,7 @@ def _notes(steps: Sequence[Step], th: Thresholds) -> list[str]:
             disturbed.setdefault(step.disturbance, []).append(f"{step.percent:g} %")
     for what, speeds in disturbed.items():
         recordings = "recording" if len(speeds) == 1 else "recordings"
-        notes.append(f"{what} during the {recordings} at {_in_a_row(speeds)}")
+        notes.append(f"{what} during the {recordings} at {in_a_row(speeds)}")
     for step in steps:
         if step.recording.loudness.silent:
             notes.append(f"No signal at {step.percent:g} %: was the microphone muted?")
@@ -190,7 +216,8 @@ def _notes(steps: Sequence[Step], th: Thresholds) -> list[str]:
     return notes
 
 
-def _in_a_row(words: Sequence[str]) -> str:
+def in_a_row(words: Sequence[str]) -> str:
+    """Such as "20 %, 25 % and 30 %"."""
     *others, last = words
     return f"{', '.join(others)} and {last}" if others else last
 
@@ -199,13 +226,18 @@ def _follow(
     tones: Sequence[Sequence[Tone]],
     percents: Sequence[float],
     rpms: Sequence[float | None],
+    constants: Sequence[float],
     th: Thresholds,
 ) -> tuple[Floats, list[Series]]:
     known = [rpm for rpm in rpms if rpm is not None]
     if len(known) < len(rpms):
-        return find_series_without_rpm(tones, np.array(percents, dtype=np.float64), th)
+        return find_series_without_rpm(
+            tones, np.array(percents, dtype=np.float64), th, constants
+        )
     speeds: Floats = np.array(known, dtype=np.float64) / 60
-    return speeds, find_series(tones, speeds, th.follow_min_steps, th)
+    return speeds, find_series(
+        tones, speeds, th.follow_min_steps, th, constants=constants
+    )
 
 
 def _at_most_speeds(
