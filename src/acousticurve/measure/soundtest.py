@@ -79,6 +79,10 @@ _SETTLE_MOST_S = 15.0
 _NO_SIGNAL_WAIT_S = 8.0
 """How long a fan gets whose speed cannot be read."""
 _STOP_MOST_S = 20.0
+_PUSH_S = 3.0
+"""At full speed, for the command to arrive and the fan to start."""
+_STARTS_BY_ITSELF = 60.0
+"""Percent. Below that, a fan that stands still may need a push."""
 _FLUSH_LEAST_S = 20.0
 _FLUSH_MOST_S = 120.0
 _FALLS_C = 0.5
@@ -811,7 +815,7 @@ class SoundTest:
         while True:
             near = self._near_guard()
             # At least one speed after each flush, or a warm PC would never get on.
-            if (self._speeds and near) or self._is_late(_SETTLE_MOST_S):
+            if (self._speeds and near) or self._is_late(_PUSH_S + _SETTLE_MOST_S):
                 self._flush_midway(fan, others, notes, warm=near)
             try:
                 step = self._step(fan, percent, stage, message)
@@ -973,6 +977,11 @@ class SoundTest:
         Raises _TooWarmError when a guard moves a fan.
         """
         self._tell(stage, message, fan=fan, percent=percent)
+        if percent < _STARTS_BY_ITSELF and self._may_stand(fan):
+            # Fans turn on at speeds at which they do not start. The user's own curve
+            # reaches those from above, so they are heard like that too.
+            self._set([fan], 100)
+            self._pause(_PUSH_S)
         self._set([fan], percent)
         self._settle([fan])
         before = self._read()
@@ -1003,6 +1012,10 @@ class SoundTest:
             background=None if background is None else background.recording,
             disturbance=what,
         )
+
+    def _may_stand(self, fan: Fan) -> bool:
+        """Without a speed signal, a fan can have stopped at any slow speed."""
+        return self._asked_to_stop(fan) or not _rpm(fan, self._read())
 
     def _leave_out(self, fan: Fan, percent: float, readings: Readings) -> _LeftOut:
         """Raises for the second speed in a row, unless the fan just runs no slower."""

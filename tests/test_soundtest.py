@@ -180,6 +180,19 @@ def test_gives_the_fans_back(whole: tuple[PC, SoundTestResult]) -> None:
     assert pc.link.ended == 1
 
 
+def test_a_fan_that_does_not_start_slowly_is_heard_at_its_slow_speeds() -> None:
+    """The user's curve reaches them from above, while the test begins with a fan that
+    stands still."""
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")], (20, 25, 30, 45, 60))
+    for fan in pc.fans:
+        fan.starts_at, fan.stops_below = 40, 22
+    result = pc.run()
+    for fan in result.profile.fans:
+        speeds = [round(step.rpm or 0) for step in fan.steps]
+        assert speeds == pytest.approx([0, 375, 450, 675, 900], abs=15)
+    assert pc.speeds_heard("/exhaust")[FIRST_STEP : FIRST_STEP + 2] == [0, 25]
+
+
 def test_works_without_a_speed_signal() -> None:
     fan = simulated_fan("Exhaust", has_speed_signal=False)
     fan.hums_at = (55, 55)
@@ -424,7 +437,8 @@ def test_a_card_that_speeds_up_midway_neither_hums_nor_hides_one(
     (note,) = result.notes
     assert note.startswith("The fans stand out from the room by"), "over the card"
     backgrounds = [p for p in pc.progress if p.stage == "background"]
-    assert [p.detail for p in backgrounds] == ["Card fan changed its speed."]
+    why = [p.detail for p in backgrounds]
+    assert why.count("Card fan changed its speed.") == 1
     assert profile.surroundings["Exhaust/45"].fans["Card fan"].typical < 730
     assert profile.surroundings["Exhaust/60"].fans["Card fan"].typical > 1300
 

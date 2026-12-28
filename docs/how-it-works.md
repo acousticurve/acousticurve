@@ -29,6 +29,10 @@ installation.
 
 ## Recording
 
+A fan can turn at speeds at which it does not start. Your own curve reaches those from above, so a fan that stands still
+runs at full speed for 3 seconds before a slow speed is measured. Without a speed signal, that happens at every speed
+below 60 %.
+
 At each speed the app waits until the fan's speed is steady, then records for 8 seconds. It cuts these into pieces of
 a tenth of a second and takes the middle value of their loudness, so a click does not count. If the pieces differ too
 much, something else was heard, and the speed is recorded again.
