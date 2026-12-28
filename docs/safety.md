@@ -59,7 +59,12 @@ still too, so the test stops. It also stops if the processor's temperature is lo
 Fans that you did not tick stay on your own curves the whole time and never run slower than these ask for. So that they
 do not change speed all the time, each also keeps the fastest speed that its curve gave it since the test began. That is
 done in the copy of your config too. These are not touched at all: a fan with "pump" in its name, without a curve, set
-by hand, with a curve in rpm, or with one that follows a ticked fan.
+by hand, or with a curve in rpm.
+
+**A fan or pump can follow another fan** in FanControl, for example with a Sync curve. One that follows a ticked fan would
+stop with it. So it never runs slower than it did when the test began, also if "pump" is in its name. It still speeds up
+with the ticked fan, and the result says so. If FanControl does not show how fast it runs, or if the app cannot tell what
+it follows, the test does not start and says what to change.
 
 ## When something ends the test
 

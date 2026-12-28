@@ -4,7 +4,9 @@ What it has loaded is kept in a file, so a second process sees the same FanContr
 """
 
 import json
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
@@ -212,7 +214,9 @@ class FakeFanControl:
         self.sensor_calls += 1
         self._updates += not self.frozen
         clock = Sensor("/amdcpu/0/clock/1", "Frequency", "Core", "", self._updates)
-        return [*self._sensors.values(), clock]
+        shown = self.values(self._sensors)
+        now = [replace(s, value=shown[i]) for i, s in self._sensors.items()]
+        return [*now, clock]
 
     def values(self, identifiers: Iterable[str]) -> dict[str, float | None]:
         self._check()
@@ -248,40 +252,80 @@ class FakeFanControl:
             if "FileFullName" in c
         }
 
-        def temperature(identifier: str) -> float:
-            if identifier in files:
-                return float(files[identifier].read_text(encoding="ascii"))
-            known = self._sensors.get(identifier)
-            return (known.value if known else None) or 0.0
-
+        customs = {c["Identifier"]: c for c in config["CustomSensors"]}
         controls = {c["Identifier"]: c for c in config["Controls"]}
 
-        def follow(name: str) -> float:
-            curve = curves[name]
+        def temperature(identifier: str) -> float | None:
+            if identifier in files:
+                return float(files[identifier].read_text(encoding="ascii"))
+            if identifier in controls:
+                return command(identifier)
+            known = self._sensors.get(identifier)
+            if known is not None:
+                return known.value
+            made = customs.get(identifier, {})
+            parts = made.get("SelectedSensors") or [made.get("SelectedTempSource")]
+            values = [temperature(p["Identifier"]) for p in parts if p]
+            return max((v for v in values if v is not None), default=None)
+
+        def follow(name: str) -> float | None:
+            """None without a value: a mix goes on with its other curves."""
+            curve = curves.get(name, {})
             if "SelectedControl" in curve:
-                return command(curve["SelectedControl"]["Identifier"])
+                followed = command(curve["SelectedControl"]["Identifier"])
+                offset = curve.get("SelectedOffset", 0)
+                if followed is None:
+                    return None
+                if curve.get("Proportional"):
+                    return min(followed * (1 + offset / 100), 100.0)
+                return min(max(followed + offset, 0.0), 100.0)
             if "SelectedFanCurves" in curve:
-                return max(follow(c["Name"]) for c in curve["SelectedFanCurves"])
+                parts = [follow(c["Name"]) for c in curve["SelectedFanCurves"]]
+                known = [p for p in parts if p is not None]
+                mixed = _MIXES[curve.get("SelectedMixFunction", 0)]
+                return mixed(known) if known else None
             if "Percent" in curve:
                 return float(curve["Percent"])
+            source = curve.get("SelectedTempSource") or {}
+            celsius = temperature(source.get("Identifier", ""))
+            if celsius is None:
+                return None
             points = [tuple(float(n) for n in p.split(",")) for p in curve["Points"]]
-            return _between(
-                points, temperature(curve["SelectedTempSource"]["Identifier"])
-            )
+            return _between(points, celsius)
 
-        def command(identifier: str) -> float:
-            control = controls[identifier]
-            asked = follow(control["SelectedFanCurve"]["Name"])
+        def command(identifier: str) -> float | None:
+            control = controls.get(identifier)
+            if control is None:
+                return None
+            if control["ManualControl"]:
+                asked = control["ManualControlValue"]
+            elif control["Enable"] and (control["SelectedFanCurve"] or {}):
+                asked = follow(control["SelectedFanCurve"]["Name"])
+            else:
+                asked = None
+            if asked is None:
+                return None
             asked += control["SelectedOffset"]
             return min(max(asked, control["MinimumPercent"]), control["MaximumPercent"])
 
-        return {
+        asked = {
             c["Identifier"]: command(c["Identifier"])
             for c in config["Controls"]
             if c["Enable"]
             and not c["ManualControl"]
             and (c["SelectedFanCurve"] or {}).get("Name") in curves
         }
+        return {fan: percent for fan, percent in asked.items() if percent is not None}
+
+
+_MIXES: tuple[Callable[[Sequence[float]], float], ...] = (
+    max,
+    lambda parts: min(math.fsum(parts), 100.0),
+    lambda parts: math.fsum(parts) / len(parts),
+    min,
+    lambda parts: max(parts[0] - math.fsum(parts[1:]), 0.0),
+)
+"""As FanControl numbers them: maximum, sum, average, minimum, subtract."""
 
 
 def _between(points: list[tuple[float, ...]], x: float) -> float:

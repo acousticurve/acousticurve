@@ -283,11 +283,6 @@ def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
     assert floor.read_bytes() == b"055.0"
 
 
-FOLLOWS_FRONT: dict[str, object] = {
-    "Name": "Sync",
-    "CommandMode": 0,
-    "SelectedControl": {"Identifier": FRONT},
-}
 IN_RPM = {**graph("Turns", CPU, "50,600", "90,1400"), "CommandMode": 1}
 
 
@@ -302,10 +297,7 @@ def mixed(name: str) -> dict[str, object]:
         (control(EXHAUST, "No curve", SelectedFanCurve=None), []),
         (control(EXHAUST, "By hand", ManualControl=True), []),
         (control(EXHAUST, "Off", Enable=False), []),
-        (control(EXHAUST, "Gone", SelectedFanCurve={"Name": "Gone"}), []),
-        (control(EXHAUST, "Follows", SelectedFanCurve={"Name": "Sync"}), []),
         (control(EXHAUST, "In rpm", SelectedFanCurve={"Name": "Turns"}), []),
-        (control(EXHAUST, "Mix", SelectedFanCurve={"Name": "Both"}), [mixed("Sync")]),
         (control(EXHAUST, "Mix", SelectedFanCurve={"Name": "Both"}), [mixed("Turns")]),
     ],
 )
@@ -314,7 +306,7 @@ def test_what_cannot_be_held_is_not_touched(
 ) -> None:
     config = with_controls(entry, control(FRONT, "Front"))
     inner = section(config, "FanControl")
-    more = [FOLLOWS_FRONT, IN_RPM, *curves]
+    more = [IN_RPM, *curves]
     config["FanControl"] = {**inner, "FanCurves": [*objects(inner["FanCurves"]), *more]}
     setup = Setup(tmp_path, config)
     setup.link.begin([FRONT], 100, hold_others=True)

@@ -1107,6 +1107,31 @@ def test_a_resumed_test_flushes_too() -> None:
     assert stages.index("flush") < stages.index("room") < stages.index("step")
 
 
+def test_a_fan_that_follows_a_ticked_one_is_noted() -> None:
+    """It moves along with that one, which is no disturbance."""
+    exhaust, intake = simulated_fan("Exhaust"), simulated_fan("Intake")
+    pump, top = simulated_fan("AIO pump"), simulated_fan("Top")
+    pump.fan = replace(pump.fan, maybe_pump=True, follows=("/top", "/exhaust"))
+    top.fan = replace(top.fan, follows=("/exhaust",))
+    pc = PC([exhaust, intake, pump, top])
+    pc.plan = replace(pc.plan, fans=("/exhaust", "/intake"))
+
+    def follow(fan: str, percent: float) -> float:
+        if fan == "/exhaust":
+            pump.percent = top.percent = max(percent, 40)
+        return percent
+
+    pc.link.guard = follow
+    first, second = pc.run().profile.fans
+    note = (
+        "In FanControl, AIO pump and Top follow Exhaust. They ran along with it, so "
+        "this result has their sound in it, and a hum can be theirs"
+    )
+    assert note in first.notes
+    assert not any("follow" in one for one in second.notes)
+    assert not any("once more" in p.message for p in pc.progress)
+
+
 @pytest.mark.parametrize("signal", [True, False])
 def test_fans_that_never_stop_are_swept_all_the_same(signal: bool) -> None:
     pc = PC([simulated_fan(n, has_speed_signal=signal) for n in ("Exhaust", "Intake")])

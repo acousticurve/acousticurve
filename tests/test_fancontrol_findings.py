@@ -11,7 +11,7 @@ from acousticurve.fancontrol.config import as_object, section
 from acousticurve.fancontrol.findings import Finding
 from acousticurve.fancontrol.rpc import Sensor
 
-RYZEN, WATER, _, ONE_FAN, NO_SIGNAL, EIGHT, LAPTOP, FRESH, ASLEEP = TYPICAL_PCS
+RYZEN, WATER, _, ONE_FAN, NO_SIGNAL, EIGHT, LAPTOP, FRESH, ASLEEP, *_ = TYPICAL_PCS
 MONITOR = "LibreHardwareMonitorSettings"
 
 

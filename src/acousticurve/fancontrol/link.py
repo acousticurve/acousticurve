@@ -15,6 +15,7 @@ from . import restart, watchdog
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
 from .findings import find_gaps
+from .following import Followed
 from .guards import list_temperatures, with_limits
 from .model import (
     Fan,
@@ -85,6 +86,7 @@ class _Setup:
     """By name, the sensors of fans that are not among the fans above."""
     findings: list[Finding]
     fahrenheit: bool
+    followed: Followed
 
 
 @dataclass
@@ -95,6 +97,8 @@ class _Floor:
     offset: float
     """FanControl adds it to the user's curve and to the floor alike."""
     percent: float
+    fixed: bool = False
+    """It follows a tested fan. With that one it would rise to full speed and stay."""
 
     def write(self) -> None:
         percent = _speed(min(max(self.percent - self.offset, 0.0), 100.0))
@@ -102,7 +106,7 @@ class _Floor:
 
     def follow(self, shown: float | None) -> None:
         """Up only: a fan that changes its speed spoils recordings."""
-        if shown is None or shown <= self.percent + _MOVED_PERCENT:
+        if self.fixed or shown is None or shown <= self.percent + _MOVED_PERCENT:
             return
         before, self.percent = self.percent, shown
         try:
@@ -249,13 +253,8 @@ class FanControlLink:
             # Nobody knows what a guard on a sensor without a value does.
             asleep = [t for t in guards if values.get(t.identifier) is None]
             awake = [t for t in guards if t not in asleep]
-            others = [
-                f.identifier
-                for f in setup.fans
-                if hold_others and f.identifier not in fans and not f.maybe_pump
-            ]
-            offsets = offsets_of_holdable(setup.config, others, fans)
-            running = self._prepare(setup.config, fans, percent, awake, offsets)
+            floors = self._floors(setup, fans, hold_others=hold_others)
+            running = self._prepare(setup.config, fans, percent, awake, floors)
             self._running = replace(running, asleep=asleep)
             stopped = cancelled is not None and cancelled.is_set()
             try:
@@ -270,9 +269,10 @@ class FanControlLink:
                 names = {f.identifier: f.name for f in setup.fans}
                 for fan, floor in running.floors.items():
                     _logger.info(
-                        "%s stays on its own curve, at %.0f %% or faster",
+                        "%s stays on its own curve, at %.0f %% or faster%s",
                         names[fan],
                         floor.percent,
+                        ", as it follows a tested fan" if floor.fixed else "",
                     )
                 watch = GuardWatch(self._rpc, processors(guards))
                 self._running = replace(self._running, watch=watch)
@@ -332,27 +332,56 @@ class FanControlLink:
             )
         return path
 
+    def _floors(
+        self, setup: _Setup, fans: Sequence[str], *, hold_others: bool
+    ) -> dict[str, _Floor]:
+        """For the other fans, at the speed they have now. Still without their files.
+
+        Raises if one of them could slow down with the tested fans.
+        """
+        others = [f for f in setup.fans if f.identifier not in fans]
+        offsets = offsets_of_holdable(setup.config, [f.identifier for f in others])
+        shown = self._rpc.values([*offsets, *setup.speed_sensors.values()])
+        floors: dict[str, _Floor] = {}
+        for fan in others:
+            identifier = fan.identifier
+            following = setup.followed.of(identifier, fans)
+            if following.unclear:
+                raise FanControlError(_not_certain(fan, following.unclear))
+            percent = shown.get(identifier)
+            offset = offsets.get(identifier)
+            if leaders := [
+                f.name
+                for f in setup.fans
+                if f.identifier in fans and f.identifier in following.fans
+            ]:
+                turns = bool(shown.get(setup.speed_sensors.get(identifier, "")))
+                if offset is None:
+                    raise FanControlError(_cannot_hold(fan, leaders, _IN_RPM))
+                if percent is None or (percent <= 0 and turns):
+                    raise FanControlError(_cannot_hold(fan, leaders, _NOT_SHOWN))
+                floors[identifier] = _Floor(Path(), offset, percent, fixed=True)
+            elif hold_others and offset is not None and not fan.maybe_pump:
+                floors[identifier] = _Floor(Path(), offset, percent or 0.0)
+        return floors
+
     def _prepare(
         self,
         config: Mapping[str, object],
         fans: Sequence[str],
         percent: float,
         guards: Sequence[Temperature],
-        offsets: Mapping[str, float],
+        floors: Mapping[str, _Floor],
     ) -> _Running:
-        """offsets: of the other fans that get a floor, at the speed they have now."""
+        """floors: of the other fans that get one."""
         speed = _speed(percent)
         token = secrets.token_hex(4)
         folder = self._work_folder / f"test-{token}"
         session = Session(
             self._user_config(), folder / f"acousticurve-test-{token}.json"
         )
-        made = make_test_config(config, fans, guards, folder, offsets)
-        shown = self._rpc.values(offsets)
-        floors = {
-            fan: _Floor(file, offsets[fan], shown.get(fan) or 0.0)
-            for fan, file in made.floors.items()
-        }
+        made = make_test_config(config, fans, guards, folder, floors)
+        floors = {f: replace(floors[f], file=file) for f, file in made.floors.items()}
         try:
             folder.mkdir(parents=True)
             for file in made.files.values():
@@ -390,6 +419,33 @@ class FanControlLink:
             )
 
 
+_IN_RPM = "its curve gives turns per minute, which a test cannot hold"
+_NOT_SHOWN = "FanControl does not show how fast it runs"
+
+
+def _cannot_hold(fan: Fan, leaders: Sequence[str], why: str) -> str:
+    return (
+        f"{fan.name} follows {', '.join(leaders)}, and {why}. It could stand still "
+        f"during the test. {_own_curve(fan)}"
+    )
+
+
+def _not_certain(fan: Fan, unclear: str) -> str:
+    return (
+        f"It is not certain that {fan.name} keeps running during the test. "
+        f'AcoustiCurve does not know what "{unclear}" in FanControl does. '
+        f"{_own_curve(fan)}"
+    )
+
+
+def _own_curve(fan: Fan) -> str:
+    """Nobody should tick a pump."""
+    own = "a curve of its own in FanControl, then try again."
+    if fan.maybe_pump:
+        return f"Give {fan.name} {own}"
+    return f"Tick {fan.name} too, or give it {own}"
+
+
 def _refuse_unless_safe(
     guards: Sequence[Temperature],
     values: Mapping[str, float | None],
@@ -425,6 +481,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
         for entry in objects(inner.get("Controls"))
         if (identifier := text(entry, "Identifier")) in hardware
     }
+    followed = Followed(config, sensors)
     fans: list[Fan] = []
     speed_sensors: dict[str, str] = {}
     for identifier, entry in entries.items():
@@ -443,6 +500,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
                 "pump" in f"{own_name} {name}".lower(),
                 stands_still_below(entry),
                 _CPU_COOLER.search(f"{own_name} {name}") is not None,
+                followed.of(identifier).fans,
             )
         )
     unused = [
@@ -464,6 +522,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
         _other_speeds(sensors, fans, speed_sensors),
         find_gaps(config, sensors, fans, temperatures),
         section(config, "MainWindow").get("Fahrenheit") is True,
+        followed,
     )
 
 

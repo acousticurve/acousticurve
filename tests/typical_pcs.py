@@ -532,6 +532,72 @@ def _fresh() -> TypicalPC:
     )
 
 
+def synced(name: str, fan: str, offset: float = 0) -> dict[str, object]:
+    """A curve that gives what another fan runs at."""
+    return {
+        "Name": name,
+        "IsHidden": False,
+        "CommandMode": 0,
+        "SelectedControl": {"Identifier": fan},
+        "SelectedOffset": offset,
+        "Proportional": False,
+    }
+
+
+def _followers() -> TypicalPC:
+    """One curve for all: the case fans and the pump take their speed from others."""
+    chip = "/lpc/nct6687d/0"
+    cpu, pump, front, rear = (f"{chip}/control/{number}" for number in range(4))
+    return TypicalPC(
+        "Fans and a pump that follow others",
+        [
+            *board(
+                chip,
+                "Nuvoton NCT6687D",
+                (0, "CPU Fan", 900.0),
+                (1, "Pump Fan", 2300.0),
+                (2, "System Fan #1", 700.0),
+                (3, "System Fan #2", 650.0),
+            ),
+            *intel_processor(),
+            *memory(),
+            *drive(),
+        ],
+        saved(
+            [
+                paired(cpu, "Radiator", "Processor"),
+                paired(pump, "", "As the radiator"),
+                paired(front, "Front", "Radiator or 25"),
+                paired(rear, "Rear", "As the front"),
+            ],
+            [
+                graph("Processor", PACKAGE, "30,40", "85,100"),
+                synced("As the radiator", cpu),
+                {"Name": "25", "IsHidden": False, "CommandMode": 0, "Percent": 25},
+                highest("Radiator or 25", "As the radiator", "25"),
+                synced("As the front", front, -5),
+            ],
+        ),
+        fans=[cpu, pump, front, rear],
+        signals=[cpu, pump, front, rear],
+        pumps=[pump],
+        guards={PACKAGE: 90.0},
+        power_w={"cpu": 18.0},
+        usage={"cpu": 3.0},
+        heats={"cpu": "/intelcpu/0", "ram": "/memory"},
+    )
+
+
+def _no_memory_or_drives() -> TypicalPC:
+    """The memory has no sensor, and FanControl's source for drives is off."""
+    pc = _ryzen_nvidia()
+    left_out = ("/memory/", "/nvme/")
+    sensors = [s for s in pc.sensors if not s.identifier.startswith(left_out)]
+    heats: Mapping[Load, str] = {"cpu": "/amdcpu/0", "gpu": NVIDIA}
+    name = "No memory or drive temperatures"
+    return replace(pc, name=name, sensors=sensors, heats=heats)
+
+
 def _without_processor(pc: TypicalPC, name: str) -> TypicalPC:
     """FanControl's source for the processor is off, or cannot read this one."""
     sensors = [s for s in pc.sensors if not s.identifier.startswith("/amdcpu")]
@@ -567,4 +633,6 @@ TYPICAL_PCS = (
     _laptop(),
     _fresh(),
     _sleeping_card(),
+    _followers(),
+    _no_memory_or_drives(),
 )

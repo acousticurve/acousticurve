@@ -313,6 +313,44 @@ def test_unticked_fans_neither_slow_down_nor_spoil_a_sound_test(
     assert running.fake.current_config() == running.fake.config
 
 
+(FOLLOWERS,) = [pc for pc in TYPICAL_PCS if "follow" in pc.name]
+
+
+@pytest.mark.parametrize("ticked", [(0,), (0, 2), (2,), (0, 2, 3)])
+def test_no_unticked_fan_slows_down_with_the_ticked_ones(
+    ticked: tuple[int, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whichever fans are ticked, the pump and all others run as fast as before."""
+    pc = replace(FOLLOWERS, heats={})
+    running = RunningPC(pc, tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    fans = tuple(pc.fans[number] for number in ticked)
+    before = running.link.read().percent
+    slowest = {fan: before[fan] or 0.0 for fan in pc.fans if fan not in fans}
+    assert all(percent > 30 for percent in slowest.values())
+
+    def look(progress: Progress) -> None:
+        now = running.link.read().percent
+        for fan, percent in slowest.items():
+            assert (now[fan] or 0.0) >= percent - 0.1, (progress.message, fan)
+
+    percents = (20, 30, 40, 50, 60, 70, 80)
+    test = SoundTest(
+        running.link,
+        running,
+        SoundTestPlan(fans, percents=percents),
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    result = test.run(look, Event())
+    assert [len(fan.steps) for fan in result.profile.fans] == [7] * len(fans)
+    first = result.profile.fans[0]
+    assert any("Pump Fan" in note for note in first.notes) == (0 in ticked)
+    assert running.fake.current_config() == running.fake.config
+
+
 def test_the_memory_is_guarded_while_the_cooling_test_heats_it(tmp_path: Path) -> None:
     """Also when none of the user's curves uses its temperature."""
     module = "/memory/dimm/1/temperature/0"

@@ -205,6 +205,8 @@ class SoundTest:
         """Of all fans in FanControl, by identifier."""
         self._linked: set[str] = set()
         """Other speeds that follow the tested fans, so they are the same fans."""
+        self._followers: dict[str, list[str]] = {}
+        """By tested fan, the names of the unticked ones that FanControl runs along."""
         self._background: _Taken | None = None
         self._backgrounds = 0
         self._changes = 0
@@ -413,6 +415,14 @@ class SoundTest:
             chosen.append(replace(fan, name=name))
         self._names = {i: f.name for i, f in known.items()}
         self._names |= {f.identifier: f.name for f in chosen}
+        self._followers = {
+            one: [
+                f.name
+                for f in known.values()
+                if one in f.follows and f.identifier not in self._plan.fans
+            ]
+            for one in self._plan.fans
+        }
         return chosen
 
     def _start(self, fans: Sequence[Fan], notes: list[str]) -> _Room:
@@ -447,6 +457,7 @@ class SoundTest:
         self._linked = faster_fans(full.around, room.taken.around)
         # One that had slowed down before, at full speed, has a will of its own.
         self._linked -= faster_fans(everyday, full.around)
+        self._linked.update(*self._followers.values())
 
         kind = self._plan.microphone_kind
         ignoring = [f.name for f in fans if _ignores(f, slow, fast)]
@@ -562,6 +573,8 @@ class SoundTest:
             reference = self._cool_down(fan, others, notes)
             self._done += 1
         self._last_left_out = None
+        if followers := self._followers[fan.identifier]:
+            notes.append(_ran_along(fan, followers))
         steps: list[Step] = []
         left_out: list[_LeftOut] = []
         silent = [p for p in self._plan.percents if p < fan.stands_still_below]
@@ -1071,6 +1084,16 @@ def _runs_on(fan: Fan) -> str:
     return (
         f"{fan.name} did not stop, so the recording of its background has its sound in "
         "it and a hum can be missed"
+    )
+
+
+def _ran_along(fan: Fan, followers: Sequence[str]) -> str:
+    one = len(followers) == 1
+    return (
+        f"In FanControl, {in_a_row(followers)} follow{'s' if one else ''} {fan.name}. "
+        f"{'It' if one else 'They'} ran along with it, so this result has "
+        f"{'its' if one else 'their'} sound in it, and a hum can be "
+        f"{'its own' if one else 'theirs'}"
     )
 
 

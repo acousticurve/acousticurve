@@ -40,6 +40,8 @@ class Fan:
     """Percent, from FanControl's calibration; 0 where there is none."""
     for_cpu_cooler: bool = False
     """By name. A water cooler's pump may hang on such a header, and nothing tells."""
+    follows: tuple[str, ...] = ()
+    """The fans, by identifier, that its curve makes it run along with."""
 
 
 @dataclass(frozen=True)
@@ -144,9 +146,12 @@ class FanLink(Protocol):
     ) -> None:
         """Take over these fans at this speed. All others stay on the user's curves.
 
-        hold_others: once a curve has sped one of them up, it stays that fast. Never
-        slower than its curve, and nothing changes for one that could be a pump, has no
-        curve or is set by hand.
+        One that follows a taken fan, also a pump, never runs slower than it did before.
+        If that is not certain, no fan is taken and FanControlError is raised.
+
+        hold_others: once a curve has sped one of the others up, it stays that fast.
+        Never slower than its curve, and nothing changes for one that could be a pump,
+        has no curve or is set by hand.
 
         cancelled: starting takes seconds. If this is set meanwhile, no fan is taken and
         FanControlError is raised.
