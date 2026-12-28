@@ -249,9 +249,12 @@ def test_a_whole_test(setup: Setup) -> None:
 SLOW_CPU = "Time/Slow CPU"
 
 
-def test_the_others_keep_the_fastest_speed_that_their_curve_had(setup: Setup) -> None:
+def test_the_others_keep_the_fastest_speed_that_their_curve_had(
+    setup: Setup, clock: Clock
+) -> None:
     link = setup.link
     link.begin([FRONT], 100, hold_others=True)
+    look_for(setup, clock, 10)
     assert link.read().percent == {EXHAUST: 35.0, FRONT: 100.0, PUMP: 50.0}
     setup.fake.set_value(SLOW_CPU, 70.0)
     assert link.read().percent[EXHAUST] == 70.0
@@ -285,7 +288,7 @@ def exhaust_after(setup: Setup, clock: Clock, seconds: int, more: float) -> list
     return speeds
 
 
-@pytest.mark.parametrize("more", [1.0, 1.5, 2.9])
+@pytest.mark.parametrize("more", [1.0, 1.5, 2.9, 3.5, 8.0])
 def test_a_board_that_shows_more_than_asked_does_not_speed_the_others_up(
     setup: Setup, clock: Clock, more: float
 ) -> None:
@@ -293,7 +296,25 @@ def test_a_board_that_shows_more_than_asked_does_not_speed_the_others_up(
     assert min(speeds) == max(speeds) == pytest.approx(35 + 2 * more, abs=0.06)
 
 
-@pytest.mark.parametrize("more", [0.0, 1.5])
+def test_a_board_that_shows_much_more_than_asked_raises_the_floor_once(
+    setup: Setup, clock: Clock
+) -> None:
+    speeds = exhaust_after(setup, clock, 300, 14)
+    assert max(speeds) == speeds[-1] == speeds[30] <= 35 + 3 * 14
+
+
+def test_a_board_that_shows_a_share_more_does_not_speed_the_others_up(
+    setup: Setup, clock: Clock
+) -> None:
+    setup.fake.gets = lambda fan, percent: min(percent * 1.1, 100.0)
+    setup.link.begin([FRONT], 100, hold_others=True)
+    for celsius in (45, 70, 45):
+        setup.fake.set_value(SLOW_CPU, celsius)
+        look_for(setup, clock, 100)
+    assert setup.link.read().percent[EXHAUST] == pytest.approx(75 * 1.1, abs=8)
+
+
+@pytest.mark.parametrize("more", [0.0, 1.5, 3.5])
 def test_the_others_still_keep_their_fastest_speed_on_such_a_board(
     setup: Setup, clock: Clock, more: float
 ) -> None:
@@ -440,7 +461,7 @@ def test_a_floor_that_does_not_hold_ends_the_test(
 
 
 def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
-    setup: Setup, monkeypatch: pytest.MonkeyPatch
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup.link.begin([FRONT], 100, hold_others=True)
     (floor,) = setup.work.glob("*/floor-*.sensor")
@@ -449,6 +470,7 @@ def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
     floor.mkdir()
     setup.fake.gets = lambda fan, percent: 60.0
     monkeypatch.setattr(setup.fake, "_commands", lambda: {EXHAUST: 60.0})
+    look_for(setup, clock, 10)
     assert setup.link.read().percent[EXHAUST] == 60.0
     floor.rmdir()
     floor.write_bytes(written)
