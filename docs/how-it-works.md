@@ -110,6 +110,9 @@ For each fan: the speeds, their loudness, the tones and the ranges that hum. Bes
 loudness at each pitch, so that a result can be worked out again if the rules get better. The recordings themselves
 are not kept.
 
+Also the temperatures during the test, at most one a second and about 600 of them, the times at which the fans ran at full
+speed, stood still or were listened to, and those at which a guard sped them up.
+
 Two logs, one of the app and one of its safety helper, note the versions, your fans, the stages of each test, the
 temperatures at each speed, how it ended,
 and the warnings in the window. [Report a problem](problems.md#report-a-problem) says which names they leave out. All of

@@ -20,6 +20,13 @@ with another microphone.
 wider the gap, the better the microphone hears your fans. Where the lines lie on each other, the room covers them. The
 numbers are levels as the microphone gives them, below its loudest, so they are negative.
 
+**Temperatures during the test** shows how warm the parts of your PC were, with one line for each: the processor, the
+graphics card, the memory and the drives, as far as FanControl shows them. Where a part has several sensors, it is the
+hottest one. The bands behind the lines say what the ticked fans did: all at full speed, all off, or one of them listened
+to, with its name. Above the dashed line, the guard on the processor speeds the fans up, and a warning sign marks the
+moment if a guard did. A line can fall while the fans are off, because what the PC does changes too. The same chart grows
+on the Sound test page during a test. Older results have none.
+
 ## A test that did not finish
 
 Results opens then too, with the reason and the next step. Finished fans have their verdict. The one that was being

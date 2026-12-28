@@ -66,7 +66,7 @@ the program.
 | File in the zip | What is in it |
 | --- | --- |
 | `About this report.txt` | Versions of AcoustiCurve, Windows and FanControl, the kind of microphone, and how the test ended. |
-| `Results <day>.json` | When you tested. The names of your fans, of the microphone and of its calibration file, if it has one. For each speed: rpm, loudness, tones and hums. How busy the processor and graphics card were, their power, and the speeds of other fans. |
+| `Results <day>.json` | When you tested. The names of your fans, of the microphone and of its calibration file, if it has one. For each speed: rpm, loudness, tones and hums. How busy the processor and graphics card were, their power, and the speeds of other fans. The temperatures during the test. |
 | `Results <day>.spectra.npz` | The average loudness at each pitch, for each recording. No sound can be played from it. |
 | `acousticurve.log` | Versions of AcoustiCurve, Windows and FanControl. The names of your fans, temperatures, microphone and FanControl config. The stages of each test, the temperatures at each speed, what was found and how it ended, the warnings you saw, and faults of the program. |
 | `acousticurve-helper.log` | What the small helper did that gives your fans back if the app cannot. It is there after your first test. |
