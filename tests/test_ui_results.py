@@ -73,6 +73,7 @@ def profile(*fans: FanResult) -> Profile:
             "Keep it at 35 to 75 %, or at 85 % or above.",
         ),
         ([(90, 100)], "Exhaust hums at 90 to 100 %", "Keep it at 85 % or below."),
+        ([(20, 95)], "Exhaust hums at 20 to 95 %", "Keep it at 100 %."),
         ([(20, 100)], "Exhaust hums at every speed", "No speed avoids it."),
     ],
 )

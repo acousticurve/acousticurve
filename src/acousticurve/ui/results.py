@@ -348,7 +348,7 @@ def _keep(hums: Ranges, speeds: Sequence[float]) -> str:
         if low == speeds[0]:
             places.append(f"at {high:g} % or below")
         elif high == speeds[-1]:
-            places.append(f"at {low:g} % or above")
+            places.append(f"at {low:g} %" + " or above" * (low < 100))
         else:
             places.append(f"at {ranges_text([(low, high)])}")
     if len(places) < 2:
