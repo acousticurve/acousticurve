@@ -20,14 +20,10 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
 - A second small program, the [safety helper](#the-safety-helper), has to be running and connected to FanControl. If it
   does not start, neither does the test.
 - Anything with "pump" in its name is not ticked. The app cannot recognise a pump by anything else.
-- A water cooler's pump can be on a connector with any name. So the Fans page asks: "Is your CPU cooled with water?" Until
-  you answer, these are not ticked:
-  - the fans with "CPU", "AIO", "water", "liquid" or "cooler" in their names;
-  - if no name has such a word, all fans, because names like "Fan #3" do not tell.
-- With air, they are ticked. With water, they stay unticked, and you tick those that you are sure of. The app remembers
-  your answer, and you can change it on that page. It asks again when FanControl shows a fan that was not there before.
-- If your CPU is cooled with water and one fan is called "CPU Fan", for example, **the others are ticked**. If the pump is
-  connected as one of them, only you can know that. Untick it.
+- A water cooler's pump can be on a connector with any name. So the Fans page asks: "Is your CPU cooled with water?" No fan
+  is ticked before you answer. With air, all are ticked but possible pumps and a graphics card's fans. With water, none is,
+  and you tick those that you are sure of. The app remembers your answer, and you can change it on that page. It asks again
+  when FanControl shows a fan that was not there before.
 
 ## During the test
 

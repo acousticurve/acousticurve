@@ -65,8 +65,6 @@ type DemoState = Literal[
     "fans-warm",
     "fans-none",
     "ordinary-fans",
-    "ordinary-air",
-    "ordinary-water",
     "laptop",
     "before",
     "before-warm",
@@ -493,7 +491,6 @@ def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
 
 _ASK: tuple[DemoState, ...] = ("fans", "ordinary-fans")
 """They show the question about the CPU's cooler. All others have an answer."""
-_WITH_WATER: tuple[DemoState, ...] = ("fans-water", "ordinary-water")
 
 
 class DemoSession(Session):
@@ -531,7 +528,7 @@ class DemoSession(Session):
                 pc.cpu_c = 84
             case "no-cpu":
                 pc.cpu_c = None
-            case "ordinary-fans" | "ordinary-air" | "ordinary-water":
+            case "ordinary-fans":
                 pc.fans, pc.unused = _ORDINARY_FANS, ()
                 pc.temperatures = _TEMPERATURES[:1]
             case "laptop":
@@ -598,7 +595,7 @@ class DemoSession(Session):
             )
         )
         if self.fans_page().water == "ask" and state not in _ASK:
-            self.answer_water("yes" if state in _WITH_WATER else "no")
+            self.answer_water("yes" if state == "fans-water" else "no")
         match state:
             case "microphone" | "filtered" | "measurement" | "no-signal" | "unplugged":
                 yield from self._listen()
@@ -613,15 +610,7 @@ class DemoSession(Session):
             case "virtual":
                 self.choose_device(len(_REAL))
                 self.show("microphone")
-            case (
-                "fans"
-                | "fans-air"
-                | "fans-water"
-                | "fans-warm"
-                | "ordinary-fans"
-                | "ordinary-air"
-                | "ordinary-water"
-            ):
+            case "fans" | "fans-air" | "fans-water" | "fans-warm" | "ordinary-fans":
                 self.show("fans")
             case "fans-none":
                 for fan in self._pc.fans:

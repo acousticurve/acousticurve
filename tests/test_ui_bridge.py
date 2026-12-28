@@ -57,7 +57,7 @@ def test_only_what_changed_is_sent_again(reach: Reach) -> None:
     changed = changes(bridge)
     bridge.tick()
     assert changed == []
-    session.tick("demo/top", False)
+    session.tick("demo/top", True)
     bridge.tick()
     assert changed == ["fans"]
 

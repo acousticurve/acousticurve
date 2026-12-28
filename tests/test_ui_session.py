@@ -863,86 +863,17 @@ CARD_FAN = "/gpu-nvidia/0/control/1"
 QUESTION = "Is your CPU cooled with water?"
 
 
-def cooled(rig: Rig) -> Session:
-    """With two connectors that a water cooler's pump may hang on, by their names."""
-    rig.link = OrdinaryLink(
-        Fan("a", "Exhaust", True, False),
-        Fan("c", "Radiator", True, False, for_cpu_cooler=True),
-        Fan("d", "CPU Fan", True, False, for_cpu_cooler=True),
-        Fan("p", "CPU pump", True, True, for_cpu_cooler=True),
-        Fan(CARD_FAN, "GPU Fan 1", True, False),
-    )
-    rig.connected(answer=False)
-    return rig.session
-
-
 def ticked(session: Session) -> list[str]:
     page = session.fans_page()
     return [f.identifier for f in (*page.fans, *page.maybe_pumps) if f.ticked]
 
 
-def test_a_cpu_coolers_fan_is_not_ticked_before_people_say_what_cools_it(
-    rig: Rig,
-) -> None:
-    session = cooled(rig)
-    assert ticked(session) == ["a"]
-    page = session.fans_page()
-    assert page.water == "ask"
-    assert page.pump_note == Message(
-        "unknown",
-        QUESTION,
-        "Its pump would have to keep running, and could be connected as Radiator or "
-        "CPU Fan. So these are not ticked yet.",
-    )
-    assert page.next.enabled
-
-
-def test_a_cpu_cooled_with_air_has_its_fan_tested(rig: Rig) -> None:
-    session = cooled(rig)
-    session.answer_water("no")
-    assert ticked(session) == ["a", "c", "d"]
-    page = session.fans_page()
-    assert page.water == "no"
-    assert page.pump_note == Message("none", "Your CPU is cooled with air.", "")
-    assert load_settings(rig.folder / "settings.json").water_cooled is False
-
-
-def test_a_cpu_cooled_with_water_keeps_its_fan_out(rig: Rig) -> None:
-    session = cooled(rig)
-    session.tick("d", True)
-    session.answer_water("yes")
-    assert ticked(session) == ["a"]
-    page = session.fans_page()
-    assert page.water == "yes"
-    assert page.pump_note == Message(
-        "none",
-        "Your CPU is cooled with water.",
-        "So Radiator and CPU Fan were left unticked, as the pump may be connected "
-        "there. Tick a radiator's fan only if you are sure that the pump is on another "
-        "connector. If it is connected as a fan that is ticked, untick that one.",
-    )
-    session.tick("c", True)
-    assert ticked(session) == ["a", "c"], "it is their choice"
-
-
-def test_the_answer_is_remembered_and_can_be_changed(rig: Rig) -> None:
-    answered = Settings(water_cooled=True, water_fans=("a", "c", "d", "p"))
-    save_settings(answered, rig.folder / "settings.json")
-    session = cooled(rig)
-    assert session.fans_page().water == "yes"
-    session.answer_water("ask")
-    assert session.fans_page().water == "ask"
-    assert ticked(session) == ["a"]
-    session.answer_water("no")
-    assert ticked(session) == ["a", "c", "d"]
-
-
-def neutral(rig: Rig, *more: Fan) -> Session:
-    """As FanControl names the fans of a board that it does not know."""
+def asked(rig: Rig, *more: Fan) -> Session:
+    """With names that speak of a cooler and names that tell nothing."""
     rig.link = OrdinaryLink(
         Fan("1", "Fan #1", True, False),
-        Fan("2", "Fan #2", True, False),
-        Fan("p", "Pump", True, True),
+        Fan("2", "CPU Fan", True, False, for_cpu_cooler=True),
+        Fan("p", "CPU pump", True, True, for_cpu_cooler=True),
         Fan(CARD_FAN, "GPU Fan 1", True, False),
         *more,
     )
@@ -950,15 +881,15 @@ def neutral(rig: Rig, *more: Fan) -> Session:
     return rig.session
 
 
-def test_nothing_is_ticked_before_the_answer_where_no_name_tells(rig: Rig) -> None:
-    session = neutral(rig)
+def test_nothing_is_ticked_before_people_say_what_cools_the_cpu(rig: Rig) -> None:
+    session = asked(rig)
     page = session.fans_page()
     assert (page.water, ticked(session)) == ("ask", [])
     assert page.pump_note == Message(
         "unknown",
         QUESTION,
-        "Then one of these fans may be its pump, which has to keep running. The names "
-        "do not tell, so nothing is ticked yet.",
+        "Then one of these fans may be its pump, which has to keep running. So none of "
+        "them is ticked for you yet.",
     )
     assert (page.next.note, page.next.enabled) == (
         "Answer the question about your CPU first.",
@@ -970,21 +901,21 @@ def test_nothing_is_ticked_before_the_answer_where_no_name_tells(rig: Rig) -> No
     assert session.fans_page().next.enabled, "it is their choice"
 
 
-def test_with_air_all_fans_with_neutral_names_are_ticked(rig: Rig) -> None:
-    session = neutral(rig)
+def test_with_air_all_fans_are_ticked(rig: Rig) -> None:
+    session = asked(rig)
     session.answer_water("no")
     page = session.fans_page()
-    assert ticked(session) == ["1", "2"], "neither a pump by name nor the card's"
+    assert (page.water, ticked(session)) == ("no", ["1", "2"]), "no pump and no card"
     assert page.pump_note == Message("none", "Your CPU is cooled with air.", "")
     assert page.next.enabled
 
 
-def test_with_water_no_fan_with_a_neutral_name_is_ticked(rig: Rig) -> None:
-    session = neutral(rig)
-    session.tick("2", True)
+def test_with_water_no_fan_is_ticked(rig: Rig) -> None:
+    session = asked(rig)
+    session.tick("1", True)
     session.answer_water("yes")
     page = session.fans_page()
-    assert ticked(session) == []
+    assert (page.water, ticked(session)) == ("yes", [])
     assert page.pump_note == Message(
         "none",
         "Your CPU is cooled with water.",
@@ -1001,11 +932,22 @@ def test_with_water_no_fan_with_a_neutral_name_is_ticked(rig: Rig) -> None:
     assert ticked(session) == ["1"] and session.fans_page().next.enabled
 
 
+def test_the_answer_is_remembered_and_can_be_changed(rig: Rig) -> None:
+    answered = Settings(water_cooled=False, water_fans=("1", "2", "p"))
+    save_settings(answered, rig.folder / "settings.json")
+    session = asked(rig)
+    assert (session.fans_page().water, ticked(session)) == ("no", ["1", "2"])
+    session.answer_water("ask")
+    assert (session.fans_page().water, ticked(session)) == ("ask", [])
+    session.answer_water("yes")
+    assert (session.fans_page().water, ticked(session)) == ("yes", [])
+
+
 @pytest.mark.parametrize("water", [True, False])
 def test_a_fan_that_was_not_there_at_the_answer_brings_the_question_back(
     rig: Rig, water: bool
 ) -> None:
-    session = neutral(rig)
+    session = asked(rig)
     session.answer_water("yes" if water else "no")
     known = load_settings(rig.folder / "settings.json")
     assert known == Settings(water_cooled=water, water_fans=("1", "2", "p"))
@@ -1020,7 +962,7 @@ def test_a_fan_that_was_not_there_at_the_answer_brings_the_question_back(
 
 def test_a_fan_that_comes_and_goes_is_asked_about_only_once(rig: Rig) -> None:
     """Such as one that FanControl lists only while it turns."""
-    session = neutral(rig, Fan("3", "Fan #3", True, False))
+    session = asked(rig, Fan("3", "Fan #3", True, False))
     session.answer_water("no")
     for count in (3, 4):
         some = OrdinaryLink(*rig.link.fans()[:count])
@@ -1037,7 +979,7 @@ def test_a_fan_that_comes_and_goes_is_asked_about_only_once(rig: Rig) -> None:
 
 
 def test_a_card_whose_fans_appear_is_no_reason_to_ask_again(rig: Rig) -> None:
-    session = neutral(rig)
+    session = asked(rig)
     session.answer_water("no")
     card = Fan("/gpu-nvidia/0/control/2", "GPU Fan 2", True, False)
     rig.link = OrdinaryLink(*rig.link.fans(), card)

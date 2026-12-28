@@ -168,7 +168,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "unplugged": (lambda s: s.microphone_page().can_retry, True),
     "fans": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("ask", "3 fans, about 15 minutes"),
+        ("ask", "Answer the question about your CPU first."),
     ),
     "fans-air": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
@@ -176,7 +176,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "fans-water": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("yes", "3 fans, about 15 minutes"),
+        ("yes", "Tick at least one fan that is not the pump."),
     ),
     "fans-warm": (lambda s: s.fans_page().warning is not None, True),
     "fans-none": (lambda s: s.fans_page().next.enabled, False),
@@ -187,14 +187,6 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             ("Fan #2", False, "630 rpm"),
             ("Fan #3", False, "No signal"),
         ],
-    ),
-    "ordinary-air": (
-        lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("no", "3 fans, about 15 minutes"),
-    ),
-    "ordinary-water": (
-        lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("yes", "Tick at least one fan that is not the pump."),
     ),
     "laptop": (lambda s: s.start_page().needs[0].message.mark, "problem"),
     "before": (lambda s: s.test_page().next.enabled, True),

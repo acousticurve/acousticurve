@@ -176,9 +176,7 @@ def test_a_typical_pc_as_the_window_sets_it_up(
     hums = {pc.fans[0]: 60.0}
     window = open_window(pc, hums)
     fans = [f for f in pc.fans if f not in pc.pumps and "/gpu-" not in f]
-    coolers = [f.identifier for f in window.pc.link.fans() if f.for_cpu_cooler]
-    rest = [f for f in fans if f not in coolers]
-    assert window.ticked() == (rest if coolers else [])
+    assert window.ticked() == []
     assert window.session.fans_page().water == "ask"
     window.session.answer_water("no")
     assert window.ticked() == fans
