@@ -185,8 +185,8 @@ def main(argv: Sequence[str]) -> int:
             _logger.warning("The safety helper cannot start: %s", error)
             return 1
         ready = _ready_path(state_file)
-        ready.touch()
         _logger.info("The safety helper is ready")
+        ready.touch()
         try:
             return watch(state_file, app_gone, rpc, RunKey())
         finally:

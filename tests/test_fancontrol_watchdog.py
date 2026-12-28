@@ -301,6 +301,26 @@ def test_the_app_gives_the_fans_back_if_no_helper_starts(tmp_path: Path) -> None
         helper.close()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows has jobs")
+def test_an_app_whose_job_is_ended(tmp_path: Path) -> None:
+    with running_app(tmp_path, "job") as app:
+        app.says("ready")
+        app.process.kill()
+        app.gets_its_fans_back()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows has jobs")
+def test_a_job_that_the_helper_may_not_leave(tmp_path: Path) -> None:
+    """Better a helper that ends with the job than none."""
+    with running_app(tmp_path, "strict job") as app:
+        helper = app.helper()
+        app.says("ready")
+        assert helper.running()
+        app.process.kill()
+        assert helper.ends_within(10)
+        helper.close()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows has these messages")
 def test_an_app_that_is_ended_through_its_window(tmp_path: Path) -> None:
     """As Task Manager does it: ask the window to close, and do not wait for long."""

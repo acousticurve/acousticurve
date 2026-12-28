@@ -158,8 +158,10 @@ src/acousticurve/
 - **The exported FanControl config must not live there.** FanControl goes on using it after the app is deleted, so
   export defaults to FanControl's current config folder and warns if the app's own folder is chosen. If the default is
   not writable (it needs admin rights under Program Files), the user picks a folder.
-- There is no Python interpreter in the package, so the watchdog is the same program started with a `--watchdog`
-  argument.
+- There is no Python interpreter in the package, so the watchdog is a program of its own in it, "AcoustiCurve safety
+  helper.exe". Task Manager groups a program with those it has started and ends them together (seen on a real PC on
+  2026-12-28), so a launcher that ends at once starts the watchdog. If that fails, it is the app itself, started with
+  a `--watchdog` argument.
 - .NET is not bundled. FanControl's .NET 10 edition already needs it installed.
 - The program is unsigned, so Windows may show a SmartScreen warning on first run; the README says so.
 - PyInstaller only builds for the system it runs on, so the zip is built on Windows, by one script.

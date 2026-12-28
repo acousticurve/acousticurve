@@ -4,6 +4,7 @@ Only FanControl is pretended. Run with a folder for that and one for the app's w
 then either what the helper is started with or what the app does.
 """
 
+import ctypes
 import sys
 import time
 from collections.abc import Callable
@@ -46,7 +47,30 @@ def connect() -> FakeFanControl:
     return FakeFanControl(Path(theirs))
 
 
+def share_a_job(limits: int) -> None:
+    """Everything in it ends with this process, which has the only hold on it."""
+    if sys.platform != "win32":
+        return
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    job = ctypes.c_void_p(kernel.CreateJobObjectW(None, None))
+    # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, in which LimitFlags is the fifth.
+    information = (ctypes.c_uint32 * 36)()
+    information[4] = 0x2000 | limits  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    this = ctypes.c_void_p(kernel.GetCurrentProcess())
+    if not (
+        kernel.SetInformationJobObject(job, 9, information, ctypes.sizeof(information))
+        and kernel.AssignProcessToJobObject(job, this)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def run_app(then: str) -> None:
+    if then == "job":
+        share_a_job(0x0800)  # JOB_OBJECT_LIMIT_BREAKAWAY_OK
+    elif then == "strict job":
+        share_a_job(0)
     open_process: Callable[[Identity], Process] = processes.open_process
 
     def tell_and_open(identity: Identity) -> Process:
