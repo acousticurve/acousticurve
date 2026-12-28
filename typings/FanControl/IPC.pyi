@@ -1,4 +1,4 @@
-"""The connection of FanControl 289 that AcoustiCurve uses."""
+"""The part of FanControl's connection that AcoustiCurve uses."""
 
 from collections.abc import Callable
 from typing import ClassVar
