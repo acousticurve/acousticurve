@@ -132,6 +132,19 @@ def test_a_turning_or_driven_header_is_in_use(setup: Setup) -> None:
     assert EMPTY in [f.identifier for f in setup.link.fans()]
 
 
+def test_reads_power_where_it_is_known(setup: Setup) -> None:
+    add = setup.fake.add
+    assert setup.link.read().power_w == {}
+    add(Sensor("/amdcpu/0/power/1", "Power", "CPU PPT Limit", "Some CPU", 162.0))
+    add(Sensor("/amdcpu/0/power/0", "Power", "Package", "Some CPU", 95.5))
+    add(Sensor("/amdcpu/0/power/4", "Power", "Core #1 (SMU)", "Some CPU", 8.0))
+    link = FanControlLink(setup.fake, setup.work, setup.watchdog.start)
+    assert link.read().power_w == {"cpu": 95.5}
+    add(Sensor("/gpu-nvidia/0/power/0", "Power", "GPU Package", "Some Card", 200.0))
+    link = FanControlLink(setup.fake, setup.work, setup.watchdog.start)
+    assert link.read().power_w == {"cpu": 95.5, "gpu": 200.0}
+
+
 def test_an_idle_graphics_card_is_no_header(tmp_path: Path) -> None:
     card = "/gpu-nvidia/0/control/0"
     config = with_controls(control(card, "Card", Enable=False))

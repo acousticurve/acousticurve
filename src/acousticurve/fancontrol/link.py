@@ -1,6 +1,7 @@
 """Test the user's fans through a running FanControl."""
 
 import json
+import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -28,6 +29,8 @@ from .rpc import Rpc, Sensor
 from .stall import StallWatch
 from .testconfig import make_test_config
 
+_WHOLE_DEVICE = re.compile(r"(CPU |GPU )?Package")
+
 
 class _Watchdog(Protocol):
     def stop(self) -> None: ...
@@ -43,6 +46,8 @@ class _Setup:
     temperatures: list[Temperature]
     speed_sensors: dict[str, str]
     """Of the fans that have one."""
+    power_sensors: dict[str, str]
+    """Of the processor and graphics card, where FanControl has one."""
     fahrenheit: bool
 
 
@@ -114,11 +119,15 @@ class FanControlLink:
                 self._running.stall.check()
         fans = [f.identifier for f in setup.fans]
         temperatures = [t.identifier for t in setup.temperatures]
-        values = self._rpc.values([*fans, *setup.speed_sensors.values(), *temperatures])
+        power = setup.power_sensors
+        values = self._rpc.values(
+            [*fans, *setup.speed_sensors.values(), *temperatures, *power.values()]
+        )
         return Readings(
             {f: values.get(setup.speed_sensors.get(f, "")) for f in fans},
             {f: values.get(f) for f in fans},
             {t: values.get(t) for t in temperatures},
+            {source: values.get(sensor) for source, sensor in power.items()},
         )
 
     def begin(self, fans: Sequence[str], percent: float) -> None:
@@ -284,8 +293,20 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
         unused,
         watched_temperatures(config, sensors),
         speed_sensors,
+        _power_sensors(sensors),
         section(config, "MainWindow").get("Fahrenheit") is True,
     )
+
+
+def _power_sensors(sensors: Sequence[Sensor]) -> dict[str, str]:
+    """The first processor's and graphics card's own, all of its parts together."""
+    found: dict[str, str] = {}
+    for sensor in sensors:
+        if sensor.kind != "Power" or not _WHOLE_DEVICE.fullmatch(sensor.name):
+            continue
+        source = "gpu" if "gpu" in sensor.identifier.lower() else "cpu"
+        found.setdefault(source, sensor.identifier)
+    return dict(sorted(found.items()))
 
 
 def _in_use(

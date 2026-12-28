@@ -5,7 +5,7 @@ own connection stays behind this interface.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
@@ -49,6 +49,8 @@ class Readings:
     """By the identifier of the fan, not of its speed sensor."""
     percent: Mapping[str, float | None]
     temperatures: Mapping[str, float | None]
+    power_w: Mapping[str, float | None] = field(default_factory=dict)
+    """"cpu" and "gpu", where FanControl knows them."""
 
 
 class FanLink(Protocol):

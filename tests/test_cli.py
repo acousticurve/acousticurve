@@ -126,6 +126,11 @@ def test_starts_a_helper(
     assert calls == [passed]
 
 
+def test_opens_the_window_without_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("acousticurve.ui.real.open_window", lambda: 5)
+    assert main([]) == 5
+
+
 def test_missing_csv(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert analyse(tmp_path / "none.csv", tmp_path / "out.json") == 2
     assert "none.csv" in capsys.readouterr().err

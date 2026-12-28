@@ -437,7 +437,7 @@ class Session:
         def run() -> SoundTestResult:
             try:
                 return self._services.run_sound_test(
-                    found.link, microphone, plan, progressed, self._cancelled.is_set
+                    found.link, microphone, plan, progressed, self._cancelled
                 )
             except SoundTestError:
                 raise  # it has given the fans back

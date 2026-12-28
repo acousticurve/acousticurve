@@ -1,3 +1,4 @@
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -33,7 +34,7 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         microphone: LiveMicrophone,
         plan: SoundTestPlan,
         on_progress: Callable[[Progress], None],
-        cancelled: Callable[[], bool],
+        cancelled: threading.Event,
     ) -> SoundTestResult:
         short = replace(
             plan,
@@ -82,14 +83,19 @@ def test_stopping_the_demo_gives_the_fans_back(tmp_path: Path) -> None:
     link = services.connect()
     before = link.read().percent
     microphone = services.open_microphone(services.list_microphones()[0], _ignore)
-    stop_after = iter([False, False, False])
+    cancelled = threading.Event()
+
+    def stop_soon(progress: Progress) -> None:
+        if progress.done == 3:
+            cancelled.set()
+
     with pytest.raises(SoundTestError, match="back to normal"):
         services.run_sound_test(
             link,
             microphone,
             SoundTestPlan(("demo/exhaust",)),
-            lambda _: None,
-            lambda: next(stop_after, True),
+            stop_soon,
+            cancelled,
         )
     microphone.stop()
     assert link.read().percent == before

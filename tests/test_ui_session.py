@@ -133,12 +133,12 @@ class Rig:
         microphone: LiveMicrophone,
         plan: SoundTestPlan,
         on_progress: Callable[[Progress], None],
-        cancelled: Callable[[], bool],
+        cancelled: threading.Event,
     ) -> SoundTestResult:
         self.plan = plan
         on_progress(Progress("step", "Exhaust at 45 %", 3, 10))
         while not self.release.wait(0.005):
-            if cancelled():
+            if cancelled.is_set():
                 self.cancelled = True
                 raise SoundTestError("Test stopped.")
         if self.test_error is not None:

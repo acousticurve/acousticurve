@@ -1,5 +1,6 @@
 """What the window needs from outside. The demo gives it stand-ins."""
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +20,7 @@ type RunSoundTest = Callable[
         LiveMicrophone,
         SoundTestPlan,
         Callable[[Progress], None],
-        Callable[[], bool],
+        threading.Event,
     ],
     SoundTestResult,
 ]

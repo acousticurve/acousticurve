@@ -226,7 +226,7 @@ def _run_sound_test(
     microphone: LiveMicrophone,
     plan: SoundTestPlan,
     on_progress: Callable[[Progress], None],
-    cancelled: Callable[[], bool],
+    cancelled: threading.Event,
 ) -> SoundTestResult:
     """A short stand-in for the real test: the same order, without its checks."""
     names = {f.identifier: f.name for f in link.fans()}
@@ -236,7 +236,7 @@ def _run_sound_test(
 
     def listen(stage: Stage, message: str, key: str, seconds: float) -> Recording:
         nonlocal done
-        if cancelled():
+        if cancelled.is_set():
             raise SoundTestError("Test stopped. Your fans are back to normal.")
         on_progress(Progress(stage, message, done, total))
         recording = record(*microphone.record(seconds))

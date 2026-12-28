@@ -59,6 +59,10 @@ class Recorder:
         return self._live.mode
 
     @property
+    def rate(self) -> int:
+        return self._live.rate
+
+    @property
     def error(self) -> str | None:
         """Set once the microphone goes away by itself."""
         return self._live.error
