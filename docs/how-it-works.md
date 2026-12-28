@@ -1,0 +1,78 @@
+# How it works
+
+For the curious. You need none of this to use the app.
+
+## Why fans hum
+
+A fan's blades push past the air many times a second, and that makes a tone. A fan with 9 blades at 1200 turns per
+minute makes one at 180 Hz: 1200 / 60 × 9. The tone rises with the speed and gets louder as the fan does, along with
+the rush of air.
+
+At some speeds the tone can meet something that likes to vibrate at the same pitch, such as a side panel, a grille or
+the fan's frame. Then it gets much louder at that speed than a little below or above it. This is the hum that
+AcoustiCurve looks for.
+
+## Moving the fans
+
+AcoustiCurve does not control fans itself. FanControl accepts requests from other programs on the same PC. The app
+asks it for its sensors and their values, for the config in use, and to load another one.
+
+For a test it copies your config and changes the copy so that each tested fan takes its speed from a small file.
+FanControl reads the file, and the app writes the next speed into it. The same copy has the guards against heat, so
+they work without the app. [How your fans stay safe](safety.md) has the details.
+
+FanControl's own files are neither changed nor included in AcoustiCurve. The app loads the parts it needs from your
+installation.
+
+## Recording
+
+At each speed the app waits until the fan's speed is steady, then records for 8 seconds. It cuts these into pieces of
+a tenth of a second and takes the middle value of their loudness, so a click does not count. If the pieces differ too
+much, something else was heard, and the speed is recorded again.
+
+Loudness is weighted by pitch in the way the ear hears it. This is the A in dB(A).
+
+Two recordings tell a fan's sound from everything else:
+
+- **the room**, with all tested fans stopped;
+- **the background of each fan**, with that fan stopped and the others at 25 %.
+
+The background is taken away from each of the fan's recordings. Where the fan is less than 3 dB above it, the result
+says "at most", because the fan can no longer be told apart.
+
+## Finding the fan's own tones
+
+A tone is a narrow peak, at least 8 dB above the sound around it. Any room has some: a power supply, a screen, the
+microphone's own electronics. Counting peaks would call every fan bad.
+
+So the app looks for tones that move with the fan. If the speed rises by a tenth, a tone made by the fan rises by a
+tenth too. A tone that does so over at least three neighbouring speeds belongs to the fan. Tones that stay where they
+are at most speeds do not.
+
+## Telling a hum from ordinary noise
+
+Every fan has tones, and they get louder with speed. That alone is not a fault. For each tone the app draws the trend:
+how loud it normally is at each speed. A speed hums if a tone is at least 6 dB above its trend there and at least 8 dB
+above the sound around it. Neighbouring speeds that hum become one range.
+
+A rattle keeps its pitch and comes at a few speeds only. It could also be something in the room, so the app records
+those speeds again. It counts only if it is there both times.
+
+On simulated fans, this finds hums of 10 and 15 dB that are one to eight steps wide, and gives no false alarms. It has
+not been checked on a full test of real fans, so these limits may still change.
+
+## Pulsing
+
+Two fans at nearly the same speed make two tones so close together that they are heard as one, which swells and fades.
+The app follows the loudness of each tone through the recording. At least four regular swells count as pulsing.
+
+## What is saved
+
+For each fan: the speeds, their loudness, the tones and the ranges that hum. Beside that, for each speed, the average
+loudness at each pitch, so that a result can be worked out again if the rules get better. The recordings themselves
+are not kept. All of it is in the `data` folder beside the program.
+
+## Where to read more
+
+The [design](superpowers/specs/2026-12-28-acousticurve-design.md) has the reasons, the measurements and what was tried
+and dropped.

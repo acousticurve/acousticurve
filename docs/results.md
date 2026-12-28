@@ -1,0 +1,85 @@
+# Understand the results
+
+## The picture
+
+Each fan has a strip of bars, one for each speed from 20 to 100 %. A taller bar is louder.
+
+| Bar | Meaning |
+| --- | --- |
+| Teal | Measured. No hum at this speed. |
+| Amber with stripes | The fan hums at this speed. |
+| Dashed | Your room is louder than the fan here. The fan is at most this loud. |
+
+<!-- Screenshot: Results page, a fan that hums above two that do not. -->
+
+Loudness is shown in dB above your quiet room: 0 is as loud as the room with the tested fans off. The numbers compare
+speeds and fans measured in one test. They do not compare with a sound level meter, or with a test in another room or
+with another microphone.
+
+## What the app can say
+
+**"Rear exhaust hums at 45 to 55 %."** One tone is much louder at these speeds than at those around them. Avoid them.
+
+**"Rear exhaust hums at every speed."** The tone is there at most speeds, so no curve avoids it. See
+[below](#it-hums-at-most-speeds).
+
+**"Front intake pulses from 40 % up."** Two fans turn at almost the same speed, and their sounds swell and fade
+together. See [below](#it-pulses).
+
+**"CPU cooler does not hum."** You can use every speed. Slower is still quieter.
+
+**"Too few speeds to tell if Top exhaust hums."** The fan stood still at many speeds, or some had to be left out. At
+least five are needed.
+
+**A tone "was heard once".** It was at a few speeds only and did not come back when they were recorded again. It may
+be something else in the room, so it does not count.
+
+## Keep a fan away from a hum
+
+Say a fan hums at 45 to 55 %. It should run at 40 % or below, or at 60 % or above, and pass through the range quickly.
+There are two ways to do that in FanControl.
+
+**Change the curve.** This works with a Graph curve.
+
+1. Open the curve that drives the fan and press **Edit**.
+2. Keep it flat at 40 % up to the temperature at which the fan has to speed up.
+3. Add a point one degree further on, at 60 %. The curve now jumps over the hum.
+4. Continue from there to 100 % as before.
+
+A fan that hops back and forth between 40 and 60 % is more annoying than a hum. Set the curve's **Hysteresis** to a
+few degrees, so that a small change in temperature does not move the fan.
+
+**Mark points to avoid.** FanControl can also skip speeds itself. It calls them avoid points, and they are part of a
+fan's calibration. [FanControl's page](https://github.com/Rem0o/FanControl.Releases) shows them. AcoustiCurve tests
+these speeds all the same, so you can check whether your avoid points still fit.
+
+Several curves can drive one fan. If a Mix curve takes the highest of them, change each one. If it takes the average,
+the result can land in the hum even when no curve does; avoid points are the better way then.
+
+Afterwards, use the PC as you always do and look at the temperatures. If you chose the slower side of the hum, parts
+may get warmer. Choose the faster side if they get too warm.
+
+## It hums at most speeds
+
+No speed avoids this hum. A slower fan is usually still quieter. The app cannot see the cause. It is worth checking
+whether the fan is firmly mounted, whether something touches it, and whether the noise stays when you hold the panel
+next to it.
+
+Be careful around fans that turn, and switch the PC off before you reach into it.
+
+## It pulses
+
+Two fans at almost the same speed sound like one tone that swells and fades. It stops when their speeds differ more.
+
+- If both are on one connector, through a splitter or a hub, they always get the same command. Move one of them to a
+  free connector and give it another speed. The app names connectors that look unused. Check that nothing is plugged
+  in there, and that your mainboard's manual allows the fan on it.
+- If they are on two connectors, set one a little faster than the other.
+
+## Before you trust a result
+
+- **No hum found** means that this microphone, in this room, heard none. If the room hides a fan at most speeds, the
+  app says so, and a hum can be missed. Try a quieter time of day or move the microphone closer.
+- If something seems wrong, test that fan again. A real hum comes back at the same speeds.
+- The rule that decides what is a hum is new and has only been checked on simulated fans and a few recordings. Trust
+  your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong.

@@ -1,55 +1,107 @@
 # AcoustiCurve
 
-PC fans hum at some speeds and not at others, and which ones depends on the fan, the case
-and how it is mounted. AcoustiCurve finds those speeds with a microphone, so that your fan
-curves can skip them.
+AcoustiCurve finds the speeds at which your PC's fans hum, so that you can keep them away from those speeds.
 
-It is being built in four pieces. The first one, here, analyses recordings. It does not
-move any fan yet.
+It runs each fan from slow to fast, listens with a microphone you already have, such as a webcam or a headset, and
+tells you what it heard: "Rear exhaust hums at 45 to 55 %. Keep it at 40 % or below, or at 60 % or above." Which
+speeds hum depends on the fan, the case and how the fan is mounted. That is why nobody can look them up, and why it
+has to be measured on your PC.
 
-## Install
+<!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
-Download `AcoustiCurve-<version>-win64.zip`, unzip it into a folder of your own, such as Documents, and start
-`AcoustiCurve.exe`. There is nothing to install.
+**Status:** in development, with no release yet. The sound test works against a simulated PC. It has not yet been run
+from start to end on real fans.
 
-Windows may say it protected your PC, because the program is not signed. Choose **More info**, then **Run anyway**.
+## What you need
 
-Everything AcoustiCurve saves is in the `data` folder beside it. To remove it, delete the AcoustiCurve folder.
+- Windows 10 or 11, 64-bit.
+- [FanControl](https://github.com/Rem0o/FanControl.Releases), a current version in its .NET 10 edition. It has to be
+  running and already control your fans. AcoustiCurve moves the fans through it.
+- A microphone. A webcam or a headset with a cable will do. See [Choose and place a microphone](docs/microphone.md).
+- A quiet room, and a PC that is cool and has nothing to do.
 
-## Analyse recordings
+You need no administrator rights.
 
-Record your fan at a series of speeds, at least 2 seconds each (8 is better), and once with
-every fan off. Then describe the recordings in a CSV file beside them:
+## Start
 
-| fan | role | percent | rpm | wav |
-| --- | --- | --- | --- | --- |
-| | room | | | silence.wav |
-| Exhaust | reference | | | others.wav |
-| Exhaust | step | 50 | 750 | exhaust-50.wav |
-| Exhaust | repeat | 50 | 750 | exhaust-50-again.wav |
+1. Download `AcoustiCurve-<version>-win64.zip` from this repository's releases, once there is one.
+2. Unzip it into a folder of your own, such as Documents.
+3. Start FanControl, then `AcoustiCurve.exe`.
 
-- **room**: every fan off. With several, the quietest steady one is used.
-- **reference**: only the other fans running. Without one, the room is used.
-- **step**: the fan at one speed. At least five speeds are needed; 5 % apart is best.
-- **repeat**: the same speed again. A rattle counts only if it is heard twice.
-- **rpm** may be empty if the fan does not report its speed.
+Windows may say that it protected your PC, because the program is not signed. Choose **More info**, then **Run
+anyway**.
 
-```sh
-acousticurve analyse sweep.csv --out result.json
-```
+The app then takes you through the microphone, the fans and the test, one question at a time. [Getting
+started](docs/getting-started.md) describes each step.
 
-```text
-Exhaust: hums at 45-55 %
-```
+## What happens in a test
 
-The result and the averaged spectra are saved; your recordings are not copied.
+1. The fans you chose run slowly, then at full speed, to check that the microphone hears them. This is loud for a
+   moment.
+2. They stop for about 10 seconds, to hear how quiet your room is.
+3. Each one runs from 20 to 100 % in steps of 5 %, while the others run slowly.
+4. Your own fan settings come back.
 
-## Development
+| Fans | Time |
+| --- | --- |
+| 1 | about 5 minutes |
+| 4 | about 18 minutes |
+| 6 | about 26 minutes |
 
-```sh
-uv sync
-uv run pytest
-uv run prek run --all-files
-```
+It takes longer if there are noises in the room, since a spoiled recording is made again.
 
-The design is in `docs/superpowers/specs/`.
+## How it keeps your PC safe
+
+- Your own FanControl config is never changed. The test uses a copy.
+- The test does not start while the PC is warm. During the test, FanControl itself speeds the fans up when a part gets
+  too warm, even if AcoustiCurve has crashed.
+- You can stop at any time. When you stop, when the test ends and when the app closes, your own settings come back. If
+  the app crashes, a small second program brings them back.
+- Something that looks like a pump is left alone unless you tick it.
+
+[How your fans stay safe](docs/safety.md) says what happens in each case, and what to do after a power cut.
+
+Sound is never saved or sent. AcoustiCurve does not use the internet.
+
+## What it cannot do
+
+- It does not work without FanControl, or for fans that FanControl cannot control.
+- It cannot hear a fan that is quieter than your room. It says at which speeds that was so.
+- It does not measure true loudness in dB(A). Its numbers compare your own fans' speeds with one another.
+- It cannot tell which of two fans on one connector hums, because they always change speed together.
+- It does not change your fan curves for you. For now it tells you the speeds, and you [set the curves in
+  FanControl](docs/results.md#keep-a-fan-away-from-a-hum).
+
+Planned: a second test that measures how much each fan cools, and fan curves made from both tests, saved as a new
+FanControl config.
+
+## More
+
+| | |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | From the download to the first result |
+| [Choose and place a microphone](docs/microphone.md) | Which one to use, where to put it, what goes wrong |
+| [Understand the results](docs/results.md) | Hums, pulses, and what to do about them |
+| [How your fans stay safe](docs/safety.md) | Stop, crash, power cut, and FanControl closing |
+| [Problems and answers](docs/problems.md) | Messages the app shows, and what helps |
+| [How it works](docs/how-it-works.md) | How a hum is told from ordinary fan noise |
+| [Analyse recordings](docs/recordings.md) | The command line, for recordings you already have |
+| [Developing](docs/developing.md) | Set up, test and build it |
+
+AcoustiCurve is a separate project from FanControl and not made by its author.
+
+## Licence
+
+Copyright (C) 2026 the AcoustiCurve contributors
+
+AcoustiCurve is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version. It comes without any warranty. The full text is in [LICENSE](LICENSE).
+
+Additional permission under GNU GPL version 3 section 7: If you modify this Program, or any covered work, by linking or
+combining it with the libraries of FanControl (or a modified version of those libraries), containing parts covered by
+the terms of the Fan Control License Agreement, the licensors of this Program grant you additional permission to convey
+the resulting work.
+
+FanControl's libraries are not part of AcoustiCurve and do not come with it. It loads them from your own installation of
+FanControl.
