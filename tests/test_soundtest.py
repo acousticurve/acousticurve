@@ -172,7 +172,8 @@ def test_progress_only_moves_forward(whole: tuple[PC, SoundTestResult]) -> None:
 
 def test_estimate_is_close(whole: tuple[PC, SoundTestResult]) -> None:
     pc, _ = whole
-    assert estimate_seconds(pc.plan) == pytest.approx(pc.clock.now, rel=0.15)
+    # Real fans need longer than these, and real rooms make it listen again.
+    assert pc.clock.now < estimate_seconds(pc.plan) < 1.7 * pc.clock.now
 
 
 def test_gives_the_fans_back(whole: tuple[PC, SoundTestResult]) -> None:
@@ -205,6 +206,17 @@ def test_a_fan_that_takes_seconds_to_start_is_heard_at_its_speed(
     (fan,) = pc.run().profile.fans
     assert pc.speeds_heard("/exhaust")[FIRST_STEP:] == pytest.approx(percents, abs=1)
     assert [round((s.rpm or 0) / 15) for s in fan.steps] == [*percents]
+
+
+@pytest.mark.parametrize("signal", [True, False])
+def test_a_heavy_fan_gets_the_time_it_needs_from_standstill(signal: bool) -> None:
+    fan = simulated_fan("Exhaust", has_speed_signal=signal)
+    fan.inertia_s = 9 if signal else 4
+    pc = PC([fan], (80, 90, 100))
+    pc.run()
+    room, *heard = pc.speeds_heard("/exhaust")[ROOM:]
+    assert room == pytest.approx(0, abs=1), "nor is the room recorded before it stops"
+    assert heard == pytest.approx([80, 90, 100], abs=5)
 
 
 @pytest.mark.parametrize("percent", [30, 50])
@@ -1168,6 +1180,15 @@ def warming(
     return pc
 
 
+def get_warm(pc: PC) -> None:
+    """While the first fan is swept. Not enough for a flush in the middle of it."""
+
+    def warm() -> None:
+        pc.link.cpu_c = 72
+
+    pc.microphone.after(FIRST_STEP, warm)
+
+
 def flushes(pc: PC) -> int:
     """Without the one at the start."""
     return [p.stage for p in pc.progress].count("flush") - 1
@@ -1176,12 +1197,25 @@ def flushes(pc: PC) -> int:
 HELD = "the other ticked fans ran at 25 %"
 
 
-def test_a_cool_pc_is_flushed_only_between_the_fans() -> None:
-    pc = warming(Heat(watts=15))
+def test_a_cool_pc_is_not_flushed_between_the_fans() -> None:
+    pc = warming(Heat(watts=15), (20, 30, 40, 50, 60, 70, 80))
     result = pc.run()
-    assert flushes(pc) == 1
+    assert flushes(pc) == 0
     assert [f.notes for f in result.profile.fans] == [[], []]
     assert pc.link.warmest_c < 50
+
+
+def test_a_cool_pc_is_flushed_when_there_is_no_time_for_the_next_fan() -> None:
+    pc = warming(Heat(watts=15))
+    pc.run()
+    assert flushes(pc) == 1
+
+
+def test_a_warm_pc_is_flushed_between_the_fans() -> None:
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
+    get_warm(pc)
+    pc.run()
+    assert flushes(pc) == 1
 
 
 def test_a_flush_lasts_until_the_pc_gets_no_cooler() -> None:
@@ -1310,7 +1344,7 @@ def test_a_test_that_takes_much_longer_says_so_and_then_ends(
     # A real recording is looked at each second, however long it takes.
     monkeypatch.setattr(soundtest, "_SLEPT_S", math.inf)
     pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")], ALL)
-    ended = pc.failure(SlowMicrophone(pc, 35))
+    ended = pc.failure(SlowMicrophone(pc, 60))
     planned_s = estimate_seconds(pc.plan)
     assert str(ended).startswith(
         "The test ended, because it took three times as long as planned."
@@ -1438,6 +1472,7 @@ def test_stopping_in_any_stage_gives_the_fans_back(stage: Stage) -> None:
 
 def test_stopping_in_the_middle_of_a_flush() -> None:
     pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
+    get_warm(pc)
 
     def stop_later(seconds: float) -> None:
         pc.clock.sleep(seconds)
@@ -1563,7 +1598,7 @@ def test_a_resumed_test_goes_on_with_the_chart() -> None:
     result = resumed(pc, earlier).run()
     assert phases_of(earlier) == [
         *("full speed", "off", "Exhaust"),
-        *("full speed", "off", "Intake"),
+        *("off", "Intake"),
     ]
     assert phases_of(result) == [
         *phases_of(earlier),

@@ -123,7 +123,13 @@ def _run(
     on_progress: Callable[[Progress], None],
     cancelled: threading.Event,
 ) -> SoundTestResult:
-    return SoundTest(link, microphone, plan, Thresholds()).run(on_progress, cancelled)
+    test = SoundTest(link, microphone, plan, Thresholds(), _fast_clock)
+    return test.run(on_progress, cancelled)
+
+
+def _fast_clock() -> float:
+    """The test waits long for fans without a speed signal."""
+    return 5 * time.monotonic()
 
 
 @pytest.fixture

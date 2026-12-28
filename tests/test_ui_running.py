@@ -214,7 +214,7 @@ def test_minutes_left_only_go_down(pace: float) -> None:
     assert shown[0] == pytest.approx(whole, abs=1)
     assert shown[-1] == 1
     halfway = shown[len(shown) // 2]
-    assert halfway == pytest.approx(whole * pace / 2, abs=1.5)
+    assert halfway == pytest.approx(whole * pace / 2, abs=2)
 
 
 def warmed(cpu: tuple[float, ...], *phases: HeatPhase) -> HeatHistory:

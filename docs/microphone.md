@@ -73,7 +73,7 @@ You can load the calibration file that came with a measurement microphone, in th
 corrects the levels at every pitch.
 
 Loudness is still not in dB(A), except with a UMIK-1. Load its own file, set its input volume to 100 % in Windows and tick
-that you did. The app then also shows levels as "dB(A), estimated".
+that you did. The app then also shows levels as "dB(A), estimated". They can be off by several dB, since sources differ on how to read the file.
 
 ## Your privacy
 

@@ -78,11 +78,20 @@ _STEADY_FOR_S = 2.0
 _STEADY_RPM = 15.0
 _SETTLE_LEAST_S = 2.5
 _SETTLE_MOST_S = 15.0
+"""For a small change of speed."""
+_FAR_MOST_S = 60.0
+"""For any other. Some boards change what a fan gets by only 2 to 6 % a second, whatever
+FanControl asks for."""
 _NO_SIGNAL_WAIT_S = 8.0
-"""How long a fan gets whose speed cannot be read."""
-_FROM_FULL_SPEED_S = 12.0
-"""The same when it comes down from full speed, for which a heavy fan needs longer."""
-_STOP_MOST_S = 20.0
+"""How long a fan gets whose speed cannot be read, for a small change."""
+_FAR_S = 20.0
+"""The same for any other, such as one from full speed or from standstill."""
+_NEAR = 20.0
+"""Percent. A change up to this is small."""
+_STOP_MOST_S = 60.0
+_STOP_LEAST_S = 10.0
+"""A fan that is not getting slower after this long goes on turning."""
+_SLOWS_IN_S = 5.0
 _PUSH_S = 3.0
 """At full speed, for the command to arrive and the fan to start."""
 _START_MOST_S = 8.0
@@ -102,6 +111,8 @@ _BETWEEN_S = 2.0
 """What a recording takes beside its own time, at most."""
 _NEAR_GUARD_C = 5.0
 """A flush comes this far below where a guard on the heat starts to act."""
+_COOL_C = 10.0
+"""A PC this far below every guard needs no flush between two fans."""
 _FEW_SPEEDS = 3
 _TOO_SHORT = 2
 """After as many flushes that bought fewer speeds, the other fans keep turning. After as
@@ -161,9 +172,11 @@ _GUIDE_MOST_S = 600.0
 _GUIDE_PART_S = 0.25
 """Of sound, between two looks at the place."""
 
-_TYPICAL_SETTLE_S = 6.0
-_TYPICAL_STOP_S = 6.0
+_TYPICAL_SETTLE_S = 7.5
+_TYPICAL_STOP_S = 20.0
 _TYPICAL_FLUSH_S = 45.0
+_TYPICAL_REPEATS = 3
+"""Speeds of each fan that are recorded again."""
 
 START_UNITS = 3
 """The progress before the first fan: the microphone, the flush and the room."""
@@ -189,14 +202,15 @@ def start_seconds(plan: SoundTestPlan) -> float:
 
 
 def fan_shares(plan: SoundTestPlan) -> list[FanShare]:
-    """Of each fan still to test. All but the first begin with a flush and a background
-    of their own; the first has the room for that."""
+    """Of each fan still to test. All but the first begin with a background of their
+    own; the first has the room for that. Each has about one flush."""
     speeds = len(plan.percents)
-    sweep_s = speeds * (_TYPICAL_SETTLE_S + plan.record_s)
-    before_s = _TYPICAL_FLUSH_S + _TYPICAL_STOP_S + plan.record_s
-    first, later = FanShare(speeds, sweep_s), FanShare(speeds + 1, sweep_s + before_s)
+    sweep_s = (speeds + _TYPICAL_REPEATS) * (_TYPICAL_SETTLE_S + plan.record_s)
+    seconds = sweep_s + _TYPICAL_FLUSH_S + _TYPICAL_STOP_S + plan.record_s
     count = len(plan.still_to_test)
-    return [first, *[later] * (count - 1)][:count]
+    return [FanShare(speeds, seconds), *[FanShare(speeds + 1, seconds)] * (count - 1)][
+        :count
+    ]
 
 
 class _TooWarmError(SoundTestError):
@@ -819,7 +833,10 @@ class SoundTest:
             if fan.identifier in room.running:
                 notes.append(_runs_on(fan))
         else:
-            reference = self._cool_down(fan, others, notes)
+            if self._needs_flush():
+                reference = self._cool_down(fan, others, notes)
+            else:
+                reference = self._renew_background(fan, others, notes)
             self._done += 1
         self._last_left_out = None
         if followers := self._followers[fan.identifier]:
@@ -900,7 +917,10 @@ class SoundTest:
         while True:
             near = self._near_guard()
             # At least one speed after each flush, or a warm PC would never get on.
-            if (self._speeds and near) or self._is_late(_START_MOST_S + _SETTLE_MOST_S):
+            wait_s = _START_MOST_S + _FAR_MOST_S
+            if self._is_near(fan, percent) and not self._may_stand(fan):
+                wait_s = _SETTLE_MOST_S
+            if (self._speeds and near) or self._is_late(wait_s):
                 self._flush_midway(fan, others, notes, warm=near)
             try:
                 step = self._step(fan, percent, stage, message)
@@ -939,13 +959,20 @@ class SoundTest:
         needed_s = first_s + self._plan.record_s + _BETWEEN_S
         return self._clock() - self._flushed_at + needed_s > _FLUSH_AGAIN_S
 
-    def _near_guard(self) -> bool:
+    def _needs_flush(self) -> bool:
+        """Before the next fan. Not where it would cool nothing, unless the fans have
+        stood still for so long that one is due after a few speeds."""
+        speeds_s = _FEW_SPEEDS * (_TYPICAL_SETTLE_S + self._plan.record_s)
+        late = self._is_late(_FAR_S + self._plan.record_s + speeds_s)
+        return late or self._others_percent > 0 or self._near_guard(_COOL_C)
+
+    def _near_guard(self, by_c: float = _NEAR_GUARD_C) -> bool:
         """And warmer than after the latest flush: one that a flush does not cool, such
         as an idle drive near its limit, needs no other."""
         shown = self._read().temperatures
         for t in self._temperatures:
             celsius = shown.get(t.identifier)
-            if celsius is None or celsius < starts_below_c(t) - _NEAR_GUARD_C:
+            if celsius is None or celsius < starts_below_c(t) - by_c:
                 continue
             coolest = self._flushed_to.get(t.identifier)
             if coolest is None or celsius - coolest > _FALLS_C:
@@ -1071,14 +1098,16 @@ class SoundTest:
         Raises _TooWarmError when a guard moves a fan.
         """
         self._tell(stage, message, fan=fan, percent=percent)
-        blind_s = _NO_SIGNAL_WAIT_S
         if percent < _STARTS_BY_ITSELF and self._may_stand(fan):
             # Fans turn on at speeds at which they do not start. The user's own curve
             # reaches those from above, so they are heard like that too.
             self._push(fan)
-            blind_s = _FROM_FULL_SPEED_S
+        near = self._is_near(fan, percent)
         self._set([fan], percent)
-        self._settle([fan], blind_s)
+        if near:
+            self._settle([fan], _NO_SIGNAL_WAIT_S, _SETTLE_MOST_S)
+        else:
+            self._settle([fan])
         before = self._read()
         if self._is_off(fan, before):
             return self._leave_out(fan, percent, before)
@@ -1316,14 +1345,22 @@ class SoundTest:
         while _rpm(fan, self._read()) == 0 and self._clock() - start < _START_MOST_S:
             self._pause(_LOOK_EVERY_S)
 
-    def _settle(self, fans: Sequence[Fan], blind_s: float = _NO_SIGNAL_WAIT_S) -> None:
+    def _is_near(self, fan: Fan, percent: float) -> bool:
+        return abs(percent - self._asked[fan.identifier]) <= _NEAR
+
+    def _settle(
+        self,
+        fans: Sequence[Fan],
+        blind_s: float = _FAR_S,
+        most_s: float = _FAR_MOST_S,
+    ) -> None:
         """Wait until the fans have taken up their new speed and keep it. blind_s: for
         one whose speed cannot be read."""
         if not fans:
             return
         start = self._clock()
         seen: dict[str, list[tuple[float, float]]] = {f.identifier: [] for f in fans}
-        while (elapsed := self._clock() - start) < _SETTLE_MOST_S:
+        while (elapsed := self._clock() - start) < most_s:
             readings = self._read()
             steady = [
                 self._is_steady(f, readings, seen, elapsed, blind_s) for f in fans
@@ -1361,13 +1398,18 @@ class SoundTest:
 
     def _wait_until_stopped(self, fans: Sequence[Fan]) -> None:
         start = self._clock()
+        seen: list[tuple[float, float]] = []
         while (elapsed := self._clock() - start) < _STOP_MOST_S:
             readings = self._read()
-            blind = any(_rpm(f, readings) is None for f in fans)
-            if not self._running(fans, readings) and not (
-                blind and elapsed < _FROM_FULL_SPEED_S
-            ):
-                return
+            speeds = [_rpm(f, readings) for f in fans]
+            if elapsed >= _FAR_S or None not in speeds:
+                if not self._running(fans, readings):
+                    return
+                seen.append((elapsed, sum(rpm or 0 for rpm in speeds)))
+                before = [rpm for at, rpm in seen if at <= elapsed - _SLOWS_IN_S]
+                slower = before[-1] - seen[-1][1] if before else math.inf
+                if elapsed >= _STOP_LEAST_S and slower < _STEADY_RPM:
+                    return
             self._pause(_LOOK_EVERY_S)
 
     def _running(

@@ -44,9 +44,9 @@ started](docs/getting-started.md) describes each step.
 
 | Fans | Time |
 | --- | --- |
-| 1 | about 5 minutes |
-| 4 | about 20 minutes |
-| 6 | about 30 minutes |
+| 1 | about 8 minutes |
+| 4 | about 30 minutes |
+| 6 | about 40 minutes |
 
 It takes longer if there are noises in the room, since a spoiled recording is made again, and if the PC has to be cooled
 more often.

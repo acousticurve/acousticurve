@@ -454,8 +454,10 @@ that follow the temperature change speed and spoil recordings. So the sound test
 2. **Stop.** All ticked fans go to 0 %. The room is recorded; it is the background, and the other half of the microphone
    check.
 3. **Sweep.** One fan runs through its speeds while the other ticked fans stand still.
-4. **Flush again** before the next fan, and whenever a watched temperature comes within 5 °C of where its guard starts to
-   act, or after 5 minutes without a flush. The sweep then goes on at the speed it had reached, with a new background.
+4. **Flush again** whenever a watched temperature comes within 5 °C of where its guard starts to act, or after 5 minutes
+   without a flush. The sweep then goes on at the speed it had reached, with a new background. Before the next fan there
+   is one only if a temperature is within 10 °C of that point, or if the 5 minutes would be up after a few speeds: on a
+   real idle PC, flushes between the fans cooled nothing (2026-12-29).
 5. **Too warm for this.** If a flush twice buys fewer than 3 speeds, the rest of the test holds the other ticked fans at
    25 % as before, and a note says so. No question, no setting.
 

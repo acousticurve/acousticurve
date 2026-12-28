@@ -53,7 +53,9 @@ def test_offset_only_for_a_umik_1_at_full_volume(path: Path) -> None:
     umik = "Microphone (Umik-1  Gain: 18dB)"
     assert estimated_dba_offset(
         umik, calibration, volume_confirmed=True
-    ) == pytest.approx(116.51)
+    ) == pytest.approx(101.5)
     assert estimated_dba_offset(umik, calibration, volume_confirmed=False) is None
+    other_gain = "Microphone (Umik-1  Gain: 12dB)"
+    assert estimated_dba_offset(other_gain, calibration, volume_confirmed=True) is None
     assert estimated_dba_offset(umik, None, volume_confirmed=True) is None
     assert estimated_dba_offset("Headset", calibration, volume_confirmed=True) is None

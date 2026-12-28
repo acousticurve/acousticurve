@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from queue import SimpleQueue
 
 import pytest
@@ -184,7 +185,8 @@ def test_without_anybody_to_press_it_ends_as_before(pc: PC) -> None:
 
 
 def test_the_time_in_the_guide_does_not_count_against_the_test(pc: PC) -> None:
-    """Which ends at three times the planned time."""
+    """Which says that it is slow at twice the planned time."""
+    pc.plan = replace(pc.plan, fans=pc.plan.fans[:1])
 
     def look_for_long() -> None:
         pc.clock.now += 560
@@ -193,7 +195,7 @@ def test_the_time_in_the_guide_does_not_count_against_the_test(pc: PC) -> None:
 
     person = Person(pc, look_for_long)
     assert outcome_of(pc, person) == ""
-    assert pc.clock.now > 3 * estimate_seconds(pc.plan)
+    assert pc.clock.now > 2 * estimate_seconds(pc.plan)
     assert not person.slow
 
 

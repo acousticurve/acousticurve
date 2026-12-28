@@ -9,8 +9,12 @@ import numpy as np
 from ..dsp.arrays import Floats
 
 _SENSITIVITY = re.compile(r"Sens Factor\s*=\s*(-?[\d.]+)\s*dB", re.IGNORECASE)
-_UMIK_1_FULL_SCALE_DB = 94 + 18 + 3.01
-"""A UMIK-1 reads -18 dB below full scale at 94 dB; 3.01 turns peak into RMS."""
+_UMIK_1_FACTOR_AT_DB = 100
+"""A UMIK-1's factor is the level it reads at this sound level, with its input volume at
+100 % and its gain switch at 18 dB. By the author of REW, after miniDSP:
+https://www.hometheatershack.com/threads/understanding-spl-offset-umik-1.134857/
+Others say 94, so it stays an estimate."""
+_UMIK_1 = re.compile(r"umik-1\s+gain:\s*18\s*db", re.IGNORECASE)
 
 
 @dataclass(frozen=True, eq=False)
@@ -55,7 +59,7 @@ def estimated_dba_offset(
         calibration is None
         or calibration.sensitivity_db is None
         or not volume_confirmed
-        or "umik-1" not in microphone.lower()
+        or _UMIK_1.search(microphone) is None
     ):
         return None
-    return _UMIK_1_FULL_SCALE_DB - calibration.sensitivity_db
+    return _UMIK_1_FACTOR_AT_DB - calibration.sensitivity_db

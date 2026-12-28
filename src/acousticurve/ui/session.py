@@ -295,7 +295,7 @@ class Session:
     def start_page(self) -> StartPage:
         fancontrol, cool = self._fans.needs()
         waits = self._fans.why_not_ready()
-        note = "About 20 to 30 minutes, mostly waiting"
+        note = "About 7 minutes for each fan, mostly waiting"
         if (found := self._fans.obstacle()) is not None:
             note = "You can set everything up while the PC cools down."
             if found.can_retry:
