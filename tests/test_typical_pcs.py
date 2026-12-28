@@ -1,5 +1,6 @@
 """Every part that reads FanControl, on the same set of typical PCs."""
 
+import logging
 import math
 from dataclasses import replace
 from pathlib import Path
@@ -171,6 +172,44 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
         for guard in result.limits:
             after.fake.set_value(guard, pc.guards[guard])
         assert math.isclose(after.link.read().percent[fan.identifier] or 0, 100)
+
+
+def test_the_log_tells_the_story_of_a_sound_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    pc = replace(TYPICAL_PCS[0], heats={})
+    front, processor = pc.fans[:2]
+    running = RunningPC(pc, tmp_path, hums={front: 50.0})
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    gets = running.fake.gets
+    running.fake.gets = lambda fan, percent: (
+        60.0 if (fan, percent) == (processor, 40) else gets(fan, percent)
+    )
+    percents = tuple(float(p) for p in range(20, 101, 10))
+    plan = SoundTestPlan((front, processor), percents=percents)
+    meter = FakeMeter(None)
+    test = SoundTest(
+        running.link, running, plan, Thresholds(), running.clock, running.sleep, meter
+    )
+    test.run(lambda progress: None, Event())
+    lines = [record.getMessage() for record in caplog.records]
+    story = "\n".join(lines)
+    order = [
+        "The test's config is loaded in place of mine.json",
+        "Checking your microphone",
+        "Microphone check: ",
+        "The tested fans are off",
+        "Listening without Front",
+        "Front reached: 20 % 260 rpm, 30 % 390 rpm",
+        "Front is finished: hums at 50 %",
+        "40 % left out, it ran at 60 %",
+        "Giving your fans back",
+        "The user's own config mine.json is loaded again",
+    ]
+    found = [story.find(text) for text in order]
+    assert -1 not in found and found == sorted(found), story
+    assert len(lines) < 30
 
 
 @pytest.mark.parametrize("pc", UNPROTECTED_PCS, ids=named)

@@ -184,4 +184,8 @@ def test_a_killed_app(tmp_path: Path, then: str) -> None:
         time.sleep(0.05)
     assert list((tmp_path / "work").iterdir()) == []
     assert fake.loads[1:] == [fake.config]
+    log = (tmp_path / "acousticurve-helper.log").read_text(encoding="utf-8")
+    assert "The safety helper is ready" in log
+    assert ("AcoustiCurve is gone" in log) == (then == "crash")
+    assert ("mine.json is loaded again" in log) == (then == "crash")
     assert EXHAUST in fake.config.read_text(encoding="utf-8-sig")

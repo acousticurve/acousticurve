@@ -1,10 +1,12 @@
 """The window with the real microphone, FanControl and sound test behind it."""
 
 import logging
+import platform
 import sys
 import threading
 from collections.abc import Callable
 from datetime import datetime
+from importlib.metadata import version
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -15,6 +17,7 @@ from ..dsp.thresholds import Thresholds
 from ..fancontrol import link as fancontrol
 from ..fancontrol import single
 from ..fancontrol.model import FanLink
+from ..log import log_to
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.power import NvidiaPower
 from ..measure.soundtest import SoundTest
@@ -42,22 +45,22 @@ def open_window() -> int:
         _show_error(str(error))
         return 1
     # The window program has no console, so this file is the only trace of a fault.
-    logging.basicConfig(
-        filename=folder / "acousticurve.log",
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        encoding="utf-8",
-    )
-    session = Session(real_services(folder))
-    try:
-        return show_pages(session, folder)
-    except Exception:
-        _logger.exception("The window stopped")
-        text = f"AcoustiCurve stopped. The reason is in {folder}."
-        if (left := session.fans_left) is not None:
-            text = f"{left.fact} {left.text}\n\n{text}"
-        _show_error(text)
-        return 1
+    with log_to(folder / "acousticurve.log"):
+        _logger.info(
+            "AcoustiCurve %s on %s", version("acousticurve"), platform.platform()
+        )
+        session = Session(real_services(folder))
+        try:
+            return show_pages(session, folder)
+        except Exception:
+            _logger.exception("The window stopped")
+            text = f"AcoustiCurve stopped. The reason is in {folder}."
+            if (left := session.fans_left) is not None:
+                text = f"{left.fact} {left.text}\n\n{text}"
+            _show_error(text)
+            return 1
+        finally:
+            _logger.info("AcoustiCurve ends")
 
 
 def real_services(folder: Path) -> Services:
@@ -137,6 +140,7 @@ def _measured(profile: Profile) -> datetime | None:
 
 
 def _show_error(text: str) -> None:
+    _logger.warning("Shown: %s", text)
     if sys.platform == "win32":
         import ctypes
 

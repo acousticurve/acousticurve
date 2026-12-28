@@ -445,6 +445,8 @@ class Session:
         if self.testing or self.closing or microphone is None or found is None:
             return
         names = {f.identifier: f.name for f in found.fans}
+        tested = listed([names[fan] for fan in plan.still_to_test])
+        _logger.info("Sound test of %s, %s", tested, plan.microphone_kind)
         self._test = test = RunningTest(plan, names, self._clock)
         self._stopping = self._resuming = False
         self._test_message = None
@@ -502,6 +504,11 @@ class Session:
     def _ended(self, ended: _Ended) -> None:
         test, self._test = self._test, None
         self._stopping = False
+        _logger.info(
+            "The sound test ended: %s%s",
+            ended.text or "it went to its end.",
+            "" if ended.fans_back else " The fans are not back.",
+        )
         before = None if self._result is None else self._result.profile
         if ended.result is not None and ended.result.profile != before:
             self._result = ended.result
@@ -626,6 +633,7 @@ class Session:
     def ask_to_close(self) -> None:
         """Go on drawing until can_close, so that people see what is waited for. If the
         fans do not come back, they see that, and have to ask a second time."""
+        _logger.info("Somebody closes the window")
         self._asked_again = self.closing and self._fans_lost
         self.closing = True
         self.stop_test()

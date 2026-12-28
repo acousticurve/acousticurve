@@ -1,5 +1,6 @@
 """A second process that gives the fans back when the app cannot."""
 
+import logging
 import os
 import subprocess
 import sys
@@ -9,6 +10,7 @@ from contextlib import suppress
 from pathlib import Path
 from time import monotonic, sleep
 
+from ..log import log_to
 from .dotnet import connect_rpc
 from .model import FanControlError
 from .restore import give_back, last_beat, load_session
@@ -18,6 +20,8 @@ from .startup import RunKey, Startup
 HEARTBEAT_LIMIT_S = 60.0
 _START_LIMIT_S = 30.0
 _KEEP_TRYING_S = 600.0
+
+_logger = logging.getLogger(__name__)
 
 
 class Watchdog:
@@ -82,12 +86,20 @@ def main(argv: Sequence[str]) -> int:
     """The watchdog process. The only argument is the state file."""
     state_file = Path(argv[0])
     app_gone = _notice_end_of_app()
-    try:
-        rpc = connect_rpc()
-    except FanControlError:
-        return 1
-    _ready_path(state_file).touch()
-    return watch(state_file, app_gone, rpc, RunKey())
+    with log_to(helper_log(state_file)):
+        try:
+            rpc = connect_rpc()
+        except FanControlError as error:
+            _logger.warning("The safety helper cannot start: %s", error)
+            return 1
+        _ready_path(state_file).touch()
+        _logger.info("The safety helper is ready")
+        return watch(state_file, app_gone, rpc, RunKey())
+
+
+def helper_log(state_file: Path) -> Path:
+    """Beside the app's own log, which the app has open."""
+    return state_file.parent.parent / "acousticurve-helper.log"
 
 
 def watch(
@@ -99,9 +111,13 @@ def watch(
     while (beat := last_beat(state_file)) is not None:
         if beat != seen:
             seen, since = beat, monotonic()
-        if app_gone() or monotonic() - since >= HEARTBEAT_LIMIT_S:
+        gone = app_gone()
+        if gone or monotonic() - since >= HEARTBEAT_LIMIT_S:
+            why = "is gone" if gone else f"was silent for {HEARTBEAT_LIMIT_S:.0f} s"
+            _logger.warning("AcoustiCurve %s in the middle of a test", why)
             return _restore(state_file, rpc, startup)
         sleep(1)
+    _logger.info("The test is over, and so is the safety helper")
     return 0
 
 
@@ -114,6 +130,7 @@ def _restore(state_file: Path, rpc: Rpc, startup: Startup) -> int:
                 give_back(rpc, state_file, session, startup)
             return 0
         sleep(5)
+    _logger.warning("The safety helper gives up")
     return 1
 
 

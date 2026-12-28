@@ -35,7 +35,8 @@ def quiet_qml(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
     """Qt reports a mistake in a QML file as a warning, and draws on."""
     caplog.set_level(logging.WARNING)
     yield
-    assert [r.getMessage() for r in caplog.get_records("call")] == []
+    said = [r for r in caplog.get_records("call") if r.name == window_module.__name__]
+    assert [r.getMessage() for r in said] == []
 
 
 class Opened:

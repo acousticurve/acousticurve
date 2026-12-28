@@ -159,6 +159,8 @@ class Microphones:
             _logger.exception("the microphone cannot be asked")
             error = f"{short_name(self.running.name)} stopped. Was it unplugged?"
         if error is not None:
+            if error != self._error:
+                _logger.warning("Microphone: %s", error)
             if not testing:
                 self.switch_off()
             self._error = error
@@ -340,12 +342,20 @@ class Microphones:
     def _opened(self, microphone: LiveMicrophone) -> None:
         self.running = microphone
         self.state = "on"
+        _logger.info(
+            "Microphone: %s, %s, %s, %d Hz",
+            short_name(microphone.name),
+            self.kind or "unknown",
+            microphone.mode,
+            microphone.rate,
+        )
         self._new_view()
 
     def _stopped(self, _: str | None) -> None:
         self.state = "off"
 
     def _failed(self, message: str) -> None:
+        _logger.warning("Microphone: %s", message)
         self.state = "off"
         self._error = message
 

@@ -1,6 +1,7 @@
 """Test the user's fans through a running FanControl."""
 
 import json
+import logging
 import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
@@ -54,6 +55,9 @@ _WHOLE_POWER = {
 """What the power of a whole device is called, the best one first."""
 _CPU_COOLER = re.compile(r"cpu|\baio|water", re.IGNORECASE)
 _WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu", "D3D 3D": "gpu"}
+
+
+_logger = logging.getLogger(__name__)
 
 
 class _Watchdog(Protocol):
@@ -214,6 +218,11 @@ class FanControlLink:
             self._running = replace(running, asleep=asleep)
             try:
                 self._switch(self._running.session)
+                _logger.info(
+                    "The test's config is loaded in place of %s, with guards on %s",
+                    self._running.session.user_config.name,
+                    ", ".join(t.name for t in awake),
+                )
                 watch = GuardWatch(self._rpc, processors(guards))
                 self._running = replace(self._running, watch=watch)
             except BaseException:

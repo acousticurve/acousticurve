@@ -1,5 +1,6 @@
 """Can this microphone hear the fans, and does its own electronics leave them alone?"""
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
@@ -8,6 +9,8 @@ from ..dsp.arrays import Floats
 from ..dsp.loudness import measure_loudness
 from ..dsp.spectrum import Spectrum, compute_spectrum
 from .model import MicrophoneKind
+
+_logger = logging.getLogger(__name__)
 
 _NO_SIGNAL_DB = -100.0
 """Quieter than the hiss of any microphone that is on."""
@@ -47,6 +50,7 @@ def check_microphone(
 ) -> MicrophoneCheck:
     """hold: the fans at their quiet speed. full: the same fans at full speed."""
     quiet, loud = (measure_loudness(x, rate).level_db for x in (hold, full))
+    _logger.info("Microphone check: %.1f dB slow, %.1f dB at full speed", quiet, loud)
     if max(quiet, loud) < _NO_SIGNAL_DB:
         return _stop("There is no sound from the microphone. Is it muted?")
     if min(quiet, loud) < _NO_SIGNAL_DB:

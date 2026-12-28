@@ -122,20 +122,29 @@ def give_back(
     before it raises.
     """
     failure: FanControlError | None = None
+    now = ""
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
         try:
             if reload or rpc.current_config().name == session.test_config.name:
                 rpc.load_config(session.user_config)
                 done = switched_to(rpc, session.user_config)
+                now = (
+                    f"The user's own config {session.user_config.name} is loaded again"
+                )
             else:
                 done = True
+                now = "FanControl had left the test's config already"
         except FanControlError as error:
             failure, done = error, False
         if done:
+            _logger.info(now)
             forget(state_file, session, startup)
             return
         sleep(1)
+    _logger.warning(
+        "The user's own config could not be loaded: %s", failure or "no switch"
+    )
     raise FanControlError(
         "Your fans are still on the test settings, because FanControl did not switch "
         f"back. Open FanControl and choose your config {session.user_config.name}."
