@@ -40,6 +40,7 @@ from ..fancontrol.warmth import too_warm
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
 from ..profile.store import FanToTest, Profile, save_profile
+from ..report import save_report
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
 
@@ -83,6 +84,10 @@ type DemoState = Literal[
     "live",
     "live-off",
     "settings",
+    "report",
+    "report-logs",
+    "report-saved",
+    "report-failed",
 ]
 
 _RATE = 48000
@@ -370,6 +375,9 @@ def demo_services(
         run_sound_test=run_sound_test,
         save_profile=save,
         load_latest=lambda: pc.latest,
+        save_report=lambda place, result, said: save_report(
+            place, folder, result, said
+        ),
         settings_path=folder / "settings.json",
     )
 
@@ -469,6 +477,7 @@ class DemoSession(Session):
     def __init__(self, folder: Path, state: DemoState = "start") -> None:
         self.arrived = False
         self._pc = DemoPc()
+        self._folder = folder
         self._change_pc(state, folder)
         super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
         self._way = self._go_to(state)
@@ -516,7 +525,15 @@ class DemoSession(Session):
                 pc.filtered = True
             case "ended-microphone":
                 pc.deaf = True
-            case "results" | "fan-hums" | "fan-pulses" | "fan-fine":
+            case (
+                "results"
+                | "fan-hums"
+                | "fan-pulses"
+                | "fan-fine"
+                | "report"
+                | "report-saved"
+                | "report-failed"
+            ):
                 latest = result
             case "no-hum":
                 fine = [
@@ -531,7 +548,9 @@ class DemoSession(Session):
             case _:
                 pass
         if latest is not None:
-            pc.latest = SavedResult(latest, folder / "Results 28 December.json")
+            path = folder / "Results 28 December.json"
+            save_profile(latest.profile, latest.spectra, path)
+            pc.latest = SavedResult(latest, path)
 
     def _go_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         """Yields what to wait for before the next step."""
@@ -568,6 +587,18 @@ class DemoSession(Session):
                 self.show("live")
             case "settings":
                 self.show("settings")
+            case "report":
+                self.open_report()
+            case "report-logs":
+                self.show("settings")
+                self.open_report()
+            case "report-saved" | "report-failed":
+                self.open_report()
+                downloads = self._folder / "Downloads"
+                if state == "report-saved":
+                    downloads.mkdir()
+                self.save_report(downloads / self.report_panel().name)
+                yield lambda: self.report_panel().state != "saving"
             case "fan-hums":
                 self.show_fan(1)
             case "fan-pulses":

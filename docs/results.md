@@ -101,4 +101,5 @@ Two fans at almost the same speed sound like one tone that swells and fades. It 
   hum can be missed. If that is so at most speeds, the app says that it is not clear.
 - If something seems wrong, test that fan again. A real hum comes back at the same speeds.
 - The rule that decides what is a hum is new and has only been checked on simulated fans and a few recordings. Trust
-  your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong.
+  your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong. **Save a report** on this page makes
+  one zip file with the result and the logs, for somebody who helps you.

@@ -209,6 +209,10 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "live": (lambda s: len(s.live_page().freqs) > 100, True),
     "live-off": (lambda s: s.live_page().state, "off"),
     "settings": (lambda s: s.page, "settings"),
+    "report": (lambda s: len(s.report_panel().parts), 3),
+    "report-logs": (lambda s: len(s.report_panel().parts), 2),
+    "report-saved": (lambda s: s.report_panel().title, "Saved in Downloads"),
+    "report-failed": (lambda s: s.report_panel().state, "failed"),
 }
 
 

@@ -191,6 +191,7 @@ class Rig:
                 run_sound_test=self.run,
                 save_profile=self.save,
                 load_latest=lambda: self.latest,
+                save_report=lambda place, result, said: None,
                 settings_path=folder / "settings.json",
             ),
             clock=lambda: time.monotonic() + self.ahead_s,

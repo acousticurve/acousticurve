@@ -1,7 +1,7 @@
 """What the window needs from outside. The demo gives it stand-ins."""
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -66,4 +66,6 @@ class Services:
     save_profile: Callable[[SoundTestResult, Path | None], Path]
     """Where it was saved before, or None for a new file. Returns where it is now."""
     load_latest: Callable[[], SavedResult | None]
+    save_report: Callable[[Path, Path | None, Sequence[str]], None]
+    """Where to, the file of the result, and what Results says. Raises OSError."""
     settings_path: Path

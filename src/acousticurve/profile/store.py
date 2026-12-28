@@ -98,14 +98,14 @@ def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) 
         arrays[f"{key}/freqs"] = spectrum.freqs
         arrays[f"{key}/level_db"] = spectrum.level_db
     _replace(
-        _spectra_path(path),
+        spectra_path(path),
         lambda file: np.savez_compressed(file, allow_pickle=False, **arrays),
     )
     text = json.dumps({"format_version": FORMAT_VERSION, **asdict(profile)}, indent=2)
     _replace(path, lambda file: file.write(f"{text}\n".encode()))
 
 
-def _spectra_path(path: Path) -> Path:
+def spectra_path(path: Path) -> Path:
     return path.with_suffix(".spectra.npz")
 
 
@@ -121,7 +121,7 @@ def _replace(path: Path, write: Callable[[BinaryIO], object]) -> None:
 
 def load_spectra(path: Path) -> dict[str, Spectrum]:
     """Those of the profile at this path."""
-    with np.load(_spectra_path(path), allow_pickle=False) as arrays:
+    with np.load(spectra_path(path), allow_pickle=False) as arrays:
         keys = [
             name.removesuffix("/freqs") for name in arrays if name.endswith("/freqs")
         ]

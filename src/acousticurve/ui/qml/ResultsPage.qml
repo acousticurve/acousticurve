@@ -22,10 +22,10 @@ PageFrame {
 
         Push {
             anchors.verticalCenter: parent.verticalCenter
-            text: "Show the file"
-            visible: page.results.saved_file ? true : false
+            text: "Save a report"
+            visible: page.unfinished || page.results.saved_file ? true : false
 
-            onClicked: page.desktop.show_file(page.results.saved_file)
+            onClicked: page.actions.open_report()
         }
 
         Push {

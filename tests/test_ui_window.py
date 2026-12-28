@@ -9,6 +9,8 @@ import pytest
 from demo_states import LONG_NAME, STATES, session_in, until
 from draw_pages import wait
 from PySide6.QtCore import (
+    QMetaObject,
+    QObject,
     QPoint,
     QPointF,
     QStandardPaths,
@@ -405,6 +407,55 @@ def test_settings_opens_the_folder_and_the_licences(
         window.tab_to(button)
         window.press(Qt.Key.Key_Return)
     assert [address.partition(":")[0] for address in web] == ["file", "file"]
+
+
+@pytest.mark.parametrize("state", ["results", "stopped-early", "settings"])
+def test_a_report_can_be_saved_with_the_keyboard_alone(
+    opened: Open,
+    web: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+) -> None:
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+
+    def folder_of(_: object) -> str:
+        return str(downloads)
+
+    places = SimpleNamespace(
+        StandardLocation=QStandardPaths.StandardLocation, writableLocation=folder_of
+    )
+    monkeypatch.setattr(desktop_module, "QStandardPaths", places)
+    window = opened(state)
+    window.tab_to("Save a report")
+    window.press(Qt.Key.Key_Return)
+    assert window.focused() == "Choose where to save it"
+    window.press(Qt.Key.Key_Tab)
+    window.press(Qt.Key.Key_Tab)
+    assert window.focused() == "Choose where to save it", "the page is behind it"
+    window.press(Qt.Key.Key_Return)
+    loaded = [item.property("item") for item in window.items()]
+    (dialog,) = [
+        one
+        for one in loaded
+        if isinstance(one, QObject) and not isinstance(one, QQuickItem)
+    ]
+    assert QMetaObject.invokeMethod(dialog, "accept")
+    # Windows does this by itself once its own dialog is gone.
+    window.view.requestActivate()
+    assert QTest.qWaitForWindowActive(window.view)
+    window.until(lambda: window.session.report_panel().state == "saved")
+    name = window.session.report_panel().name
+    assert [p.name for p in downloads.iterdir()] == [name]
+    another = Desktop(Path()).in_downloads(name).fileName()
+    assert another == name.replace(".zip", " (2).zip")
+    assert window.focused() == "Open folder"
+    window.press(Qt.Key.Key_Return)
+    assert len(web) == 1 and web[0].startswith("file:")
+    window.press(Qt.Key.Key_Escape)
+    assert window.session.report_panel().state == "closed"
+    assert window.focused() == "Save a report"
 
 
 def test_a_card_that_fancontrol_does_not_read_is_explained(
