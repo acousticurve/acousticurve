@@ -198,7 +198,7 @@ chosen microphone live. No fan is moved.
 - Welch spectrum (Hann window, 50 % overlap), A-weighted per IEC 61672, 20 Hz to 20 kHz or half the sample rate.
 - Loudness is the median over 100 ms blocks, so a click or a cough does not count.
 - If the 90th and 10th percentiles of the blocks differ by more than 5 dB, the recording is marked **unsteady**; the
-  sweep will retake it. On the owner's six baselines this flags exactly the two spoiled ones (19 dB against 2).
+  sweep will retake it. The exception is a spread explained by two fans pulsing against each other (8.3). On the owner's six baselines this flags exactly the two spoiled ones (19 dB against 2).
 - The reference is subtracted as power. When a fan is less than 3 dB above it, the result is "at or below the
   background" with an upper bound, never a made-up low number.
 - An unsteady room or reference recording is retaken, never used. For older recordings with several baselines, use the
@@ -218,25 +218,29 @@ the room or reference recording at the same frequency. There are two kinds:
   could also be something else in the room, so it counts only if a second recording of the same step shows it again.
   Without a second recording it is listed as **unconfirmed** and never makes a speed bad.
 
+**Pulsing.** Two fans within about 3 % of each other sound like one tone that swells and fades. It is measured from the
+audio itself, around each tone, because the averaged spectrum cannot show it and the audio is not kept. At least four
+regular swells in a recording count, up to 10 a second. The result keeps their rate and depth.
+
 ### 8.4 Bad speeds
 
 - Every fan has some blade tone that grows with speed, so a tone alone is not bad. For each series, fit a robust trend
-  (Theil-Sen) of tone level against the logarithm of fan speed, or of percent without a speed signal, then refit it
+  (repeated medians) of tone level against the logarithm of fan speed, or of percent without a speed signal, then refit it
   without the steps that stand out. A step is **bad** when a tone is at least 6 dB above that trend and at least 8 dB
   above the noise floor.
 - A confirmed fixed tone makes its steps bad when it appears in fewer than half of them. If it is there at most speeds,
   avoiding it is impossible, so it is reported instead.
 - Neighbouring bad steps merge into one range, stored in percent (what FanControl uses) and in rpm when known.
-- **Known limit.** A prototype run on simulated audio (19 steps of 5 %) found every step of a 15 dB hum one to four
-  steps wide, with no false alarms. A hum five steps wide, a quarter of the range, was missed altogether, because the
-  trend then follows the hum. The loudness curve still shows it.
+- On simulated sweeps (steps of 5 %) this finds 10 and 15 dB hums one to eight steps wide, up to 40 % of the range, with
+  no false alarms. The first choice, Theil-Sen, began to miss hums from four or five steps.
 - The thresholds are named settings in one place. They are starting values: the recordings have only five speeds a fan,
   too few to test this rule on real data, so piece 2's first real sweep must check them.
 
 ### 8.5 Saved profile
 
 One JSON file with a format version: microphone and mode, calibration used, per fan its FanControl identifier, name and
-steps (percent, rpm or none, loudness, steadiness, tones), and the bad ranges. Averaged spectra are kept alongside so
+steps (percent, rpm or none, loudness, steadiness, tones, pulsing), the series followed, fixed tones, and the bad
+ranges. It also keeps what kind of microphone the user said it was. Averaged spectra are kept alongside so
 thresholds can be changed without measuring again. Raw audio is **not** saved by default, since it may contain speech.
 
 ### 8.6 Window
@@ -253,7 +257,7 @@ folder of WAV files plus a CSV of speeds and writes a profile.
 - The six baselines, analysed as if they were a sweep with made-up rising speeds, give no speed-following series and no
   bad speeds. Leftover tones may appear only as unconfirmed.
 - On synthetic sweeps in 5 % steps:
-  - a planted 15 dB resonance one to four steps wide is found to within one step at each end;
+  - a planted 15 dB resonance one to eight steps wide is found to within one step at each end;
   - a harmonic over 8 dB at only one speed is found;
   - a fixed tone at a few speeds is bad when repeated and unconfirmed when not;
   - a constant tone, a steadily growing blade tone and random clicks give no bad speeds;
@@ -274,7 +278,59 @@ The repository is in WSL, where Windows microphones are not visible. Tests for `
 The window and recording run on Windows with its own virtual environment, separate from the Linux `.venv`.
 The Windows checkout and builds go in `E:\Build\acousticurve`, the owner's place for native builds.
 
-## 9. Changes from the idea document
+Lint and type checks are as strict as the owner's LedFx repositories: ruff with their rule set, pyrefly's strict preset.
+
+## 9. Additions of 2026-12-28
+
+### 9.1 First usable version
+
+The owner asked for a minimum version soon. It is piece 1 plus the fan control and sound test of piece 2, in one window:
+set up, live view, sound test, results. The cooling test and the curve export follow. Until then the app reports the
+humming speeds and the user sets the curves by hand.
+
+### 9.2 Ordinary microphones
+
+Most people will use a webcam or a headset. Setup asks which (webcam, headset, Bluetooth headset, built in, on the desk,
+measurement, not sure) and gives placement advice to match. Such microphones may level the volume or remove steady noise
+in their own electronics, which Windows cannot switch off. So the sound test first compares the fans at the holding speed
+with the fans at full speed. It stops if it hears nothing or no difference, and otherwise notes fading noise, a narrow
+frequency range and clipping.
+
+### 9.3 Temperature unit
+
+A setting: same as FanControl (the default, since its config says which unit the user chose), Celsius or Fahrenheit.
+Everything inside is Celsius.
+
+### 9.4 Questions that lead to hardware advice (proposed, not yet approved)
+
+From [the research](../research/fan-questions-2026-12-28.md). Asked at the start:
+
+1. What does this header run? Case fans, CPU cooler, radiator, pump, hub, nothing, don't know. "Don't know" means the
+   app never stops it and never advises moving it.
+2. What are you willing to change? Settings only, move plugs, buy small parts, replace fans.
+
+Asked only when a measurement makes it matter:
+
+| Question | When | Advice it allows |
+| --- | --- | --- |
+| We hear two fans on this header. Is that right? | Two series, or pulsing | Give one its own header and run them 50-100 rpm apart |
+| Are they the same model? | More than one confirmed | Same: set them apart. Different: separate headers |
+| Is an unused header free? | Before "move a fan" | Move the plug, or use an in-line slow-down adaptor |
+| What is right in front of the air-inlet side? | Strong multiples of the blade tone | A spacer, or a more open grille |
+| How many holes has the plug, 3 or 4? | Speed hardly follows percent | Change the header's DC or PWM setting |
+| Amps on the fan labels, and the header's limit? | Before adding a fan to a header | Whether it is safe; unknown means 1 A |
+
+**Fan size is left out:** it changes no measurement, limit or advice, except when buying a replacement.
+The first version asks none of these questions. It does one part, at the owner's request: it lists headers that look
+unused, and when fans on one header pulse against each other it suggests moving one there.
+
+**Unused headers.** Checked on FanControl 289: its connection lists every header it knows, including those hidden in its
+window, and the config says which are hidden and which have a curve. On the owner's PC that gives System Fan #2 and #3.
+A header counts as unused when it reads 0 rpm and has no active curve. 0 rpm alone is not enough: the owner's front
+intakes read 0 rpm while running, because they send no speed signal. Headers FanControl does not know stay invisible,
+and a fan may be plugged in but stopped, so the user is asked to check.
+
+## 10. Changes from the idea document
 
 | Idea document | Here | Why |
 | --- | --- | --- |
@@ -286,7 +342,7 @@ The Windows checkout and builds go in `E:\Build\acousticurve`, the owner's place
 | Restore through `atexit` and signals | A guard inside FanControl plus a watchdog process | `atexit` does not run when a process is killed |
 | No packaging described | Portable PyInstaller zip | Owner's choice |
 
-## 10. Left to the builder
+## 11. Left to the builder
 
 Function and file names inside the modules, block sizes and buffering, the steadiness measure, colours and layout of
 the window, and test tooling. Before publishing, the owner needs to choose a licence.
