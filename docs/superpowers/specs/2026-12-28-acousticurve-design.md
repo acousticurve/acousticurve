@@ -65,7 +65,7 @@ which broke another developer's plugins (#4290).
    so it says so.
 2. **Sound test.** PC idle, room quiet. A countdown, then every fan is stopped and the room is recorded for 10 seconds
    **[owner]**, then each fan in 5 % steps. Roughly 6 minutes a fan.
-3. **Cooling test.** PC under load, about three speeds per fan, waiting for temperatures to settle. Two to three hours;
+3. **Cooling test.** PC under load, about three speeds per fan, waiting for temperatures to settle. Five to seven hours for four to six fans (corrected 2026-12-28; see 9.6);
    can run unattended.
 4. **Results.** For each fan: loudness against speed with bad speeds shaded, the current curve and the suggested one,
    which can be adjusted by dragging points.
@@ -361,6 +361,27 @@ they are never treated as readings, but they are good default limits.
 
 FanControl 291 is the version to test on: it is what users are offered, and it fixes a memory-sensor fault that could
 crash Windows.
+
+### 9.6 How long the tests take, and stopping and resuming **[owner, 2026-12-28]**
+
+| Test | Time | Why |
+| --- | --- | --- |
+| Sound | about 5 minutes for one fan, 18 for four, 26 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record |
+| Cooling | 5 to 7 hours for four to six fans | heat is slow: the owner's 16 full-load steps took 2.5 hours, 9 minutes each |
+
+The first design said 2 to 3 hours for cooling. That was for one load; there are three, with (2 x fans + 2) steps each.
+A fan whose slowest speed changes no temperature by 1 degree needs no middle speed, which saves a step.
+
+One go is slightly better, because the room and the microphone stay the same. It is not required:
+
+- **Everything finished is saved at once**: each fan of the sound test, each step of the cooling test. A crash, a restart
+  or Stop loses only the fan or step that was running.
+- **Sound test, resumed:** the microphone check and the room are recorded again (about 2 minutes), then the remaining
+  fans. If the check sounds different from before, the microphone or the room has changed: say so, since loudness then
+  does not compare between the fans of the two parts. Humming speeds still hold.
+- **Cooling test, resumed:** warm up under the same load, measure all fans at 100 % again, then go on with the steps that
+  are missing. Each part's steps are compared with their own 100 % step, so a warmer room does not count as a warmer fan.
+- Everyday use is not recorded again.
 
 ## 10. Changes from the idea document
 

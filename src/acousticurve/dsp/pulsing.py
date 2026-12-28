@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.signal import fftconvolve
+from numpy.lib.stride_tricks import sliding_window_view
 
 from .arrays import Floats
 from .thresholds import Thresholds
@@ -79,10 +79,12 @@ def find_pulse(
 
 def _envelope(samples: Floats, rate: int, freq_hz: float) -> Floats:
     """The strength over time of what sounds within about 15 Hz of a frequency."""
-    time = np.arange(len(samples)) / rate
-    shifted = samples * np.exp(-2j * np.pi * freq_hz * time)
     # A Hann-shaped average, because a plain one lets loud tones far away through.
     weights = np.hanning(3 * rate // _ENVELOPE_RATE)
-    smooth = fftconvolve(shifted, weights / np.sum(weights), mode="valid")
-    envelope: Floats = np.abs(smooth[:: rate // _ENVELOPE_RATE])
+    weights /= np.sum(weights)
+    turn = 2 * np.pi * freq_hz * np.arange(len(weights)) / rate
+    pieces = sliding_window_view(samples, len(weights))[:: rate // _ENVELOPE_RATE]
+    envelope: Floats = np.hypot(
+        pieces @ (weights * np.cos(turn)), pieces @ (weights * np.sin(turn))
+    )
     return envelope

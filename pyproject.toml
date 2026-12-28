@@ -24,6 +24,7 @@ dev = [
     "prek>=0.6.2",
     "pyrefly==1.5.3",
     "pytest>=9",
+    "pytest-xdist>=3.8",
     "ruff==0.17.8",
     "scipy-stubs>=1.18.1",
     "pyinstaller>=6.22; sys_platform == 'win32'",
@@ -35,6 +36,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n auto" # the machine's load gate or PYTEST_XDIST_AUTO_NUM_WORKERS sets how many
 pythonpath = ["tests"]
 filterwarnings = ["error"]
 
