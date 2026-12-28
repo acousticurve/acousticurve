@@ -1,0 +1,100 @@
+import QtQuick
+
+Window {
+    id: window
+
+    required property var shown
+    required property var actions
+
+    color: Theme.canvas
+    height: Math.min(760, Screen.desktopAvailableHeight - 40)
+    minimumHeight: Math.min(640, Screen.desktopAvailableHeight - 40)
+    minimumWidth: Math.min(900, Screen.desktopAvailableWidth)
+    title: "AcoustiCurve"
+    visible: true
+    width: Math.min(1100, Screen.desktopAvailableWidth)
+
+    onClosing: close => {
+        // The window goes once the fans are back.
+        close.accepted = false;
+        actions.ask_to_close();
+    }
+
+    Binding {
+        property: "look"
+        target: Theme
+        value: window.shown
+    }
+
+    Binding {
+        property: "large"
+        target: Theme
+        value: window.width >= 1400 && window.height >= 900
+    }
+
+    Shortcut {
+        enabled: !window.shown.testing && !window.shown.closing
+        sequences: [StandardKey.Cancel]
+
+        onActivated: window.actions.back()
+    }
+
+    Item {
+        anchors.fill: parent
+        enabled: !window.shown.closing
+
+        Rail {
+            id: rail
+
+            actions: window.actions
+            height: parent.height
+            shown: window.shown
+            width: Theme.px((window.width < 1000 ? 212 : 224) * Math.min(Theme.textScale, 1.4))
+        }
+
+        Notice {
+            id: problem
+
+            anchors.left: rail.right
+            anchors.margins: Theme.px(12)
+            anchors.right: parent.right
+            anchors.top: parent.top
+            message: ({
+                    "mark": "problem",
+                    "fact": "",
+                    "text": window.shown.problem
+                })
+            visible: window.shown.problem !== ""
+        }
+
+        Loader {
+            id: page
+
+            readonly property var pages: ({
+                    "start": startPage
+                })
+
+            anchors.bottom: parent.bottom
+            anchors.left: rail.right
+            anchors.right: parent.right
+            anchors.top: problem.visible ? problem.bottom : parent.top
+            sourceComponent: pages[window.shown.page] ?? null
+
+            onLoaded: item.title?.forceActiveFocus(Qt.OtherFocusReason)
+        }
+    }
+
+    ClosingVeil {
+        anchors.fill: parent
+        visible: window.shown.closing
+    }
+
+    Component {
+        id: startPage
+
+        StartPage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+}

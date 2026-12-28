@@ -6,7 +6,7 @@ are in docs/superpowers/specs/2026-12-28-ui-design.md.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 from ..measure.model import MicrophoneKind
 from ..units import TemperatureUnit
@@ -137,6 +137,8 @@ class HeatRow:
     limit_text: str
     full_names: str
     """For the tooltip."""
+    warm: bool = False
+    """Too near the limit to start a test: the bar turns amber."""
 
 
 @dataclass(frozen=True)
@@ -213,6 +215,8 @@ class ResultsPage:
     can_save: bool
     saved: str
     saved_file: str | None
+    remaining: str = ""
+    """Such as "Test the 2 remaining fans", after a stopped test; otherwise empty."""
 
 
 @dataclass(frozen=True)
@@ -256,6 +260,7 @@ class LivePage:
 type Colours = Literal["windows", "light", "dark"]
 
 
+@runtime_checkable
 class Pages(Protocol):
     """What the window asks of Session, all of it from the window's own thread."""
 
@@ -313,6 +318,7 @@ class Pages(Protocol):
     def tick(self, identifier: str, ticked: bool) -> None: ...
     def start_test(self) -> None: ...
     def stop_test(self) -> None: ...
+    def resume_test(self) -> None: ...
     def save_result(self) -> None: ...
     def reset_peaks(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...

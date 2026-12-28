@@ -20,7 +20,7 @@ from .services import LiveMicrophone, OnBlock, Services
 
 
 def open_window() -> int:
-    from .app import run_window
+    from .window import run_window
 
     try:
         folder = data_folder()

@@ -1,0 +1,207 @@
+import QtQuick
+
+// The steps on the left, and below them who controls the fans.
+Rectangle {
+    id: rail
+
+    required property var shown
+    required property var actions
+    readonly property var status: shown.status
+
+    color: Theme.rail
+
+    Rectangle {
+        anchors.right: parent.right
+        color: Theme.line
+        height: parent.height
+        width: 1
+    }
+
+    Flickable {
+        id: scroll
+
+        anchors.bottomMargin: Theme.px(12)
+        anchors.fill: parent
+        anchors.leftMargin: Theme.px(12)
+        anchors.rightMargin: Theme.px(13)
+        anchors.topMargin: Theme.px(20)
+        boundsBehavior: Flickable.StopAtBounds
+        clip: contentHeight > height
+        contentHeight: Math.max(height, steps.implicitHeight + always.implicitHeight)
+
+        Column {
+            id: steps
+
+            width: scroll.width
+
+            Row {
+                bottomPadding: Theme.px(22)
+                leftPadding: Theme.px(8)
+                spacing: Theme.px(10)
+
+                Logo {
+                    anchors.verticalCenter: name.verticalCenter
+                }
+
+                Words {
+                    id: name
+
+                    size: 16
+                    line: 24
+                    strong: true
+                    text: "AcoustiCurve"
+                }
+            }
+
+            Small {
+                bottomPadding: Theme.px(4)
+                color: Theme.ink3
+                leftPadding: Theme.px(8)
+                text: "Find the hum"
+            }
+
+            Repeater {
+                model: rail.shown.rail.length
+
+                NavItem {
+                    required property int index
+                    readonly property var step: rail.shown.rail[index] ?? ({})
+
+                    current: step.state === "current"
+                    done: step.state === "done"
+                    enabled: step.enabled ?? false
+                    text: step.label ?? ""
+                    width: steps.width
+
+                    onClicked: rail.actions.show(step.page)
+                }
+            }
+        }
+
+        Column {
+            id: always
+
+            width: scroll.width
+            y: scroll.contentHeight - height
+
+            NavItem {
+                current: rail.shown.page === "live"
+                sign: "wave"
+                text: "Live sound"
+                width: always.width
+
+                onClicked: rail.actions.show("live")
+            }
+
+            NavItem {
+                current: rail.shown.page === "settings"
+                enabled: !rail.shown.testing
+                sign: "gear"
+                text: "Settings"
+                width: always.width
+
+                onClicked: rail.actions.show("settings")
+            }
+
+            Item {
+                height: Theme.px(12)
+                width: 1
+            }
+
+            Rectangle {
+                color: Theme.line
+                height: 1
+                width: always.width
+            }
+
+            Column {
+                Accessible.name: [heading.text, sentence.text, rail.status.detail, rail.status.too_warm].filter(t => t).join(". ")
+                Accessible.role: Accessible.StaticText
+                leftPadding: Theme.px(8)
+                spacing: Theme.px(2)
+                topPadding: Theme.px(12)
+                width: always.width
+
+                Small {
+                    id: heading
+
+                    Accessible.ignored: true
+                    text: "Your fans"
+                }
+
+                Row {
+                    spacing: Theme.px(8)
+
+                    Rectangle {
+                        id: lamp
+
+                        readonly property bool test: rail.status.lamp === "test"
+
+                        anchors.verticalCenter: sentence.verticalCenter
+                        color: test ? Theme.accent : rail.status.lamp === "lost" ? Theme.danger : rail.status.lamp === "looking" ? Theme.control : Theme.ok
+                        height: width
+                        radius: width / 2
+                        width: Theme.px(8)
+
+                        SequentialAnimation on opacity {
+                            alwaysRunToEnd: true
+                            loops: Animation.Infinite
+                            running: lamp.test && Theme.motion
+
+                            NumberAnimation {
+                                duration: 1200
+                                easing.type: Easing.InOutSine
+                                to: 0.35
+                            }
+                            NumberAnimation {
+                                duration: 1200
+                                easing.type: Easing.InOutSine
+                                to: 1
+                            }
+                        }
+                    }
+
+                    Words {
+                        id: sentence
+
+                        Accessible.ignored: true
+                        strong: true
+                        text: rail.status.text
+                        width: Math.min(implicitWidth, always.width - Theme.px(24))
+                    }
+                }
+
+                Small {
+                    Accessible.ignored: true
+                    font.features: ({
+                            "tnum": 1
+                        })
+                    text: rail.status.detail
+                    visible: text !== ""
+                    width: always.width - Theme.px(8)
+                }
+
+                Row {
+                    spacing: Theme.px(6)
+                    topPadding: Theme.px(2)
+                    visible: rail.status.too_warm !== ""
+
+                    Icon {
+                        color: Theme.humtext
+                        name: "heat"
+                        size: 16
+                        y: Theme.px(3)
+                    }
+
+                    Small {
+                        Accessible.ignored: true
+                        color: Theme.humtext
+                        strong: true
+                        text: rail.status.too_warm
+                        width: Math.min(implicitWidth, always.width - Theme.px(30))
+                    }
+                }
+            }
+        }
+    }
+}

@@ -278,7 +278,7 @@ def _run_sound_test(
 
 
 def main() -> int:
-    from .app import run_window
+    from .window import run_window
 
     with tempfile.TemporaryDirectory() as folder:
         return run_window(demo_services(Path(folder)))

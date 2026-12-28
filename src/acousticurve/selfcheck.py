@@ -14,7 +14,7 @@ from .dsp.arrays import Floats
 _logger = logging.getLogger(__name__)
 
 _LIBRARIES = ("numpy", "scipy")
-_WINDOWS_LIBRARIES = ("sounddevice", "dearpygui.dearpygui", "wgpu", "clr")
+_WINDOWS_LIBRARIES = ("sounddevice", "wgpu", "clr")
 """Importing clr starts .NET, so nothing else in this process can choose which .NET."""
 
 _RATE = 48000
@@ -30,6 +30,7 @@ def self_check() -> int:
     names = _LIBRARIES + (_WINDOWS_LIBRARIES if on_windows else ())
     passed = [_check(name, lambda name=name: _import(name)) for name in names]
     if on_windows:
+        passed.append(_check("window", _window))
         passed.append(_check("microphones", _microphones))
     passed.append(_check("analysis", _analysis))
     if not all(passed):
@@ -51,6 +52,12 @@ def _check(name: str, check: Callable[[], str]) -> bool:
 def _import(name: str) -> str:
     import_module(name)
     return "loaded"
+
+
+def _window() -> str:
+    from .ui.window import check_qml
+
+    return check_qml()
 
 
 def _microphones() -> str:

@@ -1,17 +1,83 @@
 """What goes into the package. Run by build.ps1, on Windows."""
 
-from pathlib import Path
+from pathlib import Path, PurePath
 
 HERE = Path(SPECPATH)
+UI = HERE.parent / "src" / "acousticurve" / "ui"
 WINDOW, CLI = "entry_window", "entry_cli"
+
+# PyInstaller takes all of Qt that is installed. These are the parts the window uses.
+QT_LIBRARIES = {
+    "Qt6Core",
+    "Qt6Gui",
+    "Qt6LabsFolderListModel",
+    "Qt6Network",
+    "Qt6OpenGL",
+    "Qt6Qml",
+    "Qt6QmlMeta",
+    "Qt6QmlModels",
+    "Qt6QmlWorkerScript",
+    "Qt6Quick",
+    "Qt6QuickControls2",
+    "Qt6QuickControls2Basic",
+    "Qt6QuickControls2BasicStyleImpl",
+    "Qt6QuickControls2Impl",
+    "Qt6QuickDialogs2",
+    "Qt6QuickDialogs2QuickImpl",
+    "Qt6QuickDialogs2Utils",
+    "Qt6QuickLayouts",
+    "Qt6QuickShapes",
+    "Qt6QuickTemplates2",
+}
+QT_PLUGINS = {"platforms/qwindows.dll"}
+QML_MODULES = {
+    "Qt/labs/folderlistmodel",
+    "QtQml",
+    "QtQml/Base",
+    "QtQml/Models",
+    "QtQml/WorkerScript",
+    "QtQuick",
+    "QtQuick/Controls",
+    "QtQuick/Controls/Basic",
+    "QtQuick/Controls/Basic/impl",
+    "QtQuick/Controls/impl",
+    "QtQuick/Dialogs",
+    "QtQuick/Dialogs/quickimpl",
+    "QtQuick/Layouts",
+    "QtQuick/Shapes",
+    "QtQuick/Templates",
+    "QtQuick/Window",
+}
+
+
+def is_used(entry):
+    path = PurePath(entry[0].replace("\\", "/"))
+    if path.parts[0] != "PySide6":
+        return True
+    inside = path.relative_to("PySide6")
+    match inside.parts[0]:
+        case "plugins":
+            return inside.relative_to("plugins").as_posix() in QT_PLUGINS
+        case "qml":
+            folder = inside.relative_to("qml").parent.as_posix()
+            return folder in QML_MODULES and inside.suffix in {".dll", ".qml", ""}
+        case "translations":
+            return False
+        case "opengl32sw.dll":
+            return False  # Qt draws with Direct3D, which Windows can do without a card
+    return not inside.name.startswith("Qt6") or inside.stem in QT_LIBRARIES
+
 
 analysis = Analysis(
     [str(HERE / f"{WINDOW}.py"), str(HERE / f"{CLI}.py")],
+    datas=[(str(UI / "qml"), "acousticurve/ui/qml")],
     # The self check imports these by name, which PyInstaller cannot see.
-    hiddenimports=["sounddevice", "dearpygui.dearpygui", "wgpu", "pythonnet", "clr"],
+    hiddenimports=["sounddevice", "wgpu", "pythonnet", "clr"],
     # Leave numpy and scipy whole: scipy does not load without even numpy.f2py.
     excludes=["_pytest", "pip", "pytest", "setuptools", "tkinter"],
 )
+analysis.binaries = [entry for entry in analysis.binaries if is_used(entry)]
+analysis.datas = [entry for entry in analysis.datas if is_used(entry)]
 pyz = PYZ(analysis.pure)
 
 
