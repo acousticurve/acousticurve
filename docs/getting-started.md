@@ -35,13 +35,15 @@ More in [Choose and place a microphone](microphone.md).
 
 ## Choose the fans
 
-Fans are ticked already. Anything that could be a pump is not. A pump has to keep running, so tick one only if you
-know that it is a fan.
+Most fans are ticked already. Anything with "pump" in its name is not, and neither are a graphics card's fans ([why](fancontrol-settings.md)).
+
+**If you have a water cooler, find out which connector its pump is on, and leave that one unticked.** It can have an
+ordinary name, such as "CPU Fan", and is then ticked. A pump has to keep running.
 
 <!-- Screenshot: Fans page, four fans ticked, one possible pump. -->
 
 Most names stand for one connector on the mainboard. If a splitter or a hub joins several fans there, they are tested
-together. The fans of the graphics card can be in the list too.
+together.
 
 Untick a fan if you do not want it to stop. Fans you leave out stay on your own settings during the test, so they can
 be heard in it. For the clearest result, test all the case fans together.
@@ -79,5 +81,8 @@ any of these.
 
 ## Remove AcoustiCurve
 
-Make sure no test is running and your fans are on your own settings. Then delete the AcoustiCurve folder. Everything
-it has saved is in there.
+Make sure no test is running and your fans are on your own settings. Then delete the AcoustiCurve folder. All its files are
+in there.
+
+During a test there is also an entry in Windows' sign-in list, which goes when your fans are back. [How your fans stay
+safe](safety.md#the-entry-in-windows-sign-in-list) says how to remove it if a test ended badly.
