@@ -11,7 +11,7 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
 
 - The test works on a **copy** of your FanControl config. Your own is never written to.
 - The app looks at the temperatures of the processor and the graphics card, and at those that your own curves use.
-- Without a believable processor temperature, the test does not start. It has to be there and above 0 °C.
+- Without a believable processor temperature, the test does not start. It has to be between 0 and 120 °C.
 - Another part may show no temperature, as a graphics card does while it sleeps. If it wakes up too warm during the test,
   the test ends.
 - If one of these temperatures is within 10 °C of its limit, the test does not start either.
@@ -19,7 +19,8 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
   neither does the test.
 - Anything with "pump" in its name is not ticked. The app cannot recognise a pump by anything else. A water cooler's pump
   can be on a connector called "CPU Fan", for example, and is then ticked like a fan. The Fans page reminds you that a
-  pump must keep running: untick it.
+  water cooler's pump must keep running, and asks "Is your CPU cooled with water?" if a ticked name looks like it. Untick
+  the pump.
 
 ## During the test
 
@@ -51,8 +52,8 @@ Fans that you did not tick stay on your own curves the whole time.
 | What happens | What your fans do |
 | --- | --- |
 | The test is finished | Your own config comes back. |
-| You press **Stop** | The same. It takes a few seconds and never asks "Are you sure?". |
-| You close the window | The same. The window closes once your fans are back. If FanControl does not take them back, it stays open and says what to do. |
+| You press **Stop the test** | The same. It takes a few seconds and never asks "Are you sure?". |
+| You close the window | The same. The window closes once your fans are back. If FanControl does not take them back within 2 minutes, it stays open and says what to do. |
 | The microphone is unplugged | The test ends and your own config comes back. |
 | You choose another config in FanControl | The test ends. FanControl stays on the config you chose. |
 | AcoustiCurve crashes, or is ended in Task Manager | The safety helper notices and loads your own config. |

@@ -11,8 +11,7 @@ then **Run anyway**.
 **"AcoustiCurve cannot save its files in ..."** It keeps its files beside the program. Move the whole folder to a
 place of your own, such as Documents.
 
-**"AcoustiCurve stopped. The reason is in ..."** The folder it names has the file `acousticurve.log`. Please [report
-it](#report-a-problem).
+**"AcoustiCurve stopped. The reason is in ..."** The folder it names has the logs. Please [report it](#report-a-problem).
 
 ## FanControl
 
@@ -41,9 +40,9 @@ delete the file that the message names.
 If it stays warm, Task Manager shows what is running.
 
 **"FanControl shows no CPU temperature", or one "that cannot be right".** The test slows your fans, so it has to see that
-the processor stays cool. It does not start without a processor temperature above 0 °C, and it ends if that is lost. In
+the processor stays cool. It does not start without a processor temperature between 0 and 120 °C, and it ends if that is lost. In
 FanControl's settings, check that the source **CPU** is on, restart FanControl and look at the temperature it shows. Then
-press **Try again**.
+press **Try again** on the Start page.
 
 **"The test ended, because ... got too warm."** The fans sped up to cool the PC, so nothing could be measured. Close heavy
 programs, let the PC cool down and start again.
@@ -51,8 +50,12 @@ programs, let the PC cool down and start again.
 **"FanControl twice ran ... at another speed than the test asked for."** Something else sets this fan too, such as the mainboard maker's fan program or the graphics card itself. Close that
 program, or untick the fan and test the others.
 
-**"Your fans are still on the test settings ..."** FanControl did not switch back. Open it and choose the config that the
-message names. If FanControl does not react, end it in Task Manager, start it again and choose your config then.
+**"... did not change its speed when the test asked for more."** FanControl did not get this fan to turn faster. Check
+there that it can set the fan, or untick it and test the others.
+
+**"Your fans are not back yet", or "still on the test settings".** FanControl did not switch back. Open it and choose the config that the
+message names. If FanControl does not react, end it in Task Manager, start it again and choose your config then. A small helper goes on
+trying for about 10 minutes, also after you close AcoustiCurve.
 
 **"FanControl has stopped updating your temperatures and fans ..."** FanControl was running, but its values stood
 still. A graphics driver that hangs can cause this. Try again in a few minutes.
@@ -62,7 +65,7 @@ still. A graphics driver that hangs can cause this. Try again in a few minutes.
 **"Could not open ... Another program may be using it."** Close programs that use the microphone, such as a call or a
 recorder.
 
-**"There is no sound from the microphone. Is it muted?"** Look for a switch on the microphone or its cable, and for
+**"There is no sound from the microphone", or "No signal".** Look for a switch on the microphone or its cable, and for
 its input volume in Windows. In Windows' privacy settings, desktop apps need permission to use the microphone.
 
 **"The microphone hardly hears the fans."** Move it closer to the PC. Switch off noise removal and automatic volume.
@@ -96,12 +99,16 @@ the fan has a speed sensor, pair it in FanControl and test again.
 
 ## Report a problem
 
-Use the bug report form of this repository. Say what you did, what the app said, and which FanControl version, microphone
+Open an issue in this repository. Say what you did, what the app said, and which FanControl version, microphone
 and mainboard you have.
 
-Always attach the log, `data\acousticurve.log` beside the program. It has the versions, your fans, the stages of each test
-and how it ended, the messages you saw, and faults of the program. User names and folder paths are left out. It opens in
-Notepad, so you can read it first: a fan may carry your own name, if you gave it that.
+Always attach both logs, `acousticurve.log` and `acousticurve-helper.log`. They are in the `data` folder beside the program.
+Each can have one older file, whose name ends in `.1`; attach that too. No file gets larger than about 1 MB. They have the
+versions, your fans, the stages of each test and how it ended, the warnings you saw, and faults of the program.
+
+The logs show paths without their folders, and `<user>` in place of your Windows user name. A user name of one or two
+letters is taken out of paths only. Other names stay, such as those of your microphone, your fans and your FanControl
+config. The logs open in Notepad, so look through them first.
 
 If a result is wrong, attach its two files from the same folder too, `Results <day>.json` and
 `Results <day>.spectra.npz`. Please do not attach recordings of your room.

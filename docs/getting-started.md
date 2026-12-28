@@ -38,7 +38,7 @@ More in [Choose and place a microphone](microphone.md).
 Most fans are ticked already. Anything with "pump" in its name is not, and neither are a graphics card's fans ([why](fancontrol-settings.md)).
 
 **If you have a water cooler, find out which connector its pump is on, and leave that one unticked.** It can have an
-ordinary name, such as "CPU Fan", and is then ticked. A pump has to keep running.
+ordinary name, such as "CPU Fan", and is then ticked. A pump has to keep running, and the Fans page reminds you of it.
 
 <!-- Screenshot: Fans page, four fans ticked, one possible pump. -->
 
@@ -64,7 +64,7 @@ Press **Start the sound test**, then keep quiet and leave the PC alone. After a 
 A cough or a passing car does no harm. The app notices the noise and records that speed again, up to three times in
 all.
 
-**Stop** ends the test and gives your fans back. Fans that were finished are kept, and you can test the remaining ones
+**Stop the test** ends it and gives your fans back. Fans that were finished are kept, and you can test the remaining ones
 later.
 
 ## Read the result
