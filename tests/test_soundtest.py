@@ -688,6 +688,35 @@ class FadingMicrophone(FakeMicrophone):
         return samples, rate
 
 
+def test_a_fan_that_ignores_its_command_is_named_instead_of_the_microphone() -> None:
+    loud, usual = simulated_fan("Loud"), simulated_fan("Usual")
+    loud.full_rpm, loud.stuck_rpm = 3000, 2900
+    text = PC([usual, loud]).fails()
+    assert text.startswith("Loud did not change its speed")
+    assert "untick it" in text and "Usual" not in text
+    assert "icrophone" not in text
+
+
+def test_fans_that_did_speed_up_leave_it_to_the_microphone() -> None:
+    fan, blind = simulated_fan("Fan"), simulated_fan("Blind", has_speed_signal=False)
+    pc = PC([fan, blind])
+    pc.microphone.volume = 0.0
+    assert "microphone" in pc.fails()
+    deaf = PC([simulated_fan("Fan"), simulated_fan("Blind", has_speed_signal=False)])
+
+    class Deaf(FakeMicrophone):
+        """It hears the room and nothing of the fans."""
+
+        @override
+        def record(self, seconds: float) -> tuple[Floats, int]:
+            samples, rate = super().record(seconds)
+            return np.random.default_rng(self.takes).normal(
+                size=len(samples)
+            ) / 99, rate
+
+    assert "hardly hears the fans" in deaf.fails(Deaf(deaf.link, deaf.clock))
+
+
 def test_muted_microphone_ends_the_test() -> None:
     pc = PC([simulated_fan("Exhaust")])
     pc.microphone.volume = 0

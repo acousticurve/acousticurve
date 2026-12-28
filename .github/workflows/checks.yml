@@ -1,0 +1,54 @@
+# Every check of the project, on Linux and on Windows. No test needs FanControl, a
+# microphone or a screen: they use stand-ins, and Qt draws into memory.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  UV_MANAGED_PYTHON: 1 # the same Python everywhere, not one that the runner has
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install what Qt needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            fonts-dejavu-core libdbus-1-3 libegl1 libfontconfig1 libgl1 \
+            libglib2.0-0t64 libxkbcommon0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --locked ruff check
+      - run: uv run --locked ruff format --check
+      - run: uv run --locked pyrefly check
+      - name: qmllint
+        run: >-
+          uv run --locked pyside6-qmllint --max-warnings 0
+          -i src/acousticurve/ui/qml/qmldir src/acousticurve/ui/qml/*.qml
+      - run: uv run --locked pytest

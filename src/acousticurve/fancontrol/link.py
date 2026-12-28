@@ -1,6 +1,8 @@
 """Test the user's fans through a running FanControl."""
 
 import json
+import logging
+import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -35,17 +37,27 @@ from .restore import (
     when_free,
 )
 from .rpc import Rpc, Sensor
-from .stall import StallWatch
+from .stall import GuardWatch
 from .startup import RunKey, Startup
 from .testconfig import make_test_config
-from .warmth import ended_by_heat, nothing_to_watch, too_warm
+from .warmth import (
+    NO_CPU_HELP,
+    ended_by_heat,
+    processors,
+    too_warm,
+    why_unprotected,
+)
 
 _WHOLE_POWER = {
     "cpu": ("CPU Package", "Package"),
     "gpu": ("GPU Package", "GPU Power", "GPU PPT", "GPU Core"),
 }
 """What the power of a whole device is called, the best one first."""
+_CPU_COOLER = re.compile(r"cpu|\baio|water", re.IGNORECASE)
 _WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu", "D3D 3D": "gpu"}
+
+
+_logger = logging.getLogger(__name__)
 
 
 class _Watchdog(Protocol):
@@ -79,7 +91,7 @@ class _Running:
     watchdog: _Watchdog
     asleep: Sequence[Temperature] = ()
     """They showed nothing at the start, so FanControl does not guard them."""
-    stall: StallWatch | None = None
+    watch: GuardWatch | None = None
     """Only once the test config is loaded."""
 
 
@@ -147,9 +159,9 @@ class FanControlLink:
         if self._running is not None:
             beat(self._state_file)
             self._check_config(self._running.session)
-            if self._running.stall is not None:
-                self._running.stall.look()
-                self._running.stall.check()
+            if self._running.watch is not None:
+                self._running.watch.look()
+                self._running.watch.check()
         fans = [f.identifier for f in setup.fans]
         temperatures = [t.identifier for t in setup.temperatures]
         power, usage = setup.power_sensors, setup.usage_sensors
@@ -198,7 +210,7 @@ class FanControlLink:
                 raise FanControlError("Choose the fans to test again.")
             guards = with_limits(setup.temperatures, limits or {})
             values = self._rpc.values([t.identifier for t in guards])
-            _refuse_if_hot(guards, values, setup.fahrenheit)
+            _refuse_unless_safe(guards, values, setup.fahrenheit)
             # Nobody knows what a guard on a sensor without a value does.
             asleep = [t for t in guards if values.get(t.identifier) is None]
             awake = [t for t in guards if t not in asleep]
@@ -206,7 +218,13 @@ class FanControlLink:
             self._running = replace(running, asleep=asleep)
             try:
                 self._switch(self._running.session)
-                self._running = replace(self._running, stall=StallWatch(self._rpc))
+                _logger.info(
+                    "The test's config is loaded in place of %s, with guards on %s",
+                    self._running.session.user_config.name,
+                    ", ".join(t.name for t in awake),
+                )
+                watch = GuardWatch(self._rpc, processors(guards))
+                self._running = replace(self._running, watch=watch)
             except BaseException:
                 self._finish(reload=True)
                 raise
@@ -217,8 +235,8 @@ class FanControlLink:
             raise FanControlError("This fan is not being tested.")
         speed = _speed(percent)
         beat(self._state_file)
-        if running.stall is not None:
-            running.stall.check()
+        if running.watch is not None:
+            running.watch.check()
         try:
             when_free(lambda: _overwrite(running.files[fan], speed))
         except OSError as error:
@@ -231,8 +249,8 @@ class FanControlLink:
     def _finish(self, *, reload: bool = False) -> None:
         if self._running is None:
             return
-        if self._running.stall is not None:
-            self._running.stall.stop()
+        if self._running.watch is not None:
+            self._running.watch.stop()
         give_back(
             self._rpc,
             self._state_file,
@@ -307,13 +325,13 @@ class FanControlLink:
             )
 
 
-def _refuse_if_hot(
+def _refuse_unless_safe(
     guards: Sequence[Temperature],
     values: Mapping[str, float | None],
     fahrenheit: bool,
 ) -> None:
-    if (why := nothing_to_watch(guards, values)) is not None:
-        raise FanControlError(why)
+    if (why := why_unprotected(guards, values)) is not None:
+        raise FanControlError(f"{why} {NO_CPU_HELP}")
     for temperature in guards:
         value = values.get(temperature.identifier)
         if value is not None and too_warm(temperature, value):
@@ -357,6 +375,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
                 identifier in speed_sensors,
                 "pump" in f"{own_name} {name}".lower(),
                 stands_still_below(entry),
+                _CPU_COOLER.search(f"{own_name} {name}") is not None,
             )
         )
     unused = [

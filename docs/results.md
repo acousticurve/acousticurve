@@ -31,6 +31,8 @@ together. See [below](#it-pulses).
 **"Too few speeds to tell if Top exhaust hums."** The fan stood still at many speeds, or some had to be left out. At
 least five are needed.
 
+**"Not clear if Side fan hums."** The app could not follow this fan's sound, mostly because the fan reports no speed.
+
 **A tone "was heard once".** It was at a few speeds only and did not come back when they were recorded again. It may
 be something else in the room, so it does not count.
 

@@ -267,16 +267,15 @@ folder of WAV files plus a CSV of speeds and writes a profile.
 - The window shows the owner's microphone live on Windows, and Refresh finds a microphone plugged in afterwards.
 - One script builds the zip. Unzipped into a new folder and started without Python on the PATH, it does the same.
 
-The recordings are in `a local folder`, with speeds in `steps_robust.csv` (none for the front intake). The
-UMIK-1's file is `calibration file` in the owner's own notes. Both stay out of this
-repository: the recordings were made in the owner's room, and the file carries the microphone's serial number. Tests
-use averaged spectra derived from the recordings, which contain no intelligible sound.
+The recordings and the UMIK-1's calibration file stay out of this repository: the recordings were made in the owner's
+room, and the file carries the microphone's serial number. The recordings come with their speeds in a CSV file (none for
+the front intake). Tests use averaged spectra derived from the recordings, which contain no intelligible sound.
 
 ### 8.8 Development setup
 
 The repository is in WSL, where Windows microphones are not visible. Tests for `dsp` and `profile` run on Linux.
 The window and recording run on Windows with its own virtual environment, separate from the Linux `.venv`.
-The Windows checkout and builds go in `E:\Build\acousticurve`, the owner's place for native builds.
+The Windows checkout and builds go in a folder of their own on a Windows drive.
 
 Lint and type checks are as strict as the owner's LedFx repositories: ruff with their rule set, pyrefly's strict preset.
 

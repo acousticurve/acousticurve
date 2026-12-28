@@ -1,13 +1,18 @@
 """Can this microphone hear the fans, and does its own electronics leave them alone?"""
 
+import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
+from ..analysis import in_a_row
 from ..dsp.arrays import Floats
 from ..dsp.loudness import measure_loudness
 from ..dsp.spectrum import Spectrum, compute_spectrum
 from .model import MicrophoneKind
+
+_logger = logging.getLogger(__name__)
 
 _NO_SIGNAL_DB = -100.0
 """Quieter than the hiss of any microphone that is on."""
@@ -43,10 +48,18 @@ class MicrophoneCheck:
 
 
 def check_microphone(
-    hold: Floats, full: Floats, rate: int, kind: MicrophoneKind
+    hold: Floats,
+    full: Floats,
+    rate: int,
+    kind: MicrophoneKind,
+    ignoring: Sequence[str] = (),
 ) -> MicrophoneCheck:
-    """hold: the fans at their quiet speed. full: the same fans at full speed."""
+    """hold: the fans at their quiet speed. full: the same fans at full speed.
+
+    ignoring: the names of those whose speed signal shows that they stayed as they were.
+    """
     quiet, loud = (measure_loudness(x, rate).level_db for x in (hold, full))
+    _logger.info("Microphone check: %.1f dB slow, %.1f dB at full speed", quiet, loud)
     if max(quiet, loud) < _NO_SIGNAL_DB:
         return _stop("There is no sound from the microphone. Is it muted?")
     if min(quiet, loud) < _NO_SIGNAL_DB:
@@ -63,6 +76,8 @@ def check_microphone(
     if loud - quiet < _LEAST_RISE_DB:
         if clipped:
             return _stop(too_loud)
+        if ignoring:
+            return _stop(_ignored(ignoring))
         place = _PLACE.get(kind, _PLACE_ANY)
         advice = place if kind == "measurement" else f"{place} {_SWITCH_OFF}"
         return _stop(f"The microphone hardly hears the fans. {advice}")
@@ -85,6 +100,16 @@ def check_microphone(
 
 def _stop(reason: str) -> MicrophoneCheck:
     return MicrophoneCheck((reason,), usable=False)
+
+
+def _ignored(names: Sequence[str]) -> str:
+    its, this, it = ("its speed", "this fan", "it")
+    if len(names) > 1:
+        its, this, it = ("their speeds", "these fans", "them")
+    return (
+        f"{in_a_row(names)} did not change {its} when the test asked for more. Check "
+        f"in FanControl that it can set {this}, or untick {it} and test the others."
+    )
 
 
 def _electronics(kind: MicrophoneKind) -> str:

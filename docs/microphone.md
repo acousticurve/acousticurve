@@ -37,6 +37,7 @@ At the start of a sound test the fans run slowly, then at full speed. The app co
 | --- | --- |
 | No sound at all | The test stops. The microphone may be muted. |
 | Hardly any difference | The test stops. Move the microphone closer, and switch off noise removal and automatic volume. |
+| Hardly any difference, and a fan's own signal shows that it kept its speed | The test stops and names the fan. FanControl could not set it. |
 | The fans are too loud for it | The test stops, or goes on with a warning. Move the microphone away a little, or turn its volume down in Windows. |
 | Steady sound fades away | It goes on with a warning. Something is removing noise, so fans may seem quieter than they are. |
 | Nothing above a certain pitch | It goes on with a warning. High whines may be missed. |
@@ -46,8 +47,8 @@ At the start of a sound test the fans run slowly, then at full speed. The app co
 You can load the calibration file that came with a measurement microphone, in the text format that miniDSP uses. It
 corrects the levels at every pitch.
 
-Loudness is still not in dB(A), except with a UMIK-1. With its own file, and its input volume at 100 % in Windows, the
-app shows levels as "dB(A), estimated".
+Loudness is still not in dB(A), except with a UMIK-1. Load its own file, set its input volume to 100 % in Windows and tick
+that you did. The app then also shows levels as "dB(A), estimated".
 
 ## Your privacy
 

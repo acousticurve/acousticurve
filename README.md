@@ -9,8 +9,8 @@ has to be measured on your PC.
 
 <!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
-**Status:** in development, with no release yet. The sound test works against a simulated PC. It has not yet been run
-from start to end on real fans.
+**Status:** 0.0.1 is the first version. So far it has been tested almost only with simulated fans, so expect rough edges
+and stay at the PC while it tests. [Try the first version](docs/testing-0.0.1.md) takes you through it step by step.
 
 ## What you need
 
@@ -24,7 +24,7 @@ You need no administrator rights.
 
 ## Start
 
-1. Download `AcoustiCurve-<version>-win64.zip` from this repository's releases, once there is one.
+1. Download `AcoustiCurve-<version>-win64.zip` from this repository's releases.
 2. Unzip it into a folder of your own, such as Documents.
 3. Start FanControl, then `AcoustiCurve.exe`.
 
@@ -53,11 +53,12 @@ It takes longer if there are noises in the room, since a spoiled recording is ma
 ## How it keeps your PC safe
 
 - Your own FanControl config is never changed. The test uses a copy.
-- The test does not start while the PC is warm. During the test, FanControl itself speeds the fans up when a part gets
-  too warm, even if AcoustiCurve has crashed.
+- The test does not start while the PC is warm, or without a believable processor temperature. During the test,
+  FanControl itself speeds the fans up when a part gets too warm, even if AcoustiCurve has crashed.
 - You can stop at any time. When you stop, when the test ends and when the app closes, your own settings come back. If
-  the app crashes, a small second program brings them back.
-- Something that looks like a pump is left alone unless you tick it.
+  the app crashes, a small second program brings them back. If Windows restarts, that happens after you sign in.
+- A connector with "pump" in its name is not ticked. AcoustiCurve cannot recognise a pump by anything else, so if you have
+  a water cooler, untick its pump yourself.
 
 [How your fans stay safe](docs/safety.md) says what happens in each case, and what to do after a power cut.
 
@@ -83,6 +84,7 @@ FanControl config.
 | [Choose and place a microphone](docs/microphone.md) | Which one to use, where to put it, what goes wrong |
 | [Understand the results](docs/results.md) | Hums, pulses, and what to do about them |
 | [How your fans stay safe](docs/safety.md) | Stop, crash, power cut, and FanControl closing |
+| [Try the first version](docs/testing-0.0.1.md) | For testers: what to try, and what to send back |
 | [Problems and answers](docs/problems.md) | Messages the app shows, and what helps |
 | [How it works](docs/how-it-works.md) | How a hum is told from ordinary fan noise |
 | [Analyse recordings](docs/recordings.md) | The command line, for recordings you already have |

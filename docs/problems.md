@@ -11,8 +11,7 @@ then **Run anyway**.
 **"AcoustiCurve cannot save its files in ..."** It keeps its files beside the program. Move the whole folder to a
 place of your own, such as Documents.
 
-**"AcoustiCurve stopped. The reason is in ..."** The folder it names has the file `acousticurve.log`. Please [report
-it](#report-a-problem).
+**"AcoustiCurve stopped. The reason is in ..."** The folder it names has the logs. Please [report it](#report-a-problem).
 
 ## FanControl
 
@@ -27,28 +26,36 @@ fans, and press **Try again**.
 .NET 10 one. Install that one instead, and save a copy of your config first.
 
 **A fan is missing.** AcoustiCurve lists fans that FanControl controls and that are in use. In FanControl, check that
-the fan is there and has a curve. If FanControl cannot control it, AcoustiCurve cannot either.
+the fan is there and has a curve, or that it turns. If FanControl cannot control it, AcoustiCurve cannot either.
 
 **A fan shows "No signal".** Some fans, splitters and hubs do not report their speed. The test works without it. It
-waits longer at each speed, and may miss a hum that it would find in a fan with a signal.
+waits longer at each speed, and its answer is less certain. It may say that it is not clear whether the fan hums.
 
 **"The last test did not end properly."** The app no longer knows which config is yours. Choose it in FanControl, then
 delete the file that the message names.
 
 ## Temperatures
 
-**"... is too warm to slow the fans."** Close games and other programs that keep the PC busy, and wait a few minutes.
+**"CPU too warm to test", or another part.** Close games and other programs that keep the PC busy, and wait a few minutes.
 If it stays warm, Task Manager shows what is running.
 
-**"FanControl shows no processor temperature ..."** The test needs a temperature to protect the PC, and does not run
-without one. Check in FanControl that a processor temperature is listed.
+**"FanControl shows no CPU temperature", or one "that cannot be right".** The test slows your fans, so it has to see that
+the processor stays cool. It does not start without a processor temperature between 0 and 120 °C, and it ends if that is lost. In
+FanControl's settings, check that the source **CPU** is on, restart FanControl and look at the temperature it shows. Then
+press **Try again** on the Start page.
 
-**"FanControl twice ran ... at another speed than the test asked for."** Something else held the fan at another speed,
-and there are two common reasons:
+**"The test ended, because ... got too warm."** The fans sped up to cool the PC, so nothing could be measured. Close heavy
+programs, let the PC cool down and start again.
 
-- The PC got warm and the guard sped the fan up. Let it cool down and test again.
-- The fan has a lowest speed of its own. Many graphics cards refuse anything below about 30 %. Untick that fan and
-  test the others.
+**"FanControl twice ran ... at another speed than the test asked for."** Something else sets this fan too, such as the mainboard maker's fan program or the graphics card itself. Close that
+program, or untick the fan and test the others.
+
+**"... did not change its speed when the test asked for more."** FanControl did not get this fan to turn faster. Check
+there that it can set the fan, or untick it and test the others.
+
+**"Your fans are not back yet", or "still on the test settings".** FanControl did not switch back. Open it and choose the config that the
+message names. If FanControl does not react, end it in Task Manager, start it again and choose your config then. A small helper goes on
+trying for about 10 minutes, also after you close AcoustiCurve.
 
 **"FanControl has stopped updating your temperatures and fans ..."** FanControl was running, but its values stood
 still. A graphics driver that hangs can cause this. Try again in a few minutes.
@@ -58,7 +65,7 @@ still. A graphics driver that hangs can cause this. Try again in a few minutes.
 **"Could not open ... Another program may be using it."** Close programs that use the microphone, such as a call or a
 recorder.
 
-**"There is no sound from the microphone. Is it muted?"** Look for a switch on the microphone or its cable, and for
+**"There is no sound from the microphone", or "No signal".** Look for a switch on the microphone or its cable, and for
 its input volume in Windows. In Windows' privacy settings, desktop apps need permission to use the microphone.
 
 **"The microphone hardly hears the fans."** Move it closer to the PC. Switch off noise removal and automatic volume.
@@ -87,10 +94,21 @@ curve as it is.
 **Two tests give different results.** Something in the room or the microphone's place may have changed. A range that
 is one step wider or narrower is no surprise, since the test goes in steps of 5 %.
 
+**"Not clear if ... hums."** The app could not follow the fan's sound. This happens mostly with fans that show no speed. If
+the fan has a speed sensor, pair it in FanControl and test again.
+
 ## Report a problem
 
-Use the bug report form of this repository. It asks for your FanControl version, the kind of microphone, the mainboard
-and the log.
+Open an issue in this repository. Say what you did, what the app said, and which FanControl version, microphone
+and mainboard you have.
 
-The log is `data\acousticurve.log`, beside the program. Read it before you attach it: it can contain folder names, and
-with them your Windows user name. Please do not attach recordings of your room.
+Always attach both logs, `acousticurve.log` and `acousticurve-helper.log`. They are in the `data` folder beside the program.
+Each can have one older file, whose name ends in `.1`; attach that too. No file gets larger than about 1 MB. They have the
+versions, your fans, the stages of each test and how it ended, the warnings you saw, and faults of the program.
+
+The logs show paths without their folders, and `<user>` in place of your Windows user name. A user name of one or two
+letters is taken out of paths only. Other names stay, such as those of your microphone, your fans and your FanControl
+config. The logs open in Notepad, so look through them first.
+
+If a result is wrong, attach its two files from the same folder too, `Results <day>.json` and
+`Results <day>.spectra.npz`. Please do not attach recordings of your room.

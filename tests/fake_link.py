@@ -45,6 +45,9 @@ class SimulatedFan:
     rattles: Mapping[float, float] = field(default_factory=dict)
     """A fixed tone in Hz at some percents."""
     never_stops: bool = False
+    stuck_rpm: float | None = None
+    """It runs at this speed whatever it is asked for, while FanControl shows what it
+    asked."""
     percent: float = 40
     rpm: float = 600
 
@@ -155,6 +158,8 @@ class FakeLink:
                 for f in self.turning():
                     percent = max(f.percent, 15) if f.never_stops else f.percent
                     target = percent / 100 * f.full_rpm
+                    if f.stuck_rpm is not None:
+                        target = f.rpm = f.stuck_rpm
                     f.rpm += (target - f.rpm) * (1 - math.exp(-_TICK_S / _INERTIA_S))
                     if target == 0 and f.rpm < _SLOWEST_RPM:
                         f.rpm = 0

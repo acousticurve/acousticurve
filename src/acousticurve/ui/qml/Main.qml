@@ -19,8 +19,7 @@ Window {
 
     onClosing: close => {
         // During a test, the window goes once the fans are back.
-        close.accepted = !shown.testing;
-        actions.ask_to_close();
+        close.accepted = actions.ask_to_close();
     }
 
     Binding {
@@ -90,12 +89,18 @@ Window {
             anchors.top: problem.visible ? problem.bottom : parent.top
             sourceComponent: pages[window.shown.page] ?? null
 
-            onLoaded: (item as PageFrame)?.opening?.forceActiveFocus(Qt.OtherFocusReason)
+            onLoaded: {
+                // Closing has the keyboard then.
+                if (!window.shown.closing)
+                    (item as PageFrame)?.opening?.forceActiveFocus(Qt.OtherFocusReason);
+            }
         }
     }
 
     ClosingVeil {
+        actions: window.actions
         anchors.fill: parent
+        fansLeft: window.shown.fans_left ?? null
         visible: window.shown.closing
     }
 

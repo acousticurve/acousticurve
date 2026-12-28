@@ -46,6 +46,7 @@ type DemoState = Literal[
     "no-fancontrol",
     "old-fancontrol",
     "too-warm",
+    "no-cpu",
     "microphone",
     "microphone-off",
     "microphone-unsure",
@@ -69,6 +70,7 @@ type DemoState = Literal[
     "stopped",
     "stopped-early",
     "ended",
+    "not-back",
     "results",
     "no-hum",
     "unfinished",
@@ -99,7 +101,7 @@ class _DemoFan:
 
 
 _FANS = (
-    _DemoFan(Fan("demo/cpu", "CPU cooler", True, False), 1800, 38),
+    _DemoFan(Fan("demo/cpu", "CPU cooler", True, False, for_cpu_cooler=True), 1800, 38),
     _DemoFan(Fan("demo/rear", "Rear exhaust", True, False), 1500, 42, hums_at=(45, 55)),
     _DemoFan(
         Fan("demo/front", "Front intake", True, False), 1400, 35, second_fan=1.012
@@ -141,12 +143,14 @@ class DemoPc:
     pace: float = 0.05
     """1 is as slow as a real test."""
     fancontrol: Literal["running", "missing", "old"] = "running"
-    cpu_c: float = _TEMPERATURES[0][1]
+    cpu_c: float | None = _TEMPERATURES[0][1]
     cpu_percent: float = 4.0
     microphones: Sequence[InputDevice] = _REAL + _VIRTUAL
     muted: bool = False
     filtered: bool = False
     unplugged: bool = False
+    gives_back: bool = True
+    """Whether FanControl switches back at the end of a test."""
     latest: SavedResult | None = None
     taken: dict[str, float] = field(default_factory=dict)
     _skipped_s: float = 0.0
@@ -212,6 +216,11 @@ class _DemoLink:
         self._pc.taken = self._pc.taken | {fan: percent}
 
     def end(self) -> None:
+        if not self._pc.gives_back:
+            raise FanControlError(
+                "Your fans are still on the test settings, because FanControl did not "
+                "switch back. Open FanControl and choose your config Quiet.json."
+            )
         self._pc.taken = {}
 
 
@@ -459,6 +468,8 @@ class DemoSession(Session):
                 pc.fancontrol = "old"
             case "too-warm" | "fans-warm" | "before-warm":
                 pc.cpu_c = 84
+            case "no-cpu":
+                pc.cpu_c = None
             case "ordinary-fans":
                 pc.fans, pc.unused = _ORDINARY_FANS, ()
                 pc.temperatures = _TEMPERATURES[:1]
@@ -538,7 +549,13 @@ class DemoSession(Session):
                 yield from self._listen()
                 self.show("test")
             case (
-                "room" | "running" | "stopping" | "stopped" | "stopped-early" | "ended"
+                "room"
+                | "running"
+                | "stopping"
+                | "stopped"
+                | "stopped-early"
+                | "ended"
+                | "not-back"
             ):
                 yield from self._listen()
                 yield from self._run_to(state)
@@ -559,7 +576,7 @@ class DemoSession(Session):
         self._pc.pace = 0
         self.start_test()
         if state == "room":
-            yield lambda: self.test_page().title == "All fans are off"
+            yield lambda: self.test_page().title == "The tested fans are off"
             self._pc.pace = 1
             return
         if state == "ended":
@@ -571,6 +588,11 @@ class DemoSession(Session):
         fan = "CPU cooler" if state == "stopped-early" else "Rear exhaust"
         yield lambda: self.test_page().title == f"Listening to {fan} at 50 %"
         self._pc.pace = 1
+        if state == "not-back":
+            self._pc.gives_back = False
+            self.ask_to_close()
+            yield lambda: not self.testing
+            return
         if state != "running":
             self.stop_test()
         if state in ("stopped", "stopped-early"):

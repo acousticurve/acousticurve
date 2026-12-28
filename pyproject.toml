@@ -1,6 +1,6 @@
 [project]
 name = "acousticurve"
-version = "0.1.0"
+version = "0.0.1"
 description = "Finds the quiet speeds of your PC's fans with a microphone"
 readme = "README.md"
 license = "GPL-3.0-or-later"

@@ -3,6 +3,7 @@
 This is the only module that needs .NET.
 """
 
+import logging
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +23,9 @@ _LIBRARIES = (
 )
 _SETTINGS = "FanControl.runtimeconfig.json"
 _ANSWER_S = 3.0
+
+_logger = logging.getLogger(__name__)
+
 _LOAD_S = 15.0
 
 
@@ -59,6 +63,7 @@ def _load_libraries(folder: Path) -> None:
         for library in _LIBRARIES:
             clr.AddReference(str(folder / library))
     except Exception as error:  # .NET has its own kinds, unknown until it is loaded
+        _logger.exception("FanControl's libraries could not be loaded")
         raise WrongFanControlError(
             "FanControl's connection could not be loaded. Update FanControl, "
             "restart AcoustiCurve and try again."
@@ -85,7 +90,12 @@ class _DotNetRpc:
         """Raise unless a running FanControl answers."""
         from clr import ProcessInfoRequest
 
-        _ask(lambda how: self._control.GetProcessInfo(ProcessInfoRequest(), how))
+        reply = _ask(
+            lambda how: self._control.GetProcessInfo(ProcessInfoRequest(), how)
+        )
+        # Only for the log, so a FanControl that does not say it is fine.
+        version: object = getattr(reply, "Version", "of an unknown version")
+        _logger.info("FanControl %s answers", version)
 
     def sensors(self) -> list[Sensor]:
         from clr import GetAllSensorsRequest

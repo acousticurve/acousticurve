@@ -1,10 +1,24 @@
 import QtQuick
 
-// Covers the window while a test gives the fans back.
+// Covers the window while a test gives the fans back, and when they did not come back.
 Rectangle {
     id: veil
 
+    required property var actions
+    // What to say when the fans did not come back.
+    required property var fansLeft
+    readonly property bool stuck: fansLeft !== null
+    readonly property string spoken: visible ? dialog.Accessible.name : ""
+
     color: Qt.alpha(Theme.rail, 0.72)
+
+    onSpokenChanged: {
+        if (spoken === "")
+            return;
+        dialog.Accessible.announce(spoken, Accessible.Assertive);
+        if (stuck)
+            close.forceActiveFocus(Qt.OtherFocusReason);
+    }
 
     MouseArea {
         anchors.fill: parent
@@ -20,8 +34,6 @@ Rectangle {
         height: words.height + 2 * Theme.px(24)
         width: Theme.px(432)
 
-        Component.onCompleted: Accessible.announce(Accessible.name, Accessible.Assertive)
-
         Column {
             id: words
 
@@ -32,7 +44,9 @@ Rectangle {
             Heading {
                 id: title
 
-                text: "Giving your fans back"
+                color: veil.stuck ? Theme.humtext : Theme.ink
+                text: veil.stuck ? "Your fans are not back yet" : "Giving your fans back"
+                width: parent.width
             }
 
             Gap {
@@ -43,7 +57,7 @@ Rectangle {
                 id: text
 
                 color: Theme.ink2
-                text: "The window closes in a moment."
+                text: veil.stuck ? `${veil.fansLeft.fact} ${veil.fansLeft.text}` : "The window closes in a moment."
                 width: parent.width
             }
 
@@ -51,11 +65,22 @@ Rectangle {
                 size: 16
             }
 
+            Push {
+                id: close
+
+                look: "primary"
+                text: "Close AcoustiCurve"
+                visible: veil.stuck
+
+                onClicked: veil.actions.ask_to_close()
+            }
+
             Rectangle {
                 clip: true
                 color: Theme.line
                 height: Theme.px(8)
                 radius: height / 2
+                visible: !veil.stuck
                 width: parent.width
 
                 Rectangle {

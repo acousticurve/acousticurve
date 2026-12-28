@@ -6,13 +6,18 @@ a temperature that it does not show cannot be protected.
 FanControl's standard settings work for most PCs. You only need this page if a fan is missing, or if AcoustiCurve sent you
 here. AcoustiCurve reads these settings and never changes them.
 
+**The source CPU has to be on. Without it, no test starts**, because AcoustiCurve could not see whether your processor stays
+cool while the fans are slow. It is on unless somebody turned it off. All other sources are your choice.
+
+This page also mentions a cooling test and new curves. Both are still to come.
+
 ## Where FanControl gets its fans and temperatures
 
 FanControl's settings have a list of sources. Each one can be turned on or off.
 
 | Source | What it shows | If it is off |
 | --- | --- | --- |
-| CPU | The processor's temperature and power | The tests cannot watch your processor |
+| CPU | The processor's temperature and power | No test can start |
 | Motherboard, Controller, Embedded EC | The fans that are plugged into your motherboard or a fan controller | Those fans are missing |
 | GPU, NvAPI, ADLX | Your graphics card's temperature and fans | See the next section |
 | Memory | The temperature of your memory modules, if they have a sensor | The tests cannot watch your memory |
@@ -38,8 +43,7 @@ see how warm the card gets. The new curves then do not look after the card eithe
 - On AMD cards, any fan speed that FanControl sets puts the overclocking settings in AMD's Adrenalin software back to their
   defaults. Reading the temperature alone does not.
 
-If none of this is true for you, turn the source on, then start AcoustiCurve again. If FanControl stops responding
-during games, turn it off again.
+You can leave them off. The sound test works for all your other fans.
 
 ### A card that shows no temperature
 
@@ -59,7 +63,7 @@ keep turning.
 
 With the setting off, the fans of an NVIDIA card run at 30 % or faster whenever FanControl sets them.
 
-AcoustiCurve does not tick a graphics card's fans at first. In the sound test all fans have to stop for a moment, and a card
+AcoustiCurve does not tick a graphics card's fans at first. In the sound test all ticked fans have to stop for a moment, and a card
 may keep its fans running or start them by itself. Their sound is then in the other recordings and can hide the hum of
 another fan. To test the card's fans, tick them, and leave out the others to save time.
 

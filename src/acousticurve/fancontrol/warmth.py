@@ -5,12 +5,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from .guards import GUARD_BAND_C
+from .guards import GUARD_BAND_C, device_of, is_believable
 from .model import Temperature
 
-NO_TEMPERATURE = (
-    "FanControl shows no processor or graphics card temperature, and your "
-    "curves use no other temperature, so the fans cannot be slowed safely."
+NO_CPU_HELP = (
+    "The test slows your fans, so it has to see that the CPU stays cool. In "
+    "FanControl's settings, check that the source CPU is switched on, and restart "
+    "FanControl."
 )
 
 
@@ -30,7 +31,8 @@ _PARTS = (
         r"gpu|nvapi|adlx",
         Part("Graphics card", "Graphics", "the graphics card", source="gpu"),
     ),
-    (r"cpu", Part("CPU", "CPU", "the CPU", source="cpu")),
+    # Not a file, which shows what some program once wrote into it.
+    (r"^(?!File/).*cpu", Part("CPU", "CPU", "the CPU", source="cpu")),
     (r"memory|dimm", Part("Memory", "Memory", "the memory")),
 )
 
@@ -43,25 +45,30 @@ def part_of(temperature: Temperature) -> Part:
     return Part(name, name, name, known=False)
 
 
-def nothing_to_watch(
+def processors(temperatures: Sequence[Temperature]) -> list[str]:
+    """The sensor of each whole processor: its first one, as the user's curves can use
+    more of its sensors."""
+    first: dict[str, str] = {}
+    for temperature in temperatures:
+        if part_of(temperature).source == "cpu":
+            identifier = temperature.identifier
+            first.setdefault(device_of(identifier), identifier)
+    return [*first.values()]
+
+
+def why_unprotected(
     temperatures: Sequence[Temperature], values: Mapping[str, float | None]
 ) -> str | None:
-    """Why no test can start, for the user.
+    """Why no test can start, for the user; NO_CPU_HELP says what to do.
 
-    The processor has to show a temperature. Others may show none, as a graphics card
-    does while it sleeps, as long as one is left to watch.
+    Others than the processor may show nothing, as a graphics card does while it sleeps.
     """
-    if not temperatures:
-        return NO_TEMPERATURE
-    silent = [t for t in temperatures if values.get(t.identifier) is None]
-    processor = next((t for t in silent if part_of(t).source == "cpu"), None)
-    if processor is None and len(silent) < len(temperatures):
-        return None
-    name = part_of(processor or silent[0]).in_text
-    return (
-        f"{name[0].upper()}{name[1:]} shows no temperature right now, "
-        "so the fans cannot be slowed safely."
-    )
+    shown = [values.get(identifier) for identifier in processors(temperatures)]
+    if not shown or None in shown:
+        return "FanControl shows no CPU temperature."
+    if not all(is_believable(value) for value in shown):
+        return "FanControl shows a CPU temperature that cannot be right."
+    return None
 
 
 def ended_by_heat(temperature: Temperature) -> str:

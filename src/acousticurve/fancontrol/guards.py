@@ -16,17 +16,17 @@ GUARD_BAND_C = 10.0
 _CPU = re.compile(r"(amd|intel)cpu", re.IGNORECASE)
 _WHOLE_CPU = re.compile(r"CPU Package|Core \(T")
 _GPU = re.compile(r"gpu|nvapi|adlx", re.IGNORECASE)
+_MEMORY = re.compile(r"memory|dimm", re.IGNORECASE)
 _WHOLE_GPU = re.compile(r"GPU( Core| Temperature)?$", re.IGNORECASE)
 _LIMITS_C = (
     # These parts of a graphics card run hotter than the chip as a whole.
     (re.compile(r"gpu.*(hot ?spot|junction|memory)", re.IGNORECASE), 100.0),
     (_GPU, 85.0),
     (_CPU, 90.0),
-    (re.compile(r"memory|dimm", re.IGNORECASE), 70.0),
+    (_MEMORY, 70.0),
 )
 _OTHER_LIMIT_C = 80.0
 _HOTTEST_POSSIBLE_C = 120.0
-"""A header without a sensor often shows a number like 127 or -55."""
 _NOT_MEASURED = re.compile(
     r"\blimit\b|warning temperature|critical temperature|resolution|distance to",
     re.IGNORECASE,
@@ -35,6 +35,17 @@ _NOT_MEASURED = re.compile(
 the device heats up."""
 _DEVICE_LIMIT = re.compile(r"CPU Temperature Limit|Warning Temperature", re.IGNORECASE)
 _BELOW_DEVICE_LIMIT_C = 5.0
+
+
+def is_believable(value: float | None) -> bool:
+    """A header without a sensor often shows a number like 127 or -55, and a processor
+    that FanControl may not read shows 0."""
+    return value is not None and 0 < value < _HOTTEST_POSSIBLE_C
+
+
+def is_memory(identifier: str) -> bool:
+    """The PC's own, not that of a graphics card."""
+    return bool(_MEMORY.search(identifier)) and not _GPU.search(identifier)
 
 
 def limit_for(identifier: str, name: str = "") -> float:
@@ -47,8 +58,8 @@ def limit_for(identifier: str, name: str = "") -> float:
 def list_temperatures(
     config: Mapping[str, object], sensors: Sequence[Sensor]
 ) -> list[Temperature]:
-    """The guarded ones first: the processor's, the graphics card's and the hardware
-    sensors under the user's curves. Then all others, only to be measured.
+    """The guarded ones first: the whole processor's, the graphics card's and those
+    under the user's curves. Then all others, only to be measured.
 
     One that FanControl does not have is left out if only a curve that drives no fan
     names it: that is often hardware long gone.
@@ -90,7 +101,7 @@ def list_temperatures(
             nicknames.get(identifier) or full_name,
             min(
                 limit_for(identifier, name),
-                device_limits.get(_device(identifier), math.inf),
+                device_limits.get(device_of(identifier), math.inf),
             ),
             identifier in guarded,
             drives_s if is_drive(identifier) else 1.0,
@@ -104,8 +115,8 @@ def with_limits(
 ) -> list[Temperature]:
     """The guards of a test, with the user's own limits where those are lower.
 
-    A lower limit also adds a guard. One that is not lower adds none: the cooling test
-    passes a limit for every temperature, also where the user gave none.
+    A lower limit also adds a guard. One that is not lower adds none, as the cooling
+    test can pass one for every temperature. But it heats the memory, so that gets one.
     """
     if limits.keys() - {t.identifier for t in temperatures}:
         raise FanControlError(
@@ -118,7 +129,9 @@ def with_limits(
     return [
         replace(new, guarded=True)
         for old, new in zip(temperatures, lowered, strict=True)
-        if old.guarded or new.limit_c < old.limit_c
+        if old.guarded
+        or new.limit_c < old.limit_c
+        or (is_memory(old.identifier) and old.identifier in limits)
     ]
 
 
@@ -189,7 +202,7 @@ def _whole_devices(
     devices: dict[tuple[str, str], list[Sensor]] = {}
     for sensor in sensors:
         if kind.search(f"{sensor.identifier} {sensor.name}"):
-            device = _device(sensor.identifier), sensor.origin
+            device = device_of(sensor.identifier), sensor.origin
             devices.setdefault(device, []).append(sensor)
     chosen: list[str] = []
     for own in devices.values():
@@ -201,10 +214,10 @@ def _whole_devices(
 
 
 def _is_possible(value: float | None) -> bool:
-    return value is None or 0 < value < _HOTTEST_POSSIBLE_C
+    return value is None or is_believable(value)
 
 
-def _device(identifier: str) -> str:
+def device_of(identifier: str) -> str:
     return identifier.rpartition("/temperature/")[0]
 
 
@@ -214,5 +227,5 @@ def _device_limits(temperatures: Iterable[Sensor]) -> dict[str, float]:
         for sensor in temperatures
         if _DEVICE_LIMIT.fullmatch(sensor.name)
         and sensor.value  # 0 when the device does not say
-        and (device := _device(sensor.identifier))
+        and (device := device_of(sensor.identifier))
     }

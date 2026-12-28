@@ -35,7 +35,8 @@ def quiet_qml(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
     """Qt reports a mistake in a QML file as a warning, and draws on."""
     caplog.set_level(logging.WARNING)
     yield
-    assert [r.getMessage() for r in caplog.get_records("call")] == []
+    said = [r for r in caplog.get_records("call") if r.name == window_module.__name__]
+    assert [r.getMessage() for r in said] == []
 
 
 class Opened:
@@ -254,6 +255,32 @@ def test_the_window_is_drawn_until_the_fans_are_back(opened: Open) -> None:
     assert window.session.status().lamp == "own"
 
 
+def test_the_window_stays_open_when_the_fans_do_not_come_back(opened: Open) -> None:
+    window = opened("not-back")
+    ends: list[bool] = []
+    window.bridge.ended.connect(lambda: ends.append(True))
+    window.refresh()
+    left = window.session.fans_left
+    assert left is not None
+    assert f"Your fans are not back yet. {left.fact} {left.text}" in window.names()
+    assert "Giving your fans back" not in window.names()
+    assert window.focused() == "Close AcoustiCurve"
+    assert window.view.isVisible() and ends == []
+    window.press(Qt.Key.Key_Return)
+    assert ends == [True]
+
+
+def test_closing_the_window_a_second_time_closes_it(opened: Open) -> None:
+    window = opened("not-back")
+    ends: list[bool] = []
+    window.bridge.ended.connect(lambda: ends.append(True))
+    window.refresh()
+    assert ends == []
+    window.view.close()
+    wait(30)
+    assert ends == [True]
+
+
 def test_what_is_left_of_a_stopped_test_is_the_main_button(opened: Open) -> None:
     window = opened("unfinished")
     page = window.session.results_page()
@@ -277,6 +304,19 @@ def test_an_old_fancontrol_can_be_replaced_and_tried_again(
     assert web == ["https://github.com/Rem0o/FanControl.Releases"]
     window.click("Try again")
     assert window.session.status().lamp == "looking"
+
+
+def test_a_missing_cpu_temperature_can_be_looked_for_again(opened: Open) -> None:
+    window = opened("no-cpu")
+    window.click("Try again")
+    assert window.session.status().lamp == "looking"
+
+
+def test_the_fans_page_speaks_of_the_pump(opened: Open) -> None:
+    window = opened("fans")
+    note = window.session.fans_page().pump_note
+    assert note is not None and "CPU cooler" in note.text
+    assert f"{note.fact} {note.text}" in window.names()
 
 
 def test_settings_opens_the_folder_and_the_licences(

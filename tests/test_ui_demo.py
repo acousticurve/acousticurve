@@ -105,6 +105,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "no-fancontrol": (lambda s: s.start_page().needs[0].button, "try-again"),
     "old-fancontrol": (lambda s: s.start_page().needs[0].button, "get-fancontrol"),
     "too-warm": (lambda s: s.status().too_warm, "CPU too warm to test"),
+    "no-cpu": (lambda s: s.start_page().needs[2].button, "try-again"),
     "microphone": (lambda s: s.microphone_page().message.mark, "good"),
     "microphone-off": (lambda s: s.microphone_page().next.enabled, False),
     "microphone-unsure": (lambda s: s.microphone_page().kind, None),
@@ -137,7 +138,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: getattr(s.test_page().warning, "fact", ""),
         "The PC is busy: CPU at 98 %.",
     ),
-    "room": (lambda s: s.test_page().title, "All fans are off"),
+    "room": (lambda s: s.test_page().title, "The tested fans are off"),
     "running": (
         lambda s: (
             s.test_page().fans[0].message.text,
@@ -162,6 +163,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: getattr(s.test_page().message, "fact", ""),
         "The test ended, because the CPU got too warm.",
     ),
+    "not-back": (lambda s: (s.closing, s.can_close), (True, False)),
     "results": (
         lambda s: [r.verdict for r in s.results_page().rows],
         ["hums", "hums", "pulses", "unknown", "fine"],
