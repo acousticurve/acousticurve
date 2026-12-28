@@ -124,8 +124,15 @@ class FanLink(Protocol):
 
     def read(self) -> Readings: ...
 
-    def begin(self, fans: Sequence[str], percent: float) -> None:
-        """Take over these fans at this speed. All others stay on the user's curves."""
+    def begin(
+        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+    ) -> None:
+        """Take over these fans at this speed. All others stay on the user's curves.
+
+        hold_others: once a curve has sped one of them up, it stays that fast. Never
+        slower than its curve, and nothing changes for one that could be a pump, has no
+        curve or is set by hand.
+        """
         ...
 
     def set_percent(self, fan: str, percent: float) -> None:
@@ -145,6 +152,8 @@ class LongTestLink(FanLink, Protocol):
         fans: Sequence[str],
         percent: float,
         limits: Mapping[str, float] | None = None,
+        *,
+        hold_others: bool = False,
     ) -> None:
         """limits: the user's own, by temperature. They can only make the guard
         stricter."""

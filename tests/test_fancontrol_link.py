@@ -209,7 +209,7 @@ def test_temperatures_and_unit(tmp_path: Path) -> None:
 def test_read(setup: Setup) -> None:
     readings = setup.link.read()
     assert readings.rpm == {EXHAUST: 700.0, FRONT: None, PUMP: 2000.0}
-    assert readings.percent == {EXHAUST: 30.0, FRONT: 30.0, PUMP: 50.0}
+    assert readings.percent == {EXHAUST: 35.0, FRONT: 35.0, PUMP: 50.0}
     assert readings.temperatures == {CPU: 45.0, GPU: 40.0, DIMM: 42.0}
 
 
@@ -228,6 +228,92 @@ def test_a_whole_test(setup: Setup) -> None:
     setup.assert_given_back()
     link.end()
     assert len(setup.fake.loads) == 2
+
+
+SLOW_CPU = "Time/Slow CPU"
+
+
+def test_the_others_keep_the_fastest_speed_that_their_curve_had(setup: Setup) -> None:
+    link = setup.link
+    link.begin([FRONT], 100, hold_others=True)
+    assert link.read().percent == {EXHAUST: 35.0, FRONT: 100.0, PUMP: 50.0}
+    setup.fake.set_value(SLOW_CPU, 70.0)
+    assert link.read().percent[EXHAUST] == 70.0
+    setup.fake.set_value(SLOW_CPU, 45.0)
+    # Its offset is not added again with each look.
+    assert [link.read().percent[EXHAUST] for _ in range(5)] == [70.0] * 5
+    setup.fake.set_value(SLOW_CPU, 80.0)
+    assert link.read().percent[EXHAUST] == 87.5, "its own curve goes on"
+    setup.fake.set_value(SLOW_CPU, 100.0)
+    assert link.read().percent[EXHAUST] == 90.0, "the user's own maximum"
+    link.end()
+    setup.assert_given_back()
+
+
+def test_the_others_are_left_alone_unless_asked(setup: Setup) -> None:
+    setup.link.begin([FRONT], 100)
+    setup.fake.set_value(SLOW_CPU, 70.0)
+    assert setup.link.read().percent[EXHAUST] == 70.0
+    setup.fake.set_value(SLOW_CPU, 45.0)
+    assert setup.link.read().percent[EXHAUST] == 35.0
+
+
+def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([FRONT], 100, hold_others=True)
+    (floor,) = setup.work.glob("*/floor-*.sensor")
+    written = floor.read_bytes()
+    floor.unlink()
+    floor.mkdir()
+    setup.fake.gets = lambda fan, percent: 60.0
+    monkeypatch.setattr(setup.fake, "_commands", lambda: {EXHAUST: 60.0})
+    assert setup.link.read().percent[EXHAUST] == 60.0
+    floor.rmdir()
+    floor.write_bytes(written)
+    assert setup.link.read().percent[EXHAUST] == 60.0
+    assert floor.read_bytes() == b"055.0"
+
+
+FOLLOWS_FRONT: dict[str, object] = {
+    "Name": "Sync",
+    "CommandMode": 0,
+    "SelectedControl": {"Identifier": FRONT},
+}
+IN_RPM = {**graph("Turns", CPU, "50,600", "90,1400"), "CommandMode": 1}
+
+
+def mixed(name: str) -> dict[str, object]:
+    return {"Name": "Both", "CommandMode": 0, "SelectedFanCurves": [{"Name": name}]}
+
+
+@pytest.mark.parametrize(
+    ("entry", "curves"),
+    [
+        (control(EXHAUST, "AIO pump"), []),
+        (control(EXHAUST, "No curve", SelectedFanCurve=None), []),
+        (control(EXHAUST, "By hand", ManualControl=True), []),
+        (control(EXHAUST, "Off", Enable=False), []),
+        (control(EXHAUST, "Gone", SelectedFanCurve={"Name": "Gone"}), []),
+        (control(EXHAUST, "Follows", SelectedFanCurve={"Name": "Sync"}), []),
+        (control(EXHAUST, "In rpm", SelectedFanCurve={"Name": "Turns"}), []),
+        (control(EXHAUST, "Mix", SelectedFanCurve={"Name": "Both"}), [mixed("Sync")]),
+        (control(EXHAUST, "Mix", SelectedFanCurve={"Name": "Both"}), [mixed("Turns")]),
+    ],
+)
+def test_what_cannot_be_held_is_not_touched(
+    tmp_path: Path, entry: dict[str, object], curves: list[dict[str, object]]
+) -> None:
+    config = with_controls(entry, control(FRONT, "Front"))
+    inner = section(config, "FanControl")
+    more = [FOLLOWS_FRONT, IN_RPM, *curves]
+    config["FanControl"] = {**inner, "FanCurves": [*objects(inner["FanCurves"]), *more]}
+    setup = Setup(tmp_path, config)
+    setup.link.begin([FRONT], 100, hold_others=True)
+    written = setup.fake.current_config().read_text(encoding="utf-8")
+    controls = objects(section(json.loads(written), "FanControl")["Controls"])
+    assert controls[0] == entry
+    assert list(setup.work.glob("*/floor-*")) == []
 
 
 def test_the_guard_raises_a_slow_fan(setup: Setup) -> None:

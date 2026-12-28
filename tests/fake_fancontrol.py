@@ -254,8 +254,12 @@ class FakeFanControl:
             known = self._sensors.get(identifier)
             return (known.value if known else None) or 0.0
 
+        controls = {c["Identifier"]: c for c in config["Controls"]}
+
         def follow(name: str) -> float:
             curve = curves[name]
+            if "SelectedControl" in curve:
+                return command(curve["SelectedControl"]["Identifier"])
             if "SelectedFanCurves" in curve:
                 return max(follow(c["Name"]) for c in curve["SelectedFanCurves"])
             if "Percent" in curve:
@@ -265,10 +269,18 @@ class FakeFanControl:
                 points, temperature(curve["SelectedTempSource"]["Identifier"])
             )
 
+        def command(identifier: str) -> float:
+            control = controls[identifier]
+            asked = follow(control["SelectedFanCurve"]["Name"])
+            asked += control["SelectedOffset"]
+            return min(max(asked, control["MinimumPercent"]), control["MaximumPercent"])
+
         return {
-            c["Identifier"]: follow(c["SelectedFanCurve"]["Name"])
+            c["Identifier"]: command(c["Identifier"])
             for c in config["Controls"]
-            if c["Enable"] and not c["ManualControl"] and c["SelectedFanCurve"]
+            if c["Enable"]
+            and not c["ManualControl"]
+            and (c["SelectedFanCurve"] or {}).get("Name") in curves
         }
 
 
