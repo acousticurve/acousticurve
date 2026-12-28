@@ -93,6 +93,11 @@ class FanLink(Protocol):
 class LongTestLink(FanLink, Protocol):
     """What a test needs that runs for hours without anybody there."""
 
+    @property
+    def restart_covered(self) -> bool:
+        """After begin: whether the fans also come back if the PC restarts."""
+        ...
+
     def begin(
         self,
         fans: Sequence[str],

@@ -1,10 +1,11 @@
 """Give the fans back to the user's own config, also after a crash.
 
 While a test runs, a small file says which config to go back to. Whoever comes first
-uses it: the app itself, the watchdog, or the app's next start.
+uses it: the app itself, the watchdog, the next sign-in, or the app's next start.
 """
 
 import json
+import logging
 import os
 from collections.abc import Callable
 from contextlib import suppress
@@ -15,11 +16,14 @@ from time import monotonic, sleep, time_ns
 from .config import as_object, text
 from .model import FanControlError
 from .rpc import Rpc
+from .startup import Startup
 
 _KEEP_TRYING_S = 120.0
 """Longer than FanControl is known to stand still when a graphics driver hangs."""
 _SWITCH_CHECKS = 20
 _SWITCH_CHECK_S = 0.25
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -105,7 +109,12 @@ def switched_to(rpc: Rpc, path: Path) -> bool:
 
 
 def give_back(
-    rpc: Rpc, state_file: Path, session: Session, *, reload: bool = False
+    rpc: Rpc,
+    state_file: Path,
+    session: Session,
+    startup: Startup,
+    *,
+    reload: bool = False,
 ) -> None:
     """Load the user's config, unless FanControl has left the test config already.
 
@@ -124,7 +133,7 @@ def give_back(
         except FanControlError as error:
             failure, done = error, False
         if done:
-            forget(state_file, session)
+            forget(state_file, session, startup)
             return
         sleep(1)
     raise FanControlError(
@@ -133,7 +142,7 @@ def give_back(
     ) from failure
 
 
-def forget(state_file: Path, session: Session) -> None:
+def forget(state_file: Path, session: Session, startup: Startup) -> None:
     """Remove what the test needed."""
     folder = session.test_config.parent
     if folder.parent == state_file.parent:
@@ -141,6 +150,10 @@ def forget(state_file: Path, session: Session) -> None:
             for file in [session.test_config, *folder.glob("*.sensor")]:
                 file.unlink(missing_ok=True)
             folder.rmdir()
+    try:
+        startup.remove()
+    except OSError:  # at the next sign-in it finds nothing to do and goes
+        _logger.warning("the restore at sign-in could not be removed", exc_info=True)
     when_free(lambda: state_file.unlink(missing_ok=True))
 
 

@@ -14,6 +14,7 @@ from fake_fancontrol import (
     PUMP,
     Clock,
     FakeFanControl,
+    FakeStartup,
     control,
     graph,
     user_config,
@@ -23,7 +24,7 @@ from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restore, stall
 from acousticurve.fancontrol.config import objects, section
 from acousticurve.fancontrol.link import FanControlLink, recover
-from acousticurve.fancontrol.model import FanControlError, FanLink
+from acousticurve.fancontrol.model import FanControlError, FanLink, LongTestLink
 from acousticurve.fancontrol.rpc import Sensor
 
 
@@ -53,14 +54,19 @@ class Setup:
         self.fake = FakeFanControl.with_config(folder / "theirs", config)
         self.work = folder / "work"
         self.watchdog = FakeWatchdog(self.fake)
-        self.link = FanControlLink(self.fake, self.work, self.watchdog.start)
+        self.startup = FakeStartup()
+        self.link = self.new_link()
         self.before = self.fake.config.read_bytes()
+
+    def new_link(self) -> FanControlLink:
+        return FanControlLink(self.fake, self.work, self.startup, self.watchdog.start)
 
     def assert_given_back(self) -> None:
         assert self.fake.current_config() == self.fake.config
         assert self.fake.config.read_bytes() == self.before
         assert list(self.work.iterdir()) == []
         assert not self.watchdog.running
+        assert self.startup.command is None
 
 
 @pytest.fixture(autouse=True)
@@ -138,10 +144,10 @@ def test_reads_power_where_it_is_known(setup: Setup) -> None:
     add(Sensor("/amdcpu/0/power/1", "Power", "CPU PPT Limit", "Some CPU", 162.0))
     add(Sensor("/amdcpu/0/power/0", "Power", "Package", "Some CPU", 95.5))
     add(Sensor("/amdcpu/0/power/4", "Power", "Core #1 (SMU)", "Some CPU", 8.0))
-    link = FanControlLink(setup.fake, setup.work, setup.watchdog.start)
+    link = setup.new_link()
     assert link.read().power_w == {"cpu": 95.5}
     add(Sensor("/gpu-nvidia/0/power/0", "Power", "GPU Package", "Some Card", 200.0))
-    link = FanControlLink(setup.fake, setup.work, setup.watchdog.start)
+    link = setup.new_link()
     assert link.read().power_w == {"cpu": 95.5, "gpu": 200.0}
 
 
@@ -287,6 +293,36 @@ def test_no_load_without_a_watchdog(setup: Setup) -> None:
     setup.assert_given_back()
 
 
+def test_a_restart_is_prepared_before_the_load(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    load = setup.fake.load_config
+    prepared: list[bool] = []
+
+    def note(path: Path) -> None:
+        prepared.append(setup.startup.command is not None)
+        load(path)
+
+    monkeypatch.setattr(setup.fake, "load_config", note)
+    link: LongTestLink = setup.link
+    link.begin([EXHAUST], 25)
+    assert prepared == [True] and link.restart_covered
+    link.end()
+    setup.assert_given_back()
+
+
+def test_a_test_goes_on_when_a_restart_cannot_be_prepared(
+    setup: Setup, caplog: pytest.LogCaptureFixture
+) -> None:
+    setup.startup.fails = True
+    setup.link.begin([EXHAUST], 25)
+    assert not setup.link.restart_covered
+    assert "no restore after a restart" in caplog.text
+    assert setup.link.read().percent[EXHAUST] == 25.0
+    setup.link.end()
+    setup.assert_given_back()
+
+
 def test_load_refused(setup: Setup) -> None:
     setup.fake.refuses = [True]
     with pytest.raises(FanControlError, match="did not accept"):
@@ -351,7 +387,7 @@ def helper_gives_back(setup: Setup) -> None:
     state = restore.state_path(setup.work)
     session = restore.load_session(state)
     assert session is not None
-    restore.give_back(setup.fake, state, session)
+    restore.give_back(setup.fake, state, session, setup.startup)
 
 
 def test_a_watchdog_that_acts_before_the_load(
@@ -404,12 +440,13 @@ def test_a_speed_file_in_use_is_tried_again(
     assert setup.link.read().percent[EXHAUST] == 50.0
 
 
-def connect_to(fake: FakeFanControl, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(link_module, "connect_rpc", lambda: fake)
+def connect_to(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(link_module, "connect_rpc", lambda: setup.fake)
+    monkeypatch.setattr(link_module, "RunKey", lambda: setup.startup)
 
 
 def test_recover_after_a_crash(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
-    connect_to(setup.fake, monkeypatch)
+    connect_to(setup, monkeypatch)
     setup.link.begin([EXHAUST], 25)
     setup.watchdog.stop()  # both processes are gone
     assert recover(setup.work)
@@ -421,7 +458,7 @@ def test_recover_after_a_crash(setup: Setup, monkeypatch: pytest.MonkeyPatch) ->
 def test_recover_after_a_crash_before_the_load(
     setup: Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    connect_to(setup.fake, monkeypatch)
+    connect_to(setup, monkeypatch)
 
     def crash(path: Path) -> None:
         raise KeyboardInterrupt
@@ -450,7 +487,7 @@ def test_nothing_to_recover_needs_no_fancontrol(tmp_path: Path) -> None:
 
 def test_begin_recovers_first(setup: Setup) -> None:
     setup.link.begin([EXHAUST], 25)
-    again = FanControlLink(setup.fake, setup.work, setup.watchdog.start)
+    again = setup.new_link()
     again.begin([EXHAUST], 30)
     again.end()
     setup.assert_given_back()
@@ -459,7 +496,7 @@ def test_begin_recovers_first(setup: Setup) -> None:
 def test_a_leftover_test_config_is_never_taken_for_the_users(setup: Setup) -> None:
     setup.link.begin([EXHAUST], 25)
     restore.state_path(setup.work).unlink()
-    again = FanControlLink(setup.fake, setup.work, setup.watchdog.start)
+    again = setup.new_link()
     with pytest.raises(FanControlError, match="Choose your own config"):
         again.begin([EXHAUST], 25)
 

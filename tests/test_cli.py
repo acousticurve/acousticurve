@@ -114,6 +114,7 @@ def test_wrong_value(
     ("arguments", "helper", "passed"),
     [
         (["--watchdog", "state.json"], "fancontrol.watchdog.main", ["state.json"]),
+        (["--restore", "state.json"], "fancontrol.restart.main", ["state.json"]),
         (["--load", "cpu", "1", "5"], "measure.loads.load_main", ["cpu", "1", "5"]),
         (["self-check"], "selfcheck.self_check", None),
     ],

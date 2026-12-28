@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Protocol
 
-from . import watchdog
+from . import restart, watchdog
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
 from .guards import GUARD_BAND_C, list_temperatures, with_limits
@@ -27,6 +27,7 @@ from .restore import (
 )
 from .rpc import Rpc, Sensor
 from .stall import StallWatch
+from .startup import RunKey, Startup
 from .testconfig import make_test_config
 
 _WHOLE_DEVICE = re.compile(r"(CPU |GPU )?Package")
@@ -62,7 +63,7 @@ class _Running:
 
 def connect(work_folder: Path) -> FanControlLink:
     """work_folder is the app's own, for what a test needs while it runs."""
-    return FanControlLink(connect_rpc(), work_folder)
+    return FanControlLink(connect_rpc(), work_folder, RunKey())
 
 
 def recover(work_folder: Path) -> bool:
@@ -71,7 +72,7 @@ def recover(work_folder: Path) -> bool:
     session = load_session(state_file)
     if session is None:
         return False
-    give_back(connect_rpc(), state_file, session)
+    give_back(connect_rpc(), state_file, session, RunKey())
     return True
 
 
@@ -87,15 +88,22 @@ class FanControlLink:
         self,
         rpc: Rpc,
         work_folder: Path,
+        startup: Startup,
         start_watchdog: Callable[[Path], _Watchdog] = watchdog.start,
     ) -> None:
         self._rpc = rpc
         self._work_folder = work_folder.absolute()
         self._state_file = state_path(self._work_folder)
+        self._startup = startup
         self._start_watchdog = start_watchdog
+        self._restart_covered = False
         self._setup: _Setup | None = None
         self._running: _Running | None = None
         self._lock = RLock()  # closing the window may end a test that is starting
+
+    @property
+    def restart_covered(self) -> bool:
+        return self._restart_covered
 
     def fans(self) -> list[Fan]:
         return self._look().fans
@@ -140,7 +148,7 @@ class FanControlLink:
             if self._running is not None:
                 raise FanControlError("A test is already running.")
             if (old := load_session(self._state_file)) is not None:
-                give_back(self._rpc, self._state_file, old)
+                give_back(self._rpc, self._state_file, old, self._startup)
             setup = self._look()
             known = {f.identifier for f in setup.fans}
             if not fans or not known.issuperset(fans):
@@ -177,7 +185,13 @@ class FanControlLink:
             return
         if self._running.stall is not None:
             self._running.stall.stop()
-        give_back(self._rpc, self._state_file, self._running.session, reload=reload)
+        give_back(
+            self._rpc,
+            self._state_file,
+            self._running.session,
+            self._startup,
+            reload=reload,
+        )
         self._running.watchdog.stop()
         self._running = None
 
@@ -241,14 +255,15 @@ class FanControlLink:
             )
             save_session(self._state_file, session)
         except OSError as error:
-            forget(self._state_file, session)
+            forget(self._state_file, session, self._startup)
             raise FanControlError(
                 f"The test's files could not be written to {self._work_folder}."
             ) from error
+        self._restart_covered = restart.prepare(self._state_file, self._startup)
         try:
             helper = self._start_watchdog(self._state_file)
         except BaseException:
-            forget(self._state_file, session)
+            forget(self._state_file, session, self._startup)
             raise
         return _Running(session, made.files, helper)
 

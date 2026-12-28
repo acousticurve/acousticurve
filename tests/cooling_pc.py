@@ -58,6 +58,7 @@ class SimulatedPC:
     missing: set[str] = field(default_factory=set)
     """Temperatures that show nothing."""
     events: list[str] = field(default_factory=list)
+    restart_covered: bool = True
     guard_limits: dict[str, float] = field(default_factory=dict)
     """What the test asked FanControl to guard."""
     at: dict[float, Callable[[], None]] = field(default_factory=dict)
