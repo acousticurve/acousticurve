@@ -493,11 +493,12 @@ only say that it heard almost no difference. So the start of the sound test now 
   the case. A webcam that cannot be moved is judged as it is.
 
 Thresholds come from November's recordings and simulated airflow first, and from real recordings beside and inside the
-airflow before they are trusted.
+airflow before they are trusted. Until then air is only a hint, "It may be air on the microphone": it neither opens the guide
+nor ends a test. The guide opens when the fans stand out by less than 6 dB, and **Go on anyway** needs 3 dB.
 
 ### 9.11 Sharing results **[owner, 2026-12-28]**
 
-For 0.0.2: Results offers **Copy picture**, **Save picture** and **Copy as text**, after a preview, for a finished or an
+For 0.0.1 (moved up by the owner): Results offers **Copy picture**, **Save picture** and **Copy as text**, after a preview, for a finished or an
 unfinished test. The picture is the square card in
 [the research on sharing](../research/sharing-results-2026-12-28.md), with github.com/acousticurve as its address. It never
 has a single loudness in dB, a score, the microphone's name or a date; fans can be shown as "Fan 1, Fan 2". Nothing is

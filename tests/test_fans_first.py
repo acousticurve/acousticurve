@@ -80,6 +80,7 @@ class App:
                 run_sound_test=_run,
                 save_profile=save,
                 load_latest=lambda: None,
+                save_report=lambda place, result, said: None,
                 settings_path=folder / "settings.json",
             )
         )

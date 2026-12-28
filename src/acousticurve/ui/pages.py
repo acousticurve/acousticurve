@@ -187,6 +187,22 @@ class StepOfTest:
 
 
 @dataclass(frozen=True)
+class PlaceNow:
+    """While people look for a better place for the microphone."""
+
+    advice: str
+    share: float
+    """How far the fans stand out from the room, from 0 to 1."""
+    good_from: float
+    """On the same bar."""
+    good: bool
+    can_go_on: bool
+    hint: str
+    waits: str
+    """How long the fans run like this until the test ends by itself."""
+
+
+@dataclass(frozen=True)
 class SoundTestPage:
     running: bool
     title: str
@@ -200,6 +216,7 @@ class SoundTestPage:
     stopping: bool
     next: Next
     """While the test runs, the window shows Stop instead."""
+    place: PlaceNow | None = None
 
 
 @dataclass(frozen=True)
@@ -252,6 +269,62 @@ class ResultsPage:
 
 
 @dataclass(frozen=True)
+class Headline:
+    """About one fan. The window shortens a long name, never what follows."""
+
+    name: str
+    does: str
+    """Beside the name. Can be empty."""
+    where: str
+
+
+@dataclass(frozen=True)
+class CardRow:
+    name: str
+    text: str
+    strip: Strip
+
+
+@dataclass(frozen=True)
+class CardLine:
+    verdict: Literal["pulses", "unknown", "fine"]
+    names: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Card:
+    """One of three pictures: one fan with a large strip, a row for each fan, or what
+    the microphone heard."""
+
+    title: str
+    """Empty where there is a headline."""
+    headline: Headline | None
+    lead: str
+    strip: Strip | None
+    rows: tuple[CardRow, ...]
+    more: str
+    """The fans without a row, counted."""
+    sound: SoundCurves | None
+    key: str
+    lines: tuple[CardLine, ...]
+    note: str
+    address: str
+    text: str
+    """To paste. It also describes the picture to a screen reader."""
+
+
+@dataclass(frozen=True)
+class SharePanel:
+    """Lies over Results while people share one."""
+
+    is_open: bool = False
+    cards: tuple[Card, ...] = ()
+    """With the names of the fans, and with "Fan 1, Fan 2" instead. Empty while there is
+    nothing to share."""
+
+
+@dataclass(frozen=True)
 class ChartPoint:
     percent: float
     db: float
@@ -287,6 +360,22 @@ class LivePage:
     limits: tuple[float, float]
     tones: tuple[tuple[float, str], ...]
     """Hz and label, loudest first."""
+
+
+@dataclass(frozen=True)
+class ReportPanel:
+    """Lies over the page while people save a report."""
+
+    state: Literal["closed", "open", "saving", "saved", "failed"]
+    title: str = ""
+    text: str = ""
+    parts: tuple[str, ...] = ()
+    """What is in it."""
+    note: str = ""
+    name: str = ""
+    """Suggested for the file."""
+    file: str = ""
+    """Where it is, once it is saved."""
 
 
 type Colours = Literal["windows", "light", "dark"]
@@ -331,6 +420,8 @@ class Pages(Protocol):
     def results_page(self) -> ResultsPage: ...
     def fan_page(self) -> FanPage: ...
     def live_page(self) -> LivePage: ...
+    def share_panel(self) -> SharePanel: ...
+    def report_panel(self) -> ReportPanel: ...
 
     def start(self) -> None: ...
     def pump(self) -> None:
@@ -355,12 +446,22 @@ class Pages(Protocol):
     def tick(self, identifier: str, ticked: bool) -> None: ...
     def start_test(self) -> None: ...
     def stop_test(self) -> None: ...
+    def check_place(self) -> None: ...
+    def go_on_anyway(self) -> None:
+        """Test although the microphone hears the fans only a little."""
+        ...
+
     def resume_test(self) -> None:
         """Test the remaining fans, or all again if none is finished; or show the page
         with what has to be done first."""
         ...
 
     def save_result(self) -> None: ...
+    def open_share(self) -> None: ...
+    def close_share(self) -> None: ...
+    def open_report(self) -> None: ...
+    def close_report(self) -> None: ...
+    def save_report(self, place: Path) -> None: ...
     def reset_peaks(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...
     def choose_colours(self, colours: Colours) -> None: ...

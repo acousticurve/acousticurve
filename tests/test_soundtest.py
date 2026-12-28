@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
+from queue import SimpleQueue
 from typing import override
 
 import numpy as np
@@ -32,6 +33,7 @@ from acousticurve.measure.model import (
     SoundTestPlan,
     SoundTestResult,
     Stage,
+    Wish,
 )
 from acousticurve.measure.soundtest import SoundTest, estimate_seconds
 from acousticurve.profile.store import FanToTest
@@ -61,16 +63,24 @@ class PC:
     def run(
         self, microphone: Microphone | None = None, meter: PowerMeter | None = None
     ) -> SoundTestResult:
-        test = SoundTest(
+        test = self.sound_test(None, microphone, meter)
+        return test.run(self.progress.append, self.cancelled)
+
+    def sound_test(
+        self,
+        wishes: SimpleQueue[Wish] | None,
+        microphone: Microphone | None = None,
+        meter: PowerMeter | None = None,
+    ) -> SoundTest:
+        return SoundTest(
             self.link,
             microphone or self.microphone,
-            self.plan,
+            replace(self.plan, wishes=wishes),
             Thresholds(),
             self.clock,
             self.clock.sleep,
             meter,
         )
-        return test.run(self.progress.append, self.cancelled)
 
     def fails(self, microphone: Microphone | None = None) -> str:
         return str(self.failure(microphone))
@@ -411,7 +421,8 @@ def test_a_card_that_speeds_up_midway_neither_hums_nor_hides_one(
     found = [(b.low_percent, b.high_percent) for b in result.bad]
     assert found == ([] if hums_at is None else [hums_at])
     assert result.fixed == result.unavoidable == []
-    assert result.notes == []
+    (note,) = result.notes
+    assert note.startswith("The fans stand out from the room by"), "over the card"
     backgrounds = [p for p in pc.progress if p.stage == "background"]
     assert [p.detail for p in backgrounds] == ["Card fan changed its speed."]
     assert profile.surroundings["Exhaust/45"].fans["Card fan"].typical < 730
@@ -445,9 +456,7 @@ def test_a_card_that_never_rests_is_noted() -> None:
     (result,) = pc.run(BusyMicrophone(pc, dict.fromkeys(takes, turn))).profile.fans
     assert len(result.steps) == 3
     assert not result.steps[0].steady
-    assert result.notes[0] == (
-        "Card fan changed its speed during the recording at 30 %"
-    )
+    assert "Card fan changed its speed during the recording at 30 %" in result.notes
 
 
 def test_a_card_that_changes_with_the_fans_off_is_heard_again() -> None:
@@ -458,7 +467,7 @@ def test_a_card_that_changes_with_the_fans_off_is_heard_again() -> None:
 
     (result,) = pc.run(BusyMicrophone(pc, {ROOM: speed_up})).profile.fans
     assert any(p.detail.startswith("Card fan changed") for p in pc.progress)
-    assert not any("room" in note for note in result.notes)
+    assert not any("recording of the room" in note for note in result.notes)
 
 
 def test_a_sensor_of_the_tested_fan_itself_is_no_other_fan() -> None:
@@ -981,7 +990,7 @@ def test_stopping_does_not_wait_for_the_recording() -> None:
     microphone.release.set()
 
 
-@pytest.mark.parametrize("work", ["check_microphone", "record", "analyse_fan"])
+@pytest.mark.parametrize("work", ["judge_place", "record", "analyse_fan"])
 def test_stopping_does_not_wait_for_an_analysis(
     work: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

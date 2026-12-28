@@ -214,7 +214,7 @@ def test_the_log_tells_the_story_of_a_sound_test(
         "Cooling your PC",
         "Flush of ",
         "The tested fans are off",
-        "Microphone check: ",
+        "Microphone's place: ",
         "Front at 20 %: 260 rpm; AMD Ryzen 7 7700X Core (Tctl/Tdie) 48.0 °C",
         "Front is finished: hums at 50 %",
         "Listening without ",

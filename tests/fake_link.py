@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
-from synth import RATE, fan_audio
+from synth import RATE, fan_audio, room_rumble
 
 from acousticurve.dsp.arrays import Floats
 from acousticurve.fancontrol.model import (
@@ -221,19 +221,31 @@ class FakeMicrophone:
         self.spoiled: set[int] = set()
         """Takes, counted from 0, in which somebody talks."""
         self.volume = 1.0
+        self.near = 1.0
+        """How loud the fans are in its place."""
+        self._later: list[tuple[int, Callable[[], None]]] = []
         self.heard: list[dict[str, float]] = []
         """The speed of each fan in rpm, for each take."""
         self._link = link
         self._clock = clock
 
+    def after(self, takes: int, act: Callable[[], None]) -> None:
+        self._later.append((self.takes + takes, act))
+
     def record(self, seconds: float) -> tuple[Floats, int]:
+        for due, act in self._later:
+            if due == self.takes:
+                act()
         self._link.catch_up()
         fans = self._link.simulated
         self.heard.append({i: f.rpm for i, f in fans.items()})
-        sound = fan_audio(2, seed=1000 + self.takes, seconds=int(seconds))
+        whole = max(int(seconds), 1)
+        sound = fan_audio(2, seed=1000 + self.takes, seconds=whole)
+        sound += room_rumble(2000 + self.takes, len(sound))
         for number, f in enumerate(self._link.turning()):
             if f.rpm > 0:
-                sound += _sound(f, 100 * number + self.takes, int(seconds))
+                sound += self.near * _sound(f, 100 * number + self.takes, whole)
+        sound = sound[: round(seconds * RATE)]
         if self.takes in self.spoiled:
             sound[: len(sound) // 3] *= 30
         self.takes += 1

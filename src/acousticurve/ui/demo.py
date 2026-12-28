@@ -40,6 +40,7 @@ from ..fancontrol.warmth import too_warm
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
 from ..profile.store import FanToTest, Profile, save_profile
+from ..report import save_report
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
 
@@ -67,6 +68,8 @@ type DemoState = Literal[
     "before-warm",
     "before-busy",
     "room",
+    "place",
+    "place-good",
     "running",
     "stopping",
     "stopped",
@@ -83,6 +86,16 @@ type DemoState = Literal[
     "live",
     "live-off",
     "settings",
+    "share",
+    "share-several",
+    "share-no-hum",
+    "share-not-clear",
+    "share-unfinished",
+    "share-ended",
+    "report",
+    "report-logs",
+    "report-saved",
+    "report-failed",
 ]
 
 _RATE = 48000
@@ -91,6 +104,8 @@ _NOISE_S = 11
 _BLADES = 9
 _GUARD_PERCENT = 60.0
 _TAP_AFTER_BLOCKS = 40
+_FAR_DB = 31.0
+"""The fans then stand out from the room by a few dB."""
 
 
 @dataclass(frozen=True)
@@ -153,6 +168,8 @@ class DemoPc:
     filtered: bool = False
     deaf: bool = False
     """The microphone hears nothing of the fans."""
+    far_db: float = 0.0
+    """How much weaker it hears them than close to the PC."""
     unplugged: bool = False
     gives_back: bool = True
     """Whether FanControl switches back at the end of a test."""
@@ -167,6 +184,9 @@ class DemoPc:
 
     def clock(self) -> float:
         return time.monotonic() + self._skipped_s
+
+    def skip(self, seconds: float) -> None:
+        self._skipped_s += seconds
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds * self.pace)
@@ -248,15 +268,19 @@ class _Sound:
         def noise() -> Floats:
             return np.fft.irfft(np.fft.rfft(rng.normal(size=size)) / falling, size)
 
-        self._room = noise()
+        rumble = np.fft.rfft(rng.normal(size=size))
+        rumble /= 1 + (np.fft.rfftfreq(size, 1 / _RATE) / 35) ** 4
+        self._room = 1e-3 * noise() + 0.1 * np.fft.irfft(rumble, size)
         self._air = {f.fan.identifier: noise() for f in fans}
         self._at = 0
         self._phases: dict[tuple[str, float, int], float] = {}
 
-    def render(self, count: int, percents: Mapping[str, float]) -> Floats:
+    def render(
+        self, count: int, percents: Mapping[str, float], far_db: float = 0
+    ) -> Floats:
         where = (self._at + np.arange(count)) % len(self._room)
         self._at += count
-        samples: Floats = 1e-3 * self._room[where]
+        samples: Floats = np.zeros(count)
         for fan in self._fans:
             percent = percents[fan.fan.identifier]
             if percent == 0 or fan.fan.maybe_pump:
@@ -266,7 +290,7 @@ class _Sound:
             for ratio in (1.0, fan.second_fan):
                 if ratio is not None:
                     samples += self._blades(count, fan, percent, ratio, strength)
-        return samples
+        return self._room[where] + samples * 10 ** (-far_db / 20)
 
     def _blades(
         self, count: int, fan: _DemoFan, percent: float, ratio: float, strength: float
@@ -308,7 +332,7 @@ class _DemoMicrophone:
         percents = self._pc.percents()
         if self._pc.deaf:
             percents = dict.fromkeys(percents, 0.0)
-        return self._recorded.render(count, percents), _RATE
+        return self._recorded.render(count, percents, self._pc.far_db), _RATE
 
     def stop(self) -> None:
         self._stop.set()
@@ -370,6 +394,9 @@ def demo_services(
         run_sound_test=run_sound_test,
         save_profile=save,
         load_latest=lambda: pc.latest,
+        save_report=lambda place, result, said: save_report(
+            place, folder, result, said
+        ),
         settings_path=folder / "settings.json",
     )
 
@@ -469,6 +496,7 @@ class DemoSession(Session):
     def __init__(self, folder: Path, state: DemoState = "start") -> None:
         self.arrived = False
         self._pc = DemoPc()
+        self._folder = folder
         self._change_pc(state, folder)
         super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
         self._way = self._go_to(state)
@@ -514,11 +542,31 @@ class DemoSession(Session):
                 pc.muted = True
             case "filtered":
                 pc.filtered = True
-            case "ended-microphone":
+            case "ended-microphone" | "share-ended":
                 pc.deaf = True
-            case "results" | "fan-hums" | "fan-pulses" | "fan-fine":
+            case "place" | "place-good":
+                pc.far_db = _FAR_DB
+            case (
+                "results"
+                | "fan-hums"
+                | "fan-pulses"
+                | "fan-fine"
+                | "share-several"
+                | "report"
+                | "report-saved"
+                | "report-failed"
+            ):
                 latest = result
-            case "no-hum":
+            case "share":
+                cpu, rear, front, *_ = result.profile.fans
+                usual = [cpu, rear, front, _made_up(_FANS[3], _QUIET, 30)]
+                latest = replace(result, profile=replace(result.profile, fans=usual))
+            case "share-not-clear":
+                covered = [
+                    _made_up(fan, [db / 2 for db in _QUIET], 75) for fan in _FANS[:4]
+                ]
+                latest = replace(result, profile=replace(result.profile, fans=covered))
+            case "no-hum" | "share-no-hum":
                 fine = [
                     _made_up(fan, levels, 30)
                     for fan, levels in zip(
@@ -526,12 +574,14 @@ class DemoSession(Session):
                     )
                 ]
                 latest = replace(result, profile=replace(result.profile, fans=fine))
-            case "unfinished":
+            case "unfinished" | "share-unfinished":
                 latest = _only(result, "CPU cooler", "Rear exhaust")
             case _:
                 pass
         if latest is not None:
-            pc.latest = SavedResult(latest, folder / "Results 28 December.json")
+            path = folder / "Results 28 December.json"
+            save_profile(latest.profile, latest.spectra, path)
+            pc.latest = SavedResult(latest, path)
 
     def _go_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         """Yields what to wait for before the next step."""
@@ -568,6 +618,18 @@ class DemoSession(Session):
                 self.show("live")
             case "settings":
                 self.show("settings")
+            case "report":
+                self.open_report()
+            case "report-logs":
+                self.show("settings")
+                self.open_report()
+            case "report-saved" | "report-failed":
+                self.open_report()
+                downloads = self._folder / "Downloads"
+                if state == "report-saved":
+                    downloads.mkdir()
+                self.save_report(downloads / self.report_panel().name)
+                yield lambda: self.report_panel().state != "saving"
             case "fan-hums":
                 self.show_fan(1)
             case "fan-pulses":
@@ -579,6 +641,8 @@ class DemoSession(Session):
                 self.show("test")
             case (
                 "room"
+                | "place"
+                | "place-good"
                 | "running"
                 | "stopping"
                 | "stopped"
@@ -589,6 +653,18 @@ class DemoSession(Session):
             ):
                 yield from self._listen()
                 yield from self._run_to(state)
+            case "share-ended":
+                yield from self._listen()
+                yield from self._run_to("ended-microphone")
+                self.open_share()
+            case (
+                "share"
+                | "share-several"
+                | "share-no-hum"
+                | "share-not-clear"
+                | "share-unfinished"
+            ):
+                self.open_share()
             case _:
                 pass
 
@@ -620,7 +696,23 @@ class DemoSession(Session):
             self._pc.cpu_c = 45
             return
         if state == "ended-microphone":
+            yield lambda: self.test_page().place is not None
+            self._pc.skip(600)
             yield lambda: not self.testing
+            return
+        if state in ("place", "place-good"):
+            yield lambda: self.test_page().place is not None
+            self._pc.pace = 1
+            if state == "place-good":
+                self._pc.far_db = 0
+
+            def arrived() -> bool:
+                now = self.test_page().place
+                if now is None or state == "place-good":
+                    return now is not None and now.good
+                return "closer" in now.advice
+
+            yield arrived
             return
         yield lambda: self.test_page().title == "Listening to Rear exhaust at 50 %"
         self._pc.pace = 1

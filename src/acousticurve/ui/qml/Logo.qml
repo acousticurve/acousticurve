@@ -5,6 +5,9 @@ import QtQuick.Shapes
 Item {
     id: logo
 
+    property color peak: Theme.data
+    property color line: Theme.hum
+
     implicitHeight: Theme.px(24)
     implicitWidth: Theme.px(24)
 
@@ -19,7 +22,7 @@ Item {
             capStyle: ShapePath.FlatCap
             fillColor: "transparent"
             joinStyle: ShapePath.MiterJoin
-            strokeColor: Theme.data
+            strokeColor: logo.peak
             strokeWidth: 36
 
             PathSvg {
@@ -28,7 +31,7 @@ Item {
         }
 
         ShapePath {
-            fillColor: Theme.hum
+            fillColor: logo.line
             strokeWidth: -1
 
             PathRectangle {

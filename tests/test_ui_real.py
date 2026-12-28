@@ -189,7 +189,7 @@ def test_the_log_says_what_people_saw(
         "Sound test of CPU cooler, Rear exhaust and Front intake, webcam",
         "Checking your microphone",
         "The sound test ended: The test ended, because the CPU got too warm.",
-        "Shown: The test ended, because the CPU got too warm.",
+        "Shown: Your fans are back on your own settings. Close heavy programs",
     ):
         assert text in log, log
     assert str(tmp_path) not in log

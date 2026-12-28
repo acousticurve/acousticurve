@@ -300,7 +300,9 @@ def running_app(folder: Path, then: str) -> Generator[App]:
 def end_tree(pid: int) -> None:
     """The process, and all that lead to it as their parent's parent."""
     if sys.platform == "win32":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], check=True)
+        # Python's launcher in a virtual environment is the parent of the real one. It
+        # may end by itself before its turn, which taskkill then calls an error.
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], check=False)
         return
     tree = [pid]
     everybody = [int(p.name) for p in Path("/proc").iterdir() if p.name.isdecimal()]
@@ -326,6 +328,7 @@ def test_an_app_that_is_ended(tmp_path: Path, folder: str, whole_tree: bool) -> 
             end_tree(app.process.pid)
         else:
             app.process.kill()
+        app.process.wait(10)
         app.gets_its_fans_back()
         assert helper.ends_within(10)
         helper.close()

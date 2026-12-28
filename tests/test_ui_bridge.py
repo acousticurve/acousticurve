@@ -164,6 +164,27 @@ def test_the_share_of_a_running_test_is_known_on_every_page(reach: Reach) -> Non
     assert bridge.test_share is None
 
 
+def test_calls_people_once_when_the_microphone_needs_a_better_place(
+    tmp_path: Path,
+) -> None:
+    session = DemoSession(tmp_path, "place")
+    bridge = Bridge(session)
+    calls: list[tuple[str, str]] = []
+
+    def call(title: str, text: str) -> None:
+        calls.append((title, text))
+
+    bridge.needs_people.connect(call)
+    session.start()
+    until(session, lambda: session.arrived, bridge.tick)
+    for _ in range(3):
+        bridge.tick()
+    session.close()
+    ((title, text),) = calls
+    assert title == "Place the microphone"
+    assert text.startswith("At the last check, the fans stood out")
+
+
 def test_says_how_a_stopped_test_ended(reach: Reach) -> None:
     session, bridge = reach("running")
     ends = endings(bridge)
@@ -184,8 +205,9 @@ def test_says_why_a_test_ended_by_itself(tmp_path: Path) -> None:
     session.start()
     until(session, lambda: ends != [], bridge.tick)
     session.close()
-    assert [title for title, _ in ends] == ["The test ended"]
-    assert ends[0][1].startswith("The test ended, because the CPU got too warm. Your")
+    ((title, text),) = ends
+    assert title == "The test ended: the CPU got too warm"
+    assert text.startswith("Your fans are back on your own settings. Close heavy")
 
 
 def test_says_that_the_microphone_ended_a_test(tmp_path: Path) -> None:
@@ -196,5 +218,5 @@ def test_says_that_the_microphone_ended_a_test(tmp_path: Path) -> None:
     until(session, lambda: ends != [], bridge.tick)
     session.close()
     ((title, text),) = ends
-    assert title == "The test ended"
-    assert text.startswith("The microphone hears almost no difference")
+    assert title == "The test ended: the microphone heard almost no difference"
+    assert text.startswith("Your fans are back on your own settings. ")

@@ -106,6 +106,13 @@ def next_of(session: Session) -> str:
     return "" if following is None else following.label
 
 
+def shared(session: Session) -> tuple[str, list[str]]:
+    """The title of the picture, and what the lines below it say."""
+    panel = session.share_panel()
+    assert panel.is_open
+    return panel.cards[0].title, [line.verdict for line in panel.cards[0].lines]
+
+
 LOOKS: dict[DemoState, tuple[Look, object]] = {
     "start": (lambda s: s.start_page().next.enabled, True),
     "no-fancontrol": (lambda s: s.start_page().needs[0].button, "try-again"),
@@ -145,6 +152,15 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         "The PC is busy: CPU at 98 %.",
     ),
     "room": (lambda s: s.test_page().title, "The tested fans are off"),
+    "place": (
+        lambda s: (
+            s.test_page().title,
+            "closer" in getattr(s.test_page().place, "advice", ""),
+            getattr(s.test_page().place, "can_go_on", None),
+        ),
+        ("Place the microphone", True, True),
+    ),
+    "place-good": (lambda s: getattr(s.test_page().place, "good", None), True),
     "running": (
         lambda s: (
             s.test_page().fans[0].message.text,
@@ -172,12 +188,12 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "ended": (
         lambda s: (
-            s.results_page().messages[0].fact,
+            s.results_page().title,
             [r.verdict for r in s.results_page().rows],
             [(h.name, h.warm) for h in s.results_page().heat],
         ),
         (
-            "The test ended, because the CPU got too warm.",
+            "The test ended: the CPU got too warm",
             ["fine", "unfinished", "not-tested", "not-tested"],
             [("CPU", True), ("Graphics card", False), ("Memory", False)],
         ),
@@ -189,7 +205,12 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             s.results_page().again,
             s.results_page().sound is not None,
         ),
-        ("The test ended", "Go to the Microphone page", "Start again", True),
+        (
+            "The test ended: the microphone heard almost no difference",
+            "Go to the Microphone page",
+            "Start again",
+            True,
+        ),
     ),
     "not-back": (lambda s: (s.closing, s.can_close), (True, False)),
     "results": (
@@ -204,6 +225,16 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "live": (lambda s: len(s.live_page().freqs) > 100, True),
     "live-off": (lambda s: s.live_page().state, "off"),
     "settings": (lambda s: s.page, "settings"),
+    "share": (lambda s: shared(s)[1], ["pulses", "fine"]),
+    "share-several": (lambda s: shared(s)[0], "2 of 5 fans hum"),
+    "share-no-hum": (lambda s: shared(s)[0], "These 4 fans do not hum"),
+    "share-not-clear": (lambda s: shared(s)[0], "Not clear if these 4 fans hum"),
+    "share-unfinished": (lambda s: shared(s)[0], "Test not finished"),
+    "share-ended": (lambda s: shared(s)[1], ["unknown"]),
+    "report": (lambda s: len(s.report_panel().parts), 3),
+    "report-logs": (lambda s: len(s.report_panel().parts), 2),
+    "report-saved": (lambda s: s.report_panel().title, "Saved in Downloads"),
+    "report-failed": (lambda s: s.report_panel().state, "failed"),
 }
 
 

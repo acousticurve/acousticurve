@@ -10,11 +10,17 @@ PageFrame {
     required property var actions
     readonly property var test: shown.test
     readonly property int minutes: test.minutes_left ?? -1
+    // A better place for the microphone.
+    readonly property bool finding: test.place ? true : false
 
     goBack: test.running ? null : () => actions.back()
     note: test.running ? "You can stop at any time. Your fans then go back to your own settings." : test.next.note
     opening: test.running ? now : before
 
+    onFindingChanged: {
+        if (finding)
+            now.Accessible.announce(`${test.title}. ${test.text}`, Accessible.Assertive);
+    }
     onMinutesChanged: {
         // At most once a minute, so that a screen reader is not talking all the time.
         if (test.running && minutes >= 0)
@@ -192,8 +198,24 @@ PageFrame {
 
         Gap {}
 
+        PlacePanel {
+            place: page.test.place ?? null
+            visible: page.finding
+            width: parent.width
+
+            onCheck: {
+                page.actions.check_place();
+                now.forceActiveFocus(Qt.OtherFocusReason);
+            }
+            onGoOn: {
+                page.actions.go_on_anyway();
+                now.forceActiveFocus(Qt.OtherFocusReason);
+            }
+        }
+
         Panel {
             height: fans.height
+            visible: !page.finding
             width: parent.width
 
             Column {
@@ -265,6 +287,7 @@ PageFrame {
         }
 
         Small {
+            visible: !page.finding
             text: "Each bar is one speed; the taller, the louder. Whether a fan hums is known once all its speeds are measured."
             width: parent.width
         }

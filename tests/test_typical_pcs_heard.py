@@ -57,6 +57,7 @@ class Window:
                 run_sound_test=self._run,
                 save_profile=self._save,
                 load_latest=lambda: None,
+                save_report=lambda place, result, said: None,
                 settings_path=folder / "settings.json",
             )
         )

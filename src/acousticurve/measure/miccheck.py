@@ -1,18 +1,15 @@
-"""Can this microphone hear the fans, and does its own electronics leave them alone?"""
+"""Does the microphone's own electronics leave the fans alone? And texts about it."""
 
-import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 
 from ..analysis import in_a_row
 from ..dsp.arrays import Floats
 from ..dsp.loudness import measure_loudness
-from ..dsp.spectrum import Correction, Spectrum, compute_spectrum
+from ..dsp.spectrum import Spectrum, compute_spectrum
 from .model import MicrophoneKind
-
-_logger = logging.getLogger(__name__)
 
 _NO_SIGNAL_DB = -100.0
 """Quieter than the hiss of any microphone that is on."""
@@ -39,84 +36,82 @@ _SWITCH_OFF = (
     "Switch off noise removal and automatic volume in the maker's app, if the "
     "microphone has one."
 )
+NO_SOUND = "There is no sound from the microphone. Is it muted?"
+TOO_LOUD = (
+    "The fans are too loud for the microphone. Move it a little further away, or "
+    "turn its volume down in Windows' sound settings."
+)
 
 
 @dataclass(frozen=True)
-class MicrophoneCheck:
-    warnings: tuple[str, ...]
-    """For the user, with advice. Only the reason to stop when it is not usable."""
-    usable: bool
-    fans_at_fault: bool = False
-    """It is not usable, but no other microphone would do better."""
+class MicrophoneFaults:
+    """What a quiet and a loud recording show about the microphone itself."""
+
+    silent: bool
+    """In both recordings."""
+    goes_silent: bool
+    """In one of them."""
+    clipped: bool
+    fades: bool
+    cutoff_hz: float | None
+    """It hears nothing above this."""
 
 
-def check_microphone(
-    room: Floats,
-    full: Floats,
-    rate: int,
-    kind: MicrophoneKind,
-    ignoring: Sequence[str] = (),
-    correction_db: Correction | None = None,
-) -> MicrophoneCheck:
-    """room: the ticked fans off, as far as they stop. full: at full speed.
-
-    ignoring: the names of those whose speed signal shows that they stayed as they were.
-    """
-    quiet, loud = (
-        measure_loudness(x, rate, correction_db).level_db for x in (room, full)
+def find_faults(quiet: Floats, loud: Floats, rate: int) -> MicrophoneFaults:
+    both = (quiet, loud)
+    silent = [measure_loudness(x, rate).level_db < _NO_SIGNAL_DB for x in both]
+    if any(silent):
+        return MicrophoneFaults(all(silent), not all(silent), False, False, None)
+    return MicrophoneFaults(
+        silent=False,
+        goes_silent=False,
+        clipped=any(is_clipped(x) for x in both),
+        # Not the quiet one, which may well get quieter by itself.
+        fades=_fades(loud, rate),
+        cutoff_hz=_cutoff_hz(compute_spectrum(loud, rate)),
     )
-    _logger.info(
-        "Microphone check: %.1f dB with the fans off, %.1f dB at full speed",
-        quiet,
-        loud,
+
+
+def is_clipped(samples: Floats) -> bool:
+    return int(np.count_nonzero(np.abs(samples) >= _CLIPPED)) >= _FEWEST_CLIPPED
+
+
+def hardly_heard_text(kind: MicrophoneKind) -> str:
+    place = closer_text(kind)
+    advice = place if kind == "measurement" else f"{place} {_SWITCH_OFF}"
+    return (
+        "The microphone heard almost no difference. The ticked fans at full speed "
+        "may be quieter than your room: wait until it is quieter, or tick a "
+        f"louder fan too. {advice}"
     )
-    if max(quiet, loud) < _NO_SIGNAL_DB:
-        return _stop("There is no sound from the microphone. Is it muted?")
-    if min(quiet, loud) < _NO_SIGNAL_DB:
-        when = "the sound is steady" if loud < quiet else "there is little to hear"
-        return _stop(f"The microphone goes silent when {when}. {_electronics(kind)}")
-    clipped = any(
-        np.count_nonzero(np.abs(x) >= _CLIPPED) >= _FEWEST_CLIPPED for x in (room, full)
+
+
+def goes_silent_text(kind: MicrophoneKind) -> str:
+    return (
+        "The microphone goes silent when there is little to hear or the sound is "
+        f"steady. {_electronics(kind)}"
     )
-    too_loud = (
-        "The fans are too loud for the microphone. Move it a little further away, or "
-        "turn its volume down in Windows' sound settings."
+
+
+def fades_text(kind: MicrophoneKind) -> str:
+    return (
+        "The microphone lets steady sounds fade, so fans may seem quieter than "
+        f"they are. {_electronics(kind)}"
     )
-    if loud - quiet < LEAST_RISE_DB:
-        if clipped:
-            return _stop(too_loud)
-        if ignoring:
-            return replace(_stop(_ignored(ignoring)), fans_at_fault=True)
-        place = _PLACE.get(kind, _PLACE_ANY)
-        advice = place if kind == "measurement" else f"{place} {_SWITCH_OFF}"
-        return _stop(
-            "The microphone hears almost no difference when the ticked fans run at "
-            "full speed. The ticked fans may be quieter than your room: wait until it "
-            f"is quieter, or tick a louder fan too. {advice}"
-        )
-
-    warnings: list[str] = []
-    if clipped:
-        warnings.append(too_loud)
-    # Not the room, which may well get quieter by itself.
-    if _fades(full, rate):
-        warnings.append(
-            "The microphone lets steady sounds fade, so fans may seem quieter than "
-            f"they are. {_electronics(kind)}"
-        )
-    if (cutoff := _cutoff_hz(compute_spectrum(full, rate))) is not None:
-        warnings.append(
-            f"The microphone hears nothing above about {cutoff / 1000:.0f} kHz, so "
-            f"high whines may be missed.{_narrow_advice(kind)}"
-        )
-    return MicrophoneCheck(tuple(warnings), usable=True)
 
 
-def _stop(reason: str) -> MicrophoneCheck:
-    return MicrophoneCheck((reason,), usable=False)
+def cutoff_text(cutoff_hz: float, kind: MicrophoneKind) -> str:
+    return (
+        f"The microphone hears nothing above about {cutoff_hz / 1000:.0f} kHz, so "
+        f"high whines may be missed.{_narrow_advice(kind)}"
+    )
 
 
-def _ignored(names: Sequence[str]) -> str:
+def closer_text(kind: MicrophoneKind) -> str:
+    return _PLACE.get(kind, _PLACE_ANY)
+
+
+def ignored_text(names: Sequence[str]) -> str:
     its, this, it = ("its speed", "this fan", "it")
     if len(names) > 1:
         its, this, it = ("their speeds", "these fans", "them")

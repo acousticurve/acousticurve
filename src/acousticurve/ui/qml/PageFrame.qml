@@ -35,46 +35,50 @@ Item {
             scrollBy(step);
     }
 
-    Flickable {
-        id: scroll
-
-        // Tab can go to something outside the visible part.
-        readonly property Item focused: Window.activeFocusItem
-
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-        contentHeight: column.height + 2 * Theme.px(32)
+    Sheet {
         height: frame.height - foot.height
         width: frame.width
+        color: Theme.canvas
 
-        ScrollBar.vertical: ScrollBar {
-            policy: scroll.contentHeight > scroll.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
-        }
+        Flickable {
+            id: scroll
 
-        onFocusedChanged: {
-            if (focused === frame.opening) {
-                contentY = 0;
-                return;
+            // Tab can go to something outside the visible part.
+            readonly property Item focused: Window.activeFocusItem
+
+            boundsBehavior: Flickable.StopAtBounds
+            contentHeight: column.height + 2 * Theme.px(32)
+            anchors.fill: parent
+
+            ScrollBar.vertical: ScrollBar {
+                policy: scroll.contentHeight > scroll.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
             }
-            for (let item = focused; item; item = item.parent) {
-                if (item !== column)
-                    continue;
-                const place = focused.mapToItem(column, 0, 0).y + column.y;
-                const margin = Theme.px(16);
-                if (place - margin < contentY)
-                    contentY = Math.max(0, place - Theme.px(60));
-                else if (place + focused.height + margin > contentY + height)
-                    contentY = Math.min(contentHeight - height, place + focused.height + margin - height);
-                return;
+
+            onFocusedChanged: {
+                if (focused === frame.opening) {
+                    contentY = 0;
+                    return;
+                }
+                for (let item = focused; item; item = item.parent) {
+                    if (item !== column)
+                        continue;
+                    const place = focused.mapToItem(column, 0, 0).y + column.y;
+                    const margin = Theme.px(16);
+                    if (place - margin < contentY)
+                        contentY = Math.max(0, place - Theme.px(60));
+                    else if (place + focused.height + margin > contentY + height)
+                        contentY = Math.min(contentHeight - height, place + focused.height + margin - height);
+                    return;
+                }
             }
-        }
 
-        Column {
-            id: column
+            Column {
+                id: column
 
-            width: frame.columnWidth
-            x: (frame.width - width) / 2
-            y: Theme.px(32)
+                width: frame.columnWidth
+                x: (frame.width - width) / 2
+                y: Theme.px(32)
+            }
         }
     }
 

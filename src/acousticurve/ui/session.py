@@ -29,10 +29,12 @@ from ..measure.model import (
     SoundTestError,
     SoundTestPlan,
     SoundTestResult,
+    Wish,
 )
 from ..measure.soundtest import estimate_seconds, fan_shares
 from ..settings import Settings, load_settings, save_settings
 from ..units import TemperatureUnit
+from .card import cards
 from .fans import Fans
 from .microphones import Microphones
 from .pages import (
@@ -46,12 +48,15 @@ from .pages import (
     Next,
     Page,
     RailStep,
+    ReportPanel,
     ResultsPage,
+    SharePanel,
     SoundCurves,
     SoundTestPage,
     StartPage,
     StepOfTest,
 )
+from .report import Report
 from .results import (
     BACK,
     ended_title,
@@ -59,6 +64,7 @@ from .results import (
     how_it_ended,
     results_page,
     sound_curves,
+    split_reason,
 )
 from .running import RunningTest
 from .services import LiveMicrophone, SavedResult, Services
@@ -125,6 +131,7 @@ class Session:
         self._file_worker = Worker("files", self._inbox)
         self._microphones = Microphones(services, self._inbox)
         self._fans = Fans(services.connect, self._fan_worker, clock)
+        self._report = Report(services, self._file_worker, today)
         self._settings = Settings()
 
         self.page: Page = "start"
@@ -136,6 +143,7 @@ class Session:
 
         self._test: RunningTest | None = None
         self._stopping = False
+        self._wishes: SimpleQueue[Wish] = SimpleQueue()
         self._cancelled = threading.Event()
         self._given_back = threading.Event()
         self._just_ended = False
@@ -157,6 +165,9 @@ class Session:
         self._saved_file: Path | None = None
         self._curves: tuple[SoundTestResult, SoundCurves | None] | None = None
         """Of this result, as drawing asks 30 times a second."""
+        self._sharing = False
+        self._cards: tuple[SoundTestResult, SharePanel] | None = None
+        """The same for its pictures."""
 
     def start(self) -> None:
         self._settings = load_settings(self._services.settings_path)
@@ -255,6 +266,7 @@ class Session:
     def _go(self, page: Page) -> None:
         if self.page not in ("live", "settings"):
             self._came_from = self.page
+        self._sharing = False
         self.page = page
         if page in ("start", "microphone", "fans") and not self._fans_lost:
             self._nothing = None
@@ -365,6 +377,7 @@ class Session:
             fans=test.fans(self._fans.readings),
             stopping=stopping,
             next=Next("", ""),
+            place=None if self._stopping else test.place,
         )
 
     def _before_test(self) -> SoundTestPage:
@@ -420,11 +433,18 @@ class Session:
             self._stopping = True
             self._cancelled.set()
 
+    def check_place(self) -> None:
+        self._wishes.put("check")
+
+    def go_on_anyway(self) -> None:
+        self._wishes.put("go on")
+
     def _plan(self) -> SoundTestPlan:
         return SoundTestPlan(
             tuple(f.identifier for f in self._fans.chosen),
             self._microphones.kind or "unknown",
             calibration=self._microphones.for_test(),
+            wishes=self._wishes,
         )
 
     def _remaining_plan(self) -> SoundTestPlan | None:
@@ -566,8 +586,8 @@ class Session:
             self._about_fans = Message("good", "", BACK)
         if self._fans_lost:
             self._fans.lose(ended.text)
-            (lost,) = how_it_ended(ended.text, back=False)
-            self._about_fans = replace(lost, text=f"{lost.text} {_HELPER}".strip())
+            fact, rest = split_reason(ended.text)
+            self._about_fans = Message("problem", fact, f"{rest} {_HELPER}".strip())
         self._go("results")
 
     # Results
@@ -670,9 +690,36 @@ class Session:
         unused = () if found is None else found.unused
         return fan_page(result.profile, self._fan_shown, unused)
 
+    def share_panel(self) -> SharePanel:
+        result = self._result
+        if result is None or self._nothing is not None:
+            return SharePanel()
+        if self._cards is None or self._cards[0] is not result:
+            self._cards = result, SharePanel(cards=cards(result))
+        return replace(self._cards[1], is_open=self._sharing)
+
+    def open_share(self) -> None:
+        self._sharing = self.page == "results" and bool(self.share_panel().cards)
+
+    def close_share(self) -> None:
+        self._sharing = False
+
     def save_result(self) -> None:
         if self._result is not None and self._can_save:
             self._save(self._result)
+
+    def report_panel(self) -> ReportPanel:
+        return self._report.panel
+
+    def open_report(self) -> None:
+        if not self.testing:
+            self._report.open(self.results_page(), seen=self.page == "results")
+
+    def close_report(self) -> None:
+        self._report.close()
+
+    def save_report(self, place: Path) -> None:
+        self._report.save(place, self.results_page())
 
     def _save(self, result: SoundTestResult) -> None:
         file = self._file

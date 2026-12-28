@@ -46,6 +46,9 @@ _LINKS: dict[Verdict, str] = {
     "fine": "Details",
 }
 BACK = "Your fans are back on your own settings."
+_ENDED = "The test ended"
+_LONGEST_TITLE = 63
+"""As much as a notification of Windows shows."""
 _SWELLS = "Two fans at almost the same speed swell and fade together."
 _FILTERED = (
     "Windows may have filtered this microphone, so a steady hum can read too low."
@@ -63,6 +66,8 @@ class Judgement:
     """From and to, in percent."""
     avoidable: bool = True
     """False for a hum that is there at nearly every speed."""
+    reason: str = ""
+    """Why it is not clear, where that takes only a few words."""
 
 
 def judge(fan: FanResult) -> Judgement:
@@ -95,13 +100,16 @@ def judge(fan: FanResult) -> Judgement:
         title = f"{_TOO_FEW} if {fan.name} hums"
         return Judgement("unknown", title, text, _TOO_FEW, [])
     if not fan.followed:
+        reason = "it shows no speed"
         text = (
             "FanControl shows no speed for this fan, and its sound does not tell. "
             "Pair its speed sensor in FanControl if it has one, then test it again."
         )
         if any(s.rpm for s in fan.steps):
+            reason = "a faint tone at some speeds"
             text = "A faint tone at some speeds may be a hum or its usual sound."
     elif _mostly_hidden(fan):
+        reason = "the room was louder at most speeds"
         text = (
             "The room was louder than this fan at most speeds, so a hum can be missed."
         )
@@ -109,7 +117,7 @@ def judge(fan: FanResult) -> Judgement:
         title, text = f"{fan.name} does not hum", "Every speed is fine."
         return Judgement("fine", title, text, "No hum at any speed", [])
     title = f"Not clear if {fan.name} hums"
-    return Judgement("unknown", title, text, "Not clear if it hums", [])
+    return Judgement("unknown", title, text, "Not clear if it hums", [], reason=reason)
 
 
 def _mostly_hidden(fan: FanResult) -> bool:
@@ -206,19 +214,42 @@ def results_page(
 
 
 def ended_title(why: str) -> str:
-    return STOPPED.rstrip(".") if why == STOPPED else "The test ended"
+    """With the reason, if that is short enough."""
+    if why == STOPPED:
+        return STOPPED.rstrip(".")
+    reason = split_reason(why)[0].rstrip(".")
+    for start in ("The test ended, because ", "The test stopped, because "):
+        if reason.startswith(start):
+            reason = reason.removeprefix(start)
+            break
+    else:
+        if reason.startswith(("The microphone ", "The fans ", "There ")):
+            reason = f"t{reason[1:]}"
+        elif not reason.startswith("FanControl "):
+            return _ENDED
+    title = f"{_ENDED}: {reason}"
+    whole = ":" not in reason and len(title) <= _LONGEST_TITLE
+    return title if whole else _ENDED
 
 
 def how_it_ended(why: str, *, back: bool) -> list[Message]:
+    """What the title does not say."""
     said_back = BACK if back else ""
     if why == STOPPED:
         return [Message("good", "", said_back)] if back else []
+    reason, rest = split_reason(why)
+    fact = reason if ended_title(why) == _ENDED else ""
+    text = f"{said_back} {rest}".strip()
+    return [Message("problem", fact, text)] if fact or text else []
+
+
+def split_reason(why: str) -> tuple[str, str]:
+    """The first sentence, and the others."""
     end = min(
         (at + 1 for mark in ".?" if (at := why.find(f"{mark} ")) >= 0),
         default=len(why),
     )
-    text = f"{said_back} {why[end:].strip()}".strip()
-    return [Message("problem", why[:end], text)]
+    return why[:end], why[end:].strip()
 
 
 def sound_curves(result: SoundTestResult) -> SoundCurves | None:
@@ -235,6 +266,12 @@ def sound_curves(result: SoundTestResult) -> SoundCurves | None:
     ends = [axis_range(freqs, now), axis_range(room_freqs, below)]
     # Of the figures shown, so that people can check it.
     difference = round(round(loud, 1) - round(quiet, 1), 1) + 0.0
+    text = (
+        f"With the fans off: {quiet:.1f} dB. At full speed: {loud:.1f} dB. "
+        f"The difference is {difference:.1f} dB."
+    )
+    if loud - quiet < LEAST_RISE_DB:
+        text += f" The test needs at least {LEAST_RISE_DB:g} dB."
     return SoundCurves(
         tuple(freqs.tolist()),
         tuple(now.tolist()),
@@ -242,9 +279,7 @@ def sound_curves(result: SoundTestResult) -> SoundCurves | None:
         tuple(below.tolist()),
         (min(low for low, _ in ends), max(high for _, high in ends)),
         (),
-        f"With the fans off: {quiet:.1f} dB. At full speed: {loud:.1f} dB. "
-        f"The difference is {difference:.1f} dB. "
-        f"The test needs at least {LEAST_RISE_DB:g} dB.",
+        text,
     )
 
 

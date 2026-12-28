@@ -12,8 +12,24 @@ steady noise by itself. The nearer it is to the PC, the better.
 | Measurement microphone | On a stand near the PC, out of the fans' breeze. |
 | Bluetooth headset | Use something else if you can. These often remove fan noise and miss high tones. |
 
-Two rules hold for all of them. Keep it out of the moving air, because wind on a microphone sounds like noise. And do
-not move it until the test is over, since the speeds are compared with one another.
+Do not move it until the test is over, since the speeds are compared with one another.
+
+## Find a good place
+
+Start about 30 cm from the case, beside it, with the microphone pointed at the case. Not behind the fans that blow air
+out, and not in front of those that draw it in.
+
+**The fans have to stand out from the room.** Loudness alone does not help: turning the microphone up makes the room
+louder too. Going closer does help, and so does switching off what makes a steady noise in the room, such as an air
+conditioner or a second PC.
+
+**No air may blow on the microphone.** Moving air presses on it and makes a deep rumble that no one in the room hears.
+The recording gets louder, but by the air and not by the fans, and the rumble covers their lower tones. It also changes
+with every gust, so two speeds cannot be compared. If you feel air on your hand at that place, move the microphone to
+the side until you don't.
+
+Many webcams and headsets leave out the lowest pitches, where air is easiest to notice. AcoustiCurve then cannot tell
+whether air is blowing on them and says so. Check with your hand instead.
 
 ## Switch off noise removal
 
@@ -36,11 +52,20 @@ At the start of a sound test the ticked fans run at full speed, then stop. The a
 | It finds | What happens |
 | --- | --- |
 | No sound at all | The test stops. The microphone may be muted. |
-| Hardly any difference | The test stops and Results shows both, as levels and by pitch: at full speed it needs 3 dB more than with the fans off. Move the microphone closer, and switch off noise removal and automatic volume. |
-| Hardly any difference, and a fan's own signal shows that it kept its speed | The test stops and names the fan. FanControl could not set it. |
-| The fans are too loud for it | The test stops, or goes on with a warning. Move the microphone away a little, or turn its volume down in Windows. |
+| The fans hardly stand out from the room | It helps you to find a better place, see below. |
+| The fans do not stand out, and a fan's own signal shows that it kept its speed | The test stops and names the fan. FanControl could not set it. |
+| Air may be blowing on it | It goes on with a hint. How well it notices this has not been checked with real air yet. |
+| The fans are too loud for it | It goes on with a warning. Move the microphone away a little, or turn its volume down in Windows. |
 | Steady sound fades away | It goes on with a warning. Something is removing noise, so fans may seem quieter than they are. |
 | Nothing above a certain pitch | It goes on with a warning. High whines may be missed. |
+
+**Find a better place.** The ticked fans run at full speed while you move the microphone. A bar shows how far they stand
+out from your room, and a sentence says what to do next. Press **Check this place** when it looks good. The fans then
+stop, your room is recorded again, and the test goes on by itself if the place is good enough.
+
+**Go on anyway** is there as soon as the fans are heard at least a little, for a microphone that you cannot move. Quiet
+fans may then come out as "Not clear". The page says how long the test still waits: after 10 minutes without a better place, it ends and gives your fans back.
+Results shows what the microphone heard, as levels and by pitch.
 
 ## Measurement microphones
 

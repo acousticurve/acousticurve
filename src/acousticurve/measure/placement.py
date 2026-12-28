@@ -1,0 +1,466 @@
+"""Is this a good place for the microphone, and if not, what would make it better?
+
+What counts is how far the fans stand out from the room, not how loud they are, and that
+no air blows on the microphone.
+"""
+
+import logging
+from collections import deque
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from typing import Literal
+
+import numpy as np
+
+from ..analysis import Recording, is_unspoiled, record
+from ..dsp.airflow import (
+    MOMENTS_PER_S,
+    Airflow,
+    AirflowState,
+    Moments,
+    hear_moments,
+    join_moments,
+    judge_airflow,
+    moment_size,
+)
+from ..dsp.arrays import Floats
+from ..dsp.spectrum import Spectrum
+from ..dsp.thresholds import Thresholds
+from ..dsp.tones import Tone, constant_frequencies, find_tones, without
+from ..dsp.weighting import a_weighting_db
+from .miccheck import (
+    NO_SOUND,
+    TOO_LOUD,
+    closer_text,
+    cutoff_text,
+    fades_text,
+    find_faults,
+    goes_silent_text,
+    ignored_text,
+)
+from .model import MicrophoneKind
+
+_logger = logging.getLogger(__name__)
+
+GOOD_DB = 15.0
+"""From here a fan can lose half of its speed, which costs about 15 dB, and still be
+heard. Single fans at full speed stood out by 11 to 24 dB in November."""
+USABLE_DB = 6.0
+HEARD_DB = 3.0
+"""Heard at least a little: enough to go on anyway."""
+_NOISY_ROOM_DB = 5.0
+"""How much weaker a room gets from the first to the second of these pitches when
+something runs in it. A quiet room is weaker there than the microphone's own hiss,
+which is even: 1.5 to 4 dB in November, and 8 to 12 dB with one fan at full speed."""
+_HISS_HZ = ((2000.0, 3000.0), (4500.0, 6000.0))
+_FADED_DB = 3.0
+_FANS_HZ = (100.0, 5000.0)
+_LOWEST_TONE_HZ = 50.0
+
+type Verdict = Literal["good", "usable", "not usable"]
+type Finding = Literal[
+    "no sound",
+    "goes silent",
+    "air",
+    "perhaps air",
+    "too loud",
+    "fans ignored",
+    "noisy room",
+    "fans too quiet",
+    "uneven sound",
+    "no tones",
+    "fades",
+    "no high pitches",
+    "air unknown",
+]
+
+_AIR = "Air is blowing on the microphone."
+_OUT_OF_AIR = "Move it to the side, out of the airflow."
+_STEADY_NOISE = (
+    "Something in the room is making a steady noise. It could be an air conditioner, "
+    "a heater or another PC."
+)
+_PERHAPS_AIR = (
+    "There is a deep rumble while the fans run. It may be air on the microphone."
+)
+_AIR_UNKNOWN = (
+    "This microphone leaves out the lowest pitches, so the app cannot tell "
+    "whether air is blowing on it. Keep it out of the airflow."
+)
+_VERDICTS: tuple[Verdict, ...] = ("not usable", "usable", "good")
+
+
+@dataclass(frozen=True)
+class Placement:
+    verdict: Verdict
+    stands_out_db: float
+    """The fans at full speed against the room, from 100 Hz to 5 kHz, A-weighted. Air on
+    the microphone raises it too, so it means little when that was found."""
+    tones: int
+    """Those of the fans that the room does not have."""
+    airflow: Airflow
+    findings: tuple[Finding, ...]
+    """The most important first."""
+    cutoff_hz: float | None = None
+    ignoring: tuple[str, ...] = ()
+    """The fans whose speed signal shows that they stayed as they were."""
+
+    @property
+    def can_go_on(self) -> bool:
+        """Whether a test makes any sense here, if the user wants it anyway."""
+        return self.stands_out_db >= HEARD_DB
+
+
+def judge_place(
+    room: Floats, full: Floats, rate: int, ignoring: Sequence[str] = ()
+) -> Placement:
+    """room: the ticked fans stand still. full: the same fans at full speed."""
+    th = Thresholds()
+    before, after = (hear_moments(x, rate) for x in (room, full))
+    airflow = judge_airflow(after, before, th)
+    faults = find_faults(room, full, rate)
+    if faults.silent or faults.goes_silent:
+        what: Finding = "no sound" if faults.silent else "goes silent"
+        return Placement("not usable", 0.0, 0, airflow, (what,))
+
+    stands_out = _typical(after.fans_db) - _typical(before.fans_db)
+    quiet, loud = (record(x, rate) for x in (room, full))
+    tones = len(_new_tones(loud.spectrum, quiet.spectrum, th))
+    blowing = airflow.state == "blowing"
+    fades = faults.fades and not blowing and (_faded(before, th) or _faded(after, th))
+    even = is_unspoiled(quiet, th) and (blowing or is_unspoiled(loud, th))
+    findings: list[Finding] = []
+    if blowing:
+        findings.append("air")
+    if airflow.state == "possible":
+        findings.append("perhaps air")
+    if faults.clipped:
+        findings.append("too loud")
+    if stands_out < GOOD_DB:
+        findings.append(_why_weak(stands_out, quiet, faults.cutoff_hz, ignoring, th))
+    if fades:
+        findings.append("fades")
+    elif not even:
+        findings.append("uneven sound")
+    if tones == 0 and stands_out >= USABLE_DB:
+        findings.append("no tones")
+    limits = bool(findings)
+    if faults.cutoff_hz is not None:
+        findings.append("no high pitches")
+    if airflow.state == "unknown":
+        findings.append("air unknown")
+
+    verdict: Verdict = "usable" if limits else "good"
+    if stands_out < USABLE_DB or airflow.reaches_fans:
+        verdict = "not usable"
+    _logger.info(
+        "Microphone's place: %s, fans %.1f dB above the room, %d tones, air %s "
+        "(%.1f dB, gusts %.1f dB), %s",
+        verdict,
+        stands_out,
+        tones,
+        airflow.state,
+        airflow.rise_db,
+        airflow.gusts_db,
+        ", ".join(findings) or "nothing else",
+    )
+    return Placement(
+        verdict,
+        stands_out,
+        tones,
+        airflow,
+        tuple(findings),
+        faults.cutoff_hz,
+        tuple(ignoring),
+    )
+
+
+def as_hint(placement: Placement) -> Placement:
+    """Without the claim that air blows on the microphone, only that it may."""
+    findings = ("perhaps air" if f == "air" else f for f in placement.findings)
+    return replace(placement, findings=tuple(findings))
+
+
+def is_better(one: Placement, other: Placement) -> bool:
+    """Whether to prefer the first place. One in the airflow never wins by loudness."""
+    return _rank(one) > _rank(other)
+
+
+def describe(placement: Placement, kind: MicrophoneKind) -> list[str]:
+    """What was found, for the user; the most important first."""
+    texts = [_finding_text(f, placement, kind) for f in placement.findings]
+    if placement.verdict == "good":
+        texts.insert(0, f"The fans {_stand_out(placement)}.")
+    return texts
+
+
+def last_check(placement: Placement) -> str:
+    """For somebody who has moved the microphone since."""
+    by = f" by {placement.stands_out_db:.0f} dB" if placement.stands_out_db >= 1 else ""
+    stood = "stood" if by else "did not stand"
+    text = f"At the last check, the fans {stood} out from your room{by}."
+    if "noisy room" in placement.findings:
+        return f"{text} {_STEADY_NOISE}"
+    return f"{text} Good is {GOOD_DB:.0f} dB or more."
+
+
+def next_step(placement: Placement, kind: MicrophoneKind) -> str | None:
+    """The one thing to do now; None when the place is good."""
+    if placement.verdict == "good":
+        return None
+    match placement.findings[0]:
+        case "no sound":
+            return "Switch the microphone on, then check this place again."
+        case "goes silent":
+            return "Switch that off or use another microphone, then check again."
+        case "air" | "perhaps air":
+            return _OUT_OF_AIR
+        case "too loud":
+            return "Move it a little further away."
+        case "fans ignored":
+            return "Look at these fans in FanControl."
+        case "noisy room":
+            return "Switch off what you can, then check this place again."
+        case "uneven sound":
+            return "Keep quiet, leave the microphone alone and check this place again."
+        case "fades":
+            return "Switch that off, then check this place again."
+        case _:
+            return closer_text(kind)
+
+
+def _why_weak(
+    stands_out: float,
+    room: Recording,
+    cutoff_hz: float | None,
+    ignoring: Sequence[str],
+    th: Thresholds,
+) -> Finding:
+    if ignoring and stands_out < HEARD_DB:
+        return "fans ignored"
+    heard = cutoff_hz is None or cutoff_hz >= _HISS_HZ[1][1]
+    if heard and is_unspoiled(room, th) and _fall_db(room.spectrum) >= _NOISY_ROOM_DB:
+        return "noisy room"
+    return "fans too quiet"
+
+
+def _finding_text(finding: Finding, placement: Placement, kind: MicrophoneKind) -> str:
+    match finding:
+        case "no sound":
+            return NO_SOUND
+        case "goes silent":
+            return goes_silent_text(kind)
+        case "air":
+            return _AIR
+        case "perhaps air":
+            return _PERHAPS_AIR
+        case "too loud":
+            return TOO_LOUD
+        case "fans ignored":
+            return ignored_text(placement.ignoring)
+        case "noisy room":
+            return f"The fans {_stand_out(placement)}. {_STEADY_NOISE}"
+        case "fans too quiet":
+            return (
+                f"The fans {_stand_out(placement)}. Those that are quieter than the "
+                'others may come out as "Not clear".'
+            )
+        case "uneven sound":
+            return "Something made a sound that came and went while the app listened."
+        case "no tones":
+            return (
+                "No single tone of the fans stands out. A fan without a speed signal "
+                'may come out as "Not clear".'
+            )
+        case "fades":
+            return fades_text(kind)
+        case "no high pitches":
+            return cutoff_text(placement.cutoff_hz or 0.0, kind)
+        case "air unknown":
+            return _AIR_UNKNOWN
+
+
+def _stand_out(placement: Placement) -> str:
+    if placement.stands_out_db < 1:
+        return "do not stand out from the room"
+    return f"stand out from the room by {placement.stands_out_db:.0f} dB"
+
+
+def _rank(placement: Placement) -> tuple[int, bool, float]:
+    dry = placement.airflow.state != "blowing"
+    return _VERDICTS.index(placement.verdict), dry, placement.stands_out_db
+
+
+def _new_tones(full: Spectrum, room: Spectrum, th: Thresholds) -> list[Tone]:
+    known = constant_frequencies([], [room], np.array([]), th)
+    tones = find_tones(full, th.tone_excess_db, _LOWEST_TONE_HZ, _FANS_HZ[1])
+    return without(tones, known, th)
+
+
+def _fall_db(room: Spectrum) -> float:
+    plain = room.level_db - a_weighting_db(room.freqs)
+    first, second = (
+        float(np.median(plain[(room.freqs >= low) & (room.freqs <= high)]))
+        for low, high in _HISS_HZ
+    )
+    return first - second
+
+
+def _faded(moments: Moments, th: Thresholds) -> bool:
+    """Weaker at the end and steady there, unlike somebody who talks."""
+    third = len(moments) // 3
+    first, last = moments.fans_db[:third], moments.fans_db[-third:]
+    low, high = np.percentile(last, [10, 90])
+    fell = _typical(first) - _typical(last)
+    return fell >= _FADED_DB and float(high - low) <= th.max_spread_db
+
+
+def _typical(levels: Floats) -> float:
+    return float(np.median(levels))
+
+
+type Advice = Literal[
+    "listening", "out of the air", "further away", "hold still", "closer", "stay"
+]
+
+_WINDOW = int(2.5 * MOMENTS_PER_S)
+_FEWEST = MOMENTS_PER_S
+_RECENT = MOMENTS_PER_S
+_SMOOTHING = 0.25
+"""How much of each new value counts, eight times a second."""
+_AGREED = MOMENTS_PER_S
+"""New advice has to hold for a second before it shows,"""
+_SHOWN = 2 * MOMENTS_PER_S
+"""and the old one stays for at least two."""
+_GUSTS_REST = 3 * MOMENTS_PER_S
+"""A sign of air counts for this long, as gusts come and go."""
+_MARGIN_DB = 2.0
+"""Good is lost only this far below where it was won."""
+_RESTLESS_DB = 2.0
+"""From one moment to the next, typically: talking, or a hand on the microphone. Moving
+nearer changes the level once, and steady fans change it by 0.3 dB."""
+
+
+@dataclass(frozen=True)
+class LivePlace:
+    stands_out_db: float
+    """Smoothed. It does not rise while air blows on the microphone."""
+    share: float
+    """For the bar, from 0 to 1. A good place begins at GOOD_SHARE."""
+    advice: Advice
+    sentence: str
+    good: bool = False
+    """Never while there is a sign of air, also where the advice has yet to change."""
+    hint: str = ""
+    """About air that is not sure."""
+
+
+_FULL_BAR_DB = 25.0
+GOOD_SHARE = GOOD_DB / _FULL_BAR_DB
+
+
+class PlaceGuide:
+    """Judges the place while people move the microphone and the fans run at full speed.
+
+    add may be called from the thread of the sound; now is safe to read from any other.
+    """
+
+    def __init__(self, room: Floats, rate: int, kind: MicrophoneKind) -> None:
+        """room: recorded just before, while the fans stood still."""
+        self._rate = rate
+        self._kind = kind
+        self._th = Thresholds()
+        self._room = hear_moments(room, rate)
+        self._room_db = _typical(self._room.fans_db)
+        self._waiting: Floats = np.zeros(0)
+        self._recent: deque[Moments] = deque(maxlen=_WINDOW)
+        self._clipped: deque[bool] = deque(maxlen=_RECENT)
+        self._clipping = False
+        self._value: float | None = None
+        self._candidate: Advice = "listening"
+        self._agreed = 0
+        self._shown = _SHOWN
+        self._windy = 0
+        """For how many moments more a sign of air counts."""
+        self.now = LivePlace(0.0, 0.0, "listening", _live_text("listening", kind))
+
+    def add(self, samples: Floats, clipped: bool = False) -> None:
+        self._clipping |= clipped
+        self._waiting = np.concatenate([self._waiting, samples])
+        size, step = moment_size(self._rate), self._rate // MOMENTS_PER_S
+        while len(self._waiting) >= size:
+            self._recent.append(hear_moments(self._waiting[:size], self._rate))
+            self._waiting = self._waiting[step:]
+            self._clipped.append(self._clipping)
+            self._clipping = False
+            self._judge()
+
+    def _judge(self) -> None:
+        if len(self._recent) < _FEWEST:
+            return
+        moments = join_moments(self._recent)
+        heard = _typical(moments.fans_db[-_RECENT:]) - self._room_db
+        air = judge_airflow(moments, self._room, self._th).state
+        blowing = air == "blowing"
+        windy = air in ("blowing", "possible")
+        self._windy = _GUSTS_REST if windy else max(self._windy - 1, 0)
+        if self._value is None:
+            self._value = 0.0 if blowing else heard
+        elif not blowing or heard < self._value:
+            self._value += _SMOOTHING * (heard - self._value)
+        self._change(self._wanted(moments, self._value, blowing))
+        advice = self.now.advice
+        if self._shown == 0:
+            advice = self._candidate
+        self.now = LivePlace(
+            self._value,
+            min(max(self._value / _FULL_BAR_DB, 0.0), 1.0),
+            advice,
+            _live_text(advice, self._kind),
+            advice == "stay" and self._windy == 0,
+            _live_hint(advice, air, windy=self._windy > 0),
+        )
+
+    def _wanted(self, moments: Moments, value: float, blowing: bool) -> Advice:
+        if blowing:
+            return "out of the air"
+        if any(self._clipped):
+            return "further away"
+        if _typical(np.abs(np.diff(moments.fans_db))) > _RESTLESS_DB:
+            return "hold still"
+        good_from = GOOD_DB - (_MARGIN_DB if self.now.advice == "stay" else 0)
+        return "stay" if value >= good_from else "closer"
+
+    def _change(self, wanted: Advice) -> None:
+        """Count how long the new advice held; 0 in _shown means that it shows now."""
+        self._agreed = self._agreed + 1 if wanted == self._candidate else 1
+        self._candidate = wanted
+        self._shown += 1
+        first = self.now.advice == "listening"
+        ready = self._agreed >= _AGREED and self._shown >= _SHOWN
+        if wanted != self.now.advice and (first or ready):
+            self._shown = 0
+
+
+def _live_hint(advice: Advice, air: AirflowState, *, windy: bool) -> str:
+    if advice == "out of the air":
+        return ""
+    if windy:
+        return _PERHAPS_AIR
+    return _AIR_UNKNOWN if air == "unknown" else ""
+
+
+def _live_text(advice: Advice, kind: MicrophoneKind) -> str:
+    match advice:
+        case "listening":
+            return "Listening to the fans."
+        case "out of the air":
+            return f"{_AIR} {_OUT_OF_AIR}"
+        case "further away":
+            return TOO_LOUD
+        case "hold still":
+            return "The sound changes a lot. Hold the microphone still and keep quiet."
+        case "closer":
+            return f"{closer_text(kind)} Point it at the case."
+        case "stay":
+            return "The fans stand out here. Keep the microphone in this place."

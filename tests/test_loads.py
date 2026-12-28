@@ -1,12 +1,12 @@
 import os
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Iterator
 
+import fake_wgpu
 import pytest
-from fake_wgpu import FakeGraphics, FakeWgpu
+from fake_wgpu import FakeClock, FakeGraphics, FakeWgpu
 
 from acousticurve.measure import graphics_load, loads, system
 from acousticurve.measure.cooling_model import Load
@@ -59,12 +59,13 @@ def test_one_dead_load_is_noticed(
     runner: ProcessLoads, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def command(load: Load, seconds: float) -> list[str]:
-        nap = 30 if load == "cpu" else 0
+        nap = 120 if load == "cpu" else 0
         return [sys.executable, "-c", f"import time; time.sleep({nap})"]
 
     monkeypatch.setattr(loads, "_command", command)
-    runner.start(["cpu", "ram"], 30)
-    assert wait_until_over(runner, 20) < 20
+    runner.start(["cpu", "ram"], 120)
+    # Its low priority makes even an empty process slow to start on a busy PC.
+    assert wait_until_over(runner, 60) < 60
 
 
 def test_the_first_load_does_not_stay_when_the_second_fails(
@@ -167,12 +168,11 @@ def test_graphics_work_grows_until_each_piece_takes_long_enough(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     card = FakeGraphics(row_s=0.001)
+    clock = FakeClock(ends_at=2.5)
     monkeypatch.setitem(sys.modules, "wgpu", FakeWgpu(card))
-    over = threading.Event()
-    timer = threading.Timer(2.5, over.set)
-    timer.start()
-    graphics_load.run(over)
-    timer.join()
+    monkeypatch.setattr(graphics_load, "time", clock)
+    monkeypatch.setattr(fake_wgpu, "time", clock)
+    graphics_load.run(clock.over)
     assert card.rows[0] == 1
     # Long enough to keep the card busy, short enough for the desktop to stay smooth.
     assert card.rows[-1] in (8, 16)

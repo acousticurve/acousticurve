@@ -39,6 +39,8 @@ class Bridge(QObject):
     """The name of a value in `shown` that is new."""
     test_ended = Signal(str, str)
     """What came of it, as a title and a sentence."""
+    needs_people = Signal(str, str)
+    """The test cannot go on without them, as a title and a sentence."""
     ended = Signal()
     """Close the window: people asked for it, or `error` says what went wrong."""
 
@@ -61,6 +63,7 @@ class Bridge(QObject):
         self._known: dict[str, object] = {}
         self._logged: set[str] = set()
         """Faults that were shown, without their numbers, which keep changing."""
+        self._looks_for_place = False
         self._ended = False
         self._timer = QTimer(self)
         self._timer.setInterval(_EVERY_MS)
@@ -137,12 +140,40 @@ class Bridge(QObject):
         self._do(self._pages.stop_test)
 
     @Slot()
+    def check_place(self) -> None:
+        self._do(self._pages.check_place)
+
+    @Slot()
+    def go_on_anyway(self) -> None:
+        self._do(self._pages.go_on_anyway)
+
+    @Slot()
     def resume_test(self) -> None:
         self._do(self._pages.resume_test)
 
     @Slot()
     def save_result(self) -> None:
         self._do(self._pages.save_result)
+
+    @Slot()
+    def open_share(self) -> None:
+        self._do(self._pages.open_share)
+
+    @Slot()
+    def close_share(self) -> None:
+        self._do(self._pages.close_share)
+
+    @Slot()
+    def open_report(self) -> None:
+        self._do(self._pages.open_report)
+
+    @Slot()
+    def close_report(self) -> None:
+        self._do(self._pages.close_report)
+
+    @Slot(QUrl)
+    def save_report(self, place: QUrl) -> None:
+        self._do(lambda: self._pages.save_report(Path(place.toLocalFile())))
 
     @Slot()
     def reset_peaks(self) -> None:
@@ -205,11 +236,18 @@ class Bridge(QObject):
         self._show("unit", pages.temperature_unit)
         self._show("status", pages.status())
         self._show("rail", pages.rail())
+        self._show("sharing", pages.share_panel())
+        self._show("report", pages.report_panel())
         name = "microphone" if pages.page == "settings" else pages.page
         self._show(name, self._read[name]())
         self._show("page", pages.page)  # last, so that a new page has all it draws
         if tested and self.test_share is None:
             self.test_ended.emit(*_outcome(pages))
+        looked, self._looks_for_place = self._looks_for_place, False
+        if pages.testing and (test := pages.test_page()).place is not None:
+            self._looks_for_place = True
+            if not looked:
+                self.needs_people.emit(test.title, test.text)
 
     def _show(self, name: str, value: object) -> None:
         if name in self._known and self._known[name] == value:
@@ -220,7 +258,7 @@ class Bridge(QObject):
             if kind not in self._logged:
                 self._logged.add(kind)
                 _logger.warning("Shown: %s", fault)
-        self.shown.insert(name, _plain(value))
+        self.shown.insert(name, plain_value(value))
         self.changed.emit(name)
 
 
@@ -256,10 +294,10 @@ def _faults(value: object) -> Iterator[str]:
             yield from _faults(item)
 
 
-def _plain(value: object) -> object:
+def plain_value(value: object) -> object:
     """Dataclasses as the maps and lists that QML knows."""
     if is_dataclass(value):
-        return {f.name: _plain(getattr(value, f.name)) for f in fields(value)}
+        return {f.name: plain_value(getattr(value, f.name)) for f in fields(value)}
     if isinstance(value, tuple):
-        return [_plain(item) for item in value]
+        return [plain_value(item) for item in value]
     return value

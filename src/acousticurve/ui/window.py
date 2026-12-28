@@ -127,6 +127,7 @@ class Window:
         self._notification = Notification(self.view.winId())
         bridge.changed.connect(self._react)
         bridge.test_ended.connect(self._tell)
+        bridge.needs_people.connect(self._tell)
         self.view.activeChanged.connect(self._notification.remove)
         # Without somebody listening, Qt would end the program on the spot.
         self.view.sceneGraphError.connect(self._cannot_draw)
