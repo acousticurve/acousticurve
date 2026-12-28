@@ -10,6 +10,7 @@ from acousticurve.dsp.badspeeds import BadRange, FixedTone
 from acousticurve.dsp.pulsing import Pulse
 from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.dsp.tones import Series, Tone
+from acousticurve.measure.disturbance import Spread, Surroundings
 from acousticurve.profile.store import (
     FanToTest,
     Profile,
@@ -60,6 +61,12 @@ def test_what_a_later_part_of_the_test_needs_is_kept(tmp_path: Path) -> None:
         dba_offset_db=120.0,
         remaining=[FanToTest("/fan/2", "Intake")],
         loudness_compares=False,
+        surroundings={
+            "room": Surroundings({"Card fan": Spread(890, 900, 905)}, {}, {}),
+            "Exhaust/45": Surroundings(
+                {}, {"cpu": Spread(1, 3, 9)}, {"gpu": Spread(20, 21.5, 30)}
+            ),
+        },
     )
     save_profile(unfinished, SPECTRA, path)
     assert load_profile(path) == unfinished
@@ -73,7 +80,7 @@ def test_an_older_file_has_no_room(tmp_path: Path) -> None:
     fields = json.loads(path.read_text(encoding="utf-8"))
     for added in ("measured", "room_db", "full_speed_db", "dba_offset_db"):
         del fields[added]
-    del fields["remaining"], fields["loudness_compares"]
+    del fields["remaining"], fields["loudness_compares"], fields["surroundings"]
     path.write_text(json.dumps(fields), encoding="utf-8")
     assert load_profile(path) == PROFILE
 

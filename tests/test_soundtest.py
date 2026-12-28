@@ -1,6 +1,6 @@
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import override
@@ -13,6 +13,7 @@ from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.dsp.thresholds import Thresholds
+from acousticurve.measure.cooling_model import PowerMeter
 from acousticurve.measure.model import (
     Microphone,
     MicrophoneCalibration,
@@ -44,7 +45,9 @@ class PC:
             tuple(f.fan.identifier for f in self.fans), percents=self.percents
         )
 
-    def run(self, microphone: Microphone | None = None) -> SoundTestResult:
+    def run(
+        self, microphone: Microphone | None = None, meter: PowerMeter | None = None
+    ) -> SoundTestResult:
         test = SoundTest(
             self.link,
             microphone or self.microphone,
@@ -52,6 +55,7 @@ class PC:
             Thresholds(),
             self.clock,
             self.clock.sleep,
+            meter,
         )
         return test.run(self.progress.append, self.cancelled)
 
@@ -309,6 +313,175 @@ class WarmMicrophone(FakeMicrophone):
             for fan in self._pc.link.simulated.values():
                 fan.percent = max(fan.percent, 50)
         return sound
+
+
+def pc_with_a_card(percents: tuple[float, ...] = FEW) -> tuple[PC, SimulatedFan]:
+    """Its fan has a loud blade tone, and nobody but the card sets it."""
+    pc = PC([simulated_fan("Exhaust")], percents)
+    card = simulated_fan("Card fan")
+    card.blades, card.full_rpm = 11, 2400
+    card.percent, card.rpm = 30, 720
+    card.hums_at = (0, 100)
+    pc.link.card = card
+    return pc, card
+
+
+def when_asked(pc: PC, percent: float, change: Callable[[], None]) -> None:
+    """Do this once, when the test first asks a fan for this percent."""
+    due = [change]
+
+    def guard(fan: str, asked: float) -> float:
+        if asked == percent and due:
+            due.pop()()
+        return asked
+
+    pc.link.guard = guard
+
+
+class BusyMicrophone(FakeMicrophone):
+    """Something else happens in the PC while these takes are recorded."""
+
+    def __init__(self, pc: PC, changes: Mapping[int, Callable[[], None]]) -> None:
+        super().__init__(pc.link, pc.clock)
+        self._changes = changes
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        self._changes.get(self.takes, lambda: None)()
+        return super().record(seconds)
+
+
+ALL = SoundTestPlan(()).percents
+
+
+@pytest.mark.parametrize("hums_at", [None, (50, 55)])
+def test_a_card_that_speeds_up_midway_neither_hums_nor_hides_one(
+    hums_at: tuple[float, float] | None,
+) -> None:
+    pc, card = pc_with_a_card(ALL)
+    pc.link.simulated["/exhaust"].hums_at = hums_at
+
+    def speed_up() -> None:
+        card.percent = 55
+
+    when_asked(pc, 50, speed_up)
+    profile = pc.run().profile
+    (result,) = profile.fans
+    found = [(b.low_percent, b.high_percent) for b in result.bad]
+    assert found == ([] if hums_at is None else [hums_at])
+    assert result.fixed == result.unavoidable == []
+    assert result.notes == []
+    backgrounds = [p for p in pc.progress if p.stage == "background"]
+    assert len(backgrounds) == 2, "one for each speed of the card"
+    assert backgrounds[1].detail == "Card fan changed its speed."
+    assert profile.surroundings["Exhaust/45"].fans["Card fan"].typical < 730
+    assert profile.surroundings["Exhaust/60"].fans["Card fan"].typical > 1300
+
+
+def test_a_card_that_speeds_up_for_a_moment_costs_one_take() -> None:
+    pc, card = pc_with_a_card()
+
+    def set_to(percent: float) -> Callable[[], None]:
+        return lambda: setattr(card, "percent", percent)
+
+    changes = {FIRST_STEP + 1: set_to(60), FIRST_STEP + 2: set_to(30)}
+    microphone = BusyMicrophone(pc, changes)
+    (result,) = pc.run(microphone).profile.fans
+    assert not any("Card" in note for note in result.notes)
+    (first, second) = [p for p in pc.progress if p.message.endswith("once more")]
+    assert first.message == "Listening to Exhaust at 45 %, once more"
+    assert first.detail == "Card fan changed its speed. This speed is recorded again."
+    assert second.percent == 45
+    assert len([p for p in pc.progress if p.stage == "background"]) == 1
+
+
+def test_a_card_that_never_rests_is_noted() -> None:
+    pc, card = pc_with_a_card()
+
+    def turn() -> None:
+        card.percent = 90 if card.percent == 30 else 30
+
+    takes = range(FIRST_STEP, FIRST_STEP + 3)
+    (result,) = pc.run(BusyMicrophone(pc, dict.fromkeys(takes, turn))).profile.fans
+    assert len(result.steps) == 3
+    assert not result.steps[0].steady
+    assert result.notes[0] == (
+        "Card fan changed its speed during the recording at 30 %"
+    )
+
+
+def test_a_card_that_changes_with_the_fans_off_is_heard_again() -> None:
+    pc, card = pc_with_a_card()
+
+    def speed_up() -> None:
+        card.percent = 60
+
+    (result,) = pc.run(BusyMicrophone(pc, {ROOM: speed_up})).profile.fans
+    assert any(p.message == "Card fan changed its speed" for p in pc.progress)
+    assert not any("room" in note for note in result.notes)
+
+
+def test_a_sensor_of_the_tested_fan_itself_is_no_other_fan() -> None:
+    """FanControl shows a header's speed also when nobody has paired the two."""
+    pc = PC([simulated_fan("Exhaust")])
+    pc.link.card = pc.link.simulated["/exhaust"]
+    (result,) = pc.run().profile.fans
+    assert not any("changed its speed" in note for note in result.notes)
+    assert not any("once more" in p.message for p in pc.progress)
+
+
+def test_a_graphics_card_at_work_is_noticed() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    meter = FakeMeter(20)
+
+    def play() -> None:
+        meter.now = 180
+
+    microphone = BusyMicrophone(pc, {FIRST_STEP + 1: play})
+    result = pc.run(microphone, meter)
+    backgrounds = [p.detail for p in pc.progress if p.stage == "background"]
+    assert backgrounds[1:] == ["The graphics card used more power."]
+    power = result.profile.surroundings
+    assert power["Exhaust/30"].power_w["gpu"].typical == 20
+    assert power["Exhaust/60"].power_w["gpu"].typical == 180
+    assert (meter.started, meter.stopped) == (1, 1)
+
+
+def test_the_meter_waits_for_the_fans() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    meter = FakeMeter(20)
+    meter.on_stop = lambda: at_stop.append(pc.link.ended)
+    at_stop: list[int] = []
+    pc.link.fails_at = 6
+    with pytest.raises(SoundTestError):
+        pc.run(meter=meter)
+    assert at_stop == [1]
+
+
+def test_fancontrols_own_power_needs_no_meter() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.link.power_w = {"gpu": 30.0}
+    meter = FakeMeter(200)
+    result = pc.run(meter=meter)
+    assert meter.started == 0
+    assert result.profile.surroundings["room"].power_w["gpu"].typical == 30
+
+
+class FakeMeter:
+    def __init__(self, watts: float) -> None:
+        self.now = watts
+        self.started = self.stopped = 0
+        self.on_stop: Callable[[], None] = lambda: None
+
+    def start(self) -> None:
+        self.started += 1
+
+    def watts(self) -> float | None:
+        return self.now if self.started else None
+
+    def stop(self) -> None:
+        self.stopped += 1
+        self.on_stop()
 
 
 def test_tells_how_loud_each_speed_was() -> None:

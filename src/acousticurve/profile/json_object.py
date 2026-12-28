@@ -56,5 +56,10 @@ class JsonObject:
             raise TypeError(f"{key} is not a list")
         return list(value)
 
+    def named[T](self, key: str, read: Callable[[JsonObject], T]) -> dict[str, T]:
+        """An object of objects, whose keys are names."""
+        inner = JsonObject(self._get(key))
+        return {str(k): read(JsonObject(v)) for k, v in inner._values.items()}
+
     def many[T](self, key: str, read: Callable[[JsonObject], T]) -> list[T]:
         return [read(JsonObject(item)) for item in self.items(key)]

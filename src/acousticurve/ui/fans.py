@@ -1,6 +1,7 @@
 """FanControl: whether it is there, its fans and temperatures, and who has the fans."""
 
-from collections.abc import Callable, Sequence
+from collections import deque
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -12,6 +13,7 @@ from ..fancontrol.model import (
     UnusedHeader,
     WrongFanControlError,
 )
+from ..measure.disturbance import busy_with, spreads
 from ..measure.model import SoundTestPlan
 from ..measure.soundtest import estimate_seconds
 from ..units import TemperatureUnit, shows_fahrenheit
@@ -23,6 +25,8 @@ from .worker import Worker
 type FanControlState = Literal["connecting", "connected", "missing"]
 
 _READ_EVERY_S = 1.0
+_BUSY_READINGS = 5
+"""Opening this window keeps a PC busy for a moment, which does not count."""
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,7 @@ class Fans:
         self._reading = False
         self._next_reading = 0.0
         self._warm_since: float | None = None
+        self._usage: deque[Mapping[str, float | None]] = deque(maxlen=_BUSY_READINGS)
 
     def connect(self) -> None:
         self._state = "connecting"
@@ -95,6 +100,7 @@ class Fans:
         self.found = None
         self.readings = None
         self._warm_since = None
+        self._usage.clear()
 
     def ask_for_readings(self) -> None:
         found = self.found
@@ -116,6 +122,7 @@ class Fans:
 
     def show(self, readings: Readings) -> None:
         self.readings = readings
+        self._usage.append(readings.usage)
         self._next_reading = self._clock() + _READ_EVERY_S
         if self.obstacle() is None:
             self._warm_since = None
@@ -157,6 +164,18 @@ class Fans:
         if found is None:
             return None
         return Message("problem", found.fact, f"{found.text} {found.help}".strip())
+
+    def busy(self) -> Message | None:
+        """Other programs at work, which a test can do without. It only informs."""
+        usage = spreads(list(self._usage))
+        found = busy_with({source: s.typical for source, s in usage.items()})
+        if not found:
+            return None
+        return Message(
+            "problem",
+            f"The PC is busy: {found}.",
+            "Close heavy programs for a better result.",
+        )
 
     def status(self) -> FansStatus:
         match self._state:

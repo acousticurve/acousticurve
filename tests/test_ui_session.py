@@ -77,6 +77,8 @@ class FakeLink:
         self.never_ends = False
         self.restart_covered = True
         self.cpu_c: float | None = 45.0
+        self.usage: dict[str, float | None] = {}
+        self.reads = 0
 
     def fans(self) -> list[Fan]:
         return [
@@ -101,10 +103,12 @@ class FakeLink:
     def read(self) -> Readings:
         if self.broken:
             raise FanControlError("FanControl went away. Start it again.")
+        self.reads += 1
         return Readings(
             {"a": 800.0, "b": None, "p": 2800.0},
             {"a": 50.0, "b": 40.0, "p": 100.0},
             {CPU: self.cpu_c, GPU: 40.0, "/lpc/x/temperature/1": 99.0},
+            usage=self.usage,
         )
 
     def begin(self, fans: Sequence[str], percent: float) -> None: ...
@@ -237,6 +241,13 @@ class Rig:
         self.until(lambda: "°C" in self.session.status().detail)
         self.until(lambda: self.session.microphone_page().state == "off")
 
+    def read(self, times: int) -> None:
+        """Let the window ask FanControl this often, once a second."""
+        for _ in range(times + 1):  # the last one only shows the one before
+            before = self.link.reads
+            self.ahead_s += 1
+            self.until(lambda before=before: self.link.reads > before)
+
     def ready(self) -> None:
         """Set up, with a microphone that hears."""
         self.connected()
@@ -367,6 +378,33 @@ def test_losing_fancontrol_keeps_the_ticks(rig: Rig) -> None:
 
 
 # Too warm
+
+
+def test_a_busy_pc_is_said_but_does_not_block(rig: Rig) -> None:
+    rig.ready()
+    session = rig.session
+    assert session.test_page().warning is None
+    rig.link.usage = {"cpu": 98.0}
+    rig.read(5)
+    assert session.test_page().warning == Message(
+        "problem",
+        "The PC is busy: CPU at 98 %.",
+        "Close heavy programs for a better result.",
+    )
+    assert session.test_page().next.enabled
+    assert session.fans_page().warning is None
+    rig.link.usage = {"cpu": 3.0}
+    rig.read(5)
+    assert session.test_page().warning is None
+
+
+def test_a_short_burst_is_not_busy(rig: Rig) -> None:
+    rig.link.usage = {"cpu": 3.0}
+    rig.ready()
+    rig.read(4)
+    rig.link.usage = {"cpu": 98.0}
+    rig.read(2)
+    assert rig.session.test_page().warning is None
 
 
 def test_too_warm_is_said_everywhere_and_clears_by_itself(rig: Rig) -> None:

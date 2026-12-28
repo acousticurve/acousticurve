@@ -16,6 +16,7 @@ from ..fancontrol import link as fancontrol
 from ..fancontrol import single
 from ..fancontrol.model import FanLink
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
+from ..measure.power import NvidiaPower
 from ..measure.soundtest import SoundTest
 from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, load_spectra, save_profile
@@ -87,7 +88,8 @@ def _run_sound_test(
     on_progress: Callable[[Progress], None],
     cancelled: threading.Event,
 ) -> SoundTestResult:
-    return SoundTest(link, microphone, plan, Thresholds()).run(on_progress, cancelled)
+    test = SoundTest(link, microphone, plan, Thresholds(), graphics_power=NvidiaPower())
+    return test.run(on_progress, cancelled)
 
 
 def _save(result: SoundTestResult, path: Path | None, folder: Path) -> Path:

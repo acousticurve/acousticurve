@@ -59,6 +59,7 @@ type DemoState = Literal[
     "fans-none",
     "before",
     "before-warm",
+    "before-busy",
     "room",
     "running",
     "stopping",
@@ -129,6 +130,7 @@ class DemoPc:
     """1 is as slow as a real test."""
     fancontrol: Literal["running", "missing", "old"] = "running"
     cpu_c: float = _TEMPERATURES[0][1]
+    cpu_percent: float = 4.0
     microphones: Sequence[InputDevice] = _REAL + _VIRTUAL
     muted: bool = False
     filtered: bool = False
@@ -180,6 +182,9 @@ class _DemoLink:
             },
             percents,
             usual | {_CPU.identifier: self._pc.cpu_c},
+            {"cpu": 38.0, "gpu": 21.0},
+            {"cpu": self._pc.cpu_percent, "gpu": 2.0},
+            {"Graphics card fan": 0.0},
         )
 
     def begin(self, fans: Sequence[str], percent: float) -> None:
@@ -435,6 +440,8 @@ class DemoSession(Session):
                 pc.fancontrol = "old"
             case "too-warm" | "fans-warm" | "before-warm":
                 pc.cpu_c = 84
+            case "before-busy":
+                pc.cpu_percent = 98
             case "only-virtual":
                 pc.microphones = _VIRTUAL
             case "measurement":
@@ -502,7 +509,7 @@ class DemoSession(Session):
                 self.show_fan(2)
             case "fan-fine":
                 self.show_fan(0)
-            case "before" | "before-warm":
+            case "before" | "before-warm" | "before-busy":
                 yield from self._listen()
                 self.show("test")
             case (

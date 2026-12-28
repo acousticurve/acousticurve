@@ -127,6 +127,10 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: s.test_page().next.note,
         "You can start once the CPU is below 75 °C.",
     ),
+    "before-busy": (
+        lambda s: getattr(s.test_page().warning, "fact", ""),
+        "The PC is busy: CPU at 98 %.",
+    ),
     "room": (lambda s: s.test_page().title, "All fans are off"),
     "running": (
         lambda s: (

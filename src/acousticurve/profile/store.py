@@ -18,6 +18,7 @@ from ..dsp.badspeeds import BadRange, FixedTone
 from ..dsp.pulsing import Pulse
 from ..dsp.spectrum import Spectrum
 from ..dsp.tones import Series, Tone
+from ..measure.disturbance import Spread, Surroundings
 from .json_object import JsonObject
 
 FORMAT_VERSION = 1
@@ -29,6 +30,7 @@ _ADDED_LATER: dict[str, object] = {
     "dba_offset_db": None,
     "remaining": [],
     "loudness_compares": True,
+    "surroundings": {},
 }
 
 
@@ -60,6 +62,9 @@ class Profile:
     """Chosen, but not tested yet when the test ended."""
     loudness_compares: bool = True
     """False when the microphone or the room changed between two parts of the test."""
+    surroundings: Mapping[str, Surroundings] = field(default_factory=dict)
+    """What else went on in the PC, to explain a strange figure. The keys are those of
+    the spectra, such as "room" or "Exhaust/45"."""
 
 
 def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) -> None:
@@ -120,6 +125,7 @@ def load_profile(path: Path) -> Profile:
             data.optional_number("dba_offset_db"),
             data.many("remaining", _fan_to_test),
             data.flag("loudness_compares"),
+            data.named("surroundings", _surroundings),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
@@ -127,6 +133,18 @@ def load_profile(path: Path) -> Profile:
 
 def _fan_to_test(data: JsonObject) -> FanToTest:
     return FanToTest(data.text("identifier"), data.text("name"))
+
+
+def _surroundings(data: JsonObject) -> Surroundings:
+    return Surroundings(
+        data.named("fans", _spread),
+        data.named("usage", _spread),
+        data.named("power_w", _spread),
+    )
+
+
+def _spread(data: JsonObject) -> Spread:
+    return Spread(data.number("low"), data.number("typical"), data.number("high"))
 
 
 def _fan(data: JsonObject) -> FanResult:

@@ -341,7 +341,7 @@ class Session:
             text=text,
             message=self._test_message,
             steps=_steps(plan, fans),
-            warning=self._fans.warning(),
+            warning=self._fans.warning() or self._fans.busy(),
             minutes_left=None,
             parts=(),
             fans=(),
