@@ -24,6 +24,7 @@ from ..fancontrol.model import (
     UnusedHeader,
 )
 from ..fancontrol.options import is_drive
+from ..measure.heat_history import HeatHistory
 from ..measure.model import (
     MicrophoneKind,
     Progress,
@@ -37,12 +38,14 @@ from ..settings import Settings, load_settings, save_settings
 from ..units import TemperatureUnit
 from .card import cards
 from .fans import Fans
+from .heat_chart import heat_chart, spoken_whole
 from .microphones import Microphones
 from .pages import (
     Colours,
     FanPage,
     FansPage,
     FansStatus,
+    HeatChart,
     LivePage,
     Message,
     MicrophonePage,
@@ -173,6 +176,8 @@ class Session:
         self._saved_file: Path | None = None
         self._curves: tuple[SoundTestResult, SoundCurves | None] | None = None
         """Of this result, as drawing asks 30 times a second."""
+        self._heat: tuple[HeatHistory, bool, HeatChart] | None = None
+        """The same for its temperatures, in Fahrenheit or not."""
         self._sharing = False
         self._cards: tuple[SoundTestResult, SharePanel] | None = None
         """The same for its pictures."""
@@ -572,6 +577,11 @@ class Session:
         def progressed(progress: Progress) -> None:
             self._inbox.put(lambda: self._progressed(test, progress))
 
+        def warmed(history: HeatHistory) -> None:
+            self._inbox.put(lambda: test.show_heat(history))
+
+        plan = replace(plan, on_heat=warmed)
+
         def run() -> _Ended:
             ended = self._run(link, microphone, plan, progressed)
             self._inbox.put(lambda: self._covered(link.restart_covered))
@@ -696,6 +706,22 @@ class Session:
             sound=self._curves[1],
         )
 
+    def temperatures(self) -> HeatChart | None:
+        fahrenheit = self._fans.fahrenheit
+        if self._test is not None:
+            return self._test.temperatures(fahrenheit=fahrenheit)
+        if self._result is None or self._nothing is not None:
+            return None
+        history = self._result.profile.temperatures
+        if history is None:
+            return None
+        if self._heat is None or self._heat[:2] != (history, fahrenheit):
+            spoken = spoken_whole(history, fahrenheit=fahrenheit)
+            chart = heat_chart(history, fahrenheit=fahrenheit, spoken=spoken)
+            self._heat = history, fahrenheit, chart
+        chart = self._heat[2]
+        return chart if chart.lines else None
+
     def _following(self) -> tuple[Next | None, str]:
         """The main button after a test that did not finish, and a second one."""
         label = "" if self._nothing is not None else self._remaining_label()
@@ -790,7 +816,11 @@ class Session:
 
     def open_report(self) -> None:
         if not self.testing:
-            self._report.open(self.results_page(), seen=self.page == "results")
+            self._report.open(
+                self.results_page(),
+                seen=self.page == "results",
+                warmth=self.temperatures() is not None,
+            )
 
     def close_report(self) -> None:
         self._report.close()

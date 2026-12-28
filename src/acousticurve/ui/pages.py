@@ -150,6 +150,60 @@ class HeatRow:
 
 
 @dataclass(frozen=True)
+class HeatLine:
+    name: str
+    reading: str
+    """The last one."""
+    values: tuple[float | None, ...]
+    """At each of the chart's minutes; None leaves a gap."""
+
+
+@dataclass(frozen=True)
+class HeatBand:
+    kind: Literal["full speed", "off", "fan", "break"]
+    """What the ticked fans did. fan: one of them was listened to. break: a line where
+    the test went on later."""
+    start: float
+    end: float
+    """In minutes."""
+    name: str
+
+
+@dataclass(frozen=True)
+class HeatKey:
+    kind: Literal["full speed", "off", "fan", "guard", "break"]
+    text: str
+
+
+@dataclass(frozen=True)
+class HeatChart:
+    """The temperatures during a sound test, over bands for what the fans did."""
+
+    minutes: tuple[float, ...]
+    """Since the test began, of each reading."""
+    lines: tuple[HeatLine, ...]
+    """Empty before the first reading."""
+    bands: tuple[HeatBand, ...]
+    present: str
+    """The name of the last band while that goes on. Else empty."""
+    guards: tuple[float, ...]
+    """The minutes at which a guard sped up the fans."""
+    speeds_up_from: float | None
+    """Where the guard on the CPU starts."""
+    limits: tuple[float, float]
+    levels: tuple[float, ...]
+    """Temperatures to draw a line at."""
+    unit: str
+    until: float
+    """The right end, in minutes."""
+    times: tuple[float, ...]
+    """Minutes to write below."""
+    key: tuple[HeatKey, ...]
+    spoken: str
+    """For screen readers. While a test runs, it changes only with the phase."""
+
+
+@dataclass(frozen=True)
 class FansPage:
     fans: tuple[FanRow, ...]
     maybe_pumps: tuple[FanRow, ...]
@@ -422,6 +476,11 @@ class Pages(Protocol):
     def fans_page(self) -> FansPage: ...
     def test_page(self) -> SoundTestPage: ...
     def results_page(self) -> ResultsPage: ...
+    def temperatures(self) -> HeatChart | None:
+        """Of the test that runs, else of the result. Apart from their pages, as it
+        changes each second."""
+        ...
+
     def fan_page(self) -> FanPage: ...
     def live_page(self) -> LivePage: ...
     def share_panel(self) -> SharePanel: ...

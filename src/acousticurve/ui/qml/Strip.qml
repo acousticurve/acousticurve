@@ -9,8 +9,11 @@ Item {
     required property var value
     // Leaves room above the bars for the word "Hums".
     property bool tagged: false
+    // Several strips below each other need the speeds only once.
+    property bool named: true
+    property int highest: Theme.px(72)
     readonly property var bars: value.bars
-    readonly property int barsHeight: Math.max(Theme.px(40), Math.min(Theme.px(72), (Window.height || 760) * 0.064))
+    readonly property int barsHeight: Math.max(Theme.px(40), Math.min(highest, (Window.height || 760) * 0.064))
     readonly property real gap: 3
     readonly property real cell: (width - gap * (bars.length - 1)) / bars.length
     // First and last bar of each stretch that hums.
@@ -36,7 +39,7 @@ Item {
 
     Accessible.name: value.spoken
     Accessible.role: Accessible.Graphic
-    implicitHeight: plot.y + barsHeight + Theme.px(4) + axis.height
+    implicitHeight: plot.y + barsHeight + (named ? Theme.px(4) + axis.height : 1)
 
     Item {
         id: plot
@@ -167,6 +170,7 @@ Item {
         id: axis
 
         height: Theme.type(19)
+        visible: strip.named
         width: strip.width
         y: plot.y + plot.height + Theme.px(4)
 

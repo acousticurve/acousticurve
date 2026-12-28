@@ -14,6 +14,7 @@ Item {
     property string note: ""
     // The note explains the button beside it, rather than the page.
     property bool noteAtButton: goBack !== null
+    readonly property real viewHeight: scroll.height
     readonly property int side: Theme.px(width < 780 ? 24 : 40)
     readonly property int columnWidth: Math.min(Theme.px(960), width - 2 * side)
 

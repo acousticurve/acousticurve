@@ -6,6 +6,7 @@ import pytest
 from acousticurve.analysis import FanResult, StepResult
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.fancontrol.model import Readings
+from acousticurve.measure.heat_history import HeatHistory, HeatPhase, PartHeat
 from acousticurve.measure.model import (
     Heard,
     Progress,
@@ -214,3 +215,47 @@ def test_minutes_left_only_go_down(pace: float) -> None:
     assert shown[-1] == 1
     halfway = shown[len(shown) // 2]
     assert halfway == pytest.approx(whole * pace / 2, abs=1.5)
+
+
+def warmed(cpu: tuple[float, ...], *phases: HeatPhase) -> HeatHistory:
+    return HeatHistory(
+        tuple(range(len(cpu))), (PartHeat("CPU", 75, cpu),), phases or ()
+    )
+
+
+def test_a_screen_reader_hears_of_the_temperatures_once_in_each_phase() -> None:
+    test = Run().test
+    before = test.temperatures(fahrenheit=False)
+    assert before.lines == () and before.spoken == "Temperatures. No reading yet."
+    flush = HeatPhase("full speed", 0, 1)
+    said: list[str] = []
+    for history in (
+        warmed((50,), flush),
+        warmed((50, 48), replace(flush, end_s=2)),
+        warmed((50, 48, 46), replace(flush, end_s=3), HeatPhase("off", 3, 3)),
+        warmed((50, 48, 46, 47), replace(flush, end_s=3), HeatPhase("slow", 3, 4)),
+    ):
+        test.show_heat(history)
+        chart = test.temperatures(fahrenheit=False)
+        assert chart.lines[0].values == history.parts[0].celsius
+        said.append(chart.spoken)
+    assert said[0] == said[1] and said[0].endswith("CPU 50 °C.")
+    assert said[2] == said[3]
+    assert said[2] == "Temperatures. Now: ticked fans off. CPU 46 °C."
+
+
+def test_the_chart_is_made_only_when_something_is_new() -> None:
+    test = Run().test
+    test.show_heat(warmed((50, 48), HeatPhase("off", 0, 1)))
+    first = test.temperatures(fahrenheit=False)
+    assert test.temperatures(fahrenheit=False) is first
+    assert test.temperatures(fahrenheit=True).lines[0].reading == "118 °F"
+
+
+def test_no_phase_goes_on_while_the_fans_are_given_back() -> None:
+    run = Run()
+    run.test.show_heat(warmed((50, 48), HeatPhase("off", 0, 1)))
+    assert run.test.temperatures(fahrenheit=False).present == "Ticked fans off"
+    run.say("restoring")
+    chart = run.test.temperatures(fahrenheit=False)
+    assert (chart.present, chart.until) == ("", 5)

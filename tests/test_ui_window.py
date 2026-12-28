@@ -258,6 +258,41 @@ def test_nothing_shows_through_the_footer(opened: Open, state: str) -> None:
         assert footer() == alone, place
 
 
+def chart_of(window: Opened) -> QQuickItem:
+    return next(i for i in window.items() if spoken(i).startswith("Temperatures"))
+
+
+@pytest.mark.parametrize("title", ["Cooling your PC", "Listening to Rear exhaust"])
+def test_the_chart_and_four_fans_fit_without_scrolling(
+    opened: Open, title: str
+) -> None:
+    window = opened("before" if title.startswith("Cooling") else "running")
+    window.view.resize(1100, 760)
+    if not window.session.testing:
+        window.click("Start the sound test")
+    window.until(lambda: window.session.test_page().title.startswith(title))
+    window.refresh()
+    scrolling = next(i for i in window.items() if i.property("contentY") is not None)
+    bottom = scrolling.mapRectToScene(scrolling.boundingRect()).bottom()
+    strips = [f.strip.spoken for f in window.session.test_page().fans]
+    assert len(strips) == 4
+    chart = chart_of(window)
+    assert chart.height() >= 180
+    for item in (chart, *(window.find(strip) for strip in strips)):
+        assert item.mapRectToScene(item.boundingRect()).bottom() <= bottom
+    drawn = {i.property("text") for i in window.items()}
+    assert {"CPU", "Ticked fans off", "Fans speed up from here"} <= drawn
+
+
+def test_the_chart_of_a_finished_test_is_on_results(opened: Open) -> None:
+    window = opened("results")
+    assert "Temperatures during the test" in window.names()
+    chart = window.session.temperatures()
+    assert chart is not None and chart.spoken in window.names()
+    nothing = opened("stopped-early")
+    assert not any(name.startswith("Temperatures") for name in nothing.names())
+
+
 def test_the_rail_leads_back_to_a_running_test(opened: Open) -> None:
     window = opened("running")
     assert "Sound test, running, open now" in window.names()

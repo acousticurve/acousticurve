@@ -12,6 +12,9 @@ PageFrame {
     readonly property int minutes: test.minutes_left ?? -1
     // A better place for the microphone.
     readonly property bool finding: test.place ? true : false
+    // The fans stay in sight where they can, and the chart gets what they leave. All but
+    // these two takes 304 at most.
+    readonly property real spare: viewHeight - Theme.px(304) - fans.height
 
     goBack: test.running ? null : () => actions.back()
     note: test.running ? "You can stop at any time. Your fans then go back to your own settings." : test.next.note
@@ -127,6 +130,22 @@ PageFrame {
             "text": ""
         })
 
+    readonly property var nothingRead: ({
+            "minutes": [],
+            "lines": [],
+            "bands": [],
+            "present": "",
+            "guards": [],
+            "speeds_up_from": null,
+            "limits": [0, 100],
+            "levels": [],
+            "unit": "",
+            "until": 1,
+            "times": [],
+            "key": [],
+            "spoken": ""
+        })
+
     Column {
         visible: page.test.running
         width: parent.width
@@ -196,7 +215,21 @@ PageFrame {
             width: parent.width
         }
 
-        Gap {}
+        Gap {
+            size: 16
+        }
+
+        HeatChart {
+            heat: page.shown.temperatures ?? page.nothingRead
+            plotHeight: Math.max(Theme.px(110), Math.min(Theme.px(260), page.spare))
+            title: "Temperatures"
+            visible: !page.finding
+            width: parent.width
+        }
+
+        Gap {
+            size: page.finding ? 8 : 16
+        }
 
         PlacePanel {
             place: page.test.place ?? null
@@ -232,7 +265,7 @@ PageFrame {
                         required property int index
                         readonly property var fan: page.test.fans[index]
 
-                        height: Math.max(words.height, bars.height) + Theme.px(22)
+                        height: Math.max(words.height, bars.height) + Theme.px(16)
                         width: fans.width
 
                         Rectangle {
@@ -245,10 +278,10 @@ PageFrame {
                         Column {
                             id: words
 
-                            anchors.verticalCenter: parent.verticalCenter
                             spacing: Theme.px(2)
                             width: Theme.px(page.width < 780 ? 160 : 192)
                             x: Theme.px(16)
+                            y: Theme.px(7)
 
                             Words {
                                 strong: true
@@ -271,11 +304,13 @@ PageFrame {
                             anchors.leftMargin: Theme.px(24)
                             anchors.right: parent.right
                             anchors.rightMargin: Theme.px(24)
+                            highest: Theme.px(40)
+                            named: row.index === page.test.fans.length - 1
                             value: row.fan?.strip ?? ({
                                     "bars": [],
                                     "spoken": ""
                                 })
-                            y: Theme.px(14)
+                            y: Theme.px(8)
                         }
                     }
                 }

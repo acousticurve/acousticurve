@@ -25,6 +25,7 @@ from acousticurve.fancontrol.model import (
     UnusedHeader,
     WrongFanControlError,
 )
+from acousticurve.measure.heat_history import HeatHistory, HeatPhase, PartHeat
 from acousticurve.measure.model import (
     Place,
     Progress,
@@ -1139,6 +1140,55 @@ def test_a_test_from_start_to_saved(rig: Rig) -> None:
     assert results.next is None
     assert [path for _, path in rig.saved] == [None, Path(results.saved_file)]
     assert session.status().lamp == "own"
+
+
+HEAT = HeatHistory(
+    (0, 60), (PartHeat("CPU", 75, (45, 60)),), (HeatPhase("off", 0, 60),)
+)
+
+
+def with_heat(result: SoundTestResult) -> SoundTestResult:
+    return replace(result, profile=replace(result.profile, temperatures=HEAT))
+
+
+def test_the_temperatures_of_a_test_from_its_start_to_the_results(rig: Rig) -> None:
+    session = rig.session
+    assert session.temperatures() is None
+    rig.begin_test()
+    chart = session.temperatures()
+    assert chart is not None and chart.lines == ()
+    assert rig.plan is not None and rig.plan.on_heat is not None
+    rig.plan.on_heat(HEAT)
+    session.pump()
+    chart = session.temperatures()
+    assert chart is not None and chart.lines[0].reading == "60 °C"
+    assert (chart.present, chart.until) == ("Ticked fans off", 5)
+    session.choose_unit("fahrenheit")
+    chart = session.temperatures()
+    assert chart is not None and chart.lines[0].reading == "140 °F"
+    rig.finish(with_heat(result_with(EXHAUST, INTAKE)))
+    chart = session.temperatures()
+    assert chart is not None and (chart.present, chart.until) == ("", 1)
+    assert chart.spoken.startswith("Temperatures during the test, 1 minute.")
+    assert session.temperatures() is chart
+
+
+def test_a_result_from_before_temperatures_were_kept_has_no_chart(rig: Rig) -> None:
+    rig.latest = SavedResult(result_with(EXHAUST), rig.folder / "Results.json")
+    rig.connected()
+    assert rig.session.results_page().rows != ()
+    assert rig.session.temperatures() is None
+
+
+def test_a_test_that_measured_nothing_does_not_show_an_older_chart(rig: Rig) -> None:
+    rig.latest = SavedResult(
+        with_heat(result_with(EXHAUST)), rig.folder / "Results.json"
+    )
+    rig.begin_test()
+    rig.session.stop_test()
+    rig.until(lambda: not rig.session.testing)
+    assert rig.session.results_page().text == "Nothing was measured yet."
+    assert rig.session.temperatures() is None
 
 
 def test_one_fans_page(rig: Rig) -> None:

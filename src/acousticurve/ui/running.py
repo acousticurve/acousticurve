@@ -4,10 +4,12 @@ import math
 from collections.abc import Callable, Mapping
 
 from ..fancontrol.model import Readings
+from ..measure.heat_history import HeatHistory
 from ..measure.model import Heard, Progress, SoundTestPlan
 from ..measure.placement import GOOD_SHARE
 from ..measure.soundtest import START_UNITS, fan_shares, start_seconds
-from .pages import Bar, FanInTest, Message, PartOfTest, PlaceNow, Strip
+from .heat_chart import NO_READING, heat_chart, spoken_now
+from .pages import Bar, FanInTest, HeatChart, Message, PartOfTest, PlaceNow, Strip
 from .results import LEAST_TOP_DB, fan_strip, judge, loudest_db, quiet_room_db
 
 _TRUST_PLAN_S = 180.0
@@ -37,6 +39,34 @@ class RunningTest:
         self._fans_since: float | None = None
         self._ends_at: float | None = None
         self._minutes: int | None = None
+        self._heat: HeatHistory | None = None
+        self._chart: tuple[tuple[HeatHistory, bool, bool], HeatChart] | None = None
+        """And what it was made from, as drawing asks 30 times a second."""
+        self._spoken: tuple[tuple[int, bool], str] | None = None
+        """And the phase, counted, that it is about."""
+
+    def show_heat(self, history: HeatHistory) -> None:
+        self._heat = history
+
+    def temperatures(self, *, fahrenheit: bool) -> HeatChart:
+        history = self._heat
+        if history is None:
+            return NO_READING
+        going = self._now is None or self._now.stage != "restoring"
+        made_from = history, fahrenheit, going
+        if self._chart is None or self._chart[0] != made_from:
+            phase = len(history.phases), fahrenheit
+            if self._spoken is None or self._spoken[0] != phase:
+                self._spoken = phase, spoken_now(history, fahrenheit=fahrenheit)
+            chart = heat_chart(
+                history,
+                fahrenheit=fahrenheit,
+                live=True,
+                going=going,
+                spoken=self._spoken[1],
+            )
+            self._chart = made_from, chart
+        return self._chart[1]
 
     def add(self, progress: Progress) -> None:
         if progress.slow and not (self._now is not None and self._now.slow):

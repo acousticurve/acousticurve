@@ -4,6 +4,7 @@ Run it with: python -m acousticurve.ui.demo [state]
 The states are those of the design, such as "too-warm"; see DemoState.
 """
 
+import math
 import sys
 import tempfile
 import threading
@@ -37,6 +38,7 @@ from ..fancontrol.model import (
     WrongFanControlError,
 )
 from ..fancontrol.warmth import too_warm
+from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
 from ..profile.store import FanToTest, Profile, save_profile
@@ -104,6 +106,9 @@ _RATE = 48000
 _BLOCK_S = 0.1
 _NOISE_S = 11
 _BLADES = 9
+_WARMS_C = 22.0
+"""So much warmer does the CPU get in the end while all fans stand still."""
+_WARMS_S = 45.0
 _GUARD_PERCENT = 60.0
 _TAP_AFTER_BLOCKS = 40
 _FAR_DB = 31.0
@@ -178,6 +183,18 @@ class DemoPc:
     latest: SavedResult | None = None
     taken: dict[str, float] = field(default_factory=dict)
     _skipped_s: float = 0.0
+    _warmer_c: float = 0.0
+    _warmed_at: float | None = None
+
+    def warmer_c(self) -> float:
+        """Than on the user's own curves."""
+        now, before = self.clock(), self._warmed_at
+        self._warmed_at = now
+        if before is not None:
+            percents = self.taken.values()
+            slow = 1 - sum(percents) / len(percents) / 100 if percents else 0.0
+            self._warmer_c = _nearer(self._warmer_c, slow, now - before)
+        return self._warmer_c
 
     def percents(self) -> dict[str, float]:
         slowest = _GUARD_PERCENT if too_warm(_CPU, self.cpu_c) else 0.0
@@ -190,6 +207,12 @@ class DemoPc:
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds * self.pace)
         self._skipped_s += seconds * (1 - self.pace)
+
+
+def _nearer(warmer_c: float, slow: float, seconds: float) -> float:
+    """slow: 0 with the fans at full speed, 1 with all of them off."""
+    goal = _WARMS_C * slow
+    return goal + (warmer_c - goal) * math.exp(-seconds / _WARMS_S)
 
 
 class _DemoLink:
@@ -219,6 +242,9 @@ class _DemoLink:
     def read(self) -> Readings:
         percents = self._pc.percents()
         usual = {t.identifier: value for t, value in self._pc.temperatures}
+        cpu_c = self._pc.cpu_c
+        if cpu_c is not None and self._pc.taken:
+            cpu_c += self._pc.warmer_c()
         return Readings(
             {
                 f.fan.identifier: f.full_rpm * percents[f.fan.identifier] / 100
@@ -227,7 +253,7 @@ class _DemoLink:
                 for f in self._pc.fans
             },
             percents,
-            usual | {_CPU.identifier: self._pc.cpu_c},
+            usual | {_CPU.identifier: cpu_c},
             {"cpu": 38.0, "gpu": 21.0},
             {"cpu": self._pc.cpu_percent, "gpu": 2.0},
             {"Graphics card fan": 0.0},
@@ -456,9 +482,35 @@ def example_result() -> SoundTestResult:
             measured=now,
             room_db=_ROOM_DB,
             full_speed_db=-55.0,
+            temperatures=_example_heat([fan.name for fan in fans]),
         ),
         _heard(),
     )
+
+
+def _example_heat(fans: Sequence[str]) -> HeatHistory:
+    now = 0.0
+    warmer_c = 6.0
+    log = HeatLog([t for t, _ in _TEMPERATURES], lambda: now)
+
+    def go_on(kind: PhaseKind, seconds: int, fan: str = "") -> None:
+        nonlocal now, warmer_c
+        log.phase(kind, fan)
+        for second in range(seconds):
+            swept = second / seconds / len(fans) if fan else 0.0
+            warmer_c = _nearer(warmer_c, 0.0 if kind == "full speed" else 1 - swept, 1)
+            busy_c = 3 * math.sin(now / 11) * math.sin(now / 47)
+            values = {t.identifier: usual for t, usual in _TEMPERATURES}
+            values = {name: c + warmer_c / 4 for name, c in values.items()}
+            values[_CPU.identifier] = _TEMPERATURES[0][1] + warmer_c + busy_c
+            log.add(Readings({}, {}, values))
+            now += 1
+
+    for fan in fans:
+        go_on("full speed", 45)
+        go_on("off", 20)
+        go_on("fan", 240, fan)
+    return log.history()
 
 
 @cache

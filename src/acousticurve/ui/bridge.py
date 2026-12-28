@@ -243,6 +243,8 @@ class Bridge(QObject):
         self._show("rail", pages.rail())
         self._show("sharing", pages.share_panel())
         self._show("report", pages.report_panel())
+        # Apart from the page, which would be drawn anew with it each second.
+        self._show("temperatures", pages.temperatures())
         name = "microphone" if pages.page == "settings" else pages.page
         self._show(name, self._read[name]())
         self._show("page", pages.page)  # last, so that a new page has all it draws

@@ -62,6 +62,24 @@ def test_only_what_changed_is_sent_again(reach: Reach) -> None:
     assert changed == ["fans"]
 
 
+def test_new_temperatures_leave_the_rest_of_the_page_alone(reach: Reach) -> None:
+    session, bridge = reach("running")
+    bridge.tick()
+    changed = changes(bridge)
+    alone: list[bool] = []
+
+    def tick() -> None:
+        changed.clear()
+        bridge.tick()
+        if "temperatures" in changed:
+            alone.append("test" not in changed)
+
+    until(session, lambda: len(alone) == 3, tick)
+    assert True in alone, "the test can take its next step at the same moment"
+    lines = bridge.shown.value("temperatures")["lines"]
+    assert [line["name"] for line in lines] == ["CPU", "Graphics", "Memory"]
+
+
 def test_the_page_is_there_before_the_window_turns_to_it(reach: Reach) -> None:
     _, bridge = reach("start")
     changed = changes(bridge)

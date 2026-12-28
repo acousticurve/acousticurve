@@ -1,6 +1,7 @@
 """Saving a report, as the window asks for it."""
 
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -8,6 +9,8 @@ import pytest
 from demo_states import session_in, until
 
 from acousticurve.report import ABOUT
+from acousticurve.ui.demo import DemoPc, demo_services, example_result
+from acousticurve.ui.services import SavedResult
 from acousticurve.ui.session import Session
 
 RESULT = {"Results 28 December.json", "Results 28 December.spectra.npz"}
@@ -58,6 +61,28 @@ def test_says_what_is_in_it_before_anything_is_saved(
     assert {*tmp_path.iterdir()} == before
     session.close_report()
     assert session.report_panel().state == "closed"
+
+
+def test_says_when_the_temperatures_are_in_it(reach: Reach) -> None:
+    session = reach("results")
+    session.open_report()
+    assert "the temperatures during the test" in session.report_panel().parts[0]
+    session.close_report()
+    session.show("settings")
+    session.open_report()
+    assert "the temperatures during the test" in session.report_panel().parts[0]
+
+
+def test_an_older_result_has_none(tmp_path: Path) -> None:
+    result = example_result()
+    older = replace(result, profile=replace(result.profile, temperatures=None))
+    pc = DemoPc(latest=SavedResult(older, tmp_path / "Results 27 December.json"))
+    session = Session(demo_services(tmp_path, pc=pc), pc.clock)
+    session.start()
+    until(session, lambda: session.results_page().rows != ())
+    session.open_report()
+    assert not any("temperatures d" in p for p in session.report_panel().parts)
+    session.close()
 
 
 def test_a_finished_test(reach: Reach, tmp_path: Path) -> None:

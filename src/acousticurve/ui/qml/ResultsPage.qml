@@ -9,6 +9,7 @@ PageFrame {
     required property var actions
     required property var desktop
     readonly property var results: shown.results
+    readonly property var heat: shown.temperatures
     readonly property bool unfinished: results.next ? true : false
     // At least one speed of a fan.
     readonly property bool measured: results.rows.some(row => row.verdict !== "not-tested")
@@ -158,6 +159,30 @@ PageFrame {
     StripKey {
         visible: page.results.rows.length > 0
         width: parent.width
+    }
+
+    Column {
+        visible: page.heat ? true : false
+        width: parent.width
+
+        Gap {}
+
+        Heading {
+            text: "Temperatures during the test"
+        }
+
+        Gap {
+            size: 12
+        }
+
+        Loader {
+            active: page.heat ? true : false
+            width: parent.width
+
+            sourceComponent: HeatChart {
+                heat: page.heat
+            }
+        }
     }
 
     Heard {

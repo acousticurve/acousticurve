@@ -11,14 +11,6 @@ from .state import day_name
 from .worker import Worker
 
 _CLOSED = ReportPanel("closed")
-_RESULT = (
-    "The result you see here: what was measured at each speed, and the average "
-    "loudness at each pitch."
-)
-_LATEST = (
-    "Your latest result: what was measured at each speed, and the average loudness at "
-    "each pitch."
-)
 _LOGS = (
     "The logs: versions, temperatures, what each test did, and the warnings you saw."
 )
@@ -38,9 +30,14 @@ class Report:
         self._place: Path | None = None
         """Where it is being saved."""
 
-    def open(self, results: ResultsPage, *, seen: bool) -> None:
-        """seen: the result is on the page behind the panel."""
-        result = _RESULT if seen else _LATEST
+    def open(self, results: ResultsPage, *, seen: bool, warmth: bool) -> None:
+        """seen: the result is on the page behind the panel. warmth: it has the
+        temperatures."""
+        what = ["what was measured at each speed", "the average loudness at each pitch"]
+        if warmth:
+            what.append("the temperatures during the test")
+        name = "The result you see here" if seen else "Your latest result"
+        result = f"{name}: {', '.join(what[:-1])}, and {what[-1]}."
         self._place = None
         self.panel = ReportPanel(
             "open",
