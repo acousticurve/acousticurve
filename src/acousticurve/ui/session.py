@@ -70,6 +70,10 @@ _STEPS: tuple[tuple[Page, str], ...] = (
 _PATH = [page for page, _ in _STEPS]
 _BACK = "Your fans are back on your own settings."
 _STOPPED = "You stopped the test."
+_HELPER = (
+    "A small helper goes on trying for about 10 minutes, also after you close this "
+    "window."
+)
 _AFTER_A_RESTART = (
     "If the PC restarts during a test, open AcoustiCurve again to get your fan "
     "settings back."
@@ -124,6 +128,8 @@ class Session:
         self._stopping = False
         self._cancelled = threading.Event()
         self._test_message: Message | None = None
+        self._fans_lost = False
+        self._asked_again = False
         self._restart_covered = True
 
         self._result: SoundTestResult | None = None
@@ -148,6 +154,10 @@ class Session:
         """Take in what the workers finished. Call it about 30 times a second."""
         while not self._inbox.empty():
             self._inbox.get()()
+        if self._fans_lost and self._fans.found is not None:
+            # Connecting again gives them back first.
+            self._fans_lost = False
+            self._test_message = Message("good", "", _BACK)
         self._microphones.watch(testing=self.testing)
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
@@ -496,7 +506,8 @@ class Session:
         if ended.result is not None and ended.result.profile != before:
             self._result = ended.result
             self._save(ended.result)
-        if not ended.fans_back:
+        self._fans_lost = not ended.fans_back
+        if self._fans_lost:
             self._fans.lose(ended.text)
         if not ended.text:
             self._go("results")
@@ -607,14 +618,22 @@ class Session:
 
     # The end
 
+    @property
+    def fans_left(self) -> Message | None:
+        """What happened and what to do, while the fans are not back after a test."""
+        return self._test_message if self._fans_lost else None
+
     def ask_to_close(self) -> None:
-        """Go on drawing until can_close, so that people see what is waited for."""
+        """Go on drawing until can_close, so that people see what is waited for. If the
+        fans do not come back, they see that, and have to ask a second time."""
+        self._asked_again = self.closing and self._fans_lost
         self.closing = True
         self.stop_test()
 
     @property
     def can_close(self) -> bool:
-        return self.closing and not self.testing
+        told = not self._fans_lost or self._asked_again
+        return self.closing and not self.testing and told
 
     def close(self) -> None:
         """Stop everything. Waits for a test to give the fans back, however long."""
@@ -708,7 +727,7 @@ def _how_it_ended(ended: _Ended, finished: int) -> Message:
     )
     fact, rest = ended.text[:end], ended.text[end:].strip()
     if not ended.fans_back:
-        return Message("problem", fact, rest)
+        return Message("problem", fact, f"{rest} {_HELPER}".strip())
     text = " ".join(part for part in (_BACK, rest, _kept(ended, finished)) if part)
     return Message("good" if ended.text == _STOPPED else "problem", fact, text)
 

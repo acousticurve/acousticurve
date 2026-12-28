@@ -153,9 +153,11 @@ class Bridge(QObject):
     def choose_colours(self, colours: str) -> None:
         self._do(lambda: self._pages.choose_colours(_one_of(_COLOURS, colours)))
 
-    @Slot()
-    def ask_to_close(self) -> None:
+    @Slot(result=bool)
+    def ask_to_close(self) -> bool:
+        """Whether the window can go now."""
         self._do(self._pages.ask_to_close)
+        return self._ended
 
     def _do(self, action: Callable[[], None]) -> None:
         """Qt would only print an exception; here it closes the window, and the
@@ -187,6 +189,7 @@ class Bridge(QObject):
         self.test_share = _share(pages) if pages.testing else None
         self._show("share", self.test_share)
         self._show("problem", pages.problem or "")
+        self._show("fans_left", pages.fans_left)
         self._show("closing", pages.closing)
         self._show("testing", pages.testing)
         self._show("colours", pages.colours)

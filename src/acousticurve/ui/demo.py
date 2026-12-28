@@ -70,6 +70,7 @@ type DemoState = Literal[
     "stopped",
     "stopped-early",
     "ended",
+    "not-back",
     "results",
     "no-hum",
     "unfinished",
@@ -148,6 +149,8 @@ class DemoPc:
     muted: bool = False
     filtered: bool = False
     unplugged: bool = False
+    gives_back: bool = True
+    """Whether FanControl switches back at the end of a test."""
     latest: SavedResult | None = None
     taken: dict[str, float] = field(default_factory=dict)
     _skipped_s: float = 0.0
@@ -213,6 +216,11 @@ class _DemoLink:
         self._pc.taken = self._pc.taken | {fan: percent}
 
     def end(self) -> None:
+        if not self._pc.gives_back:
+            raise FanControlError(
+                "Your fans are still on the test settings, because FanControl did not "
+                "switch back. Open FanControl and choose your config Quiet.json."
+            )
         self._pc.taken = {}
 
 
@@ -541,7 +549,13 @@ class DemoSession(Session):
                 yield from self._listen()
                 self.show("test")
             case (
-                "room" | "running" | "stopping" | "stopped" | "stopped-early" | "ended"
+                "room"
+                | "running"
+                | "stopping"
+                | "stopped"
+                | "stopped-early"
+                | "ended"
+                | "not-back"
             ):
                 yield from self._listen()
                 yield from self._run_to(state)
@@ -574,6 +588,11 @@ class DemoSession(Session):
         fan = "CPU cooler" if state == "stopped-early" else "Rear exhaust"
         yield lambda: self.test_page().title == f"Listening to {fan} at 50 %"
         self._pc.pace = 1
+        if state == "not-back":
+            self._pc.gives_back = False
+            self.ask_to_close()
+            yield lambda: not self.testing
+            return
         if state != "running":
             self.stop_test()
         if state in ("stopped", "stopped-early"):

@@ -163,6 +163,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: getattr(s.test_page().message, "fact", ""),
         "The test ended, because the CPU got too warm.",
     ),
+    "not-back": (lambda s: (s.closing, s.can_close), (True, False)),
     "results": (
         lambda s: [r.verdict for r in s.results_page().rows],
         ["hums", "hums", "pulses", "unknown", "fine"],

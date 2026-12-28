@@ -1030,9 +1030,9 @@ def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
     whole = result_with(EXHAUST, INTAKE)
     rig.finish(SoundTestError(text, whole, fans_back=False))
     message = rig.session.test_page().message
-    assert message == Message(
-        "problem", "Your fans are still on the test settings.", "Open FanControl."
-    )
+    assert message is not None
+    assert message.fact == "Your fans are still on the test settings."
+    assert message.text.startswith("Open FanControl. A small helper goes on trying")
     assert rig.session.status().lamp == "lost"
     assert rig.session.results_page().rows != ()
 
@@ -1159,6 +1159,54 @@ def test_closing_waits_for_the_fans(rig: Rig) -> None:
     assert not rig.session.can_close
     rig.until(lambda: rig.session.can_close)
     assert rig.cancelled.is_set()
+
+
+LEFT = Message(
+    "problem",
+    "Your fans are still on the test settings.",
+    "Help. A small helper goes on trying for about 10 minutes, also after you close "
+    "this window.",
+)
+
+
+def test_closing_says_that_the_fans_did_not_come_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    session = rig.session
+    session.ask_to_close()
+    session.ask_to_close()  # still waiting for the fans, so this does not count
+    rig.finish(ZeroDivisionError("oops"))
+    assert session.closing
+    assert session.fans_left == LEFT
+    assert not session.can_close
+    session.pump()
+    assert not session.can_close
+    session.ask_to_close()
+    assert session.can_close
+
+
+def test_closing_later_says_once_more_that_the_fans_are_not_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.finish(ZeroDivisionError("oops"))
+    session = rig.session
+    assert session.test_page().message == session.fans_left == LEFT
+    session.ask_to_close()
+    assert not session.can_close
+    session.ask_to_close()
+    assert session.can_close
+
+
+def test_connecting_again_gives_the_fans_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.finish(ZeroDivisionError("oops"))
+    rig.session.connect()
+    rig.until(lambda: rig.session.status().lamp == "own")
+    assert rig.session.fans_left is None
+    assert rig.session.test_page().message == Message("good", "", BACK)
+    rig.session.ask_to_close()
+    assert rig.session.can_close
 
 
 def test_a_window_that_is_gone_still_waits_for_the_fans_and_saves(rig: Rig) -> None:

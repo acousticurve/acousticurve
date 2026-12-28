@@ -22,8 +22,6 @@ from PySide6.QtQuick import QQuickWindow
 from .bridge import Bridge
 from .desktop import ICON, Desktop, Notification, Taskbar, has_direct3d
 from .pages import Colours, Pages
-from .services import Services
-from .session import Session
 
 _QML = Path(__file__).with_name("qml")
 # Windows 11's, then Windows 10's. The semibold ones have names of their own, because
@@ -47,13 +45,11 @@ class WindowError(RuntimeError):
     """The window's own files could not be loaded."""
 
 
-def run_window(services: Services) -> int:
-    """Show the window until people close it. Returns the program's exit code."""
-    return show_pages(Session(services), services.settings_path.parent)
-
-
 def show_pages(pages: Pages, folder: Path) -> int:
-    """However this ends, close() has given the fans back.
+    """Show the window until people close it. Returns the program's exit code.
+
+    However this ends, close() has waited for the fans. If they did not come back,
+    pages.fans_left says so.
 
     folder: where the app keeps what it writes.
     """

@@ -254,6 +254,32 @@ def test_the_window_is_drawn_until_the_fans_are_back(opened: Open) -> None:
     assert window.session.status().lamp == "own"
 
 
+def test_the_window_stays_open_when_the_fans_do_not_come_back(opened: Open) -> None:
+    window = opened("not-back")
+    ends: list[bool] = []
+    window.bridge.ended.connect(lambda: ends.append(True))
+    window.refresh()
+    left = window.session.fans_left
+    assert left is not None
+    assert f"Your fans are not back yet. {left.fact} {left.text}" in window.names()
+    assert "Giving your fans back" not in window.names()
+    assert window.focused() == "Close AcoustiCurve"
+    assert window.view.isVisible() and ends == []
+    window.press(Qt.Key.Key_Return)
+    assert ends == [True]
+
+
+def test_closing_the_window_a_second_time_closes_it(opened: Open) -> None:
+    window = opened("not-back")
+    ends: list[bool] = []
+    window.bridge.ended.connect(lambda: ends.append(True))
+    window.refresh()
+    assert ends == []
+    window.view.close()
+    wait(30)
+    assert ends == [True]
+
+
 def test_what_is_left_of_a_stopped_test_is_the_main_button(opened: Open) -> None:
     window = opened("unfinished")
     page = window.session.results_page()

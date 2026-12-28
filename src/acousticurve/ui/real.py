@@ -21,6 +21,7 @@ from ..measure.soundtest import SoundTest
 from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, load_spectra, save_profile
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
+from .session import Session
 from .state import day_name
 
 _RESULTS = ("Results *.json", "sound-test-*.json")
@@ -33,7 +34,7 @@ def open_window() -> int:
     if not single.claim():
         _show_error("AcoustiCurve is already open.")
         return 1
-    from .window import run_window
+    from .window import show_pages
 
     try:
         folder = data_folder()
@@ -47,11 +48,15 @@ def open_window() -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         encoding="utf-8",
     )
+    session = Session(real_services(folder))
     try:
-        return run_window(real_services(folder))
+        return show_pages(session, folder)
     except Exception:
         _logger.exception("The window stopped")
-        _show_error(f"AcoustiCurve stopped. The reason is in {folder}.")
+        text = f"AcoustiCurve stopped. The reason is in {folder}."
+        if (left := session.fans_left) is not None:
+            text = f"{left.fact} {left.text}\n\n{text}"
+        _show_error(text)
         return 1
 
 
