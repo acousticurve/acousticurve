@@ -55,6 +55,10 @@ ends and keeps the fans that are finished.
 The background is taken away from each of the fan's recordings. Where the fan is less than 3 dB above it, the result
 says "at most", because the fan can no longer be told apart.
 
+What is left is the fan's own loudness at the microphone. Results gives it at full speed as a distance from the room, and
+compares speeds and fans by it. Differences below 3 dB count as none: the app allows the same fans that much between two
+recordings with nothing moved.
+
 ## Finding the fan's own tones
 
 A tone is a narrow peak, at least 8 dB above the sound around it. Any room has some: a power supply, a screen, the

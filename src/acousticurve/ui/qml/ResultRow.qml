@@ -50,9 +50,12 @@ Item {
             size: 4
         }
 
+        // The answer about the hum, then the one about loudness.
         Words {
+            Accessible.name: [row.result.text, row.result.loudness].filter(t => t).join(" ")
             color: Theme.ink2
-            text: row.result.text
+            text: `${Theme.plain(Theme.whole(row.result.text))} <font color="${Theme.ink}">${Theme.plain(Theme.whole(row.result.loudness))}</font>`
+            textFormat: Text.StyledText
             width: parent.width
         }
 

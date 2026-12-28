@@ -48,6 +48,16 @@ QtObject {
         return contrast ? high : dark ? night : day;
     }
 
+    // For a styled text: what a name has in it is shown as it is.
+    function plain(text: string): string {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // Keeps a number and its unit on one line.
+    function whole(text: string): string {
+        return text.replace(/(\d) (?=%|dB)/g, "$1\u00a0");
+    }
+
     // A length at 100 %, as it is in this window.
     function px(length: real): int {
         return Math.round(length * (large ? 1.125 : 1));

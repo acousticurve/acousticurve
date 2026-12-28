@@ -1,11 +1,11 @@
 # AcoustiCurve
 
-AcoustiCurve finds the speeds at which your PC's fans hum, so that you can keep them away from those speeds.
+AcoustiCurve finds the speeds at which your PC's fans hum, and measures how loud each fan is at each speed.
 
 It runs each fan from slow to fast, listens with a microphone you already have, such as a webcam or a headset, and
-tells you what it heard: "Rear exhaust hums at 45 to 55 %. Keep it at 40 % or below, or at 60 % or above." Which
-speeds hum depends on the fan, the case and how the fan is mounted. That is why nobody can look them up, and why it
-has to be measured on your PC.
+tells you what it heard: "Rear exhaust hums at 45 to 55 %. Keep it at 40 % or below, or at 60 % or above, which is 5 dB
+louder. At full speed 18 dB above your room." Which speeds hum, and how loud a fan is, depends on the fan, the case and
+how the fan is mounted. That is why nobody can look it up, and why it has to be measured on your PC.
 
 <!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
@@ -70,7 +70,8 @@ others](docs/results.md#share-a-result), you copy or save a picture of it yourse
 
 - It does not work without FanControl, or for fans that FanControl cannot control.
 - It cannot hear a fan that is quieter than your room. It says at which speeds that was so.
-- It does not measure true loudness in dB(A). Its numbers compare your own fans' speeds with one another.
+- It does not measure true loudness in dB(A), but how far each fan is above your quiet room, at the microphone. Only with a
+  UMIK-1 and its calibration file does it add an [estimate in dB(A)](docs/microphone.md#measurement-microphones).
 - It cannot tell which of two fans on one connector hums, because they always change speed together.
 - It does not change your fan curves for you. For now it tells you the speeds, and you [set the curves in
   FanControl](docs/results.md#keep-a-fan-away-from-a-hum).

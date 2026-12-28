@@ -29,6 +29,7 @@ _TOGETHER = re.compile(r"(?<=\d) (?=%)|(?<=\d) (?=to \d)|(?<=\d to) (?=\d)")
 _LONGEST_NAME = 40
 """In the text, which nothing can shorten later."""
 
+_FINE = "Every speed is fine."
 _ONE_FAN_ONLY = "Loudness compares the speeds of one fan only."
 
 type _Verdict = Literal["hums", "pulses", "fine", "unknown", "unfinished", "not-tested"]
@@ -132,6 +133,8 @@ def _headline_card(profile: Profile, fans: Sequence[_Fan], text: str) -> Card:
         headline = Headline(first.name, "", judged.short)
     unclear = judged.verdict == "unknown"
     lead = split_reason(judged.text)[0] if unclear else judged.text
+    if judged.verdict == "fine":
+        lead = _FINE
     dashed = " Dashed: too quiet to hear in this room." if _dashed([first]) else ""
     compares = "Loudness compares the speeds of this PC only, not one PC with another."
     return _card(
@@ -248,7 +251,7 @@ def _summary(fans: Sequence[_Fan]) -> tuple[str, str]:
         return title, "Two fans at almost the same speed swell and fade together."
     if verdict == "fine":
         if some == len(fans):
-            return title, "Every speed is fine."
+            return title, _FINE
         rest = len(fans) - some
         others = "the other one" if rest == 1 else f"the other {rest}"
         return title, f"For {others}, it is not clear."

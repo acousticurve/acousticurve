@@ -82,6 +82,7 @@ type DemoState = Literal[
     "ended-microphone",
     "not-back",
     "results",
+    "calibrated",
     "no-hum",
     "unfinished",
     "fan-hums",
@@ -150,6 +151,7 @@ _TEMPERATURES = (
 )
 
 _WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, _RATE)
+_MEASURING = InputDevice(1, "Measurement Mic (Umik-1  Gain: 18dB)", 1, _RATE)
 _UNSURE = InputDevice(3, "Microphone (USB Audio Device)", 1, _RATE)
 _REAL = (_WEBCAM, InputDevice(2, "Headset Microphone (USB Headset)", 1, _RATE), _UNSURE)
 _VIRTUAL = tuple(
@@ -433,6 +435,7 @@ _HUMMING = [0.9, 1.2, 1.9, 2.8, 4.2, 12.6, 15.4, 13.1, 8.9, 10.2, 11.6, 12.9, 14
 _HUMMING += [15.3, 16.4, 17.5, 18.5]
 _QUIET = [1.0, 1.4, 2.2, 3.3, 4.9, 6.6, 8.0, 9.4, 10.7, 12.0, 13.3, 14.4, 15.6, 16.7]
 _QUIET += [17.7, 18.8, 19.8]
+_LOUDEST = [db + 4 for db in _LOUD]
 _ROOM_DB = -80.0
 
 
@@ -466,7 +469,7 @@ def example_result() -> SoundTestResult:
         ],
     )
     drones = replace(
-        _made_up(chassis, _LOUD, 20),
+        _made_up(chassis, _LOUDEST, 20),
         unavoidable=[FixedTone(120, tuple(range(17)), confirmed=True)],
     )
     few = _made_up(top, _QUIET[:3], 30)
@@ -592,8 +595,7 @@ class DemoSession(Session):
             case "only-virtual":
                 pc.microphones = _VIRTUAL
             case "measurement":
-                name = "Measurement Mic (Umik-1  Gain: 18dB)"
-                pc.microphones = [InputDevice(1, name, 1, _RATE), *_VIRTUAL]
+                pc.microphones = [_MEASURING, *_VIRTUAL]
             case "no-signal":
                 pc.muted = True
             case "filtered":
@@ -622,14 +624,25 @@ class DemoSession(Session):
                     _made_up(fan, [db / 2 for db in _QUIET], 75) for fan in _FANS[:4]
                 ]
                 latest = replace(result, profile=replace(result.profile, fans=covered))
-            case "no-hum" | "share-no-hum":
+            case "no-hum" | "share-no-hum" | "calibrated":
                 fine = [
                     _made_up(fan, levels, 30)
                     for fan, levels in zip(
-                        _FANS, (_LOUD, _QUIET, _QUIET, _QUIET), strict=False
+                        _FANS, (_LOUD, _QUIET, _LOUDEST, _QUIET), strict=False
                     )
                 ]
                 latest = replace(result, profile=replace(result.profile, fans=fine))
+                if state == "calibrated":
+                    latest = replace(
+                        latest,
+                        profile=replace(
+                            latest.profile,
+                            microphone=_MEASURING.name,
+                            microphone_kind="measurement",
+                            calibration="7001234.txt",
+                            dba_offset_db=102.0,
+                        ),
+                    )
             case "unfinished" | "share-unfinished":
                 latest = _only(result, "CPU cooler", "Rear exhaust")
             case _:

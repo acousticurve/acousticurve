@@ -12,10 +12,6 @@ Each fan has a strip of bars, one for each speed from 20 to 100 %. A taller bar 
 
 <!-- Screenshot: Results page, a fan that hums above two that do not. -->
 
-Loudness is shown in dB above your quiet room: 0 is as loud as the room with the tested fans off. The numbers compare
-speeds and fans measured in one test. They do not compare with a sound level meter, or with a test in another room or
-with another microphone.
-
 **What the microphone heard** shows two lines by pitch: the ticked fans at full speed, and your room with them off. The
 wider the gap, the better the microphone hears your fans. Where the lines lie on each other, the room covers them. The
 numbers are levels as the microphone gives them, below its loudest, so they are negative.
@@ -26,6 +22,33 @@ hottest one. The bands behind the lines say what the ticked fans did: all at ful
 to, with its name. Above the dashed line, the guard on the processor speeds the fans up, and a warning sign marks the
 moment if a guard did. A line can fall while the fans are off, because what the PC does changes too. The same chart grows
 on the Sound test page during a test. Older results have none.
+
+## How loud each fan is
+
+Loudness is shown in dB above your quiet room: 0 is as loud as the room with the tested fans off. The numbers compare
+speeds and fans measured in one test. They do not compare with a sound level meter, or with a test in another room or
+with another microphone.
+
+**"At full speed 18 dB above your room. Up to 35 % your room hides it."** Each fan's row says this below its answer about
+the hum. Where the room hides a fan, the app knows only how loud it is at most, so there is no number.
+
+**"38 dB(A), estimated"** comes first if you use a UMIK-1 with its calibration file and confirmed its volume. See
+[Measurement microphones](microphone.md#measurement-microphones).
+
+**"At full speed Front intake is the loudest at the microphone, 4 dB louder than CPU cooler."** A fan nearer to the
+microphone sounds louder there, so this may differ where you sit. The app names a loudest fan only if it is at least 3 dB
+louder than the next one. The same fan can differ by almost as much between two recordings.
+
+**What slowing down saves** is on the page of each fan: "At 80 % it is 4 dB quieter than at full speed, at 60 % 8 dB and at
+40 % 12 dB." "At least" means that the room hides the slower speed.
+
+**What a hum costs to avoid** is in the advice: "Keep it at 40 % or below, or at 60 % or above, which is 5 dB louder."
+Differences below 3 dB are called "about as loud".
+
+If the microphone or the room changed between two parts of a test, the rows compare fans neither with each other nor with
+the room, but each fan only with its own slowest speed.
+Older results that have no recording of the room do the same. If the microphone may have removed steady noise, a warning on
+the page says so, and the fans may be louder than shown.
 
 ## A test that did not finish
 
@@ -43,7 +66,8 @@ also shows how warm each part was, and its limit.
 **"Front intake pulses from 40 % up."** Two fans turn at almost the same speed, and their sounds swell and fade
 together. See [below](#it-pulses).
 
-**"CPU cooler does not hum."** You can use every speed.
+**"CPU cooler does not hum."** No speed has to be avoided because of a hum. A slower speed may still be quieter; its page
+says by how much.
 
 **"Too few speeds to tell if Top exhaust hums."** At least five different speeds are needed. The fan stood still at many
 of them, some had to be left out, or it hardly changed its speed.
@@ -83,7 +107,7 @@ Several curves can drive one fan. If a Mix curve takes the highest of them, chan
 the result can land in the hum even when no curve does; avoid points are the better way then.
 
 Afterwards, use the PC as you always do and look at the temperatures. If you chose the slower side of the hum, parts
-may get warmer. Choose the faster side if they get too warm.
+may get warmer. Choose the faster side if they get too warm. The advice says how much louder that side is.
 
 ## It hums at most speeds
 

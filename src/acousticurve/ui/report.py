@@ -57,7 +57,7 @@ class Report:
         self.panel = ReportPanel("saving", "Saving the report", name=place.name)
         where = place.parent.name or str(place.parent)
         result = None if results.saved_file is None else Path(results.saved_file)
-        said = [results.title, results.text]
+        said = [results.title, results.text, results.loudest]
         said += [f"{m.fact} {m.text}".strip() for m in results.messages]
 
         def saved(_: None) -> None:

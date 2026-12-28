@@ -126,6 +126,14 @@ PageFrame {
         visible: page.results.rows.length > 0
     }
 
+    Words {
+        Accessible.name: page.results.loudest
+        bottomPadding: Theme.px(12)
+        text: Theme.whole(page.results.loudest)
+        visible: text !== ""
+        width: parent.width
+    }
+
     Panel {
         height: rows.height
         visible: page.results.rows.length > 0

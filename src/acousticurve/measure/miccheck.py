@@ -37,6 +37,7 @@ _SWITCH_OFF = (
     "microphone has one."
 )
 NO_SOUND = "There is no sound from the microphone. Is it muted?"
+FADES = "The microphone lets steady sounds fade"
 TOO_LOUD = (
     "The fans are too loud for the microphone. Move it a little further away, or "
     "turn its volume down in Windows' sound settings."
@@ -94,10 +95,7 @@ def goes_silent_text(kind: MicrophoneKind) -> str:
 
 
 def fades_text(kind: MicrophoneKind) -> str:
-    return (
-        "The microphone lets steady sounds fade, so fans may seem quieter than "
-        f"they are. {_electronics(kind)}"
-    )
+    return f"{FADES}, so fans may seem quieter than they are. {_electronics(kind)}"
 
 
 def cutoff_text(cutoff_hz: float, kind: MicrophoneKind) -> str:

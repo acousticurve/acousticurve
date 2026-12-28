@@ -94,7 +94,9 @@ def test_a_finished_test(reach: Reach, tmp_path: Path) -> None:
     assert panel.file == str(tmp_path / "a.zip")
     files, about = inside(tmp_path / "a.zip")
     assert files == RESULT | {"acousticurve.log"}
-    assert session.results_page().title in about
+    page = session.results_page()
+    assert page.title in about
+    assert page.loudest and page.loudest in about
 
 
 @pytest.mark.parametrize("state", ["ended", "ended-microphone", "stopped"])

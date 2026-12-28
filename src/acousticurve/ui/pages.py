@@ -286,6 +286,8 @@ class ResultRow:
     text: str
     link: str
     strip: Strip
+    loudness: str = ""
+    """How loud the fan is. Empty for one without all speeds."""
 
 
 @dataclass(frozen=True)
@@ -324,6 +326,8 @@ class ResultsPage:
     sound: SoundCurves | None = None
     heat: tuple[HeatRow, ...] = ()
     """At the end, if that is why the test ended."""
+    loudest: str = ""
+    """Which fan is the loudest, where one stands out."""
 
 
 @dataclass(frozen=True)
@@ -405,6 +409,8 @@ class FanPage:
     notes: tuple[Message, ...]
     header: tuple[str, ...]
     table: tuple[tuple[str, ...], ...]
+    loudness: str = ""
+    """At full speed, and what slowing down saves."""
 
 
 @dataclass(frozen=True)

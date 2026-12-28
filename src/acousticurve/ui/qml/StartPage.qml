@@ -47,11 +47,11 @@ PageFrame {
             Title {
                 id: title
 
-                text: "Find the speeds at which your fans hum"
+                text: "Find the speeds that hum, and how loud each fan is"
             }
 
             Lead {
-                text: "AcoustiCurve runs each fan from slow to fast, listens with your microphone, and tells you which speeds to avoid."
+                text: "AcoustiCurve runs each fan from slow to fast and listens with your microphone. It tells you which speeds hum, and how loud the fan is at each speed."
             }
         }
 
@@ -71,7 +71,7 @@ PageFrame {
             }
 
             Small {
-                text: "Example: this fan hums at 45 to 55 %."
+                text: "Example: taller is louder. This fan hums at 45 to 55 %."
                 width: parent.width
             }
         }
