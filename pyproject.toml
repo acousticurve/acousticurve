@@ -1,17 +1,32 @@
 [project]
 name = "acousticurve"
 version = "0.1.0"
-description = "Add your description here"
+description = "Finds the quiet speeds of your PC's fans with a microphone"
 readme = "README.md"
 authors = [
     { name = "Shaun Eccles", email = "shauneccles@gmail.com" }
 ]
-requires-python = ">=3.15"
-dependencies = []
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "numpy>=2.5",
+    "scipy>=1.18",
+    "sounddevice>=0.5.6; sys_platform == 'win32'",
+    "dearpygui>=2.3.1; sys_platform == 'win32'",
+]
 
 [project.scripts]
 acousticurve = "acousticurve:main"
 
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "pyinstaller>=6.22; sys_platform == 'win32'",
+]
+
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
