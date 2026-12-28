@@ -52,7 +52,7 @@ def constant_frequencies(
     least = th.background_tone_excess_db
     found = [t.freq_hz for b in backgrounds for t in find_tones(b, least)]
     per_step = [np.array([t.freq_hz for t in find_tones(s, least)]) for s in steps]
-    needed = max(3, len(steps) // 2)
+    needed = max(th.constant_min_steps, len(steps) // 2)
     for freqs in per_step:
         for freq in freqs.tolist():
             if any(abs(freq - f) <= th.same_frequency_hz for f in found):

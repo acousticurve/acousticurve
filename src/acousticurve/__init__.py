@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from acousticurve!")
+"""AcoustiCurve: finds the quiet speeds of a PC's fans with a microphone."""

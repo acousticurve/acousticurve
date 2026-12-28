@@ -12,6 +12,8 @@ class Thresholds:
     background_tone_excess_db: float = 6.0
     """The same for the background; lower, to recognise a faint room tone."""
     same_frequency_hz: float = 3.0
+    constant_min_steps: int = 5
+    """In a coarse sweep, tones of different origin meet by chance in a few steps."""
     follow_tolerance: float = 0.03
     """How far a tone may stray from exact proportion to fan speed."""
     follow_min_steps: int = 3

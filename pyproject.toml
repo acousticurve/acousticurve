@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-acousticurve = "acousticurve:main"
+acousticurve = "acousticurve.cli:main"
 
 [dependency-groups]
 dev = [
