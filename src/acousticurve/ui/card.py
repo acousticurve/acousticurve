@@ -158,6 +158,7 @@ def _rows_card(
         lead=lead,
         rows=tuple(CardRow(f.name, _says(f, common), f.row.strip) for f in shown),
         more=_counted(fans[len(shown) :]),
+        key="Each bar is one fan speed. Taller is louder.",
         dashed=_dashed(shown),
         compares="Loudness compares within this PC only.",
     )

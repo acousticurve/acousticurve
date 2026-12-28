@@ -322,6 +322,15 @@ Rectangle {
             }
 
             CardWords {
+                color: shades.ink2
+                height: line + topPadding
+                line: 44
+                text: card.value.key
+                topPadding: 6
+                width: parent.width
+            }
+
+            CardWords {
                 color: shades.ink
                 font.pixelSize: 34
                 line: 43

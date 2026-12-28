@@ -299,13 +299,13 @@ Rectangle {
 
                         Words {
                             strong: true
-                            text: "Does somebody help you with this?"
+                            text: "For somebody who helps you"
                             width: parent.width
                         }
 
                         Words {
                             color: Theme.ink2
-                            text: "A report has the measurements and the logs in one zip file."
+                            text: "One zip file with the measurements and the logs."
                             width: parent.width
                         }
 

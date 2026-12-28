@@ -216,6 +216,26 @@ def test_verdicts_are_those_of_the_results_page() -> None:
     assert {r.name: r.text.replace("\xa0", " ") for r in card.rows} == said
 
 
+@pytest.mark.parametrize("name", EXAMPLES)
+def test_striped_bars_are_at_the_speeds_that_the_words_name(name: str) -> None:
+    example = EXAMPLES[name]
+    hums = {f.name: judge(f).hums for f in example.profile.fans}
+    card = make_card(example)
+    strips = [(row.name, row.strip) for row in card.rows]
+    if card.headline is not None and card.strip is not None:
+        strips.append((card.headline.name, card.strip))
+    for fan_name, strip in strips:
+        for bar in strip.bars:
+            within = any(a <= bar.percent <= b for a, b in hums.get(fan_name, []))
+            assert (bar.state == "hums") == within, (fan_name, bar.percent)
+
+
+def test_every_picture_says_what_its_bars_are() -> None:
+    for example in EXAMPLES.values():
+        card = make_card(example)
+        assert card.sound is not None or "Taller is louder." in card.key
+
+
 def test_names_cannot_break_a_line_or_turn_it_around() -> None:
     card = make_card(result(humming("Rear\n\u202eexhaust\t 1"), fan("\n")))
     assert card.headline is not None and card.headline.name == "Rear exhaust 1"

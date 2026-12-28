@@ -34,8 +34,16 @@ def fan(
 
 
 def humming(name: str, *hums: tuple[float, float]) -> FanResult:
-    bad = [BadRange(low, high, None, None) for low, high in hums or ((45, 55),)]
-    return replace(fan(name, _HUMMING), bad=bad)
+    """At 45 to 55 %, unless told otherwise. It is louder there."""
+    if not hums:
+        bad = [BadRange(45, 55, None, None)]
+        return replace(fan(name, _HUMMING), bad=bad)
+    levels = [
+        db + 8 * any(low <= percent <= high for low, high in hums)
+        for percent, db in zip(range(20, 101, 5), _RISING, strict=True)
+    ]
+    bad = [BadRange(low, high, None, None) for low, high in hums]
+    return replace(fan(name, levels), bad=bad)
 
 
 def droning(name: str) -> FanResult:
