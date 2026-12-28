@@ -14,10 +14,11 @@ class Thresholds:
     same_frequency_hz: float = 3.0
     constant_min_steps: int = 5
     """In a coarse sweep, tones of different origin meet by chance in a few steps."""
+    same_speed: float = 0.02
+    """Speeds that differ by a smaller share count as one: no fan holds it exactly."""
     follow_tolerance: float = 0.03
     """How far a tone may stray from exact proportion to fan speed."""
     follow_min_steps: int = 3
-    follow_min_steps_no_rpm: int = 5
     bad_above_trend_db: float = 6.0
     background_margin_db: float = 3.0
     """A fan closer than this to the background cannot be told apart from it."""
