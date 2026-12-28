@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from ..analysis import FanResult
 from ..dsp.arrays import Floats
 from ..dsp.spectrum import Spectrum
 from ..profile.store import Profile
@@ -25,6 +26,11 @@ class SoundTestError(Exception):
 
     The text is for the user.
     """
+
+    def __init__(self, text: str, result: SoundTestResult | None = None) -> None:
+        super().__init__(text)
+        self.result = result
+        """The fans that were finished before; None if there were none."""
 
 
 class Microphone(Protocol):
@@ -53,12 +59,28 @@ class SoundTestPlan:
 
 
 @dataclass(frozen=True)
+class Heard:
+    percent: float
+    above_room_db: float
+    at_background: bool
+    """The room hides the fan at this speed."""
+
+
+@dataclass(frozen=True)
 class Progress:
     stage: Stage
     message: str
     """For the user, such as "Exhaust at 45 %"."""
     done: int
     total: int
+    fan: str | None = None
+    """The identifier of the fan being listened to."""
+    percent: float | None = None
+    """The speed being recorded."""
+    heard: Heard | None = None
+    """Set once, right after a speed was recorded."""
+    finished: FanResult | None = None
+    """Set once for each fan, when all its speeds are done."""
 
 
 @dataclass(frozen=True)
