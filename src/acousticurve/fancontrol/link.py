@@ -16,6 +16,7 @@ from .checks import Check, FrozenProcessor, LostGuards
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
 from .findings import find_gaps
+from .floors import Floor, overwrite, speed
 from .following import Followed
 from .guards import list_temperatures, with_limits
 from .model import (
@@ -51,9 +52,6 @@ from .warmth import (
 )
 
 _CPU_COOLER = re.compile(r"cpu|\baio|water", re.IGNORECASE)
-_MOVED_PERCENT = 1.0
-"""A board rounds what it is asked for by less than this."""
-
 _logger = logging.getLogger(__name__)
 
 
@@ -82,37 +80,11 @@ class _Setup:
     followed: Followed
 
 
-@dataclass
-class _Floor:
-    """The slowest that a fan on its own curve may run during a test."""
-
-    file: Path
-    offset: float
-    """FanControl adds it to the user's curve and to the floor alike."""
-    percent: float
-    fixed: bool = False
-    """It follows a tested fan. With that one it would rise to full speed and stay."""
-
-    def write(self) -> None:
-        percent = _speed(min(max(self.percent - self.offset, 0.0), 100.0))
-        when_free(lambda: _overwrite(self.file, percent))
-
-    def follow(self, shown: float | None) -> None:
-        """Up only: a fan that changes its speed spoils recordings."""
-        if self.fixed or shown is None or shown <= self.percent + _MOVED_PERCENT:
-            return
-        before, self.percent = self.percent, shown
-        try:
-            self.write()
-        except OSError:
-            self.percent = before  # its curve goes on, and the next look tries again
-
-
 @dataclass(frozen=True)
 class _Running:
     session: Session
     files: dict[str, Path]
-    floors: dict[str, _Floor]
+    floors: dict[str, Floor]
     watchdog: _Watchdog
     asleep: Sequence[Temperature] = ()
     """They showed nothing at the start, so FanControl does not guard them."""
@@ -202,7 +174,7 @@ class FanControlLink:
         tested: set[str] = set()
         if self._running is not None:
             for fan, floor in self._running.floors.items():
-                floor.follow(values.get(fan))
+                floor.follow(values.get(fan), stall.monotonic())
             tested = {_own_speed(fan) for fan in self._running.files}
             for temperature in self._running.asleep:
                 value = values.get(temperature.identifier)
@@ -281,12 +253,12 @@ class FanControlLink:
         running = self._running
         if running is None or fan not in running.files:
             raise FanControlError("This fan is not being tested.")
-        speed = _speed(percent)
+        command = speed(percent)
         beat(self._state_file)
         if running.watch is not None:
             running.watch.check()
         try:
-            when_free(lambda: _overwrite(running.files[fan], speed))
+            when_free(lambda: overwrite(running.files[fan], command))
         except OSError as error:
             raise FanControlError("The fan's speed could not be set.") from error
 
@@ -331,7 +303,7 @@ class FanControlLink:
 
     def _floors(
         self, setup: _Setup, fans: Sequence[str], *, hold_others: bool
-    ) -> dict[str, _Floor]:
+    ) -> dict[str, Floor]:
         """For the other fans, at the speed they have now. Still without their files.
 
         Raises if one of them could slow down with the tested fans.
@@ -339,7 +311,7 @@ class FanControlLink:
         others = [f for f in setup.fans if f.identifier not in fans]
         offsets = offsets_of_holdable(setup.config, [f.identifier for f in others])
         shown = self._rpc.values([*offsets, *setup.speed_sensors.values()])
-        floors: dict[str, _Floor] = {}
+        floors: dict[str, Floor] = {}
         for fan in others:
             identifier = fan.identifier
             following = setup.followed.of(identifier, fans)
@@ -357,9 +329,9 @@ class FanControlLink:
                     raise FanControlError(_cannot_hold(fan, leaders, _IN_RPM))
                 if percent is None or (percent <= 0 and turns):
                     raise FanControlError(_cannot_hold(fan, leaders, _NOT_SHOWN))
-                floors[identifier] = _Floor(Path(), offset, percent, fixed=True)
+                floors[identifier] = Floor(Path(), offset, percent, fixed=True)
             elif hold_others and offset is not None and not fan.maybe_pump:
-                floors[identifier] = _Floor(Path(), offset, percent or 0.0)
+                floors[identifier] = Floor(Path(), offset, percent or 0.0)
         return floors
 
     def _prepare(
@@ -368,10 +340,10 @@ class FanControlLink:
         fans: Sequence[str],
         percent: float,
         guards: Sequence[Temperature],
-        floors: Mapping[str, _Floor],
+        floors: Mapping[str, Floor],
     ) -> _Running:
         """floors: of the other fans that get one."""
-        speed = _speed(percent)
+        command = speed(percent)
         token = secrets.token_hex(4)
         folder = self._work_folder / f"test-{token}"
         session = Session(
@@ -382,7 +354,7 @@ class FanControlLink:
         try:
             folder.mkdir(parents=True)
             for file in made.files.values():
-                file.write_bytes(speed)
+                file.write_bytes(command)
             for floor in floors.values():
                 floor.file.write_bytes(b"")
                 floor.write()
@@ -583,18 +555,6 @@ def _in_use(
         return True
     paired = text(section(entry, "PairedFanSensor"), "Identifier")
     return bool(speeds.get(paired or _own_speed(identifier)))
-
-
-def _speed(percent: float) -> bytes:
-    """Always five characters, so that FanControl never reads a half-written number."""
-    if not 0 <= percent <= 100:
-        raise ValueError(f"{percent} is not a percent")
-    return f"{percent:05.1f}".encode("ascii")
-
-
-def _overwrite(path: Path, content: bytes) -> None:
-    with path.open("r+b", buffering=0) as file:
-        file.write(content)
 
 
 def _in_unit(celsius: float, fahrenheit: bool) -> str:

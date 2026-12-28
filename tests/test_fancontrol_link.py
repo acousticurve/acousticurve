@@ -266,6 +266,42 @@ def test_the_others_are_left_alone_unless_asked(setup: Setup) -> None:
     assert setup.link.read().percent[EXHAUST] == 35.0
 
 
+def exhaust_after(setup: Setup, clock: Clock, seconds: int, more: float) -> list[float]:
+    """With a board that shows more than it is asked for. A look each second."""
+    setup.fake.gets = lambda fan, percent: min(percent + more, 100.0)
+    setup.link.begin([FRONT], 100, hold_others=True)
+    speeds: list[float] = []
+    for _ in range(seconds):
+        clock.now += 1
+        speeds.append(setup.link.read().percent[EXHAUST] or 0.0)
+    return speeds
+
+
+@pytest.mark.parametrize("more", [1.0, 1.5, 2.9])
+def test_a_board_that_shows_more_than_asked_does_not_speed_the_others_up(
+    setup: Setup, clock: Clock, more: float
+) -> None:
+    speeds = exhaust_after(setup, clock, 300, more)
+    assert min(speeds) == max(speeds) == pytest.approx(35 + 2 * more, abs=0.06)
+
+
+@pytest.mark.parametrize("more", [0.0, 1.5])
+def test_the_others_still_keep_their_fastest_speed_on_such_a_board(
+    setup: Setup, clock: Clock, more: float
+) -> None:
+    exhaust_after(setup, clock, 20, more)
+    for celsius in (52, 54, 56, 58, 60):
+        setup.fake.set_value(SLOW_CPU, celsius)
+        for _ in range(8):
+            clock.now += 1
+            fastest = setup.link.read().percent[EXHAUST]
+    assert fastest == 52.5 + more
+    setup.fake.set_value(SLOW_CPU, 45.0)
+    for _ in range(100):
+        clock.now += 1
+        assert setup.link.read().percent[EXHAUST] == pytest.approx(fastest, abs=1)
+
+
 def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
     setup: Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:
