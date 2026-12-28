@@ -75,7 +75,7 @@ its input volume in Windows. In Windows' privacy settings, desktop apps need per
 speed. Where the two lines lie on each other, your room covers the fans. Wait until it is quieter, or tick a louder fan
 too. Move the microphone closer to the PC. Switch off noise removal and automatic volume. [Choose and place a microphone](microphone.md) has more.
 
-**"The microphone goes silent when the sound is steady", or "when there is little to hear".** Something removes steady
+**"The microphone goes silent when there is little to hear or the sound is steady."** Something removes steady
 or quiet sounds, and that is what fans make. Switch off noise removal, or use another microphone.
 
 **The microphone I plugged in is not listed.** Press **Refresh**.
