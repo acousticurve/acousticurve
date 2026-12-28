@@ -321,7 +321,14 @@ Asked only when a measurement makes it matter:
 | Amps on the fan labels, and the header's limit? | Before adding a fan to a header | Whether it is safe; unknown means 1 A |
 
 **Fan size is left out:** it changes no measurement, limit or advice, except when buying a replacement.
-The first version records what this needs but does not ask the questions or give the advice.
+The first version asks none of these questions. It does one part, at the owner's request: it lists headers that look
+unused, and when fans on one header pulse against each other it suggests moving one there.
+
+**Unused headers.** Checked on FanControl 289: its connection lists every header it knows, including those hidden in its
+window, and the config says which are hidden and which have a curve. On the owner's PC that gives System Fan #2 and #3.
+A header counts as unused when it reads 0 rpm and has no active curve. 0 rpm alone is not enough: the owner's front
+intakes read 0 rpm while running, because they send no speed signal. Headers FanControl does not know stay invisible,
+and a fan may be plugged in but stopped, so the user is asked to check.
 
 ## 10. Changes from the idea document
 
