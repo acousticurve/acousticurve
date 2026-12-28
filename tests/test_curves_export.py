@@ -1,6 +1,8 @@
 import copy
 import json
+from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from test_curves_samples import (
@@ -23,6 +25,7 @@ from acousticurve.curves.builder import build_plan
 from acousticurve.curves.config import as_object, objects, section_of
 from acousticurve.curves.export import export_config
 from acousticurve.curves.plan import CurveError, CurvePlan, GraphCurve
+from acousticurve.fancontrol.testconfig import make_test_config
 
 
 def user_config() -> dict[str, object]:
@@ -97,6 +100,12 @@ def plan() -> CurvePlan:
     return build_plan(fans, result, user_config())
 
 
+def new_config(
+    plan: CurvePlan, config: Mapping[str, object], names_now: Mapping[str, str]
+) -> dict[str, object]:
+    return export_config(plan, config, names_now).config
+
+
 def by_name(config: dict[str, object], key: str, name: str) -> dict[str, object]:
     items = objects(section_of(config), key)
     (found,) = [i for i in items if name in (i.get("Name"), i.get("NickName"))]
@@ -106,7 +115,7 @@ def by_name(config: dict[str, object], key: str, name: str) -> dict[str, object]
 def test_the_users_config_is_not_modified() -> None:
     config = user_config()
     before = copy.deepcopy(config)
-    exported = export_config(plan(), config, NAMES)
+    exported = new_config(plan(), config, NAMES)
     assert config == before
     section = exported["FanControl"]
     assert isinstance(section, dict)
@@ -115,7 +124,7 @@ def test_the_users_config_is_not_modified() -> None:
 
 
 def test_everything_else_stays_as_it_was() -> None:
-    config, exported = user_config(), export_config(plan(), user_config(), NAMES)
+    config, exported = user_config(), new_config(plan(), user_config(), NAMES)
     assert [*exported] == [*config]
     assert {k: v for k, v in exported.items() if k != "FanControl"} == {
         k: v for k, v in config.items() if k != "FanControl"
@@ -126,13 +135,59 @@ def test_everything_else_stays_as_it_was() -> None:
         assert objects(new, key)[: len(objects(old, key))] == objects(old, key)
     assert by_name(exported, "Controls", "Pump") == by_name(config, "Controls", "Pump")
     changed = by_name(exported, "Controls", "Front")
-    kept = ("Calibration", "ManualControlValue", "MinimumPercent", "SelectedOffset")
     before = by_name(config, "Controls", "Front")
-    assert all(changed[key] == before[key] for key in kept)
+    assert changed["ManualControlValue"] == before["ManualControlValue"]
+
+
+def adjusted_config(**changes: object) -> dict[str, object]:
+    """The user's, with these settings on the front intakes."""
+    config = user_config()
+    section = as_object(config["FanControl"])
+    front, *others = objects(section, "Controls")
+    controls = [{**front, **changes}, *others]
+    return {**config, "FanControl": {**section, "Controls": controls}}
+
+
+ADJUSTED = {
+    "SelectedOffset": -10,
+    "MinimumPercent": 30,
+    "MaximumPercent": 60,
+    "SelectedStart": 35,
+    "SelectedStop": 25,
+}
+
+
+def test_the_curves_run_as_the_test_measured_the_fans() -> None:
+    config = adjusted_config(**ADJUSTED)
+    front = by_name(new_config(plan(), config, NAMES), "Controls", "Front")
+    tested = make_test_config(config, [FRONT], [], Path("/data")).config
+    measured = by_name(tested, "Controls", "Front")
+    for key in (*ADJUSTED, "Calibration"):
+        assert front[key] == measured[key]
+
+
+def test_the_notes_say_what_was_reset() -> None:
+    notes = export_config(plan(), adjusted_config(**ADJUSTED), NAMES).notes
+    (note,) = notes
+    assert note.startswith("Front intakes: ")
+    for words in (
+        "offset of -10 %",
+        "minimum of 30 %",
+        "maximum of 60 %",
+        "start at 35 %",
+        "stop below 25 %",
+        "speeds to skip",
+    ):
+        assert words in note
+
+
+def test_nothing_to_reset_gives_no_note() -> None:
+    config = adjusted_config(Calibration=[[0, 0, False]], SelectedOffset=None)
+    assert export_config(plan(), config, NAMES).notes == ()
 
 
 def test_the_fans_use_their_new_curves() -> None:
-    exported = export_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), NAMES)
     front = by_name(exported, "Controls", "Front")
     assert front["SelectedFanCurve"] == {"Name": "Front intakes from GPU"}
     assert front["Enable"] is True and front["ManualControl"] is False
@@ -141,7 +196,7 @@ def test_the_fans_use_their_new_curves() -> None:
 
 
 def test_a_graph_curve_as_fancontrol_stores_it() -> None:
-    exported = export_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), NAMES)
     curve = by_name(exported, "FanCurves", "Front intakes from GPU")
     points = curve.pop("Points")
     assert curve == {
@@ -171,13 +226,13 @@ def test_limits_over_a_hundred_degrees_widen_the_graph() -> None:
         replace(c, points=((20, 20), (105, 100))) if isinstance(c, GraphCurve) else c
         for c in made.curves
     )
-    exported = export_config(replace(made, curves=curves), user_config(), NAMES)
+    exported = new_config(replace(made, curves=curves), user_config(), NAMES)
     curve = by_name(exported, "FanCurves", "Front intakes from GPU")
     assert curve["MaximumTemperature"] == 105
 
 
 def test_names_never_clash_with_the_users() -> None:
-    exported = export_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), NAMES)
     section = section_of(exported)
     names = [str(c["Name"]).lower() for c in objects(section, "FanCurves")]
     identifiers = [c["Identifier"] for c in objects(section, "CustomSensors")]
@@ -202,7 +257,7 @@ def test_names_never_clash_with_the_users() -> None:
 
 
 def test_the_hottest_of_like_sensors() -> None:
-    exported = export_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), NAMES)
     assert by_name(exported, "CustomSensors", "DIMM (hottest)") == {
         "NickName": "DIMM (hottest)",
         "Identifier": "Mix/DIMM (hottest)",
@@ -214,28 +269,28 @@ def test_the_hottest_of_like_sensors() -> None:
 
 
 def test_exporting_twice_adds_a_second_set() -> None:
-    once = export_config(plan(), user_config(), NAMES)
-    twice = export_config(plan(), once, NAMES)
+    once = new_config(plan(), user_config(), NAMES)
+    twice = new_config(plan(), once, NAMES)
     front = by_name(twice, "Controls", "Front")
     assert front["SelectedFanCurve"] == {"Name": "Front intakes from GPU 2"}
 
 
 def test_the_result_is_plain_json() -> None:
-    exported = export_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), NAMES)
     assert json.loads(json.dumps(exported)) == exported
 
 
 def test_a_renumbered_sensor_is_refused() -> None:
     with pytest.raises(CurveError, match=r"CPU.*Core #5.*cooling test"):
-        export_config(plan(), user_config(), {**NAMES, CPU: "Core #5"})
+        new_config(plan(), user_config(), {**NAMES, CPU: "Core #5"})
     missing = {s: n for s, n in NAMES.items() if s != RAM}
     with pytest.raises(CurveError, match="DIMM #1"):
-        export_config(plan(), user_config(), missing)
+        new_config(plan(), user_config(), missing)
 
 
 def test_a_sensor_that_drives_no_curve_may_change() -> None:
     names = {**NAMES, "/other": "New"}
-    assert export_config(plan(), user_config(), names)
+    assert new_config(plan(), user_config(), names)
 
 
 def test_a_config_without_the_fans_or_sensors_is_refused() -> None:
@@ -243,11 +298,11 @@ def test_a_config_without_the_fans_or_sensors_is_refused() -> None:
     section = as_object(config["FanControl"])
     with pytest.raises(CurveError, match="Exhaust"):
         controls = objects(section, "Controls")[:1]
-        export_config(
+        new_config(
             plan(), {**config, "FanControl": {**section, "Controls": controls}}, NAMES
         )
     with pytest.raises(CurveError, match="config"):
-        export_config(plan(), {}, NAMES)
+        new_config(plan(), {}, NAMES)
 
 
 def test_a_reused_sensor_must_still_be_there() -> None:
@@ -257,12 +312,12 @@ def test_a_reused_sensor_must_still_be_there() -> None:
         for c in made.curves
     )
     with pytest.raises(CurveError, match="Gone"):
-        export_config(replace(made, curves=curves), user_config(), NAMES)
+        new_config(replace(made, curves=curves), user_config(), NAMES)
 
 
 def test_older_configs_keep_their_section() -> None:
     config = user_config()
     config["Main"] = config.pop("FanControl")
-    exported = export_config(plan(), config, NAMES)
+    exported = new_config(plan(), config, NAMES)
     assert "FanControl" not in exported
     assert by_name(exported, "Controls", "Front")["Enable"] is True

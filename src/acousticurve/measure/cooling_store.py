@@ -3,28 +3,39 @@
 import json
 import math
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
 
 from ..profile.json_object import JsonObject
 from .cooling_model import (
+    ENDED_EARLY,
     CoolingResult,
     CoolingStep,
+    CoolingTestPlan,
     HeatSource,
+    LeftOutStep,
     Load,
+    PowerChange,
     TemperatureLog,
+    WhyLeftOut,
 )
+from .cooling_resume import FULL
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 
 def save_cooling(result: CoolingResult, path: Path) -> None:
     data = {
         "format_version": FORMAT_VERSION,
+        "plan": [asdict(result.plan)],
+        "fans": [
+            {"identifier": fan, "name": name} for fan, name in result.fans.items()
+        ],
         "temperatures": [
-            {"identifier": sensor, "name": name, "limit_c": result.limits[sensor]}
+            {"identifier": sensor, "name": name, "limit_c": result.limits.get(sensor)}
             for sensor, name in result.names.items()
         ],
         "steps": [
@@ -35,15 +46,23 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
                 "settled": step.settled,
                 "power_w": _pairs(step.power_w),
                 "steady": step.steady,
+                "fan": step.fan,
+                "asked": step.asked,
+                "power_change": step.power_change,
+                "part": step.part,
             }
             for step in result.steps
         ],
         "everyday": [_log_data(result.everyday)],
         "load_rises": [_log_data(rise) for rise in result.load_rises],
+        "left_out": [asdict(left) for left in result.left_out],
         "notes": list(result.notes),
     }
     partial = path.with_name(path.name + ".tmp")
-    partial.write_text(json.dumps(data) + "\n", encoding="utf-8")
+    with partial.open("w", encoding="utf-8") as file:
+        file.write(json.dumps(data) + "\n")
+        file.flush()
+        os.fsync(file.fileno())  # else a power cut may leave the new file empty
     os.replace(partial, path)
 
 
@@ -51,24 +70,39 @@ def load_cooling(path: Path) -> CoolingResult:
     try:
         data = JsonObject(json.loads(path.read_text(encoding="utf-8")))
         version = data.integer("format_version")
-        if version != FORMAT_VERSION:
+        if version not in (1, FORMAT_VERSION):
             raise ValueError(f"it has format version {version}, not {FORMAT_VERSION}")
         sensors = data.many(
             "temperatures",
             lambda item: (
                 item.text("identifier"),
                 item.text("name"),
-                item.number("limit_c"),
+                item.optional_number("limit_c"),
             ),
         )
         (everyday,) = data.many("everyday", _log)
+        notes = [str(note) for note in data.items("notes")]
+        if version == 1:
+            steps = data.many("steps", _step_of_version_1)
+            plan = _plan_of_version_1(steps, notes)
+            fans, left_out = dict[str, str](), list[LeftOutStep]()
+        else:
+            steps = data.many("steps", _step)
+            (plan,) = data.many("plan", _plan)
+            fans = dict(
+                data.many("fans", lambda f: (f.text("identifier"), f.text("name")))
+            )
+            left_out = data.many("left_out", _left_out)
         return CoolingResult(
+            plan,
+            fans,
             {sensor: name for sensor, name, _ in sensors},
-            {sensor: limit for sensor, _, limit in sensors},
-            data.many("steps", _step),
+            {sensor: limit for sensor, _, limit in sensors if limit is not None},
+            steps,
             everyday,
             data.many("load_rises", _log),
-            [str(note) for note in data.items("notes")],
+            left_out,
+            notes,
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
@@ -102,14 +136,83 @@ def _read_pairs(data: JsonObject, key: str) -> dict[str, float]:
 
 
 def _step(data: JsonObject) -> CoolingStep:
+    return replace(
+        _step_of_version_1(data),
+        fan=data.optional_text("fan"),
+        asked=data.number("asked"),
+        power_change=_power_change(data.text("power_change")),
+        part=data.integer("part"),
+    )
+
+
+def _step_of_version_1(data: JsonObject) -> CoolingStep:
+    percents = _read_pairs(data, "percents")
+    slowest = min(percents, key=percents.__getitem__, default=None)
+    if slowest is not None and percents[slowest] >= FULL:
+        slowest = None
     return CoolingStep(
-        tuple(_load(item) for item in data.items("loads")),
-        _read_pairs(data, "percents"),
+        _loads(data.items("loads")),
+        percents,
         _read_pairs(data, "temperatures"),
         data.flag("settled"),
         {_source(k): watts for k, watts in _read_pairs(data, "power_w").items()},
         data.flag("steady"),
+        slowest,
+        FULL if slowest is None else percents[slowest],
     )
+
+
+def _loads(value: object) -> tuple[Load, ...]:
+    if not isinstance(value, list):
+        raise TypeError("a set of loads is not a list")
+    return tuple(_load(item) for item in value)
+
+
+def _plan(data: JsonObject) -> CoolingTestPlan:
+    return CoolingTestPlan(
+        tuple(str(fan) for fan in data.items("fans")),
+        tuple(_loads(item) for item in data.items("loads")),
+        tuple(_number(percent) for percent in data.items("percents")),
+        data.number("everyday_s"),
+        data.number("longest_step_s"),
+    )
+
+
+def _plan_of_version_1(
+    steps: Sequence[CoolingStep], notes: Sequence[str]
+) -> CoolingTestPlan:
+    """It does not tell what was still to come."""
+    fans = dict.fromkeys(fan for step in steps for fan in step.percents)
+    loads = dict.fromkeys(step.loads for step in steps)
+    if any(note.startswith(ENDED_EARLY) for note in notes):
+        loads |= dict.fromkeys(CoolingTestPlan.loads)
+    return CoolingTestPlan(tuple(fans), tuple(loads))
+
+
+def _left_out(data: JsonObject) -> LeftOutStep:
+    return LeftOutStep(
+        _loads(data.items("loads")),
+        data.text("fan"),
+        data.number("percent"),
+        _why(data.text("why")),
+        data.optional_text("sensor"),
+    )
+
+
+def _power_change(value: str) -> PowerChange:
+    match value:
+        case "none" | "own" | "disturbed":
+            return value
+        case _:
+            raise ValueError(f"{value} is not a change of power")
+
+
+def _why(value: str) -> WhyLeftOut:
+    match value:
+        case "too-warm" | "no-change":
+            return value
+        case _:
+            raise ValueError(f"{value} is not a reason")
 
 
 def _load(value: object) -> Load:
