@@ -56,7 +56,6 @@ def test_the_time_left_falls_steadily_to_the_end(cooler_s: float) -> None:
     """The steps take 4 to 8 minutes here, and 9 in the first estimate."""
     pc = SimulatedPC(cooler_s=cooler_s)
     seen, _ = run(pc)
-    ends = seen[-1][0]
     assert seen[0][1].seconds_left == pytest.approx(600 + estimate_seconds(PLAN), abs=1)
     for (before, one), (after, other) in pairwise(seen[:-1]):
         fallen = one.seconds_left - other.seconds_left
