@@ -5,12 +5,14 @@ FanControl identifiers.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from ..dsp.arrays import Floats
 
 type Load = Literal["cpu", "gpu", "ram"]
+type HeatSource = Literal["cpu", "gpu"]
+"""What reports its power. Memory and voltage regulators usually do not."""
 
 
 class LoadRunner(Protocol):
@@ -48,6 +50,8 @@ class TemperatureLog:
 
     interval_s: float
     values: Mapping[str, Floats]
+    power_w: Mapping[HeatSource, Floats] = field(default_factory=dict)
+    """Of the processor and graphics card, where they report it."""
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,8 @@ class CoolingStep:
     """Averages over the end of the step."""
     settled: bool
     """False: still changing when the time was up."""
+    power_w: Mapping[HeatSource, float] = field(default_factory=dict)
+    """Averages like the temperatures; says how much heat they answer to."""
 
 
 @dataclass(frozen=True)

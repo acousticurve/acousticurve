@@ -1,0 +1,96 @@
+"""The window with the real microphone, FanControl and sound test behind it."""
+
+import logging
+import sys
+import threading
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+from ..audio.devices import InputDevice, list_inputs, refresh_inputs
+from ..audio.recorder import Recorder
+from ..dsp.thresholds import Thresholds
+from ..fancontrol import link as fancontrol
+from ..fancontrol.model import FanLink
+from ..measure.model import Progress, SoundTestPlan, SoundTestResult
+from ..measure.soundtest import SoundTest
+from ..paths import DataFolderError, data_folder
+from ..profile.store import save_profile
+from .services import LiveMicrophone, OnBlock, Services
+
+
+def open_window() -> int:
+    from .app import run_window
+
+    try:
+        folder = data_folder()
+    except DataFolderError as error:
+        _show_error(str(error))
+        return 1
+    # The window program has no console, so this file is the only trace of a fault.
+    logging.basicConfig(
+        filename=folder / "acousticurve.log",
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        encoding="utf-8",
+    )
+    try:
+        return run_window(real_services(folder))
+    except Exception:
+        logging.getLogger(__name__).exception("The window stopped")
+        _show_error(f"AcoustiCurve stopped. The reason is in {folder}.")
+        return 1
+
+
+def real_services(folder: Path) -> Services:
+    """folder: where the app keeps everything it writes."""
+    work = folder / "fancontrol"
+
+    def connect() -> FanLink:
+        fancontrol.recover(work)
+        return fancontrol.connect(work)
+
+    return Services(
+        list_microphones=list_inputs,
+        refresh_microphones=refresh_inputs,
+        open_microphone=_open_microphone,
+        connect=connect,
+        run_sound_test=_run_sound_test,
+        save_profile=lambda result: _save(result, folder),
+        settings_path=folder / "settings.json",
+    )
+
+
+def _open_microphone(device: InputDevice, on_block: OnBlock) -> LiveMicrophone:
+    recorder = Recorder(device, on_block)
+    recorder.start()
+    return recorder
+
+
+def _run_sound_test(
+    link: FanLink,
+    microphone: LiveMicrophone,
+    plan: SoundTestPlan,
+    on_progress: Callable[[Progress], None],
+    cancelled: threading.Event,
+) -> SoundTestResult:
+    return SoundTest(link, microphone, plan, Thresholds()).run(on_progress, cancelled)
+
+
+def _save(result: SoundTestResult, folder: Path) -> Path:
+    name = f"sound-test-{datetime.now():%Y-%m-%d-%H%M}"
+    path, number = folder / f"{name}.json", 1
+    while path.exists():
+        number += 1
+        path = folder / f"{name}-{number}.json"
+    save_profile(result.profile, result.spectra, path)
+    return path
+
+
+def _show_error(text: str) -> None:
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, "AcoustiCurve", 0x10)
+    else:
+        print(text, file=sys.stderr)

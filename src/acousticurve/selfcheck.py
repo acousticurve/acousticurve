@@ -1,0 +1,85 @@
+"""Does this copy of the app work? Run on the packaged program, which can lack files."""
+
+import logging
+import sys
+from collections.abc import Callable
+from importlib import import_module
+
+import numpy as np
+
+from .analysis import Recording, Step, analyse_fan, record
+from .audio.devices import list_inputs
+from .dsp.arrays import Floats
+
+_logger = logging.getLogger(__name__)
+
+_LIBRARIES = ("numpy", "scipy")
+_WINDOWS_LIBRARIES = ("sounddevice", "dearpygui.dearpygui", "clr")
+"""Importing clr starts .NET, so nothing else in this process can choose which .NET."""
+
+_RATE = 48000
+_SECONDS = 3
+_PERCENTS = range(20, 101, 10)
+_HUM_PERCENT = 60
+_HUM_DB = 15.0
+
+
+def self_check() -> int:
+    """Print a line for each check, then OK. 0 if all is well, otherwise 1."""
+    on_windows = sys.platform == "win32"
+    names = _LIBRARIES + (_WINDOWS_LIBRARIES if on_windows else ())
+    passed = [_check(name, lambda name=name: _import(name)) for name in names]
+    if on_windows:
+        passed.append(_check("microphones", _microphones))
+    passed.append(_check("analysis", _analysis))
+    if not all(passed):
+        return 1
+    print("OK")
+    return 0
+
+
+def _check(name: str, check: Callable[[], str]) -> bool:
+    try:
+        print(f"{name}: {check()}")
+    except Exception as error:  # whatever it is, the other checks still tell more
+        print(f"Failed: {name}: {type(error).__name__}: {error}")
+        _logger.exception("%s failed", name)
+        return False
+    return True
+
+
+def _import(name: str) -> str:
+    import_module(name)
+    return "loaded"
+
+
+def _microphones() -> str:
+    return ", ".join(device.name for device in list_inputs()) or "none found"
+
+
+def _analysis() -> str:
+    rng = np.random.default_rng(1)
+    room = record(1e-3 * _noise(rng), _RATE)
+    steps = [Step(p, p * 15.0, _fan(p, rng)) for p in _PERCENTS]
+    bad = analyse_fan("Test fan", None, steps, room, room).bad
+    found = [(b.low_percent, b.high_percent) for b in bad]
+    if found != [(_HUM_PERCENT, _HUM_PERCENT)]:
+        raise ValueError(f"expected a hum at {_HUM_PERCENT} %, found {found}")
+    return f"hum found at {_HUM_PERCENT} %"
+
+
+def _fan(percent: int, rng: np.random.Generator) -> Recording:
+    """A nine-bladed fan with 1500 rpm at 100 %, louder than its trend at one speed."""
+    loudness = (percent / 100) ** 2.5
+    blade_hz = percent * 15 / 60 * 9
+    tone = 3e-3 * 10 ** (_HUM_DB * (percent == _HUM_PERCENT) / 20)
+    t: Floats = np.arange(_SECONDS * _RATE) / _RATE
+    fan: Floats = 2e-2 * _noise(rng) + tone * np.sin(2 * np.pi * blade_hz * t)
+    return record(1e-3 * _noise(rng) + loudness * fan, _RATE)
+
+
+def _noise(rng: np.random.Generator) -> Floats:
+    """Noise that falls off towards high notes, like moving air."""
+    spectrum = np.fft.rfft(rng.normal(size=_SECONDS * _RATE))
+    freqs = np.fft.rfftfreq(_SECONDS * _RATE, 1 / _RATE)
+    return np.fft.irfft(spectrum / np.sqrt(1 + freqs / 300), _SECONDS * _RATE)

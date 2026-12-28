@@ -1,0 +1,187 @@
+import threading
+
+import numpy as np
+import pytest
+from synth import RATE, fan_audio
+
+from acousticurve.dsp.arrays import Floats
+from acousticurve.ui.live import (
+    LiveSnapshot,
+    LiveView,
+    axis_range,
+    label_rows,
+    level_fraction,
+    make_frame,
+    outline,
+)
+
+
+def tone(hz: float, seconds: float, amplitude: float = 0.05) -> Floats:
+    t = np.arange(int(seconds * RATE)) / RATE
+    return amplitude * np.sin(2 * np.pi * hz * t)
+
+
+def noise(seconds: float, amplitude: float = 1e-3) -> Floats:
+    return np.random.default_rng(1).normal(size=int(seconds * RATE)) * amplitude
+
+
+def snapshot_of(view: LiveView) -> LiveSnapshot:
+    snapshot = view.snapshot()
+    assert snapshot is not None
+    return snapshot
+
+
+def heard(samples: Floats, clipped: bool = False) -> LiveSnapshot:
+    view = LiveView(RATE)
+    view.add(samples, clipped)
+    return snapshot_of(view)
+
+
+def test_waits_for_two_seconds() -> None:
+    view = LiveView(RATE)
+    view.add(noise(1.9), False)
+    assert view.snapshot() is None
+    view.add(noise(0.1), False)
+    assert view.snapshot() is not None
+
+
+def test_marks_a_tone() -> None:
+    tones = heard(noise(2) + tone(243, 2)).tones
+    assert len(tones) == 1
+    assert tones[0].freq_hz == pytest.approx(243, abs=2)
+
+
+def test_noise_has_no_tones() -> None:
+    rng = np.random.default_rng(5)
+    for _ in range(100):
+        assert heard(rng.normal(size=2 * RATE) * 1e-3).tones == ()
+
+
+def test_marks_the_five_strongest_tones_loudest_first() -> None:
+    samples = noise(2)
+    for i in range(7):
+        samples = samples + tone(1000 + 500 * i, 2, 0.01 * (i + 1))
+    freqs = [t.freq_hz for t in heard(samples).tones]
+    assert freqs == pytest.approx([4000, 3500, 3000, 2500, 2000], abs=2)
+
+
+def test_keeps_only_the_last_two_seconds() -> None:
+    view = LiveView(RATE)
+    view.add(noise(1) + tone(243, 1), False)
+    for block in np.split(noise(2), 20):
+        view.add(block, False)
+    assert snapshot_of(view).tones == ()
+
+
+def test_order_survives_the_wrap_around() -> None:
+    whole = fan_audio(1200, seed=3, seconds=5)
+    view = LiveView(RATE)
+    for start in range(0, len(whole), 777):
+        view.add(whole[start : start + 777], False)
+    expected = heard(whole[-2 * RATE :]).spectrum.level_db
+    assert snapshot_of(view).spectrum.level_db == pytest.approx(expected)
+
+
+def test_level_follows_the_last_half_second() -> None:
+    view = LiveView(RATE)
+    view.add(noise(2), False)
+    quiet = snapshot_of(view).level_db
+    view.add(noise(0.5, 1e-2), False)
+    assert snapshot_of(view).level_db - quiet == pytest.approx(20, abs=1)
+
+
+def test_peaks_are_held_until_reset() -> None:
+    view = LiveView(RATE)
+    view.add(tone(1000, 2) + noise(2), False)
+    loud = snapshot_of(view)
+    view.add(noise(2), False)
+    after = snapshot_of(view)
+    assert np.max(after.peak_hold_db) == np.max(loud.spectrum.level_db)
+    assert np.all(after.peak_hold_db >= after.spectrum.level_db)
+    view.reset_peaks()
+    again = snapshot_of(view)
+    assert again.peak_hold_db.tolist() == again.spectrum.level_db.tolist()
+
+
+def test_no_signal_is_silence_and_quiet_is_not() -> None:
+    silent = heard(np.zeros(2 * RATE))
+    assert silent.silent
+    assert silent.tones == ()
+    assert not heard(noise(2, 1e-6)).silent
+
+
+def test_clipping_shows_for_a_second() -> None:
+    view = LiveView(RATE)
+    view.add(noise(2), False)
+    view.add(noise(0.1), True)
+    assert snapshot_of(view).clipped
+    view.add(noise(0.8), False)
+    assert snapshot_of(view).clipped
+    view.add(noise(0.2), False)
+    assert not snapshot_of(view).clipped
+
+
+def test_correction_is_subtracted() -> None:
+    samples = noise(2)
+    view = LiveView(RATE, lambda freqs: np.full_like(freqs, 6.0))
+    view.add(samples, False)
+    assert heard(samples).level_db - snapshot_of(view).level_db == pytest.approx(6)
+
+
+def test_adding_from_another_thread() -> None:
+    view = LiveView(RATE)
+    view.add(noise(2), False)
+
+    def add() -> None:
+        for _ in range(200):
+            view.add(noise(0.01), False)
+
+    thread = threading.Thread(target=add)
+    thread.start()
+    while thread.is_alive():
+        assert np.all(np.isfinite(snapshot_of(view).spectrum.level_db))
+    thread.join()
+
+
+def test_outline_keeps_every_peak_in_few_points() -> None:
+    snapshot = heard(noise(2) + tone(5000, 2))
+    freqs, levels = outline(snapshot.spectrum.freqs, snapshot.spectrum.level_db)
+    assert len(freqs) == len(levels) <= 500
+    assert freqs[0] >= 20
+    assert freqs[-1] <= 20000
+    assert np.all(np.diff(freqs) > 0)
+    assert np.max(levels) == np.max(snapshot.spectrum.level_db)
+    assert freqs[np.argmax(levels)] == pytest.approx(5000, abs=2)
+
+
+def test_axis_holds_the_curve_in_round_numbers() -> None:
+    freqs: Floats = np.array([20.0, 100.0, 1000.0, 9000.0])
+    levels: Floats = np.array([-160.0, -93.0, -81.0, -101.0])
+    assert axis_range(freqs, levels) == (-110, -70)
+
+
+def test_the_axis_does_not_shrink_while_listening() -> None:
+    quiet, loud = heard(noise(2)), heard(noise(2, 0.1))
+    first = make_frame(loud, None)
+    second = make_frame(quiet, first)
+    assert second.limits[1] == first.limits[1]
+    assert second.limits[0] < first.limits[0]
+    assert make_frame(quiet, None).limits[1] < first.limits[1]
+
+
+def test_silence_can_be_drawn() -> None:
+    low, high = make_frame(heard(np.zeros(2 * RATE)), None).limits
+    assert -200 < low < high < 0
+
+
+def test_labels_of_close_tones_go_above_each_other() -> None:
+    assert label_rows([]) == []
+    assert label_rows([100, 1000, 10000]) == [0, 0, 0]
+    assert label_rows([1000, 100, 110]) == [0, 0, 1]
+    assert label_rows([100, 110, 120, 1000]) == [0, 1, 2, 0]
+
+
+def test_level_bar_stays_within_its_ends() -> None:
+    assert level_fraction(-200) == 0
+    assert level_fraction(-50) == pytest.approx(0.5)
+    assert level_fraction(3) == 1

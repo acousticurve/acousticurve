@@ -5,15 +5,24 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import selfcheck
 from .analysis import FanResult, analyse_fan
 from .dsp.badspeeds import BadRange
 from .dsp.spectrum import Spectrum
 from .dsp.thresholds import Thresholds
+from .fancontrol import watchdog
 from .profile.store import Profile, save_profile
 from .recordings import read_sweeps
+from .ui import real
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    given = list(sys.argv[1:] if argv is None else argv)
+    # The app starts itself again as its own helper; that is not for people to use.
+    if given[:1] == ["--watchdog"]:
+        return watchdog.main(given[1:])
+    if not given:
+        return real.open_window()
     parser = argparse.ArgumentParser(
         prog="acousticurve",
         description="Finds the quiet speeds of your PC's fans with a microphone.",
@@ -26,7 +35,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     analyse.add_argument(
         "--out", type=Path, required=True, help="the profile to write (JSON)"
     )
-    arguments = parser.parse_args(argv)
+    commands.add_parser("self-check", help="check that this copy of the app works")
+    arguments = parser.parse_args(given)
+    if arguments.command == "self-check":
+        return selfcheck.self_check()
     csv: Path = arguments.csv
     out: Path = arguments.out
     try:
