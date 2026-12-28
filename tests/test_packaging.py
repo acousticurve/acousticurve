@@ -11,6 +11,7 @@ import PySide6
 import pytest
 
 from acousticurve import cli
+from acousticurve.fancontrol import watchdog
 
 PACKAGING = Path(__file__).parents[1] / "packaging"
 ENTRY = PACKAGING / "entry_window.py"
@@ -47,6 +48,35 @@ def test_the_window_program_is_also_its_own_helper(
         runpy.run_path(str(ENTRY), run_name="__main__")
     assert ended.value.code == 0
     assert seen == [passed_on]
+
+
+@pytest.mark.parametrize(
+    ("given", "started", "code"),
+    [
+        (["--launch", "state.json", "1", "2"], "launch", 0),
+        (["--watchdog", "state.json", "1", "2"], "main", 0),
+        ([], None, 2),
+    ],
+)
+def test_the_safety_helpers_program(
+    monkeypatch: pytest.MonkeyPatch, given: list[str], started: str | None, code: int
+) -> None:
+    seen: list[tuple[str, list[str]]] = []
+
+    def note(name: str) -> None:
+        def run(arguments: list[str]) -> int:
+            seen.append((name, arguments))
+            return 0
+
+        monkeypatch.setattr(watchdog, name, run)
+
+    note("launch")
+    note("main")
+    monkeypatch.setattr(sys, "argv", ["helper.exe", *given])
+    with pytest.raises(SystemExit) as ended:
+        runpy.run_path(str(PACKAGING / "entry_helper.py"), run_name="__main__")
+    assert ended.value.code == code
+    assert seen == ([(started, given[1:])] if started else [])
 
 
 def test_the_package_has_the_licences(tmp_path: Path) -> None:

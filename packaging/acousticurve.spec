@@ -4,10 +4,12 @@ from pathlib import Path, PurePath
 
 from PyInstaller.utils.hooks import copy_metadata
 
+from acousticurve.fancontrol.watchdog import HELPER as HELPER_NAME
+
 HERE = Path(SPECPATH)
 UI = HERE.parent / "src" / "acousticurve" / "ui"
 ICON = UI / "acousticurve.ico"
-WINDOW, CLI = "entry_window", "entry_cli"
+WINDOW, CLI, HELPER = ENTRIES = "entry_window", "entry_cli", "entry_helper"
 
 # PyInstaller takes all of Qt that is installed. These are the parts the window uses.
 QT_LIBRARIES = {
@@ -77,7 +79,7 @@ def is_used(entry):
 
 
 analysis = Analysis(
-    [str(HERE / f"{WINDOW}.py"), str(HERE / f"{CLI}.py")],
+    [str(HERE / f"{entry}.py") for entry in ENTRIES],
     datas=[
         (str(UI / "qml"), "acousticurve/ui/qml"),
         (str(ICON), "acousticurve/ui"),
@@ -93,23 +95,26 @@ analysis.datas = [entry for entry in analysis.datas if is_used(entry)]
 pyz = PYZ(analysis.pure)
 
 
-def program(name, other, console):
-    """other: the entry of the other program, which this one must not run."""
-    scripts = [script for script in analysis.scripts if script[0] != other]
+def program(name, entry, console=False):
+    others = {*ENTRIES} - {entry}  # it must not run those
+    scripts = [script for script in analysis.scripts if script[0] not in others]
     return EXE(
         pyz,
         scripts,
         exclude_binaries=True,
         name=name,
         console=console,
+        # Nobody is there to close a message of the helper's.
+        disable_windowed_traceback=entry == HELPER,
         icon=str(ICON),
         upx=False,
     )
 
 
 COLLECT(
-    program("AcoustiCurve", other=CLI, console=False),
-    program("acousticurve-cli", other=WINDOW, console=True),
+    program("AcoustiCurve", WINDOW),
+    program("acousticurve-cli", CLI, console=True),
+    program(HELPER_NAME, HELPER),
     analysis.binaries,
     analysis.datas,
     name="AcoustiCurve",
