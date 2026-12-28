@@ -329,6 +329,13 @@ def test_fans_missing_from_a_test_stay_on_the_users_curve() -> None:
     assert any("Floor intake" in note for note in made.notes)
 
 
+def test_what_the_sound_test_could_not_tell_is_passed_on() -> None:
+    unsure = replace(sound(REAR), notes=["Too few speeds to judge hums"])
+    fans = profile(sound(FRONT), unsure, sound(FLOOR))
+    made = build_plan(fans, cooling(STEPS, LIMITS), {})
+    assert "Exhaust: Too few speeds to judge hums." in made.notes
+
+
 def test_unsettled_measurements_are_reported() -> None:
     unsettled = [
         CoolingStep(s.loads, s.percents, s.temperatures, settled=False) for s in STEPS

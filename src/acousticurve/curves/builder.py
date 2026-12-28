@@ -55,6 +55,7 @@ def build_plan(
     speeds = {
         fan: usable_speeds(result, model.slowest(fan)) for fan, result in fans.items()
     }
+    notes += [f"{fan.name}: {note}." for fan in fans.values() for note in fan.notes]
     notes += [
         f"{fans[fan].name} hums at every speed we tried, so it gets its quietest one."
         for fan, one in speeds.items()
