@@ -340,7 +340,7 @@ EVERYTHING: tuple[Load, ...] = ("cpu", "gpu", "ram")
 def test_a_speed_left_out_for_heat_counts_although_faster_ones_change_little() -> None:
     """As with fans that stand still at 25 %."""
     steps = [s for s in STEPS if s.percents[FLOOR] != 25]
-    left_out = [LeftOutStep(EVERYTHING, FLOOR, 25, GPU)]
+    left_out = [LeftOutStep(EVERYTHING, FLOOR, 25, "too-warm", GPU)]
     fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
     made = build_plan(fans, cooling(steps, LIMITS, left_out=left_out), {})
     (floor,) = [fan for fan in made.fans if fan.identifier == FLOOR]

@@ -10,6 +10,9 @@ from typing import Literal, Protocol
 
 from ..dsp.arrays import Floats
 
+MATTERS_C = 1.0
+"""Smaller differences are within what a room does by itself."""
+
 type Load = Literal["cpu", "gpu", "ram"]
 type HeatSource = Literal["cpu", "gpu"]
 """What reports its power. Memory and voltage regulators usually do not."""
@@ -94,6 +97,11 @@ class CoolingStep:
     """False: the heat kept changing, in a second try as well."""
 
 
+type WhyLeftOut = Literal["too-warm", "no-change"]
+"""A temperature came close to its limit, so the speed is too slow. Or a slower speed
+changed nothing, so a faster one would not either."""
+
+
 @dataclass(frozen=True)
 class LeftOutStep:
     """A speed that was planned and needs no measuring any more."""
@@ -101,8 +109,9 @@ class LeftOutStep:
     loads: tuple[Load, ...]
     fan: str
     percent: float
-    sensor: str
-    """The one that came close to its limit: this speed is too slow."""
+    why: WhyLeftOut
+    sensor: str | None = None
+    """The one that came close to its limit."""
 
 
 @dataclass(frozen=True)

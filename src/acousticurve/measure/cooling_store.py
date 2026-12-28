@@ -19,6 +19,7 @@ from .cooling_model import (
     LeftOutStep,
     Load,
     TemperatureLog,
+    WhyLeftOut,
 )
 
 FORMAT_VERSION = 2
@@ -157,8 +158,17 @@ def _left_out(data: JsonObject) -> LeftOutStep:
         _loads(data.items("loads")),
         data.text("fan"),
         data.number("percent"),
-        data.text("sensor"),
+        _why(data.text("why")),
+        data.optional_text("sensor"),
     )
+
+
+def _why(value: str) -> WhyLeftOut:
+    match value:
+        case "too-warm" | "no-change":
+            return value
+        case _:
+            raise ValueError(f"{value} is not a reason")
 
 
 def _load(value: object) -> Load:

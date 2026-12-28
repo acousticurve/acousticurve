@@ -37,7 +37,10 @@ RESULT = CoolingResult(
         {"gpu": np.array([20.0, np.nan, 21.0])},
     ),
     load_rises=[TemperatureLog(1.0, {"/gpu/0": np.array([36.0, 50.0])})],
-    left_out=[LeftOutStep(("gpu",), "/control/2", 25.0, "/gpu/0")],
+    left_out=[
+        LeftOutStep(("gpu",), "/control/2", 20.0, "too-warm", "/gpu/0"),
+        LeftOutStep(("cpu", "ram"), "/control/1", 50.0, "no-change"),
+    ],
     notes=["Exhaust at 25 %: left out"],
 )
 

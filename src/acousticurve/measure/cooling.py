@@ -12,6 +12,7 @@ from typing import Literal
 from ..fancontrol.model import FanControlError, FanLink, Readings
 from .cooling_model import (
     ENDED_EARLY,
+    MATTERS_C,
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
@@ -21,6 +22,7 @@ from .cooling_model import (
     LoadRunner,
     PowerMeter,
     TemperatureLog,
+    WhyLeftOut,
     load_name,
 )
 from .power import NvidiaPower
@@ -218,8 +220,11 @@ class CoolingTest:
         return len(self._fans) * len(self._slower_percents()) + 2
 
     def _slower_percents(self) -> list[float]:
-        """At 100 % each fan's step would be the set's first one again."""
-        return [percent for percent in self._plan.percents if percent < _FULL]
+        """Slowest first: if that changes nothing, the others need no measuring.
+
+        At 100 % each fan's step would be the set's first one again.
+        """
+        return sorted({percent for percent in self._plan.percents if percent < _FULL})
 
     def _record_everyday(self) -> TemperatureLog:
         recording = Recording(self._names)
@@ -246,21 +251,17 @@ class CoolingTest:
         rise.start_step()
         first = self._measured("load-rise", full, loads, rise)
 
-        for fan, fan_name in self._fans.items():
-            for percent in self._slower_percents():
-                step = f"{name}, {fan_name} at {percent:.0f} %"
-                self._tell("step", step)
-                self._set_fans({fan: percent})
-                try:
-                    self._measured("step", step, loads, Recording(self._names))
-                except _TooWarmError as warm:
-                    part = self._names[warm.sensor]
-                    self._notes.append(
-                        f"{step}: left out, because {part} came close to its limit."
-                    )
-                    self._left_out.append(LeftOutStep(loads, fan, percent, warm.sensor))
-                    self._done += 1
-                    self._recover(part)
+        for fan in self._fans:
+            to_do = self._slower_percents()
+            while to_do:
+                step = self._slower_step(name, loads, fan, to_do.pop(0))
+                if step is not None and _changed_nothing(first, step):
+                    # The guard may have held the fan at a higher speed than asked.
+                    held = step.percents[fan]
+                    for percent in to_do:
+                        if percent >= held:
+                            self._leave_out(loads, fan, percent, "no-change")
+                    to_do = [percent for percent in to_do if percent < held]
 
         self._tell("repeat", f"{full} again")
         self._set_fans({})
@@ -268,6 +269,35 @@ class CoolingTest:
         self._note_drift(name, first, last)
         self._loaded = False
         self._loads.stop()
+
+    def _slower_step(
+        self, name: str, loads: tuple[Load, ...], fan: str, percent: float
+    ) -> CoolingStep | None:
+        """None if it was left out for heat."""
+        message = f"{name}, {self._fans[fan]} at {percent:.0f} %"
+        self._tell("step", message)
+        self._set_fans({fan: percent})
+        try:
+            return self._measured("step", message, loads, Recording(self._names))
+        except _TooWarmError as warm:
+            part = self._names[warm.sensor]
+            self._notes.append(
+                f"{message}: left out, because {part} came close to its limit."
+            )
+            self._leave_out(loads, fan, percent, "too-warm", warm.sensor)
+            self._recover(part)
+            return None
+
+    def _leave_out(
+        self,
+        loads: tuple[Load, ...],
+        fan: str,
+        percent: float,
+        why: WhyLeftOut,
+        sensor: str | None = None,
+    ) -> None:
+        self._left_out.append(LeftOutStep(loads, fan, percent, why, sensor))
+        self._done += 1
 
     def _measured(
         self,
@@ -443,6 +473,19 @@ class CoolingTest:
         if message != self._message:
             self._message = message
             self._on_progress(CoolingProgress(stage, message, self._done, self._total))
+
+
+def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:
+    """An unsettled first step only makes a change look larger than it is."""
+    return (
+        full.steady
+        and slower.steady
+        and slower.settled
+        and all(
+            abs(degrees - full.temperatures[sensor]) < MATTERS_C
+            for sensor, degrees in slower.temperatures.items()
+        )
+    )
 
 
 def _number(value: float | None) -> float | None:

@@ -6,10 +6,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..dsp.arrays import Floats
-from ..measure.cooling_model import CoolingStep, LeftOutStep, Load
+from ..measure.cooling_model import MATTERS_C, CoolingStep, LeftOutStep, Load
 
-MATTERS_C = 1.0
-"""Smaller differences are within what a room does by itself."""
 _UNSETTLED_WEIGHT = 0.25
 _SLOW_ENOUGH = 60.0
 """Percent. Faster steps alone do not tell what a fan does at a quiet speed."""
@@ -68,7 +66,7 @@ class CoolingModel:
         self, steps: Sequence[CoolingStep], left_out: Sequence[LeftOutStep] = ()
     ) -> None:
         self._steps = [step for step in steps if step.percents]
-        self._left_out = left_out
+        self._too_warm = [left for left in left_out if left.why == "too-warm"]
         everywhere = [set(step.percents) for step in self._steps]
         shared = set.intersection(*everywhere) if everywhere else set[str]()
         self.fans = tuple(f for f in _in_order(self._steps) if f in shared)
@@ -93,14 +91,14 @@ class CoolingModel:
         return len(speeds) > 1 and min(speeds) <= _SLOW_ENOUGH
 
     def got_too_warm(self, fan: str, loads: tuple[Load, ...]) -> bool:
-        return any(s.fan == fan and s.loads == loads for s in self._left_out)
+        return any(s.fan == fan and s.loads == loads for s in self._too_warm)
 
     def slowest_safe(self, fan: str, sensor: str | None = None) -> float:
         """The slowest speed above those that got this, or anything, too warm."""
         return max(
             (
                 min(p for p in self._speeds(fan, left.loads) if p > left.percent)
-                for left in self._left_out
+                for left in self._too_warm
                 if left.fan == fan and sensor in (None, left.sensor)
             ),
             default=0.0,
