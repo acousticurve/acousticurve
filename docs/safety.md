@@ -128,7 +128,7 @@ turns. It says so, and asks you to look.
 | You end AcoustiCurve in Task Manager | Windows first asks the window to close, and the app gives your fans full speed before it does anything else. If it is ended before your own config is loaded, the safety helper does the rest. |
 | Only the safety helper is ended | AcoustiCurve starts it again, and the test goes on. If it does not start, the test ends and your own config comes back. |
 | Both are ended | Your fans stay on the test's settings, with the guard. Most of them are then **standing still**. Open AcoustiCurve again: see below. |
-| AcoustiCurve hangs | After a minute without a sign of life, the safety helper loads your own config. |
+| AcoustiCurve hangs | After a minute without a sign of life, the safety helper gives your fans back in the same way. |
 | FanControl hangs | The app says at once that your fans may be standing still. It goes on trying to give them back as long as its window is open, and the safety helper for 10 minutes. |
 | FanControl is closed or crashes | The same. Without FanControl, nothing here can move your fans, and most of them may be **standing still**. Start FanControl at once: the fans begin at full speed, and within seconds the app gives them back and says so. |
 | Windows restarts, or the power goes | After you sign in, AcoustiCurve gives the fans back by itself. See below. |
@@ -138,6 +138,9 @@ turns. It says so, and asks you to look.
 While a test runs, Task Manager shows a second program under **Background processes**: **AcoustiCurve safety helper**. It
 has no window. All it does is wait. If AcoustiCurve disappears or hangs, it loads your own config in FanControl, and then
 it ends. It also ends by itself when a test is over.
+
+Only one of the two gives the fans back at a time. The other waits, and takes over if the first one ends or hangs. The
+test's config is deleted only once FanControl is not using it any more.
 
 Leave it alone during a test. It is a separate program, so that **End task** on AcoustiCurve does not end it too.
 

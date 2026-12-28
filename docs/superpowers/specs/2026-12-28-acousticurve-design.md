@@ -480,7 +480,9 @@ the same rpm as a ticked fan is the same fan.
 can leave a fan still that stood still in the test. On every path, the files that set the tested fans' speeds say 100 %
 first, which needs no connection: a FanControl that is started again begins at full speed. After up to 3 s the user's
 config is loaded, and the rpm is compared with that before the test for 10 s. A fan that should turn and does not gets one
-more try, then the app names it. When the user chose another config meanwhile, nothing is loaded, but the rpm is looked at.
+more try, then the app names it. The app, the helper, the restore at sign-in and the next start take turns, by a lock that
+the system frees when a process ends; one that shows no life for a minute is not waited for. The test's files go only after
+FanControl has been seen off the test's config, the config first, so that nothing can load it again. When the user chose another config meanwhile, nothing is loaded, but the rpm is looked at.
 For the same reason, a fan that stands still gets 3 s at full speed before a speed below 60 % is measured.
 
 **Sleep.** Windows is told not to sleep during a test. If more than 30 s are missing between two looks, the PC slept or

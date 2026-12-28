@@ -19,9 +19,12 @@ from .model import FanControlError, FansStandStillError
 from .options import is_graphics
 from .rpc import Rpc
 from .startup import Startup
+from .turn import lock_path, our_turn
 
 _KEEP_TRYING_S = 120.0
 """Longer than FanControl is known to stand still when a graphics driver hangs."""
+_MAKE_SURE_S = 20.0
+"""The same once the user's config was loaded: FanControl starts with that one again."""
 _START_S = 3.0
 """At full speed, for fans that stood still. Many turn at speeds at which they do not
 start, and the user's config may ask for one of those."""
@@ -195,6 +198,48 @@ def give_back(
     """
     trouble = _Once(on_trouble)
     run_at_full_speed(state_file, session)
+    with our_turn(
+        lock_path(state_file),
+        lambda: last_beat(state_file),
+        lambda: trouble.tell("another process gives them back"),
+    ):
+        if _is_over(state_file, session, nobody_looks=nobody_looks):
+            return
+        _give_back(
+            rpc,
+            state_file,
+            session,
+            startup,
+            trouble,
+            reload=reload,
+            slowed=slowed,
+            nobody_looks=nobody_looks,
+        )
+
+
+def _is_over(state_file: Path, session: Session, *, nobody_looks: bool) -> bool:
+    """While this one waited for its turn. The app looks again all the same: its user
+    has to hear if a fan does not turn."""
+    try:
+        latest = load_session(state_file)
+    except FanControlError:
+        return False
+    if latest is None:
+        return nobody_looks
+    return latest.test_config != session.test_config
+
+
+def _give_back(
+    rpc: Rpc,
+    state_file: Path,
+    session: Session,
+    startup: Startup,
+    trouble: _Once,
+    *,
+    reload: bool,
+    slowed: bool,
+    nobody_looks: bool,
+) -> None:
     _load_own(rpc, state_file, session, _START_S, trouble, reload=reload)
     still = _standing(rpc, state_file, session, trouble) if slowed else ()
     if still and _can_start_again(rpc, session):
@@ -207,9 +252,32 @@ def give_back(
     if still:
         _logger.warning("%s: 0 rpm, although asked to turn", _names(still))
     if not (still and nobody_looks):
+        _make_sure(rpc, state_file, session, trouble)
         forget(state_file, session, startup)
     if still:
         raise FansStandStillError([fan.name for fan in still])
+
+
+def _make_sure(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) -> None:
+    """That no fan depends on the test's files any more. One that is on a config whose
+    files are gone has no speed, and nobody would know which config to go back to."""
+
+    def load_own() -> None:
+        _load_own(
+            rpc,
+            state_file,
+            session,
+            _START_S,
+            trouble,
+            reload=False,
+            most_s=_MAKE_SURE_S,
+        )
+
+    load_own()
+    with suppress(OSError):
+        session.test_config.unlink(missing_ok=True)
+    # Now nobody can load it any more, and this finds out if somebody just has.
+    load_own()
 
 
 class _Once:
@@ -231,15 +299,18 @@ def _load_own(
     trouble: _Once,
     *,
     reload: bool,
+    most_s: float = _KEEP_TRYING_S,
 ) -> None:
     failure: FanControlError | None = None
     now = ""
-    until = monotonic() + _KEEP_TRYING_S
+    until = monotonic() + most_s
     while monotonic() < until:
+        _show_life(state_file)
         try:
             testing = _current(rpc).name == session.test_config.name
             if testing:
                 _let_them_start(rpc, session, start_s)
+                _show_life(state_file)
             if testing or reload:
                 rpc.load_config(session.user_config)
                 done = switched_to(rpc, session.user_config)
@@ -248,7 +319,7 @@ def _load_own(
                 )
             else:
                 done = True
-                now = "FanControl had left the test's config already"
+                now = "FanControl is not on the test's config"
         except FanControlError as error:
             failure, done = error, False
         if done:
@@ -264,6 +335,12 @@ def _load_own(
         "Your fans are still on the test settings and may be standing still. Start "
         f"FanControl now, or choose your config {session.user_config.name} there."
     ) from failure
+
+
+def _show_life(state_file: Path) -> None:
+    """To whoever waits for the turn."""
+    with suppress(FanControlError, OSError):
+        beat(state_file)
 
 
 def _let_them_start(rpc: Rpc, session: Session, most_s: float) -> None:
@@ -301,8 +378,7 @@ def _standing(
     since: dict[str, float] = {}
     while True:
         sleep(1)
-        with suppress(FanControlError):
-            beat(state_file)
+        _show_life(state_file)
         now = monotonic()
         with suppress(FanControlError):
             latest = {s.identifier: s.value for s in rpc.sensors()}
@@ -368,6 +444,10 @@ def forget(state_file: Path, session: Session, startup: Startup) -> None:
             for file in [session.test_config, *folder.glob("*.sensor")]:
                 file.unlink(missing_ok=True)
             folder.rmdir()
+    with suppress(FanControlError):
+        latest = load_session(state_file)
+        if latest is not None and latest.test_config != session.test_config:
+            return  # the next test has begun, and needs the rest
     try:
         startup.remove()
     except OSError:  # at the next sign-in it finds nothing to do and goes
