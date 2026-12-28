@@ -1,0 +1,174 @@
+"""A simulated PC: fans with inertia, and a microphone that hears them."""
+
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+from synth import RATE, fan_audio
+
+from acousticurve.dsp.arrays import Floats
+from acousticurve.fancontrol.model import (
+    Fan,
+    FanControlError,
+    Readings,
+    Temperature,
+    UnusedHeader,
+)
+
+_COMMAND_DELAY_S = 1.5
+_INERTIA_S = 1.2
+_TICK_S = 0.05
+_SLOWEST_RPM = 60
+
+
+class Clock:
+    now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        assert seconds > 0
+        self.now += seconds
+
+
+@dataclass
+class SimulatedFan:
+    fan: Fan
+    blades: int = 9
+    full_rpm: float = 1500
+    hums_at: tuple[float, float] | None = None
+    """From this percent to that, the blade tone is 15 dB louder."""
+    rattles: Mapping[float, float] = field(default_factory=dict)
+    """A fixed tone in Hz at some percents."""
+    never_stops: bool = False
+    percent: float = 40
+    rpm: float = 600
+
+    @property
+    def speed_percent(self) -> float:
+        return self.rpm / self.full_rpm * 100
+
+
+class FakeLink:
+    """FanControl, with a clock that only moves when the test does."""
+
+    def __init__(self, clock: Clock, fans: Sequence[SimulatedFan]) -> None:
+        self.simulated = {f.fan.identifier: f for f in fans}
+        self.guard: Callable[[str, float], float] = lambda fan, percent: percent
+        """What a fan really gets when it is asked for a percent."""
+        self.commands: list[tuple[float, str, float]] = []
+        self.begun: tuple[tuple[str, ...], float] | None = None
+        self.ended = 0
+        self.fails_at: int | None = None
+        """The command that finds FanControl gone."""
+        self._clock = clock
+        self._time = clock.now
+        self._pending: list[tuple[float, str, float]] = []
+
+    def fans(self) -> list[Fan]:
+        return [f.fan for f in self.simulated.values()]
+
+    def temperatures(self) -> list[Temperature]:
+        return []
+
+    def unused_headers(self) -> list[UnusedHeader]:
+        return []
+
+    def uses_fahrenheit(self) -> bool:
+        return False
+
+    def read(self) -> Readings:
+        self.catch_up()
+        fans = self.simulated.items()
+        return Readings(
+            {i: f.rpm if f.fan.has_speed_signal else None for i, f in fans},
+            {i: f.percent for i, f in fans},
+            {},
+        )
+
+    def begin(self, fans: Sequence[str], percent: float) -> None:
+        self.begun = (tuple(fans), percent)
+        for fan in fans:
+            self.set_percent(fan, percent)
+
+    def set_percent(self, fan: str, percent: float) -> None:
+        assert self.begun is not None and fan in self.begun[0]
+        if len(self.commands) == self.fails_at:
+            raise FanControlError("FanControl was closed.")
+        self.commands.append((self._clock.now, fan, percent))
+        due = self._clock.now + _COMMAND_DELAY_S
+        self._pending.append((due, fan, self.guard(fan, percent)))
+
+    def end(self) -> None:
+        self.ended += 1
+
+    def catch_up(self) -> None:
+        """Move every fan on to the present."""
+        while self._time < self._clock.now:
+            self._time += _TICK_S
+            while self._pending and self._pending[0][0] <= self._time:
+                _, fan, percent = self._pending.pop(0)
+                self.simulated[fan].percent = percent
+            for f in self.simulated.values():
+                percent = max(f.percent, 15) if f.never_stops else f.percent
+                target = percent / 100 * f.full_rpm
+                f.rpm += (target - f.rpm) * (1 - math.exp(-_TICK_S / _INERTIA_S))
+                if target == 0 and f.rpm < _SLOWEST_RPM:
+                    f.rpm = 0
+
+
+class FakeMicrophone:
+    name = "Desk Mic"
+    mode = "exclusive"
+
+    def __init__(self, link: FakeLink, clock: Clock) -> None:
+        self.takes = 0
+        self.spoiled: set[int] = set()
+        """Takes, counted from 0, in which somebody talks."""
+        self.volume = 1.0
+        self.heard: list[dict[str, float]] = []
+        """The speed of each fan in rpm, for each take."""
+        self._link = link
+        self._clock = clock
+
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        self._link.catch_up()
+        fans = self._link.simulated
+        self.heard.append({i: f.rpm for i, f in fans.items()})
+        sound = fan_audio(2, seed=1000 + self.takes, seconds=int(seconds))
+        for number, f in enumerate(fans.values()):
+            if f.rpm > 0:
+                sound += _sound(f, 100 * number + self.takes, int(seconds))
+        if self.takes in self.spoiled:
+            sound[: len(sound) // 3] *= 30
+        self.takes += 1
+        self._clock.now += seconds
+        self._link.catch_up()
+        return sound * self.volume, RATE
+
+
+def _sound(f: SimulatedFan, seed: int, seconds: int) -> Floats:
+    low, high = f.hums_at or (math.inf, math.inf)
+    hums = low - 1 <= f.speed_percent <= high + 1
+    sound = fan_audio(
+        f.rpm,
+        seed=seed,
+        blades=f.blades,
+        seconds=seconds,
+        bumps={1: 15.0} if hums else {},
+    )
+    time = np.arange(len(sound)) / RATE
+    for percent, freq in f.rattles.items():
+        if abs(f.speed_percent - percent) < 1:
+            sound += 3e-3 * np.sin(2 * np.pi * freq * time)
+    return sound
+
+
+def simulated_fan(
+    name: str, *, identifier: str | None = None, has_speed_signal: bool = True
+) -> SimulatedFan:
+    return SimulatedFan(
+        Fan(identifier or f"/{name.lower()}", name, has_speed_signal, maybe_pump=False)
+    )
