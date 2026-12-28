@@ -136,5 +136,5 @@ next to the program.
 The report contains no audio. In the logs, file paths are shortened to the file name, and your Windows user name is
 replaced with `<user>`. User names of one or two letters are only removed from paths. Other names are not removed, such
 as those of your microphone, calibration file, fans and FanControl config. The logs and the `.json` file open in
-Notepad, so look through them first. [Try the first version](testing-0.0.1.md#what-to-send-back) lists what is in each
+Notepad, so look through them first. [Try an early version](testing-0.0.1.md#what-to-send-back) lists what is in each
 file.

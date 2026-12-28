@@ -1,6 +1,6 @@
-# Try the first version
+# Try an early version
 
-Thank you for trying AcoustiCurve 0.0.1. This first version has been tested with simulated fans and on one real PC, so
+Thank you for trying AcoustiCurve. This early version has been tested with simulated fans and on one real PC, so
 yours may be the second. Results can be wrong and some things may not work. Either way, it helps to know.
 
 Allow about 30 minutes for three case fans, plus 15 minutes for the last step. The selected fans **stop for minutes at a

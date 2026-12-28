@@ -11,8 +11,8 @@ on your PC.
 
 <!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
-**Status:** 0.0.1 is the first version. So far it has been tested with simulated fans and on one real PC, so expect
-rough edges and stay at the PC during a test. [Try the first version](docs/testing-0.0.1.md) walks you through it.
+**Status:** This is an early version. So far it has been tested with simulated fans and on one real PC, so expect
+rough edges and stay at the PC during a test. [Try an early version](docs/testing-0.0.1.md) walks you through it.
 
 ## What you need
 
@@ -89,7 +89,7 @@ FanControl config.
 | [Choose and position a microphone](docs/microphone.md) | Which one to use, where to put it, common problems |
 | [Understand the results](docs/results.md) | Hums, pulsing and how to fix them |
 | [How your fans are protected](docs/safety.md) | Stopping, crashes, power cuts and closing FanControl |
-| [Try the first version](docs/testing-0.0.1.md) | For testers: what to try and what to send back |
+| [Try an early version](docs/testing-0.0.1.md) | For testers: what to try and what to send back |
 | [Troubleshooting](docs/problems.md) | Messages in the app and how to fix them |
 | [How it works](docs/how-it-works.md) | How a hum is separated from normal fan noise |
 | [Analyse recordings](docs/recordings.md) | The command line tool for existing recordings |
