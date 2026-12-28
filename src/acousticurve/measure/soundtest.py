@@ -63,6 +63,8 @@ _SAME_SPEED = 1.0
 _MOST_REPEATS = 6
 _MOST_BACKGROUNDS = 6
 """For one fan, while others in the PC keep changing their speed."""
+_FASTER = 1.1
+"""A fan that turns less than this much faster at 100 % has ignored the command."""
 _CHANGED_DB = 3.0
 """More than the same fans differ between two recordings with nothing moved."""
 
@@ -295,17 +297,22 @@ class SoundTest:
         checking = "Checking your microphone"
         self._tell("microphone", checking, "The fans get loud once.")
         self._settle(fans)
+        slow = self._link.read()
         quiet, _, before = self._listen(self._plan.record_s, fans)
         self._done += 1
         self._tell("microphone", checking, "The fans are at full speed. That is loud.")
         self._set(fans, 100)
         self._settle(fans)
+        fast = self._link.read()
         loud, rate, after = self._listen(self._plan.record_s, fans)
         self._done += 1
         self._linked = faster_fans(after, before)
         self._quiet = before
         kind = self._plan.microphone_kind
-        check = self._watched(lambda: check_microphone(quiet, loud, rate, kind))
+        ignoring = [f.name for f in fans if _ignores(f, slow, fast)]
+        check = self._watched(
+            lambda: check_microphone(quiet, loud, rate, kind, ignoring)
+        )
         if not check.usable:
             raise SoundTestError(" ".join(check.warnings))
         self._full_speed_db = measure_loudness(loud, rate, self._correction).level_db
@@ -805,6 +812,11 @@ def _near(one: float | None, other: float | None) -> bool:
 
 def _rpm(fan: Fan, readings: Readings) -> float | None:
     return readings.rpm.get(fan.identifier) if fan.has_speed_signal else None
+
+
+def _ignores(fan: Fan, slow: Readings, fast: Readings) -> bool:
+    before, after = _rpm(fan, slow), _rpm(fan, fast)
+    return before is not None and after is not None and after < _FASTER * before + 1
 
 
 def _to_repeat(result: FanResult, th: Thresholds) -> list[int]:
