@@ -180,7 +180,9 @@ class Session:
     def start(self) -> None:
         self._settings = load_settings(self._services.settings_path)
         self._fans.unit = self._settings.temperature_unit
-        self._fans.answer_water(self._settings.water_cooled)
+        self._fans.remember_water(
+            self._settings.water_cooled, self._settings.water_fans
+        )
         if self._settings.calibration_file is not None:
             self._use_calibration(Path(self._settings.calibration_file))
         self._file_worker.submit(
@@ -370,7 +372,8 @@ class Session:
             return
         cooled = {"yes": True, "no": False}.get(water)
         self._fans.answer_water(cooled)
-        self._remember(replace(self._settings, water_cooled=cooled))
+        fans = self._fans.water_fans
+        self._remember(replace(self._settings, water_cooled=cooled, water_fans=fans))
         _logger.info("CPU cooled with water: %s", water)
 
     # The sound test
@@ -400,7 +403,7 @@ class Session:
     def _before_test(self) -> SoundTestPage:
         plan = self._plan()
         fans = self._fans.chosen
-        text = "Tick at least one fan on the Fans page first."
+        text = self._fans.why_none_chosen(elsewhere=True)
         if fans:
             time_text = duration_text(estimate_seconds(plan))
             text = (
@@ -507,7 +510,7 @@ class Session:
 
     def _why_not_start(self) -> str | None:
         if self._fans.why_not_ready() is None and not self._fans.chosen:
-            return "Tick at least one fan."
+            return self._fans.why_none_chosen(elsewhere=True)
         return self._why_not_run()
 
     def _begin(self, plan: SoundTestPlan) -> None:

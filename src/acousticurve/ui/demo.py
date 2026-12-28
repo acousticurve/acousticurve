@@ -41,7 +41,6 @@ from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
 from ..profile.store import FanToTest, Profile, save_profile
 from ..report import save_report
-from ..settings import Settings, save_settings
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
 
@@ -66,6 +65,8 @@ type DemoState = Literal[
     "fans-warm",
     "fans-none",
     "ordinary-fans",
+    "ordinary-air",
+    "ordinary-water",
     "laptop",
     "before",
     "before-warm",
@@ -490,6 +491,11 @@ def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
     )
 
 
+_ASK: tuple[DemoState, ...] = ("fans", "ordinary-fans")
+"""They show the question about the CPU's cooler. All others have an answer."""
+_WITH_WATER: tuple[DemoState, ...] = ("fans-water", "ordinary-water")
+
+
 class DemoSession(Session):
     """Goes to one of the design's states by itself, and stays there."""
 
@@ -498,9 +504,6 @@ class DemoSession(Session):
         self._pc = DemoPc()
         self._folder = folder
         self._change_pc(state, folder)
-        settings = folder / "settings.json"
-        if state != "fans" and not settings.exists():
-            save_settings(Settings(water_cooled=False), settings)
         super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
         self._way = self._go_to(state)
         self._waits_for: Callable[[], bool] = lambda: True
@@ -528,7 +531,7 @@ class DemoSession(Session):
                 pc.cpu_c = 84
             case "no-cpu":
                 pc.cpu_c = None
-            case "ordinary-fans":
+            case "ordinary-fans" | "ordinary-air" | "ordinary-water":
                 pc.fans, pc.unused = _ORDINARY_FANS, ()
                 pc.temperatures = _TEMPERATURES[:1]
             case "laptop":
@@ -594,6 +597,8 @@ class DemoSession(Session):
                 and self.microphone_page().state == "off"
             )
         )
+        if self.fans_page().water == "ask" and state not in _ASK:
+            self.answer_water("yes" if state in _WITH_WATER else "no")
         match state:
             case "microphone" | "filtered" | "measurement" | "no-signal" | "unplugged":
                 yield from self._listen()
@@ -608,10 +613,15 @@ class DemoSession(Session):
             case "virtual":
                 self.choose_device(len(_REAL))
                 self.show("microphone")
-            case "fans-water":
-                self.answer_water("yes")
-                self.show("fans")
-            case "fans" | "fans-air" | "fans-warm" | "ordinary-fans":
+            case (
+                "fans"
+                | "fans-air"
+                | "fans-water"
+                | "fans-warm"
+                | "ordinary-fans"
+                | "ordinary-air"
+                | "ordinary-water"
+            ):
                 self.show("fans")
             case "fans-none":
                 for fan in self._pc.fans:

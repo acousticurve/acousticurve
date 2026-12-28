@@ -17,7 +17,8 @@ controlling your fans, and a webcam, a headset or another microphone.
 3. Close games, other heavy programs and any other fan program.
 4. If you have a water cooler, find out which connector its **pump** is on. It must stay unticked, whatever its name is,
    because a ticked one stands still for minutes, and a pump has to keep running. If you are not sure about a connector,
-   leave it unticked. The Fans page asks if your CPU is cooled with water.
+   leave it unticked. The Fans page asks if your CPU is cooled with water. Until you answer, fans that could be the pump
+   are not ticked. With names like "Fan #3", that is all of them.
 5. Unzip AcoustiCurve into a folder of your own, such as Documents. Start FanControl, then `AcoustiCurve.exe`. Windows
    may warn you, because the program is not signed: choose **More info**, then **Run anyway**.
 

@@ -425,7 +425,8 @@ reads it, **never changes it**, and speaks up only where a setting changes what 
 | Offset, minimum, maximum, step up and down | change what a curve asks for | set to neutral in the tests and in exported curves (done) |
 
 **Built for ordinary PCs.** **[owner, 2026-12-28]** The usual case is FanControl as it installs itself: its own sensor sources,
-a few mainboard fans, one graphics card or none. That case has to work without a question or a setting. The app has no code
+a few mainboard fans, one graphics card or none. That case has to work without a setting, and
+with one question only: whether water cools the CPU. The app has no code
 for a particular plugin, tool or mainboard. The PC it is developed on is unusual (plugins, own scripts, sources turned off) and is
 an example of what must not break the app, not of what to build for.
 
@@ -465,8 +466,10 @@ follows a ticked fan**, by a sync, a mix or a sensor made from it, would stop wi
 had at the start, a possible pump too. If that speed is unknown, or the app cannot tell what the fan follows, the test does
 not start.
 
-A pump can hang on a header with any name. One that speaks of a CPU cooler ("CPU", "AIO", "water", "liquid", "cooler") is
-ticked only once the person has said on the Fans page that the CPU is cooled with air.
+A pump can hang on a header with any name. The Fans page asks if water cools the CPU. Headers whose name speaks of a CPU
+cooler ("CPU", "AIO", "water", "liquid", "cooler") are ticked only once the answer is air. If no name does, which is usual on
+boards that FanControl does not know, that goes for all headers. The answer counts for the fans that were there when it was
+given; another one asks again.
 
 Two connectors can also run alike without FanControl knowing. So every speed that FanControl shows is watched, by its number
 where nobody paired it, rather too many than too few. If one that turned stands still for 10 s, the test ends if it could be

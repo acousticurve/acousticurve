@@ -18,6 +18,8 @@ class Settings:
     colours: Colours = "windows"
     water_cooled: bool | None = None
     """What people said of their CPU's cooler. None until they were asked."""
+    water_fans: tuple[str, ...] = ()
+    """The fans that were there then, by identifier. Another one asks again."""
 
 
 def load_settings(path: Path) -> Settings:
@@ -30,12 +32,13 @@ def load_settings(path: Path) -> Settings:
         return Settings()
     values: dict[object, object] = dict(data)
     calibration = values.get("calibration_file")
-    water = values.get("water_cooled")
+    water, fans = values.get("water_cooled"), values.get("water_fans")
     return Settings(
         _unit(values.get("temperature_unit")),
         calibration if isinstance(calibration, str) else None,
         _colours(values.get("colours")),
         water if isinstance(water, bool) else None,
+        tuple(f for f in fans if isinstance(f, str)) if isinstance(fans, list) else (),
     )
 
 

@@ -14,7 +14,6 @@ from acousticurve.measure.model import (
     SoundTestPlan,
     SoundTestResult,
 )
-from acousticurve.settings import Settings, save_settings
 from acousticurve.ui.demo import DemoPc, DemoSession, DemoState, demo_services, main
 from acousticurve.ui.services import LiveMicrophone
 from acousticurve.ui.session import Session
@@ -48,10 +47,10 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         return services.run_sound_test(link, microphone, short, on_progress, cancelled)
 
     session = Session(replace(services, run_sound_test=quick_test), pc.clock)
-    save_settings(Settings(water_cooled=False), services.settings_path)
     try:
         session.start()
         until(session, lambda: session.fans_page().fans != (), 5)
+        session.answer_water("no")
         until(session, lambda: session.microphone_page().state == "off", 5)
         session.start_microphone()
         until(session, lambda: session.microphone_page().next.enabled, 20)
@@ -82,6 +81,8 @@ def test_leaving_the_guide_gives_the_fans_back_at_once(
     try:
         session.start()
         until(session, lambda: session.microphone_page().state == "off", 5)
+        until(session, lambda: session.fans_page().fans != (), 5)
+        session.answer_water("no")
         session.start_microphone()
         until(session, lambda: session.test_page().next.enabled, 20)
         session.start_test()
@@ -180,8 +181,20 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "fans-warm": (lambda s: s.fans_page().warning is not None, True),
     "fans-none": (lambda s: s.fans_page().next.enabled, False),
     "ordinary-fans": (
-        lambda s: [(f.name, f.speed) for f in s.fans_page().fans],
-        [("Fan #1", "684 rpm"), ("Fan #2", "630 rpm"), ("Fan #3", "No signal")],
+        lambda s: [(f.name, f.ticked, f.speed) for f in s.fans_page().fans],
+        [
+            ("Fan #1", False, "684 rpm"),
+            ("Fan #2", False, "630 rpm"),
+            ("Fan #3", False, "No signal"),
+        ],
+    ),
+    "ordinary-air": (
+        lambda s: (s.fans_page().water, s.fans_page().next.note),
+        ("no", "3 fans, about 15 minutes"),
+    ),
+    "ordinary-water": (
+        lambda s: (s.fans_page().water, s.fans_page().next.note),
+        ("yes", "Tick at least one fan that is not the pump."),
     ),
     "laptop": (lambda s: s.start_page().needs[0].message.mark, "problem"),
     "before": (lambda s: s.test_page().next.enabled, True),
