@@ -75,6 +75,10 @@ stop with it. So it never runs slower than it did when the test began, also if "
 with the ticked fan, and the result says so. If FanControl does not show how fast it runs, or if the app cannot tell what
 it follows, the test does not start and says what to change.
 
+Two fans can also run alike without FanControl knowing it, for example when they share a connector. If a fan or pump that
+you did not tick turned before the test and stands still for 10 seconds, although its own curve does not ask for that,
+the test ends. This needs a speed signal. A graphics card's fans are left out, because the card stops them by itself.
+
 ## When something ends the test
 
 | What happens | What your fans do |

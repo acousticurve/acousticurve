@@ -302,6 +302,64 @@ def test_the_others_still_keep_their_fastest_speed_on_such_a_board(
         assert setup.link.read().percent[EXHAUST] == pytest.approx(fastest, abs=1)
 
 
+PUMP_SPEED = "/lpc/chip/0/fan/2"
+
+
+def look_for(setup: Setup, clock: Clock, seconds: int) -> None:
+    for _ in range(seconds):
+        clock.now += 1
+        setup.link.read()
+
+
+def test_an_unticked_pump_that_stops_with_a_ticked_fan_ends_the_test(
+    setup: Setup, clock: Clock
+) -> None:
+    """Both can hang on one connector, or the board drives two alike. No config says
+    so, and FanControl goes on showing the pump's own percent."""
+    setup.link.begin([EXHAUST], 0)
+    look_for(setup, clock, 20)
+    setup.fake.set_value(PUMP_SPEED, 0.0)
+    look_for(setup, clock, 9)
+    with pytest.raises(FanControlError) as ended:
+        look_for(setup, clock, 1)
+    assert str(ended.value).startswith("The test ended, because Cooler stood still")
+    assert "ticked" in str(ended.value) and "Tick" not in str(ended.value)
+    setup.link.end()
+    setup.assert_given_back()
+
+
+def test_a_pump_that_fancontrol_only_shows_is_watched_too(
+    tmp_path: Path, clock: Clock
+) -> None:
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust")))
+    setup.fake.add(Sensor("/usb/cooler/fan/0", "Rpm", "Pump", "Some Cooler", 2500.0))
+    setup.fake.add(Sensor("/usb/cooler/fan/1", "Rpm", "Fan", "Some Cooler", 900.0))
+    setup.link.begin([EXHAUST], 0)
+    setup.fake.set_value("/usb/cooler/fan/1", 0.0)
+    look_for(setup, clock, 30)
+    setup.fake.set_value("/usb/cooler/fan/0", 0.0)
+    with pytest.raises(FanControlError, match="Some Cooler Pump stood still"):
+        look_for(setup, clock, 10)
+
+
+def test_an_unticked_fan_that_its_own_curve_stops_is_fine(
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([FRONT], 100)
+    monkeypatch.setattr(setup.fake, "_commands", lambda: {EXHAUST: 0.0, FRONT: 100.0})
+    setup.fake.set_value("/lpc/chip/0/fan/0", 0.0)
+    look_for(setup, clock, 60)
+
+
+def test_a_floor_that_does_not_hold_ends_the_test(
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([FRONT], 0, hold_others=True)
+    monkeypatch.setattr(setup.fake, "_commands", lambda: {EXHAUST: 20.0, FRONT: 0.0})
+    with pytest.raises(FanControlError, match="Exhaust ran slower than before"):
+        look_for(setup, clock, 10)
+
+
 def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
     setup: Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:

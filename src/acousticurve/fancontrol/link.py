@@ -12,7 +12,7 @@ from threading import Event, RLock
 from typing import Protocol
 
 from . import restart, stall, watchdog
-from .checks import Check, FrozenProcessor, LostGuards
+from .checks import Check, FrozenProcessor, LostGuards, OthersSlowDown, Unticked
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
 from .findings import find_gaps
@@ -219,6 +219,7 @@ class FanControlLink:
             asleep = [t for t in guards if values.get(t.identifier) is None]
             awake = [t for t in guards if t not in asleep]
             floors = self._floors(setup, fans, hold_others=hold_others)
+            others = self._unticked(setup, fans, floors)
             running = self._prepare(setup.config, fans, percent, awake, floors)
             self._running = replace(running, asleep=asleep)
             stopped = cancelled is not None and cancelled.is_set()
@@ -242,6 +243,7 @@ class FanControlLink:
                 checks: list[Check] = [
                     LostGuards(guards, values, stall.monotonic()),
                     FrozenProcessor(guards, stall.monotonic()),
+                    OthersSlowDown(others, stall.monotonic()),
                 ]
                 watch = GuardWatch(self._rpc, checks)
                 self._running = replace(self._running, watch=watch)
@@ -333,6 +335,47 @@ class FanControlLink:
             elif hold_others and offset is not None and not fan.maybe_pump:
                 floors[identifier] = Floor(Path(), offset, percent or 0.0)
         return floors
+
+    def _unticked(
+        self, setup: _Setup, fans: Sequence[str], floors: Mapping[str, Floor]
+    ) -> list[Unticked]:
+        """Those to watch. Not a graphics card's: it stops its fans by itself, unless
+        they have to run at least at a floor because they follow a tested fan."""
+        others = [f for f in setup.fans if f.identifier not in fans]
+        tested = {_own_speed(fan) for fan in fans}
+        pumps = {
+            name: sensor
+            for name, sensor in setup.other_speeds.items()
+            if "pump" in name.lower() and sensor not in tested
+        }
+        sensors = {**setup.speed_sensors}
+        values = self._rpc.values(
+            [*(f.identifier for f in others), *sensors.values(), *pumps.values()]
+        )
+        found: list[Unticked] = []
+        for fan in others:
+            identifier = fan.identifier
+            floor = floors.get(identifier)
+            follows = floor is not None and floor.fixed
+            if is_graphics(identifier) and not follows:
+                continue
+            speed_sensor = sensors.get(identifier)
+            turns = speed_sensor is not None and bool(values.get(speed_sensor))
+            found.append(
+                Unticked(
+                    fan.name,
+                    identifier,
+                    values.get(identifier) if floor is None else floor.percent,
+                    speed_sensor if turns else None,
+                    held=floor is not None,
+                )
+            )
+        found += [
+            Unticked(name, None, None, sensor, held=False)
+            for name, sensor in pumps.items()
+            if values.get(sensor)
+        ]
+        return found
 
     def _prepare(
         self,

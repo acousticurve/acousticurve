@@ -3,6 +3,7 @@
 import math
 from collections import deque
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from .guards import is_believable
@@ -16,6 +17,8 @@ _COOL_C = 60.0
 """A graphics card that goes to sleep has not been warmer."""
 _IDLE_PERCENT = 10.0
 _IDLE_W = 40.0
+_SLOWER_PERCENT = 5.0
+"""Less than this can be a board that shows other numbers than it is asked for."""
 _FROZEN_S = 60.0
 _SAMPLES = 10
 """One a second. A level counts when it has lasted as long as this."""
@@ -91,6 +94,60 @@ class LostGuards:
                 "again."
             )
         return None
+
+
+@dataclass(frozen=True)
+class Unticked:
+    """A fan that is not in the test, as it was before."""
+
+    name: str
+    control: str | None
+    """None for a pump that FanControl only shows."""
+    percent: float | None
+    speed_sensor: str | None
+    """Of one that turned. None if nobody can tell."""
+    held: bool
+    """The test's config keeps it at least as fast as this percent."""
+
+
+class OthersSlowDown:
+    """Fans and pumps that nobody ticked, but that slow down with the test.
+
+    A fan can share its connector with a ticked one, and a board can drive two alike.
+    No config says so.
+    """
+
+    def __init__(self, others: Sequence[Unticked], now: float) -> None:
+        self._others = others
+        self._good = LastGood(now)
+
+    def look(self, shown: Shown, now: float) -> str | None:
+        for number, other in enumerate(self._others):
+            percent = _value(shown, other.control)
+            before = other.percent
+            slower = before is not None and (percent or 0.0) < before - _SLOWER_PERCENT
+            if other.held and self._good.lost(
+                f"percent {number}", now, good=not slower
+            ):
+                return _ran_along(other, "ran slower than before")
+            # A curve of its own may well stop it.
+            stopped = _value(shown, other.speed_sensor) == 0 and not slower
+            if self._good.lost(f"speed {number}", now, good=not stopped):
+                return _ran_along(other, "stood still")
+        return None
+
+
+def _value(shown: Shown, identifier: str | None) -> float | None:
+    sensor = None if identifier is None else shown.get(identifier)
+    return None if sensor is None else sensor.value
+
+
+def _ran_along(other: Unticked, what: str) -> str:
+    return (
+        f"The test ended, because {other.name} {what}. It is not ticked, but seems to "
+        "run along with a ticked fan. Test fewer fans at a time to find out which one, "
+        "and leave that one out."
+    )
 
 
 class _Level:
