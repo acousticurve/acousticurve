@@ -1,4 +1,4 @@
-"""The user's config comes back first, whatever else is still at work."""
+"""The fans get full speed first, then the user's config, whatever else is at work."""
 
 import threading
 import time
@@ -7,11 +7,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fake_fancontrol import FakeFanControl, FakeStartup
+from fake_fancontrol import EXHAUST, FakeFanControl, FakeStartup
 
 from acousticurve.audio.devices import InputDevice
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.thresholds import Thresholds
+from acousticurve.fancontrol import restore
 from acousticurve.fancontrol.link import FanControlLink
 from acousticurve.fancontrol.model import FanLink
 from acousticurve.measure.model import (
@@ -99,6 +100,10 @@ class App:
         self.until(self.microphones[0].recording.is_set)
         assert not self.fans_are_back()
 
+    def fans_run(self) -> bool:
+        """At full speed, and Windows may end the app now: its helper does the rest."""
+        return self.fake.values([EXHAUST])[EXHAUST] == 100
+
     def fans_are_back(self) -> bool:
         return self.fake.current_config() == self.fake.config
 
@@ -121,7 +126,8 @@ def _run(
 
 
 @pytest.fixture
-def app(tmp_path: Path) -> Iterator[App]:
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[App]:
+    monkeypatch.setattr(restore, "_STANDS_S", 1.0)
     app = App(tmp_path)
     yield app
     app.release.set()
@@ -133,8 +139,10 @@ def test_the_fans_are_back_before_the_window_draws_that_it_closes(app: App) -> N
     app.begin_test()
     asked = time.monotonic()
     app.session.ask_to_close()
-    assert app.fans_are_back()
+    assert app.fans_run()
     assert time.monotonic() - asked < 1.3
+    app.until(app.fans_are_back)
+    assert time.monotonic() - asked < 5
 
 
 @pytest.mark.parametrize("way", ["stop", "fault"])
@@ -145,6 +153,9 @@ def test_the_fans_come_back_at_once(app: App, way: str) -> None:
         app.session.stop_test()
     else:  # what follows a fault in the window
         threading.Thread(target=app.session.close).start()
-    while not app.fans_are_back():
+    while not app.fans_run():
         assert time.monotonic() - asked < 1
+        time.sleep(0.01)
+    while not app.fans_are_back():
+        assert time.monotonic() - asked < 5
         time.sleep(0.01)

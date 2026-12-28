@@ -67,6 +67,8 @@ class RunningPC:
         )
         self.fake.gets = self._gets
         self._turning = dict.fromkeys(pc.fans, True)
+        self.blocked: set[str] = set()
+        """These do not start, whatever they are asked for."""
         self.fake.on_look = self._turn
         self.now = 0.0
         self._seen = 0.0
@@ -136,7 +138,9 @@ class RunningPC:
                 needed = 0.1
             if fan not in percents:
                 continue
-            self._turning[fan] = (percents[fan] or 0.0) >= needed
+            self._turning[fan] = (percents[fan] or 0.0) >= needed and (
+                self._turning[fan] or fan not in self.blocked
+            )
             sensor = fan.replace("/control/", "/fan/")
             known = speeds.get(sensor)
             if known or (known is not None and "/gpu-" in fan):

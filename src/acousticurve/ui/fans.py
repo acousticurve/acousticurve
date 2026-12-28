@@ -9,6 +9,7 @@ from typing import Literal
 from ..fancontrol.model import (
     Fan,
     FanLink,
+    FansStandStillError,
     Finding,
     Readings,
     Temperature,
@@ -22,6 +23,7 @@ from ..measure.soundtest import estimate_seconds
 from ..units import TemperatureUnit, format_temperature, shows_fahrenheit
 from .heat import Obstacle, heat_rows, heat_text, obstacle
 from .pages import FanRow, FansPage, FansStatus, Message, Need, Next
+from .results import split_reason
 from .state import duration_text, listed, number_of, unused_text
 from .worker import Worker
 
@@ -51,6 +53,8 @@ class Found:
     """The guarded ones: they protect the PC during a test."""
     findings: list[Finding]
     fahrenheit: bool
+    still: str = ""
+    """That a fan of the last test does not turn, as nobody was told before."""
 
 
 class Fans:
@@ -89,8 +93,13 @@ class Fans:
 
         def connect() -> Found:
             nonlocal needs_install
+            still = ""
             try:
-                link = self._connect()
+                try:
+                    link = self._connect()
+                except FansStandStillError as error:
+                    still = str(error)
+                    link = self._connect()
             except WrongFanControlError:
                 needs_install = True
                 raise
@@ -101,6 +110,7 @@ class Fans:
                 [t for t in link.temperatures() if t.guarded],
                 link.findings(),
                 link.uses_fahrenheit(),
+                still,
             )
 
         def connected(found: Found) -> None:
@@ -269,6 +279,9 @@ class Fans:
                     "allow it."
                 )
             running = Need(name, Message("problem", "", text), "", "try-again")
+        if self.found.still:
+            message = Message("problem", *split_reason(self.found.still))
+            running = Need(name, message, "", "try-again")
         in_the_way = self.obstacle()
         if in_the_way is not None:
             message = Message("problem", in_the_way.fact, in_the_way.text)

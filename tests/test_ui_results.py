@@ -13,7 +13,14 @@ from acousticurve.fancontrol.model import UnusedHeader
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.profile.store import FanToTest, HeatAtEnd, Profile
 from acousticurve.ui.pages import Message
-from acousticurve.ui.results import BACK, fan_page, judge, results_page, sound_curves
+from acousticurve.ui.results import (
+    BACK,
+    back_text,
+    fan_page,
+    judge,
+    results_page,
+    sound_curves,
+)
 
 TODAY = date(2026, 12, 28)
 PULSE = [Pulse(200, 1.5, 6)]
@@ -454,6 +461,17 @@ def test_notes_are_for_everybody() -> None:
 HOT = "The test ended, because the CPU got too warm. Wait."
 
 
+def test_says_only_what_is_known_about_fans_without_a_speed() -> None:
+    assert back_text([]) == BACK
+    assert back_text(["Rear"]) == (
+        "Your own settings are back. FanControl shows no speed for Rear, so look if it "
+        "turns."
+    )
+    assert back_text(["Rear", "Top"]).endswith(
+        "for Rear and Top, so look if they turn."
+    )
+
+
 def ended(profile: Profile, why: str = HOT, by: str = "heat") -> Profile:
     return replace(profile, ended=why, ended_by=by)
 
@@ -529,7 +547,7 @@ def test_a_test_that_heard_no_fan_still_has_all_speeds_as_places() -> None:
 def test_a_short_reason_is_said_once_in_the_title(
     why: str, title: str, fact: str, text: str
 ) -> None:
-    page = results_page(ended(profile(fan("A")), why, "fault"), TODAY, back=True)
+    page = results_page(ended(profile(fan("A")), why, "fault"), TODAY, back=BACK)
     assert page.title == title and len(title) <= 63, "as much as Windows shows"
     assert page.messages == (Message("problem", fact, f"{BACK} {text}".strip()),)
     without = results_page(ended(profile(fan("A")), why, "fault"), TODAY)

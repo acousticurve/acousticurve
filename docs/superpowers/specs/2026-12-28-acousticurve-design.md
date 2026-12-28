@@ -466,6 +466,13 @@ had at the start, a possible pump too. If that speed is unknown, or the app cann
 not start. And if an unticked fan or pump that turned stands still for 10 s without its own curve asking for it, the test
 ends: two connectors can run alike without FanControl knowing.
 
+**Giving back** (second safety review, 2026-12-28). A fan turns at speeds at which it does not start, so the user's config
+can leave a fan still that stood still in the test. On every path, the files that set the tested fans' speeds say 100 %
+first, which needs no connection: a FanControl that is started again begins at full speed. After up to 3 s the user's
+config is loaded, and the rpm is compared with that before the test for 10 s. A fan that should turn and does not gets one
+more try, then the app names it. When the user chose another config meanwhile, nothing is loaded, but the rpm is looked at.
+For the same reason, a fan that stands still gets 3 s at full speed before a speed below 60 % is measured.
+
 The heat limits and guards are never relaxed, and there is no expert switch that does so. Before the test the page says
 that the ticked fans stand still for minutes at a time, and that a water cooler's pump must not be among them.
 

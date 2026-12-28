@@ -14,11 +14,12 @@ from typing import override
 import linux_processes
 from fake_fancontrol import EXHAUST, FakeFanControl
 
-from acousticurve.fancontrol import processes, watchdog
+from acousticurve.fancontrol import processes, restore, watchdog
 from acousticurve.fancontrol.link import FanControlLink
 from acousticurve.fancontrol.processes import Identity, Process
 from acousticurve.fancontrol.startup import RunKey
 
+restore._STANDS_S = 1.0  # nobody has to wait for fans that are pretended
 if sys.platform != "win32":
     processes.current = linux_processes.current
     processes.identify = linux_processes.identify
@@ -89,6 +90,8 @@ def run_app(then: str) -> None:
     if then == "end":
         link.end()
     say("ready")
+    if then == "closing":
+        link.end()
     if then == "window":
         run_window(link)
     else:

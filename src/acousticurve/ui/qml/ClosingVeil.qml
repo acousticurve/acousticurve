@@ -57,7 +57,7 @@ Rectangle {
                 id: text
 
                 color: Theme.ink2
-                text: veil.stuck ? `${veil.fansLeft.fact} ${veil.fansLeft.text}` : "The window closes in a moment."
+                text: veil.stuck ? `${veil.fansLeft.fact} ${veil.fansLeft.text}` : "The window closes in about 15 seconds."
                 width: parent.width
             }
 

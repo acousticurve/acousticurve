@@ -1,16 +1,19 @@
 """Every part that reads FanControl, on the same set of typical PCs."""
 
+import json
 import logging
 import math
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Event
-from typing import override
+from typing import Literal, override
 
 import pytest
 from cooling_pc import FakeMeter
-from fake_fancontrol import Clock, FakeStartup
+from fake_fancontrol import Clock, FakeFanControl, FakeStartup, graph
 from running_pc import RunningPC, fan_sound
 from synth import room_rumble
 from test_curves_samples import FRONT, profile, sound
@@ -21,10 +24,10 @@ from acousticurve.curves.export import export_config
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.fancontrol import link as link_module
-from acousticurve.fancontrol import restore, stall
+from acousticurve.fancontrol import restart, restore, stall, watchdog
 from acousticurve.fancontrol.config import read_config
 from acousticurve.fancontrol.link import recover
-from acousticurve.fancontrol.model import FanControlError
+from acousticurve.fancontrol.model import FanControlError, FansStandStillError
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.measure.cooling import (
     CoolingProgress,
@@ -367,6 +370,7 @@ def test_fancontrol_dies_while_the_fans_stand_still(
     assert ended.value.fans_back is (back_after_s < 120)
     if not ended.value.fans_back:
         assert "may be standing still" in str(ended.value)
+        clock.now = back_after_s
         running.fake.answers = True
         monkeypatch.setattr(link_module, "connect_rpc", lambda: running.fake)
         monkeypatch.setattr(link_module, "RunKey", FakeStartup)
@@ -494,7 +498,7 @@ def test_all_is_watched_while_people_look_for_a_place(
                 cancelled.set()
 
     def start_fancontrol() -> None:
-        running.fake.answers = clock.now >= 30
+        running.fake.answers = fault != "gone" or clock.now >= 30
 
     clock.on_sleep = start_fancontrol
     plan = SoundTestPlan(tuple(pc.fans[:2]), wishes=SimpleQueue())
@@ -513,6 +517,230 @@ def test_all_is_watched_while_people_look_for_a_place(
     assert ended.value.fans_back
     assert any(p.lost for p in told) is (fault == "gone")
     assert running.fake.current_config() == running.fake.config
+
+
+def with_slow_curves(pc: TypicalPC, percent: float = 30.0) -> TypicalPC:
+    """Every curve holds a speed at which the fans turn, but do not start."""
+    config = json.loads(json.dumps(pc.config))
+    processor = next(guard for guard in pc.guards if "cpu/" in guard)
+    config["FanControl"]["FanCurves"] = [
+        graph(c["Name"], processor, f"0,{percent:g}", f"100,{percent:g}")
+        for c in config["FanControl"]["FanCurves"]
+    ]
+    return replace(pc, config=config, heats={})
+
+
+def stop_all(running: RunningPC, fans: Sequence[str]) -> None:
+    running.link.begin(fans, 100)
+    for fan in fans:
+        running.link.set_percent(fan, 0)
+    assert not any(running.turns(fan) for fan in fans)
+
+
+type Way = Literal["end", "closed", "helper", "next start", "sign-in"]
+
+
+@pytest.fixture
+def hands(monkeypatch: pytest.MonkeyPatch, clock: Clock) -> Callable[[RunningPC], None]:
+    """The other processes find this FanControl, and use this time."""
+
+    def connect(running: RunningPC) -> None:
+        def answer() -> FakeFanControl:
+            running.fake.current_config()
+            return running.fake
+
+        for module in (link_module, watchdog):
+            monkeypatch.setattr(module, "connect_rpc", answer)
+        monkeypatch.setattr(link_module, "RunKey", FakeStartup)
+        for module in (watchdog, restart):
+            monkeypatch.setattr(module, "sleep", clock.sleep)
+            monkeypatch.setattr(module, "monotonic", clock)
+
+    return connect
+
+
+def give_back(running: RunningPC, way: Way, work: Path) -> None:
+    state = restore.state_path(work)
+    match way:
+        case "end":
+            running.link.end()
+        case "closed":
+            # FanControl was closed, and is started again while the app goes on trying.
+            running.link.end()
+        case "helper":
+            watchdog.watch(state, lambda: True, running.fake, FakeStartup())
+        case "next start":
+            assert recover(work)
+        case "sign-in":
+            restart.restore(state, link_module.connect_rpc, FakeStartup())
+
+
+CAN_STAND = [
+    pc
+    for pc in WITH_FANS
+    if any(fan in pc.signals and "/gpu-" not in fan for fan in pc.fans)
+]
+
+
+@pytest.mark.parametrize("way", ["end", "closed", "helper", "next start", "sign-in"])
+@pytest.mark.parametrize("pc", CAN_STAND, ids=named)
+def test_fans_that_stood_still_turn_again_at_a_slow_speed(
+    pc: TypicalPC,
+    way: Way,
+    clock: Clock,
+    tmp_path: Path,
+    hands: Callable[[RunningPC], None],
+) -> None:
+    running = RunningPC(with_slow_curves(pc), tmp_path)
+    hands(running)
+    fans = [f for f in pc.fans if "/gpu-" not in f and f in pc.signals]
+    stop_all(running, fans)
+    if way == "closed":
+        began, running.fake.answers = clock.now, False
+
+        def start_fancontrol() -> None:
+            running.fake.answers = clock.now >= began + 50
+
+        clock.on_sleep = start_fancontrol
+    give_back(running, way, tmp_path / "work")
+    assert running.fake.current_config() == running.fake.config
+    assert running.fake.values(fans) == dict.fromkeys(fans, 30)
+    assert all(running.turns(fan) for fan in fans)
+    assert running.fake.loads[1:] == [running.fake.config], "at the first try"
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+@pytest.mark.parametrize("way", ["closed", "next start", "sign-in"])
+def test_a_fancontrol_that_is_gone_starts_with_the_fans_at_full_speed(
+    way: Way, clock: Clock, tmp_path: Path, hands: Callable[[RunningPC], None]
+) -> None:
+    """Before anything waits, as nobody knows who starts it and when."""
+    running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
+    hands(running)
+    fans = running.pc.fans[:2]
+    stop_all(running, fans)
+    began, running.fake.answers = clock.now, False
+    seen: list[float] = []
+
+    def look() -> None:
+        running.fake.answers = True
+        if not seen:
+            seen.append(clock.now)
+            assert running.fake.values(fans) == dict.fromkeys(fans, 100)
+        running.fake.answers = False
+        clock.now += 60  # and it does not come back for long
+
+    clock.on_sleep = look
+    with suppress(FanControlError):
+        give_back(running, way, tmp_path / "work")
+    if way == "next start":
+        look()
+    assert seen and seen[0] - began <= (30 if way == "sign-in" else 1)
+
+
+@pytest.fixture
+def stuck(tmp_path: Path, hands: Callable[[RunningPC], None]) -> RunningPC:
+    """Three fans stand still in a test, and the first will not start again."""
+    running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
+    hands(running)
+    stop_all(running, running.pc.fans[:3])
+    running.blocked = {running.pc.fans[0]}
+    return running
+
+
+FIRST = "Front does not turn, although FanControl asks it to. Set it to 100 %"
+
+
+def test_a_fan_that_does_not_start_gets_a_second_try_and_is_named(
+    stuck: RunningPC, tmp_path: Path
+) -> None:
+    fake = stuck.fake
+    with pytest.raises(FansStandStillError, match=FIRST):
+        stuck.link.end()
+    test_config = fake.loads[0]
+    assert fake.loads == [test_config, fake.config, test_config, fake.config]
+    assert list((tmp_path / "work").iterdir()) == []
+    stuck.link.end()
+    assert len(fake.loads) == 4, "nothing is left to give back"
+    stuck.blocked.clear()
+    stuck.link.begin(stuck.pc.fans[:3], 100)
+
+
+def test_a_fan_that_starts_at_the_second_try_is_back(stuck: RunningPC) -> None:
+    fake = stuck.fake
+    on_look = fake.on_look
+
+    def look(percents: Mapping[str, float | None]) -> None:
+        if len(fake.loads) == 3:
+            stuck.blocked.clear()
+        on_look(percents)
+
+    fake.on_look = look
+    stuck.link.end()
+    assert len(fake.loads) == 4 and stuck.turns(stuck.pc.fans[0])
+
+
+@pytest.mark.parametrize("way", ["helper", "sign-in"])
+def test_what_nobody_was_told_is_told_at_the_next_start(
+    stuck: RunningPC, way: Way, tmp_path: Path
+) -> None:
+    give_back(stuck, way, tmp_path / "work")
+    assert stuck.fake.current_config() == stuck.fake.config
+    with pytest.raises(FansStandStillError, match=FIRST):
+        recover(tmp_path / "work")
+    assert not recover(tmp_path / "work")
+
+
+@pytest.mark.parametrize("percent", [0, 9])
+def test_a_fan_that_its_own_curve_stops_is_back(percent: float, tmp_path: Path) -> None:
+    pc = with_slow_curves(TYPICAL_PCS[0])
+    running = RunningPC(pc, tmp_path)
+    config = json.loads(json.dumps(pc.config))
+    for one in config["FanControl"]["Controls"]:
+        one["Calibration"] = [[0, 0, False], [10, 0, False], [15, 300, False]]
+    for one in config["FanControl"]["FanCurves"]:
+        one["Points"] = [f"0,{percent}", f"100,{percent}"]
+    running.fake.config.write_text(json.dumps(config), encoding="utf-8")
+    fans = pc.fans[:2]
+    for fan in fans:  # they turn when the test begins, and come to rest later
+        running.fake.set_value(fan.replace("/control/", "/fan/"), 300.0)
+    running.link.begin(fans, 0)
+    running.link.end()
+    assert not any(running.turns(fan) for fan in fans)
+    assert len(running.fake.loads) == 2
+
+
+@pytest.mark.parametrize("blocked", [True, False])
+def test_another_config_chosen_meanwhile_stays_but_its_fans_are_looked_at(
+    stuck: RunningPC, blocked: bool, tmp_path: Path
+) -> None:
+    other = tmp_path / "theirs" / "other.json"
+    config = with_slow_curves(TYPICAL_PCS[0], 30 if blocked else 50).config
+    other.write_text(json.dumps(config), encoding="utf-8")
+    if not blocked:
+        stuck.blocked.clear()
+    stuck.fake.load_config(other)
+    loads = len(stuck.fake.loads)
+    if blocked:
+        with pytest.raises(FansStandStillError, match="Front, .* do not turn"):
+            stuck.link.end()
+    else:
+        stuck.link.end()
+    assert len(stuck.fake.loads) == loads
+    assert stuck.fake.current_config() == other
+
+
+def test_fans_without_a_speed_signal_get_the_whole_time_to_start(
+    clock: Clock, tmp_path: Path
+) -> None:
+    (pc,) = [pc for pc in TYPICAL_PCS if "no rpm" in pc.name]
+    running = RunningPC(with_slow_curves(pc), tmp_path)
+    stop_all(running, pc.fans)
+    began = clock.now
+    clock.on_sleep = lambda: running.fake.on_look(running.fake.values(pc.fans))
+    running.link.end()
+    assert 3 <= clock.now - began < 5, "and nobody can look at them afterwards"
+    assert all(running.turns(fan) for fan in pc.fans)
 
 
 (FOLLOWERS,) = [pc for pc in TYPICAL_PCS if "follow" in pc.name]

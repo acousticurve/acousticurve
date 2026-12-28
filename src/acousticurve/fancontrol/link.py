@@ -16,12 +16,13 @@ from .checks import Check, FrozenProcessor, LostGuards, OthersSlowDown, Unticked
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
 from .findings import find_gaps
-from .floors import Floor, overwrite, speed
+from .floors import Floor
 from .following import Followed
 from .guards import list_temperatures, with_limits
 from .model import (
     Fan,
     FanControlError,
+    FansStandStillError,
     Finding,
     Readings,
     Temperature,
@@ -31,11 +32,15 @@ from .model import (
 from .options import WHOLE_POWER, WHOLE_USAGE, is_graphics, stands_still_below
 from .restore import (
     Session,
+    TestedFan,
     beat,
     forget,
     give_back,
     load_session,
+    overwrite,
+    run_at_full_speed,
     save_session,
+    speed,
     state_path,
     switched_to,
     when_free,
@@ -103,6 +108,7 @@ def recover(work_folder: Path) -> bool:
     session = load_session(state_file)
     if session is None:
         return False
+    run_at_full_speed(state_file, session)  # also when FanControl is not there
     give_back(connect_rpc(), state_file, session, RunKey())
     return True
 
@@ -220,12 +226,15 @@ class FanControlLink:
             awake = [t for t in guards if t not in asleep]
             floors = self._floors(setup, fans, hold_others=hold_others)
             others = self._unticked(setup, fans, floors)
-            running = self._prepare(setup.config, fans, percent, awake, floors)
+            tested = self._tested(setup, fans)
+            running = self._prepare(setup.config, tested, percent, awake, floors)
             self._running = replace(running, asleep=asleep)
             stopped = cancelled is not None and cancelled.is_set()
+            loading = False
             try:
                 if stopped:
                     raise FanControlError("The test was stopped before it began.")
+                loading = True
                 self._switch(self._running.session)
                 _logger.info(
                     "The test's config is loaded in place of %s, with guards on %s",
@@ -248,7 +257,7 @@ class FanControlLink:
                 watch = GuardWatch(self._rpc, checks)
                 self._running = replace(self._running, watch=watch)
             except BaseException:
-                self._finish(reload=not stopped)
+                self._finish(reload=loading, slowed=loading)
                 raise
 
     def set_percent(self, fan: str, percent: float) -> None:
@@ -269,26 +278,37 @@ class FanControlLink:
             self._finish(on_trouble=on_trouble)
 
     def _finish(
-        self, *, reload: bool = False, on_trouble: Callable[[], None] | None = None
+        self,
+        *,
+        reload: bool = False,
+        slowed: bool = True,
+        on_trouble: Callable[[], None] | None = None,
     ) -> None:
         if self._running is None:
             return
         watch = self._running.watch
         if watch is not None:
             watch.stop()
+        still: FansStandStillError | None = None
         # First of all: a look at the sensors or the helper can take seconds to end.
-        give_back(
-            self._rpc,
-            self._state_file,
-            self._running.session,
-            self._startup,
-            reload=reload,
-            on_trouble=on_trouble,
-        )
+        try:
+            give_back(
+                self._rpc,
+                self._state_file,
+                self._running.session,
+                self._startup,
+                reload=reload,
+                slowed=slowed,
+                on_trouble=on_trouble,
+            )
+        except FansStandStillError as error:
+            still = error
         self._running.watchdog.stop()
         if watch is not None:
             watch.join()
         self._running = None
+        if still is not None:
+            raise still
 
     def _look(self) -> _Setup:
         # During a test FanControl's own config is the test's.
@@ -380,10 +400,30 @@ class FanControlLink:
         ]
         return found
 
+    def _tested(self, setup: _Setup, fans: Sequence[str]) -> tuple[TestedFan, ...]:
+        """With what tells afterwards whether they turn again."""
+        found: list[TestedFan] = []
+        shown = {s.identifier: s.value for s in self._rpc.sensors() if s.kind == "Rpm"}
+        for fan in setup.fans:
+            if fan.identifier not in fans:
+                continue
+            sensor = setup.speed_sensors.get(fan.identifier, _own_speed(fan.identifier))
+            rpm = shown.get(sensor)
+            found.append(
+                TestedFan(
+                    fan.name,
+                    fan.identifier,
+                    None if rpm is None else sensor,
+                    turned=bool(rpm),
+                    stands_still_below=fan.stands_still_below,
+                )
+            )
+        return tuple(found)
+
     def _prepare(
         self,
         config: Mapping[str, object],
-        fans: Sequence[str],
+        tested: tuple[TestedFan, ...],
         percent: float,
         guards: Sequence[Temperature],
         floors: Mapping[str, Floor],
@@ -393,8 +433,9 @@ class FanControlLink:
         token = secrets.token_hex(4)
         folder = self._work_folder / f"test-{token}"
         session = Session(
-            self._user_config(), folder / f"acousticurve-test-{token}.json"
+            self._user_config(), folder / f"acousticurve-test-{token}.json", tested
         )
+        fans = [fan.control for fan in tested]
         made = make_test_config(config, fans, guards, folder, floors)
         floors = {f: replace(floors[f], file=file) for f, file in made.floors.items()}
         try:

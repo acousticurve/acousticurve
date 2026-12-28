@@ -57,6 +57,10 @@ there that it can set the fan, or untick it and test the others.
 message names. If FanControl does not react, end it in Task Manager, start it again and choose your config then. A small helper goes on
 trying for about 10 minutes, also after you close AcoustiCurve.
 
+**"... does not turn, although FanControl asks it to."** Your own config is back, but this fan did not start with it. Many
+fans need more speed to start than to go on. In FanControl, set the fan to 100 % by hand for a moment, then back to its
+curve. If that happens again, let its curve begin a little higher.
+
 **"FanControl has stopped updating your temperatures and fans ..."** FanControl was running, but its values stood
 still. A graphics driver that hangs can cause this. Try again in a few minutes.
 

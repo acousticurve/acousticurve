@@ -321,7 +321,10 @@ class SoundTest:
         lost: FanControlError | None = None
         try:
             self._tell(
-                "restoring", "Giving your fans back", "Your own settings come back."
+                "restoring",
+                "Giving your fans back",
+                "They run at full speed for a moment, so that all of them start. Then "
+                "your own settings come back.",
             )
         finally:
             try:

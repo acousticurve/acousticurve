@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from .restore import when_free
+from .restore import overwrite, speed, when_free
 
 _MOVED_PERCENT = 1.0
 """A board rounds what it is asked for by less than this."""
@@ -57,15 +57,3 @@ class Floor:
             self.percent = before  # its curve goes on, and the next look tries again
             return
         self.written_at, self.known = now, False
-
-
-def speed(percent: float) -> bytes:
-    """Always five characters, so that FanControl never reads a half-written number."""
-    if not 0 <= percent <= 100:
-        raise ValueError(f"{percent} is not a percent")
-    return f"{percent:05.1f}".encode("ascii")
-
-
-def overwrite(path: Path, content: bytes) -> None:
-    with path.open("r+b", buffering=0) as file:
-        file.write(content)

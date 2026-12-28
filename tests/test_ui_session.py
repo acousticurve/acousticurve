@@ -18,6 +18,7 @@ from acousticurve.fancontrol.model import (
     Fan,
     FanControlError,
     FanLink,
+    FansStandStillError,
     Finding,
     Readings,
     Temperature,
@@ -44,7 +45,10 @@ USB = InputDevice(3, "Microphone (USB Audio Device)", 1, RATE)
 MIXER = InputDevice(4, "Mixer Out 1 (Virtual Audio)", 1, RATE)
 CALIBRATION = '"Sens Factor =-18.0dB, SERNO: 0"\n10 6\n20000 6\n'
 CPU, GPU = "/amdcpu/0/temperature/0", "/gpu-nvidia/0/temperature/0"
-BACK = "Your fans are back on your own settings."
+BACK = (
+    "Your own settings are back. FanControl shows no speed for Intake, so look if it "
+    "turns."
+)
 
 
 class FakeMicrophone:
@@ -78,6 +82,8 @@ class FakeLink:
         self.ends = 0
         self.broken = False
         self.never_ends = False
+        self.stands_still = False
+        """The Exhaust does not turn after the test."""
         self.restart_covered = True
         self.cpu_c: float | None = 45.0
         self.usage: dict[str, float | None] = {}
@@ -133,6 +139,8 @@ class FakeLink:
         self.ends += 1
         if self.never_ends:
             raise FanControlError("Your fans are still on the test settings. Help.")
+        if self.stands_still:
+            raise FansStandStillError(["Exhaust"])
 
 
 def fan_result(identifier: str, name: str, *, hums: bool = False) -> FanResult:
@@ -214,6 +222,9 @@ class Rig:
 
     def connect(self) -> FanLink:
         self.connects += 1
+        if isinstance(self.connect_error, FansStandStillError):
+            self.connect_error, error = None, self.connect_error
+            raise error  # only once, as nothing is left to give back then
         if self.connect_error is not None:
             raise self.connect_error
         return self.link
@@ -233,11 +244,15 @@ class Rig:
         )
         while not self.release.wait(0.005):
             if cancelled.is_set() and not self.hangs:
+                if self.link.stands_still:
+                    link.end()
                 partial = self.outcome
                 if isinstance(partial, Exception):
                     raise partial
                 raise SoundTestError("You stopped the test.", partial)
         self.release.clear()
+        if self.link.stands_still:
+            link.end()
         if isinstance(self.outcome, Exception):
             raise self.outcome
         assert self.outcome is not None
@@ -954,7 +969,7 @@ def test_before_the_test(rig: Rig) -> None:
         "1 minute",
         "Most of the test",
         "5 minutes each",
-        "A few seconds",
+        "15 seconds",
     ]
     assert page.steps[1].title == "Then they stand still for minutes at a time"
     assert page.steps[1].text == (
@@ -1501,6 +1516,56 @@ def test_connecting_again_gives_the_fans_back(rig: Rig) -> None:
     assert rig.session.results_page().messages == (Message("good", "", BACK),)
     rig.session.ask_to_close()
     assert rig.session.can_close
+
+
+STANDS = Message(
+    "problem",
+    "Exhaust does not turn, although FanControl asks it to.",
+    "Set it to 100 % for a moment in FanControl, then back to its curve.",
+)
+
+
+def test_a_fan_that_does_not_turn_after_the_test_is_not_called_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.stands_still = True
+    session = rig.session
+    rig.finish(result_with(EXHAUST, INTAKE))
+    assert session.results_page().messages == (STANDS,)
+    assert session.status().lamp == "own", "the settings are back"
+    session.ask_to_close()
+    assert session.can_close, "they have seen it"
+
+
+def test_a_closing_window_says_that_a_fan_does_not_turn(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.stands_still = True
+    session = rig.session
+    session.ask_to_close()
+    rig.until(lambda: not session.testing)
+    assert session.fans_left == STANDS
+    assert not session.can_close
+    session.ask_to_close()
+    assert session.can_close
+
+
+def test_a_fan_that_does_not_turn_after_a_crash_is_named_at_the_start(rig: Rig) -> None:
+    rig.connect_error = FansStandStillError(["Exhaust"])
+    rig.connected()
+    need = rig.session.start_page().needs[0]
+    assert (need.message, need.button) == (STANDS, "try-again")
+    assert rig.session.start_page().next.enabled
+    rig.session.connect()
+    rig.until(lambda: rig.session.start_page().needs[0].message.mark == "good")
+
+
+def test_a_fan_that_does_not_turn_once_fancontrol_is_back_is_named(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.finish(ZeroDivisionError("oops"))
+    rig.connect_error = FansStandStillError(["Exhaust"])
+    rig.ahead_s += 6
+    rig.until(lambda: rig.session.fans_left is None)
+    assert rig.session.results_page().messages == (STANDS,)
 
 
 def test_a_window_that_is_gone_still_waits_for_the_fans_and_saves(rig: Rig) -> None:

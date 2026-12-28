@@ -351,7 +351,10 @@ def test_the_window_is_drawn_until_the_fans_are_back(opened: Open) -> None:
     window.view.close()
     wait(30)
     assert window.view.isVisible()
-    assert "Giving your fans back. The window closes in a moment." in window.names()
+    assert (
+        "Giving your fans back. The window closes in about 15 seconds."
+        in window.names()
+    )
     assert ends == []
     window.until(lambda: ends != [])
     assert window.session.status().lamp == "own"

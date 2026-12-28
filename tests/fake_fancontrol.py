@@ -259,6 +259,8 @@ class FakeFanControl:
         controls = {c["Identifier"]: c for c in config["Controls"]}
 
         def temperature(identifier: str) -> float | None:
+            if identifier in files and not files[identifier].exists():
+                return None
             if identifier in files:
                 return float(files[identifier].read_text(encoding="ascii"))
             if identifier in controls:

@@ -138,11 +138,11 @@ def _judged(
 
 
 def results_page(
-    profile: Profile, today: date, *, fahrenheit: bool = False, back: bool = False
+    profile: Profile, today: date, *, fahrenheit: bool = False, back: str = ""
 ) -> ResultsPage:
     """Without what became of saving it.
 
-    back: say that the fans are back, right after the test.
+    back: what to say about the fans right after the test, such as back_text().
     """
     judged = [judge(fan) for fan in profile.fans]
     percents, top_db = all_percents(profile), loudest_db(profile)
@@ -232,14 +232,25 @@ def ended_title(why: str) -> str:
     return title if whole else _ENDED
 
 
-def how_it_ended(why: str, *, back: bool) -> list[Message]:
+def back_text(unseen: Sequence[str]) -> str:
+    """unseen: the names of the tested fans whose speed FanControl does not show, so
+    nothing tells whether they turn."""
+    if not unseen:
+        return BACK
+    turn = "it turns" if len(unseen) == 1 else "they turn"
+    return (
+        f"Your own settings are back. FanControl shows no speed for {listed(unseen)}, "
+        f"so look if {turn}."
+    )
+
+
+def how_it_ended(why: str, *, back: str) -> list[Message]:
     """What the title does not say."""
-    said_back = BACK if back else ""
     if why == STOPPED:
-        return [Message("good", "", said_back)] if back else []
+        return [Message("good", "", back)] if back else []
     reason, rest = split_reason(why)
     fact = reason if ended_title(why) == _ENDED else ""
-    text = f"{said_back} {rest}".strip()
+    text = f"{back} {rest}".strip()
     return [Message("problem", fact, text)] if fact or text else []
 
 
