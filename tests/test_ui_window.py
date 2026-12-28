@@ -339,7 +339,7 @@ def test_arrows_choose_a_microphone(opened: Open) -> None:
 def test_new_readings_leave_the_keyboard_where_it_is(opened: Open) -> None:
     window = opened("fans")
     window.tab_to("Front intake")
-    window.session.tick("demo/cpu", False)
+    window.session.tick("demo/cpu", True)
     window.refresh()
     assert window.focused() == "Front intake"
 
@@ -420,7 +420,7 @@ def test_a_missing_cpu_temperature_can_be_looked_for_again(opened: Open) -> None
 def test_the_fans_page_speaks_of_the_pump(opened: Open) -> None:
     window = opened("fans")
     note = window.session.fans_page().pump_note
-    assert note is not None and "CPU cooler" in note.text
+    assert note is not None and "pump" in note.text
     assert f"{note.fact} {note.text}" in window.names()
 
 

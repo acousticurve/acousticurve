@@ -41,7 +41,6 @@ from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
 from ..profile.store import FanToTest, Profile, save_profile
 from ..report import save_report
-from ..settings import Settings, save_settings
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
 
@@ -240,6 +239,7 @@ class _DemoLink:
         percent: float,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: threading.Event | None = None,
     ) -> None:
         self._pc.taken = dict.fromkeys(fans, percent)
@@ -490,6 +490,10 @@ def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
     )
 
 
+_ASK: tuple[DemoState, ...] = ("fans", "ordinary-fans")
+"""They show the question about the CPU's cooler. All others have an answer."""
+
+
 class DemoSession(Session):
     """Goes to one of the design's states by itself, and stays there."""
 
@@ -498,9 +502,6 @@ class DemoSession(Session):
         self._pc = DemoPc()
         self._folder = folder
         self._change_pc(state, folder)
-        settings = folder / "settings.json"
-        if state != "fans" and not settings.exists():
-            save_settings(Settings(water_cooled=False), settings)
         super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
         self._way = self._go_to(state)
         self._waits_for: Callable[[], bool] = lambda: True
@@ -594,6 +595,8 @@ class DemoSession(Session):
                 and self.microphone_page().state == "off"
             )
         )
+        if self.fans_page().water == "ask" and state not in _ASK:
+            self.answer_water("yes" if state == "fans-water" else "no")
         match state:
             case "microphone" | "filtered" | "measurement" | "no-signal" | "unplugged":
                 yield from self._listen()
@@ -608,10 +611,7 @@ class DemoSession(Session):
             case "virtual":
                 self.choose_device(len(_REAL))
                 self.show("microphone")
-            case "fans-water":
-                self.answer_water("yes")
-                self.show("fans")
-            case "fans" | "fans-air" | "fans-warm" | "ordinary-fans":
+            case "fans" | "fans-air" | "fans-water" | "fans-warm" | "ordinary-fans":
                 self.show("fans")
             case "fans-none":
                 for fan in self._pc.fans:

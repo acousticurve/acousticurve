@@ -180,7 +180,9 @@ class Session:
     def start(self) -> None:
         self._settings = load_settings(self._services.settings_path)
         self._fans.unit = self._settings.temperature_unit
-        self._fans.answer_water(self._settings.water_cooled)
+        self._fans.remember_water(
+            self._settings.water_cooled, self._settings.water_fans
+        )
         if self._settings.calibration_file is not None:
             self._use_calibration(Path(self._settings.calibration_file))
         self._file_worker.submit(
@@ -235,7 +237,7 @@ class Session:
             return
         if page == "fan" and self._result is None:
             return
-        if page not in ("start", "microphone"):
+        if page not in ("start", "microphone", "fans"):
             self._resuming = False
         self._go(page)
 
@@ -249,7 +251,10 @@ class Session:
                 else:
                     self._go("fans")
             case "fans" if self.fans_page().next.enabled:
-                self._go("test")
+                if self._resuming:
+                    self.resume_test()
+                else:
+                    self._go("test")
             case "test":
                 self.start_test()
             case "results":
@@ -359,7 +364,18 @@ class Session:
     # The fans
 
     def fans_page(self) -> FansPage:
-        return self._fans.page()
+        page = self._fans.page()
+        if not self._resuming:
+            return page
+        if waiting := self._waiting():
+            count = len(waiting)
+            why = self._fans.why_not_go_on(waiting, elsewhere=False)
+            return replace(page, next=Next(_remaining_button(count), why, False))
+        plan = self._remaining_plan()
+        if plan is None:
+            return page
+        note = duration_text(estimate_seconds(plan)).capitalize()
+        return replace(page, next=Next(self._remaining_label(), note, True))
 
     def tick(self, identifier: str, ticked: bool) -> None:
         if not self.testing:
@@ -370,7 +386,8 @@ class Session:
             return
         cooled = {"yes": True, "no": False}.get(water)
         self._fans.answer_water(cooled)
-        self._remember(replace(self._settings, water_cooled=cooled))
+        fans = self._fans.water_fans
+        self._remember(replace(self._settings, water_cooled=cooled, water_fans=fans))
         _logger.info("CPU cooled with water: %s", water)
 
     # The sound test
@@ -400,7 +417,7 @@ class Session:
     def _before_test(self) -> SoundTestPage:
         plan = self._plan()
         fans = self._fans.chosen
-        text = "Tick at least one fan on the Fans page first."
+        text = self._fans.why_none_chosen(elsewhere=True)
         if fans:
             time_text = duration_text(estimate_seconds(plan))
             text = (
@@ -430,6 +447,11 @@ class Session:
             self._begin(self._plan())
 
     def resume_test(self) -> None:
+        if self._waiting():
+            if not self.testing:
+                self._go("fans")
+                self._resuming = True
+            return
         plan = self._remaining_plan()
         if plan is None:
             self.start_test()
@@ -462,25 +484,42 @@ class Session:
             self._microphones.kind or "unknown",
             calibration=self._microphones.for_test(),
             wishes=self._wishes,
+            air_cooled=self._fans.air_cooled,
         )
+
+    def _remaining(self) -> tuple[str, ...]:
+        """The fans that a finished one left to test, of those that are there."""
+        if self._result is None or self._fans.found is None:
+            return ()
+        there = {f.identifier for f in self._fans.found.fans}
+        profile = self._result.profile
+        left = profile.remaining if profile.fans else []
+        return tuple(f.identifier for f in left if f.identifier in there)
+
+    def _waiting(self) -> tuple[str, ...]:
+        """The remaining fans, if one of them could be a pump for all that is known, and
+        none was ticked again."""
+        remaining = self._remaining()
+        if any(self._fans.may_go_on(fan) for fan in remaining):
+            return ()
+        return remaining
 
     def _remaining_plan(self) -> SoundTestPlan | None:
         """The whole test again, less the fans that are finished. None without any."""
-        if self._result is None or self._fans.found is None:
+        remaining = [f for f in self._remaining() if self._fans.may_go_on(f)]
+        found = self._fans.found
+        if self._result is None or found is None or not remaining:
             return None
-        there = {f.identifier for f in self._fans.found.fans}
-        profile = self._result.profile
-        if not profile.fans:
-            return None
-        remaining = [f.identifier for f in profile.remaining if f.identifier in there]
-        if not remaining:
-            return None
-        tested = [f.identifier for f in profile.fans if f.identifier in there]
-        return replace(
-            self._plan(),
-            fans=tuple(i for i in [*tested, *remaining] if i is not None),
-            earlier=self._result,
-        )
+        there = {f.identifier for f in found.fans}
+        # The finished ones stand still too, so the same goes for them.
+        tested = [
+            i
+            for f in self._result.profile.fans
+            if (i := f.identifier) in there
+            and i is not None
+            and self._fans.may_go_on(i)
+        ]
+        return replace(self._plan(), fans=(*tested, *remaining), earlier=self._result)
 
     def _remaining_label(self) -> str:
         """Also before FanControl has said which fans are there."""
@@ -490,11 +529,7 @@ class Session:
         if self._fans.found is not None:
             plan = self._remaining_plan()
             count = 0 if plan is None else len(plan.still_to_test)
-        if count == 0:
-            return ""
-        return f"Test the {f'{count} ' if count > 1 else ''}remaining " + (
-            "fan" if count == 1 else "fans"
-        )
+        return _remaining_button(count) if count else ""
 
     def _why_not_run(self) -> str | None:
         """What to do before any test can start; None when it can."""
@@ -507,7 +542,7 @@ class Session:
 
     def _why_not_start(self) -> str | None:
         if self._fans.why_not_ready() is None and not self._fans.chosen:
-            return "Tick at least one fan."
+            return self._fans.why_none_chosen(elsewhere=True)
         return self._why_not_run()
 
     def _begin(self, plan: SoundTestPlan) -> None:
@@ -666,10 +701,17 @@ class Session:
         label = "" if self._nothing is not None else self._remaining_label()
         profile = None if self._result is None else self._result.profile
         ended = profile is not None and profile.ended is not None
-        if self._nothing is None and not label and not ended:
+        waiting = () if self._nothing is not None else self._waiting()
+        if self._nothing is None and not label and not ended and not waiting:
             return None, ""
-        waits = self._why_not_run() if label else self._why_not_start()
+        waits = self._why_not_run() if label or waiting else self._why_not_start()
         first = self._first_page(label)
+        if waiting:
+            if first == "fans":
+                waits = self._fans.why_not_go_on(waiting, elsewhere=True)
+            return Next(
+                f"Go to the {dict(_STEPS)[first or 'fans']} page", waits or ""
+            ), ""
         if first is not None:
             again = (label or "Start again") if waits is None else ""
             return Next(f"Go to the {dict(_STEPS)[first]} page", waits or ""), again
@@ -697,7 +739,11 @@ class Session:
             return None
         if self._fans.why_not_ready() is not None:
             return "start"
-        if by_microphone or self._microphones.why_not_ready() is not None:
+        if by_microphone:
+            return "microphone"
+        if self._nothing is None and self._waiting():
+            return "fans"
+        if self._microphones.why_not_ready() is not None:
             return "microphone"
         return None if self._fans.chosen else "fans"
 
@@ -707,8 +753,9 @@ class Session:
             return
         label = "" if self._nothing is not None else self._remaining_label()
         if (first := self._first_page(label)) is not None:
+            goes_on = bool(label) or (self._nothing is None and bool(self._waiting()))
             self._go(first)
-            self._resuming = bool(label)
+            self._resuming = goes_on
         else:
             self.resume_test() if label else self.start_test()
 
@@ -898,9 +945,16 @@ class _SharedLink:
         percent: float,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: threading.Event | None = None,
     ) -> None:
-        self._link.begin(fans, percent, hold_others=hold_others, cancelled=cancelled)
+        self._link.begin(
+            fans,
+            percent,
+            hold_others=hold_others,
+            air_cooled=air_cooled,
+            cancelled=cancelled,
+        )
 
     def set_percent(self, fan: str, percent: float) -> None:
         self._link.set_percent(fan, percent)
@@ -911,6 +965,12 @@ class _SharedLink:
         except FansStandStillError as error:
             self.still = str(error)
         self._given_back.set()
+
+
+def _remaining_button(count: int) -> str:
+    if count == 1:
+        return "Test the remaining fan"
+    return f"Test the {count} remaining fans"
 
 
 def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:

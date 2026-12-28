@@ -1,6 +1,7 @@
 """What must stay as it is while the fans of a test are slow, or the test has to end."""
 
 import math
+import re
 from collections import deque
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -25,12 +26,19 @@ _FIND_OUT_S = 60.0
 """The longest that a fan may stand still before somebody has found out why."""
 _SAME_RPM = 0.03
 """Two readings of one fan, by two chips, differ by less than this share."""
+_FASTER = 1.15
+"""A fan that follows the tested ones to full speed gets at least this much faster."""
 _FROZEN_S = 60.0
 _SAMPLES = 10
 """One a second. A level counts when it has lasted as long as this."""
 _SHOULD_WARM = {"Power": 15.0, "UsagePercent": 25.0, "Temperature": 5.0}
 """When a processor's power, usage or another of its temperatures has risen by this
 much, its own temperature cannot stay the same, not even one in whole degrees."""
+
+CPU_COOLER = re.compile(r"cpu|\baio|water|liquid|cooler", re.IGNORECASE)
+
+type Danger = Literal["pump", "cooler", ""]
+"""By name, it could be a pump, or what a water cooler's pump is connected to."""
 
 type Shown = Mapping[str, Sensor]
 """By identifier, all that FanControl shows now."""
@@ -115,8 +123,28 @@ class Unticked:
     rpm: float
     held: bool
     """The test's config keeps it at least as fast as this percent."""
-    danger: Literal["pump", "cooler", ""] = ""
-    """By name, it could be a pump, or what a water cooler's pump is connected to."""
+    danger: Danger = ""
+    paired: bool = False
+    """People have told FanControl that this is its sensor."""
+
+
+def shown_only(sensor: Sensor, rpm: float, *, air_cooled: bool) -> Unticked:
+    """A speed that nothing in FanControl is known to drive. rpm: before the test."""
+    name = f"{sensor.origin} {sensor.name}".strip()
+    danger: Danger = ""
+    if "pump" in name.lower():
+        danger = "pump"
+    elif not air_cooled and CPU_COOLER.search(sensor.name):
+        danger = "cooler"
+    return Unticked(
+        name,
+        None,
+        None,
+        sensor.identifier,
+        rpm,
+        held=False,
+        danger=danger,
+    )
 
 
 class OthersSlowDown:
@@ -127,25 +155,34 @@ class OthersSlowDown:
     Any other can have stopped by itself, so it is only reported as standing. The test
     then has to run all of its fans at full speed: if the other turns too, it runs
     along.
+
+    Where nobody has paired a tested fan with its sensor, that has most likely the same
+    number. If all tested fans begin at full speed, this shows if it is another.
     """
 
     def __init__(
         self,
         others: Sequence[Unticked],
         tested: Mapping[str, float],
-        unpaired: Sequence[str],
+        unpaired: Mapping[str, str],
         now: float,
+        *,
+        air_cooled: bool,
     ) -> None:
         """tested: the speeds of the tested fans before the test, by sensor.
-        unpaired: the names of those whose sensor is only a guess."""
-        self._others = others
-        self._tested = tested
+        unpaired: the sensors that are only a guess, by the fan's name."""
+        self._others = list(others)
+        self._tested = dict(tested)
         self._unpaired = unpaired
+        self._air_cooled = air_cooled
+        self._looks_for_sensors = bool(unpaired)
+        self._fast: Shown | None = None
+        """At full speed, until that has shown whose sensor is whose."""
         self._good = LastGood(now)
         self._full_since: float | None = None
         self._standing: dict[int, float] = {}
-        self._let_be: dict[int, bool] = {}
-        """And whether to tell."""
+        self._let_be: dict[int, Literal["rests", "along"]] = {}
+        """Stopped by itself, or goes with a tested fan and may well be that one."""
 
     def begin(self, now: float) -> None:
         """The test's config is loaded."""
@@ -157,8 +194,15 @@ class OthersSlowDown:
 
     @property
     def let_be(self) -> tuple[str, ...]:
-        told = [number for number, tell in list(self._let_be.items()) if tell]
-        return tuple(self._others[number].name for number in told)
+        return self._names("rests")
+
+    @property
+    def along(self) -> tuple[str, ...]:
+        return self._names("along")
+
+    def _names(self, why: str) -> tuple[str, ...]:
+        found = [number for number, it in list(self._let_be.items()) if it == why]
+        return tuple(self._others[number].name for number in found)
 
     def tested_run_at(self, percents: Iterable[float], now: float) -> None:
         """What the test asks of its fans now."""
@@ -168,6 +212,16 @@ class OthersSlowDown:
             self._full_since = now
 
     def look(self, shown: Shown, now: float) -> str | None:
+        full = self._full_since
+        if (
+            self._looks_for_sensors
+            and full is not None
+            and now - full >= _TURNS_AFTER_S
+        ):
+            self._fast = shown
+        elif self._fast is not None and full is None:
+            self._find_sensors(self._fast, now)
+            self._fast, self._looks_for_sensors = None, False
         for number, other in enumerate(self._others):
             percent = _value(shown, other.control)
             before = other.percent
@@ -190,6 +244,40 @@ class OthersSlowDown:
                 return self._ran_along(other, "stood still")
         return None
 
+    def _find_sensors(self, fast: Shown, now: float) -> None:
+        """Of the tested fans that nobody paired and whose guessed sensor did not get
+        faster with them. Others did: if not more than these fans, they are theirs."""
+
+        def got_faster(sensor: str | None, before: float) -> bool:
+            return (_value(fast, sensor) or 0.0) > max(before, 1.0) * _FASTER
+
+        wrong = {
+            name: sensor
+            for name, sensor in self._unpaired.items()
+            if not got_faster(sensor, self._tested.get(sensor, 0.0))
+        }
+        found = [
+            number
+            for number, other in enumerate(self._others)
+            if not (other.danger or other.paired)
+            and got_faster(other.speed_sensor, other.rpm)
+            and (_value(fast, other.control) or 0.0)
+            <= (other.percent or 0.0) + _SLOWER_PERCENT
+        ]
+        if not 0 < len(found) <= len(wrong):
+            return
+        for number in found:
+            other = self._others[number]
+            self._let_be[number] = "along"
+            if other.speed_sensor is not None:
+                self._tested[other.speed_sensor] = other.rpm
+        for sensor in wrong.values():
+            rpm = self._tested.pop(sensor, 0.0)
+            if (seen := fast.get(sensor)) is not None and rpm:
+                # Somebody else's, whose number nobody knows.
+                self._others.append(shown_only(seen, rpm, air_cooled=self._air_cooled))
+                self._good.lost(f"speed {len(self._others) - 1}", now, good=True)
+
     def _judge(self, number: int, shown: Shown, now: float) -> bool:
         """Whether it runs along, or nobody has found out for too long."""
         full = self._full_since
@@ -203,8 +291,9 @@ class OthersSlowDown:
         )
         if rpm and not same:
             return True
-        # A fan that a board shows twice is no other fan.
-        self._let_be[number] = not rpm
+        # A board can show one fan twice, through two of its chips. Nothing tells that
+        # from a second fan of the same kind on the same connector.
+        self._let_be[number] = "along" if rpm else "rests"
         del self._standing[number]
         return False
 

@@ -232,6 +232,7 @@ def watch(
 
 
 def _restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> int:
+    first: Path | None = None
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
         # An OSError when a virus scanner, say, holds one of the test's files.
@@ -239,6 +240,9 @@ def _restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> 
             session = load_session(state_file)
             if session is None:
                 return 0
+            first = first or session.test_config
+            if session.test_config != first:
+                return 0  # the app has given the fans back, and begun another test
             run_at_full_speed(state_file, session)
             try:
                 give_back(connect(), state_file, session, startup, nobody_looks=True)

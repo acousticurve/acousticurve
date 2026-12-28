@@ -527,6 +527,8 @@ def with_slow_curves(pc: TypicalPC, percent: float = 30.0) -> TypicalPC:
         graph(c["Name"], processor, f"0,{percent:g}", f"100,{percent:g}")
         for c in config["FanControl"]["FanCurves"]
     ]
+    for one in config["FanControl"]["Controls"]:
+        one["Calibration"] = [[0, 0, False], [10, 0, False], [15, 200, False]]
     return replace(pc, config=config, heats={})
 
 
@@ -710,6 +712,70 @@ def test_a_fan_that_its_own_curve_stops_is_back(percent: float, tmp_path: Path) 
     assert len(running.fake.loads) == 2
 
 
+def never_calibrated(running: RunningPC, percent: float) -> None:
+    config = json.loads(running.fake.config.read_text(encoding="utf-8-sig"))
+    for one in config["FanControl"]["Controls"]:
+        one["Calibration"] = []
+        one["SelectedOffset"] = one["MinimumPercent"] = 0
+    for one in config["FanControl"]["FanCurves"]:
+        one["Points"] = [f"0,{percent}", f"100,{percent}"]
+    running.fake.config.write_text(json.dumps(config), encoding="utf-8")
+
+
+def left_to_the_bios(running: RunningPC) -> None:
+    config = json.loads(running.fake.config.read_text(encoding="utf-8-sig"))
+    first = running.pc.fans[0]
+    for one in config["FanControl"]["Controls"]:
+        if one["Identifier"] == first:
+            one["Enable"], one["SelectedFanCurve"] = False, None
+    running.fake.config.write_text(json.dumps(config), encoding="utf-8")
+    turn = running.fake.on_look
+
+    def look(percents: Mapping[str, float | None]) -> None:
+        turn(percents)
+        if len(running.fake.loads) > 1:
+            running.fake.set_value(first.replace("/control/", "/fan/"), 0.0)
+
+    running.fake.on_look = look
+
+
+@pytest.mark.parametrize("way", ["curve", "BIOS"])
+def test_a_fan_that_may_be_resting_is_called_that(way: str, tmp_path: Path) -> None:
+    """Without a curve or a calibration, nothing tells if it should turn."""
+    running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
+    first = running.pc.fans[0]
+    never_calibrated(running, 30)
+    if way == "BIOS":
+        left_to_the_bios(running)
+    running.link.begin([first], 0)
+    if way == "curve":  # the PC has cooled down meanwhile
+        never_calibrated(running, 9)
+    with pytest.raises(FansStandStillError) as told:
+        running.link.end()
+    assert str(told.value) == (
+        "Front stands still. It may be resting: FanControl's settings do not tell if "
+        "it should turn now. If it stands still when the PC gets warm too, set it to "
+        "100 % for a moment in FanControl."
+    )
+    assert len(running.fake.loads) == 2, "no second try"
+
+
+def test_a_fan_that_is_asked_for_much_is_not_resting(tmp_path: Path) -> None:
+    running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
+    never_calibrated(running, 70)
+    stop_all(running, running.pc.fans[:2])
+    running.blocked = {running.pc.fans[0]}
+    with pytest.raises(FansStandStillError, match=FIRST):
+        running.link.end()
+    assert len(running.fake.loads) == 4
+
+
+def test_both_kinds_of_standing_fans_are_named() -> None:
+    told = str(FansStandStillError(["Front"], ["Left", "Rear"]))
+    assert told.startswith("Front does not turn, although FanControl asks it to.")
+    assert "Left and Rear stand still. They may be resting" in told
+
+
 @pytest.mark.parametrize("blocked", [True, False])
 def test_another_config_chosen_meanwhile_stays_but_its_fans_are_looked_at(
     stuck: RunningPC, blocked: bool, tmp_path: Path
@@ -826,12 +892,15 @@ def test_a_fan_on_a_ticked_fans_connector_ends_the_test(
 
 
 @pytest.mark.parametrize(
-    ("share", "ends"), [(1.0, False), (0.6, True)], ids=["the same fan", "another"]
+    ("share", "ends"),
+    [(1.0, False), (0.95, True), (0.6, True)],
+    ids=["the same speed", "almost", "another"],
 )
 def test_a_speed_that_nothing_in_fancontrol_drives_is_watched_too(
     share: float, ends: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Some boards show a fan twice, through two of their chips."""
+    """Some boards show a fan twice, through two of their chips. Nothing tells that from
+    a second, equal fan on the same connector, so a note says so."""
     pc = replace(TYPICAL_PCS[0], heats={})
     running = RunningPC(pc, tmp_path)
     monkeypatch.setattr(stall, "monotonic", running.clock)
@@ -852,7 +921,87 @@ def test_a_speed_that_nothing_in_fancontrol_drives_is_watched_too(
         return
     profile = test.run(lambda progress: None, Event()).profile
     assert [len(fan.steps) for fan in profile.fans] == [6, 6]
-    assert not any("Hub" in note for fan in profile.fans for note in fan.notes)
+    (note,) = [n for fan in profile.fans for n in fan.notes if "Hub" in n]
+    assert note == (
+        "Some Hub Fan 4 is not ticked, but got slower and faster together with a "
+        "ticked fan. FanControl may show that fan's speed under this name, or the two "
+        "run together"
+    )
+
+
+@pytest.mark.parametrize("air_cooled", [True, False])
+def test_the_answer_about_water_decides_about_a_cpu_fan_that_rests(
+    air_cooled: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pc = replace(TYPICAL_PCS[0], heats={})
+    running = RunningPC(pc, tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    front, cpu = pc.fans[:2]
+
+    def look(progress: Progress) -> None:
+        if progress.percent == 50:
+            running.board_stops = {cpu}
+
+    plan = SoundTestPlan((front,), percents=(30, 40, 50, 60, 70), air_cooled=air_cooled)
+    test = SoundTest(
+        running.link,
+        running,
+        plan,
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    if not air_cooled:
+        with pytest.raises(SoundTestError, match="CPU Fan stood still"):
+            test.run(look, Event())
+        return
+    (fan,) = test.run(look, Event()).profile.fans
+    assert len(fan.steps) == 5
+    assert [n for n in fan.notes if n.startswith("CPU Fan stood still for a while")]
+
+
+@pytest.mark.parametrize("along", [False, True])
+def test_sensors_with_other_numbers_than_their_fans_end_no_good_test(
+    along: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody paired them. Full speed at the start shows whose sensor is whose."""
+    pc = replace(TYPICAL_PCS[0], heats={})
+    config = json.loads(json.dumps(pc.config))
+    for one in config["FanControl"]["Controls"]:
+        one["PairedFanSensor"] = None
+    running = RunningPC(replace(pc, config=config), tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    front, _, rear = pc.fans[:3]
+    if along:
+        running.along = {rear: front}
+    one, other = (fan.replace("/control/", "/fan/") for fan in (front, rear))
+    turn = running.fake.on_look
+
+    def crossed(percents: Mapping[str, float | None]) -> None:
+        turn(percents)
+        speeds = running.fake.known(one), running.fake.known(other)
+        running.fake.set_value(one, speeds[1])
+        running.fake.set_value(other, speeds[0])
+
+    running.fake.on_look = crossed
+    test = SoundTest(
+        running.link,
+        running,
+        SoundTestPlan((front,), percents=(30, 40, 50, 60, 70)),
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    if along:
+        with pytest.raises(SoundTestError, match="stood still.*pair them"):
+            test.run(lambda progress: None, Event())
+        return
+    (fan,) = test.run(lambda progress: None, Event()).profile.fans
+    assert len(fan.steps) == 5
+    (note,) = [n for n in fan.notes if "not ticked" in n]
+    assert note.startswith("Rear is not ticked, but got slower and faster")
 
 
 (FOLLOWERS,) = [pc for pc in TYPICAL_PCS if "follow" in pc.name]

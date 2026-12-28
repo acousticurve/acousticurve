@@ -134,6 +134,8 @@ def test_a_fault_in_the_window_does_not_hide_that_the_fans_are_not_back(
     def broken_window(session: Session, folder: Path) -> int:
         session.start()
         until(session, lambda: session.microphone_page().state == "off")
+        until(session, lambda: session.fans_page().fans != ())
+        session.answer_water("no")
         session.start_microphone()
         until(session, lambda: session.test_page().next.enabled)
         session.start_test()
@@ -161,7 +163,10 @@ def test_the_log_says_what_people_saw(
 
     def window(session: Session, folder: Path) -> int:
         bridge = Bridge(session)
-        save_settings(Settings(water_cooled=False), folder / "settings.json")
+        cpu = ("demo/cpu", "demo/rear", "demo/front", "demo/top")
+        known = (*cpu, "demo/pump", "demo/chassis")
+        answered = Settings(water_cooled=False, water_fans=known)
+        save_settings(answered, folder / "settings.json")
         session.start()
         until(session, lambda: session.microphone_page().state == "off", bridge.tick)
         session.tick("demo/top", False)

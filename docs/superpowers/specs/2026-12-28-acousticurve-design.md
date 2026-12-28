@@ -425,7 +425,8 @@ reads it, **never changes it**, and speaks up only where a setting changes what 
 | Offset, minimum, maximum, step up and down | change what a curve asks for | set to neutral in the tests and in exported curves (done) |
 
 **Built for ordinary PCs.** **[owner, 2026-12-28]** The usual case is FanControl as it installs itself: its own sensor sources,
-a few mainboard fans, one graphics card or none. That case has to work without a question or a setting. The app has no code
+a few mainboard fans, one graphics card or none. That case has to work without a setting, and
+with one question only: whether water cools the CPU. The app has no code
 for a particular plugin, tool or mainboard. The PC it is developed on is unusual (plugins, own scripts, sources turned off) and is
 an example of what must not break the app, not of what to build for.
 
@@ -465,20 +466,26 @@ follows a ticked fan**, by a sync, a mix or a sensor made from it, would stop wi
 had at the start, a possible pump too. If that speed is unknown, or the app cannot tell what the fan follows, the test does
 not start.
 
-A pump can hang on a header with any name. One that speaks of a CPU cooler ("CPU", "AIO", "water", "liquid", "cooler") is
-ticked only once the person has said on the Fans page that the CPU is cooled with air.
+A pump can hang on a header with any name. The Fans page asks if water cools the CPU, and no header is ticked before
+the answer. Air ticks all but possible pumps by name and a graphics card's fans, water ticks none. The answer counts for the
+fans that were there when it was given; another one asks again.
 
 Two connectors can also run alike without FanControl knowing. So every speed that FanControl shows is watched, by its number
 where nobody paired it, rather too many than too few. If one that turned stands still for 10 s, the test ends if it could be
-a pump or a CPU cooler by name. For any other, the ticked fans run at full speed: if it turns again with them, the test
-ends; if not, it stopped by itself, the test goes on without watching it, and a note says so. A second sensor that shows
-the same rpm as a ticked fan is the same fan.
+a pump by name; names of a CPU cooler count too unless people have said that air cools the CPU. For any other, the ticked
+fans run at full speed: if it turns again with them, the test ends; if not, it stopped by itself, the test goes on without
+watching it, and a note says so. Two cases cannot be told from a second fan on the same connector, and get a note: a sensor
+that shows the same rpm as a ticked fan before the test and at full speed, as boards show one fan through two chips; and,
+for a ticked fan that nobody paired, a sensor that rose with it at the start while the one with its number did not.
 
 **Giving back** (second safety review, 2026-12-28). A fan turns at speeds at which it does not start, so the user's config
 can leave a fan still that stood still in the test. On every path, the files that set the tested fans' speeds say 100 %
 first, which needs no connection: a FanControl that is started again begins at full speed. After up to 3 s the user's
 config is loaded, and the rpm is compared with that before the test for 10 s. A fan that should turn and does not gets one
-more try, then the app names it. When the user chose another config meanwhile, nothing is loaded, but the rpm is looked at.
+more try, then the app names it. Without a curve, or without a calibration and below 60 %, nobody can tell if it should:
+then the app only says that it may be resting. The app, the helper, the restore at sign-in and the next start take turns, by a lock that
+the system frees when a process ends; one that shows no life for a minute is not waited for. The test's files go only after
+FanControl has been seen off the test's config, the config first, so that nothing can load it again. When the user chose another config meanwhile, nothing is loaded, but the rpm is looked at.
 For the same reason, a fan that stands still gets 3 s at full speed before a speed below 60 % is measured.
 
 **Sleep.** Windows is told not to sleep during a test. If more than 30 s are missing between two looks, the PC slept or

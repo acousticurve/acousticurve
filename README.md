@@ -58,8 +58,8 @@ more often.
   FanControl itself speeds the fans up when a part gets too warm, even if AcoustiCurve has crashed.
 - You can stop at any time. When you stop, when the test ends and when the app closes, your own settings come back. If
   the app crashes, a small second program brings them back. If Windows restarts, that happens after you sign in.
-- A connector with "pump" in its name is not ticked. AcoustiCurve cannot recognise a pump by anything else, so if you have
-  a water cooler, untick its pump yourself.
+- A water cooler's pump has to keep running, and AcoustiCurve can recognise one only by "pump" in its name. So no fan is
+  ticked before you have said if water cools your CPU. If it does, you tick the fans yourself.
 
 [How your fans stay safe](docs/safety.md) says what happens in each case, and what to do after a power cut.
 

@@ -2,7 +2,6 @@
 
 import json
 import logging
-import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -12,7 +11,15 @@ from threading import Event, RLock
 from typing import Protocol
 
 from . import restart, stall, watchdog
-from .checks import Check, FrozenProcessor, LostGuards, OthersSlowDown, Unticked
+from .checks import (
+    CPU_COOLER,
+    Check,
+    FrozenProcessor,
+    LostGuards,
+    OthersSlowDown,
+    Unticked,
+    shown_only,
+)
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
 from .findings import find_gaps
@@ -29,7 +36,14 @@ from .model import (
     TooWarmError,
     UnusedHeader,
 )
-from .options import WHOLE_POWER, WHOLE_USAGE, is_graphics, stands_still_below
+from .options import (
+    WHOLE_POWER,
+    WHOLE_USAGE,
+    is_driven,
+    is_graphics,
+    stands_still_below,
+    turns_from,
+)
 from .restore import (
     Session,
     TestedFan,
@@ -56,7 +70,6 @@ from .warmth import (
     why_unprotected,
 )
 
-_CPU_COOLER = re.compile(r"cpu|\baio|water|liquid|cooler", re.IGNORECASE)
 _logger = logging.getLogger(__name__)
 
 
@@ -204,6 +217,7 @@ class FanControlLink:
             },
             () if others is None else others.standing,
             () if others is None else others.let_be,
+            () if others is None else others.along,
         )
 
     def begin(
@@ -213,6 +227,7 @@ class FanControlLink:
         limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: Event | None = None,
     ) -> None:
         with self._lock:
@@ -231,7 +246,7 @@ class FanControlLink:
             asleep = [t for t in guards if values.get(t.identifier) is None]
             awake = [t for t in guards if t not in asleep]
             floors = self._floors(setup, fans, hold_others=hold_others)
-            others = self._others(setup, fans, floors)
+            others = self._others(setup, fans, floors, air_cooled=air_cooled)
             tested = self._tested(setup, fans)
             running = self._prepare(setup.config, tested, percent, awake, floors)
             self._running = replace(running, asleep=asleep)
@@ -374,7 +389,12 @@ class FanControlLink:
         return floors
 
     def _others(
-        self, setup: _Setup, fans: Sequence[str], floors: Mapping[str, Floor]
+        self,
+        setup: _Setup,
+        fans: Sequence[str],
+        floors: Mapping[str, Floor],
+        *,
+        air_cooled: bool,
     ) -> OthersSlowDown:
         """All that turns and is not in the test. Not a graphics card's: it stops its
         fans by itself, unless they have to run at least at a floor because they follow
@@ -399,9 +419,7 @@ class FanControlLink:
                 continue
             sensor = likely[identifier]
             rpm = None if sensor in tested else values.get(sensor)
-            danger = (
-                "pump" if fan.maybe_pump else "cooler" if fan.for_cpu_cooler else ""
-            )
+            danger = "cooler" if fan.for_cpu_cooler and not air_cooled else ""
             found.append(
                 Unticked(
                     fan.name,
@@ -410,35 +428,25 @@ class FanControlLink:
                     sensor if rpm else None,
                     rpm or 0.0,
                     held=floor is not None,
-                    danger=danger,
+                    danger="pump" if fan.maybe_pump else danger,
+                    paired=identifier in setup.speed_sensors,
                 )
             )
         watched = tested | {other.speed_sensor for other in found}
         for identifier, sensor in speeds.items():
             if identifier in watched or is_graphics(identifier) or not sensor.value:
                 continue
-            name = f"{sensor.origin} {sensor.name}".strip()
-            pump = "pump" in name.lower()
-            found.append(
-                Unticked(
-                    name,
-                    None,
-                    None,
-                    identifier,
-                    sensor.value,
-                    held=False,
-                    danger="pump" if pump else "",
-                )
-            )
+            found.append(shown_only(sensor, sensor.value, air_cooled=air_cooled))
         return OthersSlowDown(
             found,
             {sensor: values.get(sensor) or 0.0 for sensor in tested},
-            [
-                f.name
+            {
+                f.name: likely[f.identifier]
                 for f in setup.fans
                 if f.identifier in fans and f.identifier not in setup.speed_sensors
-            ],
+            },
             stall.monotonic(),
+            air_cooled=air_cooled,
         )
 
     def _tested(self, setup: _Setup, fans: Sequence[str]) -> tuple[TestedFan, ...]:
@@ -457,6 +465,7 @@ class FanControlLink:
                     None if rpm is None else sensor,
                     turned=bool(rpm),
                     stands_still_below=fan.stands_still_below,
+                    turns_from=fan.turns_from,
                 )
             )
         return tuple(found)
@@ -596,8 +605,9 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
                 identifier in speed_sensors,
                 "pump" in f"{own_name} {name}".lower(),
                 stands_still_below(entry),
-                _CPU_COOLER.search(f"{own_name} {name}") is not None,
+                CPU_COOLER.search(f"{own_name} {name}") is not None,
                 followed.of(identifier).fans,
+                turns_from(entry),
             )
         )
     unused = [
@@ -676,10 +686,7 @@ def _in_use(
     unlike a header, a graphics card's fan is always there, although it often rests."""
     if is_graphics(identifier):
         return True
-    driven = entry.get("ManualControl") is True or bool(
-        section(entry, "SelectedFanCurve")
-    )
-    if entry.get("Enable") is True and driven:
+    if is_driven(entry):
         return True
     paired = text(section(entry, "PairedFanSensor"), "Identifier")
     return bool(speeds.get(paired or _own_speed(identifier)))

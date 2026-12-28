@@ -245,6 +245,35 @@ def test_the_pc_stays_awake_during_the_test_only(
     assert said == ["awake", "test", "may sleep"]
 
 
+def test_the_pc_may_sleep_again_when_something_unexpected_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(system, "keep_awake", lambda: said.append("awake"))
+    monkeypatch.setattr(system, "let_sleep", lambda: said.append("may sleep"))
+    pc = PC([simulated_fan("Exhaust")], (30, 40, 50, 60, 70))
+
+    def end(on_trouble: Callable[[], None] | None = None) -> None:
+        raise RuntimeError("something else")
+
+    monkeypatch.setattr(pc.link, "end", end)
+    with pytest.raises(RuntimeError):
+        pc.run()
+    assert said == ["awake", "may sleep"]
+
+
+def test_a_heavy_fan_without_a_speed_signal_gets_time_after_its_push() -> None:
+    """Nothing shows when it has come down from full speed."""
+    fan = simulated_fan("Exhaust", has_speed_signal=False)
+    fan.inertia_s = 3.0
+    pc = PC([fan], (20, 30, 40, 50, 60))
+    pc.run()
+    full = fan.full_rpm
+    heard = [take["/exhaust"] / full * 100 for take in pc.microphone.heard]
+    assert heard[1] < 5, "nor is the room recorded while it still turns"
+    assert heard[2:5] == pytest.approx([20, 30, 40], abs=1.5)
+
+
 def test_works_without_a_speed_signal() -> None:
     fan = simulated_fan("Exhaust", has_speed_signal=False)
     fan.hums_at = (55, 55)
@@ -778,6 +807,19 @@ def test_a_resumed_test_that_is_stopped_at_once_keeps_the_unfinished_fan() -> No
     result = after.failure().result
     assert result is not None and earlier.profile.unfinished is not None
     assert result.profile.unfinished == earlier.profile.unfinished
+
+
+def test_a_remaining_fan_that_is_left_out_now_remains() -> None:
+    """Nobody ticked it again, as it could be the pump."""
+    pc = PC([simulated_fan(name) for name in ("Exhaust", "Intake", "Top")])
+    pc.cancel_in("/intake", 30)
+    earlier = pc.failure().result
+    assert earlier is not None
+    after = PC([simulated_fan("Intake")], pc.percents)
+    after.plan = replace(after.plan, earlier=earlier)
+    result = after.run()
+    assert [f.name for f in result.profile.fans] == ["Exhaust", "Intake"]
+    assert [f.name for f in result.profile.remaining] == ["Top"]
 
 
 def test_only_the_remaining_fans_take_time() -> None:

@@ -20,10 +20,11 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
 - A second small program, the [safety helper](#the-safety-helper), has to be running and connected to FanControl. If it
   does not start, neither does the test.
 - Anything with "pump" in its name is not ticked. The app cannot recognise a pump by anything else.
-- A water cooler's pump can be on a connector called "CPU Fan", for example. So a fan with "CPU", "AIO", "water", "liquid"
-  or "cooler" in its name is not ticked before you have answered on the Fans page: "Is your CPU cooled with water?" With
-  air, it is ticked. With water, it stays unticked. The app remembers your answer, and you can change it there.
-- A pump on a connector with any other name, such as "Fan #3", **is ticked like a fan**. Only you can know that. Untick it.
+- A water cooler's pump can be on a connector with any name. So the Fans page asks: "Is your CPU cooled with water?" No fan
+  is ticked before you answer. With air, all are ticked but possible pumps and a graphics card's fans. With water, none is,
+  and you tick those that you are sure of. The app remembers your answer, and you can change it on that page. It asks again
+  when FanControl shows a fan that was not there before. Going on with the remaining fans of an earlier test obeys the
+  answer too: with water, only those are tested that you have ticked again.
 
 ## During the test
 
@@ -92,9 +93,15 @@ it follows, the test does not start and says what to change.
 every speed that FanControl shows, also one that is not paired with a fan. If one that you did not tick turned before the
 test and stands still for 10 seconds, it depends on its name:
 
-- **It could be a pump or a CPU cooler**, because "pump", "CPU", "AIO" or "water" is in its name: the test ends.
+- **It could be a pump**, because "pump" is in its name: the test ends. If you have not said that air cools your CPU, the
+  same goes for "CPU", "AIO", "water", "liquid" and "cooler".
 - **Any other** may have stopped by itself, as some mainboards do with a cool fan. All ticked fans then run at full speed.
   If it turns again with them, the test ends. If not, the test goes on without watching it, and the result says so.
+
+**In two cases the app cannot tell a second fan from a ticked one**, so the test goes on, and the result says so. One is a
+speed that is always the same as a ticked fan's: some mainboards show one fan twice. The other is a ticked fan that is not
+paired with its speed in FanControl: the app then takes a speed that rises with it at the start for its own. If your CPU is
+cooled with water, pair all fans in FanControl first.
 
 A fan that its own curve stops is left alone, but not a pump. Without a speed signal, nothing of this can be noticed. A
 graphics card's fans are left out, because the card stops them by itself.
@@ -110,7 +117,8 @@ helper does it:
 2. Your own config is loaded.
 3. The app looks at the rpm for 10 seconds. If a fan that turned before the test stands still, although FanControl asks it
    to turn, it gets full speed and your config once more. If it still does not turn, the app names it. Then set it to
-   100 % for a moment in FanControl.
+   100 % for a moment in FanControl. If FanControl's settings do not tell whether the fan should turn, because it has no
+   curve or was never calibrated there, the app only says that it may be resting.
 
 A fan that your own curve lets stand still is back. If FanControl shows no speed for a fan, the app cannot see whether it
 turns. It says so, and asks you to look.
@@ -128,7 +136,7 @@ turns. It says so, and asks you to look.
 | You end AcoustiCurve in Task Manager | Windows first asks the window to close, and the app gives your fans full speed before it does anything else. If it is ended before your own config is loaded, the safety helper does the rest. |
 | Only the safety helper is ended | AcoustiCurve starts it again, and the test goes on. If it does not start, the test ends and your own config comes back. |
 | Both are ended | Your fans stay on the test's settings, with the guard. Most of them are then **standing still**. Open AcoustiCurve again: see below. |
-| AcoustiCurve hangs | After a minute without a sign of life, the safety helper loads your own config. |
+| AcoustiCurve hangs | After a minute without a sign of life, the safety helper gives your fans back in the same way. |
 | FanControl hangs | The app says at once that your fans may be standing still. It goes on trying to give them back as long as its window is open, and the safety helper for 10 minutes. |
 | FanControl is closed or crashes | The same. Without FanControl, nothing here can move your fans, and most of them may be **standing still**. Start FanControl at once: the fans begin at full speed, and within seconds the app gives them back and says so. |
 | Windows restarts, or the power goes | After you sign in, AcoustiCurve gives the fans back by itself. See below. |
@@ -138,6 +146,9 @@ turns. It says so, and asks you to look.
 While a test runs, Task Manager shows a second program under **Background processes**: **AcoustiCurve safety helper**. It
 has no window. All it does is wait. If AcoustiCurve disappears or hangs, it loads your own config in FanControl, and then
 it ends. It also ends by itself when a test is over.
+
+Only one of the two gives the fans back at a time. The other waits, and takes over if the first one ends or hangs. The
+test's config is deleted only once FanControl is not using it any more.
 
 Leave it alone during a test. It is a separate program, so that **End task** on AcoustiCurve does not end it too.
 

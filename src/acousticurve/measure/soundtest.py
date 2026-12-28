@@ -79,6 +79,8 @@ _SETTLE_LEAST_S = 2.5
 _SETTLE_MOST_S = 15.0
 _NO_SIGNAL_WAIT_S = 8.0
 """How long a fan gets whose speed cannot be read."""
+_FROM_FULL_SPEED_S = 12.0
+"""The same when it comes down from full speed, for which a heavy fan needs longer."""
 _STOP_MOST_S = 20.0
 _PUSH_S = 3.0
 """At full speed, for the command to arrive and the fan to start."""
@@ -325,10 +327,12 @@ class SoundTest:
             why = SoundTestError(_SLEPT) if self._slept() else error
         finally:
             self._looked_at = None
-            lost = self._give_back()
-            system.let_sleep()
-            if self._meter is not None and self._metered:
-                self._meter.stop()
+            try:
+                lost = self._give_back()
+            finally:
+                system.let_sleep()
+                if self._meter is not None and self._metered:
+                    self._meter.stop()
         result = self._result(why)
         if (error := lost or why) is not None:
             raise SoundTestError(
@@ -516,7 +520,13 @@ class SoundTest:
         chosen = [f.identifier for f in fans]
         self._looked_at = None
         try:
-            self._link.begin(chosen, 100, hold_others=True, cancelled=self._cancelled)
+            self._link.begin(
+                chosen,
+                100,
+                hold_others=True,
+                air_cooled=self._plan.air_cooled,
+                cancelled=self._cancelled,
+            )
         except FanControlError:
             self._check_cancelled()
             raise
@@ -1036,13 +1046,15 @@ class SoundTest:
         Raises _TooWarmError when a guard moves a fan.
         """
         self._tell(stage, message, fan=fan, percent=percent)
+        blind_s = _NO_SIGNAL_WAIT_S
         if percent < _STARTS_BY_ITSELF and self._may_stand(fan):
             # Fans turn on at speeds at which they do not start. The user's own curve
             # reaches those from above, so they are heard like that too.
             self._set([fan], 100)
             self._pause(_PUSH_S)
+            blind_s = _FROM_FULL_SPEED_S
         self._set([fan], percent)
-        self._settle([fan])
+        self._settle([fan], blind_s)
         before = self._read()
         if self._is_off(fan, before):
             return self._leave_out(fan, percent, before)
@@ -1074,14 +1086,21 @@ class SoundTest:
 
     def _new_let_be(self) -> list[str]:
         """What to say of fans that are not in the test, each once."""
-        names = self._read().stopped_by_themselves
-        new = [name for name in names if name not in self._let_be]
+        now = self._read()
+        told = {
+            name: f"{name} stood still for a while, also when the ticked fans ran at "
+            "full speed. It is not ticked, so the test went on without watching it"
+            for name in now.stopped_by_themselves
+        }
+        told |= {
+            name: f"{name} is not ticked, but got slower and faster together with a "
+            "ticked fan. FanControl may show that fan's speed under this name, or the "
+            "two run together"
+            for name in now.went_along
+        }
+        new = [name for name in told if name not in self._let_be]
         self._let_be += new
-        return [
-            f"{name} stood still for a while, also when the ticked fans ran at full "
-            "speed. It is not ticked, so the test went on without watching it"
-            for name in new
-        ]
+        return [told[name] for name in new]
 
     def _may_stand(self, fan: Fan) -> bool:
         """Without a speed signal, a fan can have stopped at any slow speed."""
@@ -1247,15 +1266,18 @@ class SoundTest:
             self._asked[fan.identifier] = percent
             self._link.set_percent(fan.identifier, percent)
 
-    def _settle(self, fans: Sequence[Fan]) -> None:
-        """Wait until the fans have taken up their new speed and keep it."""
+    def _settle(self, fans: Sequence[Fan], blind_s: float = _NO_SIGNAL_WAIT_S) -> None:
+        """Wait until the fans have taken up their new speed and keep it. blind_s: for
+        one whose speed cannot be read."""
         if not fans:
             return
         start = self._clock()
         seen: dict[str, list[tuple[float, float]]] = {f.identifier: [] for f in fans}
         while (elapsed := self._clock() - start) < _SETTLE_MOST_S:
             readings = self._read()
-            steady = [self._is_steady(f, readings, seen, elapsed) for f in fans]
+            steady = [
+                self._is_steady(f, readings, seen, elapsed, blind_s) for f in fans
+            ]
             if elapsed >= _SETTLE_LEAST_S and all(steady):
                 return
             self._pause(_LOOK_EVERY_S)
@@ -1266,10 +1288,11 @@ class SoundTest:
         readings: Readings,
         seen: Mapping[str, list[tuple[float, float]]],
         now: float,
+        blind_s: float,
     ) -> bool:
         rpm = _rpm(fan, readings)
         if rpm is None:
-            return now >= _NO_SIGNAL_WAIT_S
+            return now >= blind_s
         speeds = seen[fan.identifier]
         if self._is_off(fan, readings):
             # Until the command has arrived, the old speed looks steady.
@@ -1290,7 +1313,7 @@ class SoundTest:
             readings = self._read()
             blind = any(_rpm(f, readings) is None for f in fans)
             if not self._running(fans, readings) and not (
-                blind and elapsed < _NO_SIGNAL_WAIT_S
+                blind and elapsed < _FROM_FULL_SPEED_S
             ):
                 return
             self._pause(_LOOK_EVERY_S)
@@ -1423,6 +1446,8 @@ def _joined(earlier: Profile, later: Profile) -> Profile:
         to_test = {fan.identifier for fan in later.remaining}
         if earlier.unfinished.identifier in to_test:
             unfinished = earlier.unfinished
+    seen = {fan.identifier for fan in [*later.fans, *later.remaining]}
+    not_now = [fan for fan in earlier.remaining if fan.identifier not in seen]
     compares = later.room_db is None or (
         earlier.microphone == later.microphone
         and earlier.mode == later.mode
@@ -1433,7 +1458,7 @@ def _joined(earlier: Profile, later: Profile) -> Profile:
     return replace(
         earlier,
         fans=[*earlier.fans, *later.fans],
-        remaining=later.remaining,
+        remaining=[*later.remaining, *not_now],
         surroundings=_with_later(earlier.surroundings, later.surroundings),
         loudness_compares=earlier.loudness_compares and compares,
         ended=later.ended,

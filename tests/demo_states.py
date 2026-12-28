@@ -97,6 +97,8 @@ def _with_many(state: str, folder: Path, turn: Callable[[], object]) -> Session:
     session.start()
     until(session, lambda: session.status().detail != "", turn)
     until(session, lambda: session.microphone_page().state == "off", turn)
+    if state != "many-fans":
+        session.answer_water("no")
     if state == "many-fans":
         session.show("fans")
     elif state == "many-results":

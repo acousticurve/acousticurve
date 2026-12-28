@@ -607,11 +607,18 @@ class CoolingTest:
         the link finds out whether they run along, and then ends the test."""
         slower = dict(self._percents)
         self._set_fans({})
-        while self._link.read().standing:
+        while (now := self._link.read()).standing:
             self._sleep(INTERVAL_S)
         self._set_fans(slower)
         self._due = self._clock()
         for name in names:
+            if name in now.went_along:
+                self._note(
+                    f"{name} is not in the test, but got slower and faster together "
+                    "with a tested fan. FanControl may show that fan's speed under "
+                    "this name, or the two run together."
+                )
+                continue
             self._note(
                 f"{name} stood still for a while, also when the tested fans ran at "
                 "full speed. It is not in the test, so the test went on without "

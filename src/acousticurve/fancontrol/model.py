@@ -24,19 +24,40 @@ class TooWarmError(FanControlError):
 
 
 class FansStandStillError(FanControlError):
-    """The user's settings are back, but a fan that turned before the test does not."""
+    """The user's settings are back, but a fan that turned before the test does not, or
+    may be resting."""
 
-    def __init__(self, names: Sequence[str]) -> None:
-        one = len(names) == 1
-        does, it, its = (
-            ("does", "it", "its curve") if one else ("do", "them", "their curves")
-        )
-        *first, last = names
-        listed = f"{', '.join(first)} and {last}" if first else last
-        super().__init__(
-            f"{listed} {does} not turn, although FanControl asks {it} to. Set {it} to "
-            f"100 % for a moment in FanControl, then back to {its}."
-        )
+    def __init__(self, names: Sequence[str], maybe_resting: Sequence[str] = ()) -> None:
+        """maybe_resting: nothing tells if these should turn now."""
+        texts: list[str] = []
+        if names:
+            does, it, its = (
+                ("does", "it", "its curve")
+                if len(names) == 1
+                else ("do", "them", "their curves")
+            )
+            texts.append(
+                f"{_listed(names)} {does} not turn, although FanControl asks {it} to. "
+                f"Set {it} to 100 % for a moment in FanControl, then back to {its}."
+            )
+        if maybe_resting:
+            stands, they, stand, it = (
+                ("stands", "It", "it stands", "it")
+                if len(maybe_resting) == 1
+                else ("stand", "They", "they stand", "them")
+            )
+            texts.append(
+                f"{_listed(maybe_resting)} {stands} still. {they} may be resting: "
+                f"FanControl's settings do not tell if {they.lower()} should turn now. "
+                f"If {stand} still when the PC gets warm too, set {it} to 100 % for a "
+                "moment in FanControl."
+            )
+        super().__init__(" ".join(texts))
+
+
+def _listed(names: Sequence[str]) -> str:
+    *first, last = names
+    return f"{', '.join(first)} and {last}" if first else last
 
 
 class WrongFanControlError(FanControlError):
@@ -58,6 +79,8 @@ class Fan:
     """By name. A water cooler's pump may hang on such a header, and nothing tells."""
     follows: tuple[str, ...] = ()
     """The fans, by identifier, that its curve makes it run along with."""
+    turns_from: float | None = None
+    """The percent from which it has to turn. None where nothing tells."""
 
 
 @dataclass(frozen=True)
@@ -125,6 +148,9 @@ class Readings:
     with them, or if this takes more than a minute."""
     stopped_by_themselves: tuple[str, ...] = ()
     """Those that did not turn then. Nobody watches them any more."""
+    went_along: tuple[str, ...] = ()
+    """Those that got slower and faster with a tested fan, but may just show its speed.
+    Nobody watches them any more either."""
 
 
 class FanLink(Protocol):
@@ -164,6 +190,7 @@ class FanLink(Protocol):
         percent: float,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: Event | None = None,
     ) -> None:
         """Take over these fans at this speed. All others stay on the user's curves.
@@ -174,6 +201,9 @@ class FanLink(Protocol):
         hold_others: once a curve has sped one of the others up, it stays that fast.
         Never slower than its curve, and nothing changes for one that could be a pump,
         has no curve or is set by hand.
+
+        air_cooled: that no water cools the processor. Else an unticked fan with a name
+        such as "CPU Fan" ends the test when it stands still, as it could be a pump.
 
         cancelled: starting takes seconds. If this is set meanwhile, no fan is taken and
         FanControlError is raised.
@@ -207,6 +237,7 @@ class LongTestLink(FanLink, Protocol):
         limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: Event | None = None,
     ) -> None:
         """limits: the user's own, by temperature. They can only make the guard

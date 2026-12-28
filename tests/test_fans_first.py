@@ -91,6 +91,7 @@ class App:
         session.start()
         self.until(lambda: session.microphone_page().state == "off")
         self.until(lambda: bool(session.fans_page().fans))
+        session.answer_water("no")
         session.start_microphone()
         self.until(lambda: session.microphone_page().state == "on")
         noise = np.random.default_rng(1).normal(size=2 * RATE) * 0.01

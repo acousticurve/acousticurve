@@ -173,6 +173,7 @@ class SimulatedPC:
         limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: threading.Event | None = None,
     ) -> None:
         assert not hold_others, "their speed belongs to what is measured"

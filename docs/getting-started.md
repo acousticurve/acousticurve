@@ -35,13 +35,13 @@ More in [Choose and place a microphone](microphone.md).
 
 ## Choose the fans
 
-Most fans are ticked already. Anything with "pump" in its name is not, and neither are a graphics card's fans ([why](fancontrol-settings.md)).
+**Is your CPU cooled with water?** The page asks this because a water cooler's pump has to keep running, and it can be
+connected under any name. No fan is ticked before you answer.
 
-**Is your CPU cooled with water?** The page asks this if a fan's name speaks of the CPU or a cooler, because the pump may be
-connected there. With air, that fan is ticked too. With water, it stays unticked.
-
-**If you have a water cooler, find out which connector its pump is on, and leave that one unticked.** It can also have an
-ordinary name, such as "Fan #3", and is then ticked. A pump has to keep running.
+- **With air**, most fans are ticked. Anything with "pump" in its name is not, and neither are a graphics card's fans
+  ([why](fancontrol-settings.md)).
+- **With water**, no fan is ticked. Find out which connector the pump is on, and tick only fans that you are sure of. A
+  pump often turns faster than 2,000 rpm and hardly changes its speed, but that is no proof.
 
 <!-- Screenshot: Fans page, four fans ticked, one possible pump. -->
 
