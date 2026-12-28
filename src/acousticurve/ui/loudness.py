@@ -129,12 +129,15 @@ def compared(step: StepResult, other: StepResult, name: str = "") -> str:
 
 
 def hidden_where(fan: FanResult) -> str:
-    """Such as "up to 35 %". Empty if the room hides it nowhere."""
+    """Such as "up to 35 %". Empty if the room hides it nowhere. A hum was heard, also
+    where the whole sound is no louder than the room."""
     steps = heard(fan)
-    hidden = runs([(s.percent, s.at_background) for s in steps])
+    hums = [(b.low_percent, b.high_percent) for b in fan.bad]
+    hides = [s.at_background and not within(s.percent, hums) for s in steps]
+    hidden = runs([(s.percent, h) for s, h in zip(steps, hides, strict=True)])
     if not hidden:
         return ""
-    if all(s.at_background for s in steps):
+    if all(hides):
         return "at every measured speed"
     (low, high), *others = hidden
     if low == steps[0].percent < high and not others:

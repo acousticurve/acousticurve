@@ -119,7 +119,7 @@ def test_one_fan_without_a_hum() -> None:
     card = make_card(EXAMPLES["single-fine"])
     assert card.headline is not None
     assert (card.headline.does, card.headline.where) == ("does not hum", "at any speed")
-    assert card.lead == "Every speed is fine."
+    assert card.lead == "No hum at any speed."
 
 
 def test_several_fans_get_a_row_each_and_those_with_a_problem_come_first() -> None:
@@ -143,7 +143,7 @@ def test_fans_that_do_not_fit_are_counted() -> None:
 @pytest.mark.parametrize(
     ("name", "title", "lead"),
     [
-        ("no-hum", "These 4 fans do not hum", "Every speed is fine."),
+        ("no-hum", "These 4 fans do not hum", "No hum at any speed."),
         (
             "no-hum-but-one",
             "3 of 4 fans do not hum",

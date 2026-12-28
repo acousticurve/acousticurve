@@ -70,6 +70,14 @@ def said(one: FanResult, result: Profile | None = None) -> str:
     return fan_loudness(result or profile(one), one)
 
 
+def test_the_room_does_not_hide_a_speed_that_hums() -> None:
+    """Its tone was heard, although the whole of it is no louder than the room."""
+    assert said(fan(hidden_to=45, hums=(35, 60))).endswith(
+        " Up to 30 % your room hides it."
+    )
+    assert "hides" not in said(fan(hidden_to=25, hums=(20, 40)))
+
+
 def test_full_speed_and_what_the_room_hides() -> None:
     assert said(fan()) == (
         "At full speed 20 dB above your room. Up to 35 % your room hides it."

@@ -29,7 +29,7 @@ _TOGETHER = re.compile(r"(?<=\d) (?=%)|(?<=\d) (?=to \d)|(?<=\d to) (?=\d)")
 _LONGEST_NAME = 40
 """In the text, which nothing can shorten later."""
 
-_FINE = "Every speed is fine."
+_FINE = "No hum at any speed."
 _ONE_FAN_ONLY = "Loudness compares the speeds of one fan only."
 
 type _Verdict = Literal["hums", "pulses", "fine", "unknown", "unfinished", "not-tested"]
