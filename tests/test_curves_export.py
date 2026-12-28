@@ -1,0 +1,268 @@
+import copy
+import json
+from dataclasses import replace
+
+import pytest
+from test_curves_samples import (
+    CPU,
+    FRONT,
+    GPU,
+    NAMES,
+    RAM,
+    RAM2,
+    REAR,
+    cooling,
+    one_at_a_time,
+    profile,
+    sound,
+    spiky,
+    warmer,
+)
+
+from acousticurve.curves.builder import build_plan
+from acousticurve.curves.config import as_object, objects, section_of
+from acousticurve.curves.export import export_config
+from acousticurve.curves.plan import CurveError, CurvePlan, GraphCurve
+
+
+def user_config() -> dict[str, object]:
+    return {
+        "__VERSION__": "291",
+        "FanControl": {
+            "Controls": [
+                {
+                    "NickName": "Front",
+                    "Identifier": FRONT,
+                    "IsHidden": False,
+                    "Enable": False,
+                    "SelectedFanCurve": None,
+                    "SelectedOffset": 0,
+                    "MinimumPercent": 0,
+                    "SelectedCommandStepUp": 50,
+                    "SelectedCommandStepDown": 50,
+                    "ManualControlValue": 40,
+                    "ManualControl": True,
+                    "Calibration": [[0, 0, False], [100, 1500, True]],
+                },
+                {
+                    "NickName": "Back",
+                    "Identifier": REAR,
+                    "Enable": True,
+                    "SelectedFanCurve": {"Name": "Old"},
+                    "SelectedCommandStepUp": 8,
+                    "SelectedCommandStepDown": 8,
+                    "ManualControl": False,
+                },
+                {
+                    "NickName": "Pump",
+                    "Identifier": "/chip/control/9",
+                    "Enable": True,
+                    "SelectedFanCurve": {"Name": "Old"},
+                    "ManualControl": False,
+                },
+            ],
+            "CustomSensors": [
+                {
+                    "SelectedTempSource": {"Identifier": GPU},
+                    "NickName": "CPU (averaged)",
+                    "Identifier": "Time/CPU (averaged)",
+                    "IsHidden": False,
+                    "SelectedTime": 5,
+                }
+            ],
+            "FanCurves": [
+                {"Name": "Old", "IsHidden": False, "CommandMode": 0, "Percent": 50},
+                {"Name": "Exhaust from CPU", "CommandMode": 0, "Percent": 30},
+            ],
+            "FanSensors": [{"Identifier": "/chip/fan/0", "NickName": "Front"}],
+        },
+        "Sensors": {"DisabledPlugins": []},
+        "MainWindow": {"Fahrenheit": True},
+    }
+
+
+def plan() -> CurvePlan:
+    steps = one_at_a_time(
+        lambda p: {
+            CPU: 70 + warmer(p[REAR], 4),
+            GPU: 70 + warmer(p[FRONT], 12),
+            RAM: 46 + warmer(p[REAR], 9),
+            RAM2: 47 + warmer(p[REAR], 9),
+        },
+        (FRONT, REAR),
+    )
+    limits = {CPU: 85.0, GPU: 80.0, RAM: 56.0, RAM2: 56.0}
+    fans = profile(sound(FRONT, bad=[(35, 45)]), sound(REAR))
+    result = cooling(steps, limits, {CPU: spiky(45)})
+    return build_plan(fans, result, user_config())
+
+
+def by_name(config: dict[str, object], key: str, name: str) -> dict[str, object]:
+    items = objects(section_of(config), key)
+    (found,) = [i for i in items if name in (i.get("Name"), i.get("NickName"))]
+    return found
+
+
+def test_the_users_config_is_not_modified() -> None:
+    config = user_config()
+    before = copy.deepcopy(config)
+    exported = export_config(plan(), config, NAMES)
+    assert config == before
+    section = exported["FanControl"]
+    assert isinstance(section, dict)
+    section["FanSensors"][0]["NickName"] = "changed"
+    assert config == before
+
+
+def test_everything_else_stays_as_it_was() -> None:
+    config, exported = user_config(), export_config(plan(), user_config(), NAMES)
+    assert [*exported] == [*config]
+    assert {k: v for k, v in exported.items() if k != "FanControl"} == {
+        k: v for k, v in config.items() if k != "FanControl"
+    }
+    old, new = section_of(config), section_of(exported)
+    assert [*new] == [*old] and new["FanSensors"] == old["FanSensors"]
+    for key in ("FanCurves", "CustomSensors"):
+        assert objects(new, key)[: len(objects(old, key))] == objects(old, key)
+    assert by_name(exported, "Controls", "Pump") == by_name(config, "Controls", "Pump")
+    changed = by_name(exported, "Controls", "Front")
+    kept = ("Calibration", "ManualControlValue", "MinimumPercent", "SelectedOffset")
+    before = by_name(config, "Controls", "Front")
+    assert all(changed[key] == before[key] for key in kept)
+
+
+def test_the_fans_use_their_new_curves() -> None:
+    exported = export_config(plan(), user_config(), NAMES)
+    front = by_name(exported, "Controls", "Front")
+    assert front["SelectedFanCurve"] == {"Name": "Front intakes from GPU"}
+    assert front["Enable"] is True and front["ManualControl"] is False
+    assert front["SelectedCommandStepUp"] == 8
+    assert front["SelectedCommandStepDown"] == 3
+
+
+def test_a_graph_curve_as_fancontrol_stores_it() -> None:
+    exported = export_config(plan(), user_config(), NAMES)
+    curve = by_name(exported, "FanCurves", "Front intakes from GPU")
+    points = curve.pop("Points")
+    assert curve == {
+        "Name": "Front intakes from GPU",
+        "IsHidden": False,
+        "CommandMode": 0,
+        "SelectedTempSource": {"Identifier": GPU},
+        "MaximumTemperature": 100,
+        "MinimumTemperature": 20,
+        "MaximumCommand": 100,
+        "HysteresisConfig": {
+            "ResponseTimeUp": 2,
+            "ResponseTimeDown": 10,
+            "HysteresisValueUp": 2,
+            "HysteresisValueDown": 3,
+            "IgnoreHysteresisAtLimits": True,
+        },
+    }
+    assert isinstance(points, list)
+    assert points[0] == "20,20" and points[-1] == "80,100"
+    assert all(isinstance(p, str) and p.count(",") == 1 for p in points)
+
+
+def test_limits_over_a_hundred_degrees_widen_the_graph() -> None:
+    made = plan()
+    curves = tuple(
+        replace(c, points=((20, 20), (105, 100))) if isinstance(c, GraphCurve) else c
+        for c in made.curves
+    )
+    exported = export_config(replace(made, curves=curves), user_config(), NAMES)
+    curve = by_name(exported, "FanCurves", "Front intakes from GPU")
+    assert curve["MaximumTemperature"] == 105
+
+
+def test_names_never_clash_with_the_users() -> None:
+    exported = export_config(plan(), user_config(), NAMES)
+    section = section_of(exported)
+    names = [str(c["Name"]).lower() for c in objects(section, "FanCurves")]
+    identifiers = [c["Identifier"] for c in objects(section, "CustomSensors")]
+    assert len(set(names)) == len(names)
+    assert len(set(identifiers)) == len(identifiers)
+    averaged = by_name(exported, "CustomSensors", "CPU (averaged) 2")
+    assert averaged == {
+        "SelectedTempSource": {"Identifier": CPU},
+        "NickName": "CPU (averaged) 2",
+        "Identifier": "Time/CPU (averaged) 2",
+        "IsHidden": False,
+        "SelectedTime": averaged["SelectedTime"],
+    }
+    renamed = by_name(exported, "FanCurves", "Exhaust from CPU 2")
+    assert renamed["SelectedTempSource"] == {"Identifier": "Time/CPU (averaged) 2"}
+    joined = by_name(exported, "FanCurves", "Exhaust (highest)")
+    assert joined["SelectedMixFunction"] == 0
+    assert joined["SelectedFanCurves"] == [
+        {"Name": "Exhaust from CPU 2"},
+        {"Name": "Exhaust from DIMM (hottest)"},
+    ]
+
+
+def test_the_hottest_of_like_sensors() -> None:
+    exported = export_config(plan(), user_config(), NAMES)
+    assert by_name(exported, "CustomSensors", "DIMM (hottest)") == {
+        "NickName": "DIMM (hottest)",
+        "Identifier": "Mix/DIMM (hottest)",
+        "IsHidden": False,
+        "AllowMissingSensor": False,
+        "SelectedMixFunction": 1,
+        "SelectedSensors": [{"Identifier": RAM}, {"Identifier": RAM2}],
+    }
+
+
+def test_exporting_twice_adds_a_second_set() -> None:
+    once = export_config(plan(), user_config(), NAMES)
+    twice = export_config(plan(), once, NAMES)
+    front = by_name(twice, "Controls", "Front")
+    assert front["SelectedFanCurve"] == {"Name": "Front intakes from GPU 2"}
+
+
+def test_the_result_is_plain_json() -> None:
+    exported = export_config(plan(), user_config(), NAMES)
+    assert json.loads(json.dumps(exported)) == exported
+
+
+def test_a_renumbered_sensor_is_refused() -> None:
+    with pytest.raises(CurveError, match=r"CPU.*Core #5.*cooling test"):
+        export_config(plan(), user_config(), {**NAMES, CPU: "Core #5"})
+    missing = {s: n for s, n in NAMES.items() if s != RAM}
+    with pytest.raises(CurveError, match="DIMM #1"):
+        export_config(plan(), user_config(), missing)
+
+
+def test_a_sensor_that_drives_no_curve_may_change() -> None:
+    names = {**NAMES, "/other": "New"}
+    assert export_config(plan(), user_config(), names)
+
+
+def test_a_config_without_the_fans_or_sensors_is_refused() -> None:
+    config = user_config()
+    section = as_object(config["FanControl"])
+    with pytest.raises(CurveError, match="Exhaust"):
+        controls = objects(section, "Controls")[:1]
+        export_config(
+            plan(), {**config, "FanControl": {**section, "Controls": controls}}, NAMES
+        )
+    with pytest.raises(CurveError, match="config"):
+        export_config(plan(), {}, NAMES)
+
+
+def test_a_reused_sensor_must_still_be_there() -> None:
+    made = plan()
+    curves = tuple(
+        replace(c, sensor="Time/Gone") if isinstance(c, GraphCurve) else c
+        for c in made.curves
+    )
+    with pytest.raises(CurveError, match="Gone"):
+        export_config(replace(made, curves=curves), user_config(), NAMES)
+
+
+def test_older_configs_keep_their_section() -> None:
+    config = user_config()
+    config["Main"] = config.pop("FanControl")
+    exported = export_config(plan(), config, NAMES)
+    assert "FanControl" not in exported
+    assert by_name(exported, "Controls", "Front")["Enable"] is True

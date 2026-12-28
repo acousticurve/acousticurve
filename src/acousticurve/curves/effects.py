@@ -1,0 +1,179 @@
+"""How warm each part gets at any speeds of the fans, from the cooling test's steps."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..dsp.arrays import Floats
+from ..measure.cooling_model import CoolingStep, Load
+
+MATTERS_C = 1.0
+"""Smaller differences are within what a room does by itself."""
+_UNSETTLED_WEIGHT = 0.25
+
+
+@dataclass(frozen=True)
+class Effect:
+    fan: str
+    sensor: str
+    degrees: float
+    """How much warmer with this fan at its quiet speed than at full speed, under the
+    load where that is most."""
+    settled: bool
+    """False: the temperature was still changing in the steps this rests on."""
+
+    @property
+    def matters(self) -> bool:
+        return self.degrees >= MATTERS_C
+
+
+@dataclass(frozen=True, eq=False)
+class _Response:
+    """What one fan adds to a temperature at each measured speed."""
+
+    percents: Floats
+    degrees: Floats
+
+    def at(self, percent: float) -> float:
+        # Straight lines between the measured speeds lie above the true curve, as a fan
+        # gains most when slow. Below the slowest a line would be too cool instead.
+        slow = self.percents[:2].tolist()
+        if len(slow) == 2 and 0 < percent < slow[0]:
+            warmer = float(self.degrees[0] - self.degrees[1])
+            per_inverse = warmer / (1 / slow[0] - 1 / slow[1])
+            extra = per_inverse * (1 / percent - 1 / slow[0])
+            return float(self.degrees[0]) + max(0.0, extra)
+        return float(np.interp(percent, self.percents, self.degrees))
+
+
+@dataclass(frozen=True, eq=False)
+class _Fit:
+    base: float
+    responses: Mapping[str, _Response]
+
+    def at(self, percents: Mapping[str, float]) -> float:
+        added = (response.at(percents[f]) for f, response in self.responses.items())
+        return self.base + sum(added)
+
+
+class CoolingModel:
+    """Adds up what each fan does. Exact where a combination was tested."""
+
+    def __init__(self, steps: Sequence[CoolingStep]) -> None:
+        self._steps = [step for step in steps if step.percents]
+        everywhere = [set(step.percents) for step in self._steps]
+        shared = set.intersection(*everywhere) if everywhere else set[str]()
+        self.fans = tuple(f for f in _in_order(self._steps) if f in shared)
+        self.loads = tuple(dict.fromkeys(step.loads for step in self._steps))
+        self.sensors = tuple(
+            dict.fromkeys(s for step in self._steps for s in step.temperatures)
+        )
+        self._fits = {
+            (load, sensor): self._fit(chosen, sensor)
+            for load in self.loads
+            for sensor in self.sensors
+            if (chosen := self._with(load, sensor))
+        }
+
+    def slowest(self, fan: str) -> float:
+        """The slowest speed in the cooling test."""
+        return min(step.percents[fan] for step in self._steps)
+
+    def was_tested(self, percents: Mapping[str, float]) -> bool:
+        """Under every load, so that nothing has to be estimated."""
+        return bool(self.loads) and all(
+            any(s.loads == load and self._same(s, percents) for s in self._steps)
+            for load in self.loads
+        )
+
+    def was_settled(self, sensor: str, percents: Mapping[str, float]) -> bool:
+        """Whether the steps nearest to these speeds had settled."""
+        return all(self._settled_near(fan, sensor, percents[fan]) for fan in self.fans)
+
+    def constraints(self, sensor: str) -> list[tuple[Load, ...]]:
+        """The loads under which it was measured."""
+        return [load for load in self.loads if (load, sensor) in self._fits]
+
+    def tested_speeds(self) -> list[Mapping[str, float]]:
+        return [step.percents for step in self._steps]
+
+    def base(self, load: tuple[Load, ...], sensor: str) -> float:
+        """What an estimate starts from, before any fan's part."""
+        return self._fits[load, sensor].base
+
+    def temperature(self, sensor: str, percents: Mapping[str, float]) -> float:
+        """Under the load that warms it most."""
+        return max(
+            self.under_load(load, sensor, percents) for load in self.constraints(sensor)
+        )
+
+    def under_load(
+        self, load: tuple[Load, ...], sensor: str, percents: Mapping[str, float]
+    ) -> float:
+        tested = [s for s in self._with(load, sensor) if self._same(s, percents)]
+        if tested:
+            weights = [_weight(s) for s in tested]
+            values = [s.temperatures[sensor] for s in tested]
+            return float(np.average(values, weights=weights))
+        return self._fits[load, sensor].at(percents)
+
+    def added(
+        self, load: tuple[Load, ...], sensor: str, fan: str, percent: float
+    ) -> float:
+        """The part of an estimate that comes from this fan."""
+        return self._fits[load, sensor].responses[fan].at(percent)
+
+    def effect(self, fan: str, sensor: str, quiet: float) -> Effect:
+        most = max(
+            self.added(load, sensor, fan, quiet) - self.added(load, sensor, fan, 100)
+            for load in self.constraints(sensor)
+        )
+        settled = self._settled_near(fan, sensor, quiet) and self._settled_near(
+            fan, sensor, 100
+        )
+        return Effect(fan, sensor, most, settled)
+
+    def _with(self, load: tuple[Load, ...], sensor: str) -> list[CoolingStep]:
+        return [s for s in self._steps if s.loads == load and sensor in s.temperatures]
+
+    def _same(self, step: CoolingStep, percents: Mapping[str, float]) -> bool:
+        return all(abs(step.percents[f] - percents[f]) < 0.5 for f in self.fans)
+
+    def _settled_near(self, fan: str, sensor: str, percent: float) -> bool:
+        steps = [s for s in self._steps if sensor in s.temperatures]
+        nearest = min(abs(s.percents[fan] - percent) for s in steps)
+        near = [s for s in steps if abs(s.percents[fan] - percent) < nearest + 0.5]
+        return any(step.settled for step in near)
+
+    def _fit(self, steps: Sequence[CoolingStep], sensor: str) -> _Fit:
+        """One value for each fan at each measured speed, that together fit best."""
+        measured = np.array([s.temperatures[sensor] for s in steps], dtype=np.float64)
+        weights = np.sqrt([_weight(s) for s in steps])
+        mean = float(np.average(measured, weights=weights))
+        columns: list[Floats] = [np.ones(len(steps))]
+        levels: dict[str, list[int]] = {}
+        for fan in self.fans:
+            at = np.array([round(s.percents[fan]) for s in steps])
+            levels[fan] = np.unique(at).tolist()
+            columns += [(at == level).astype(np.float64) for level in levels[fan][1:]]
+        table = np.column_stack(columns)
+        found = np.linalg.lstsq(table * weights[:, None], (measured - mean) * weights)
+        solved: list[float] = found[0].tolist()
+        base = mean + solved.pop(0)
+        responses: dict[str, _Response] = {}
+        for fan, at_levels in levels.items():
+            others = len(at_levels) - 1
+            degrees = np.array([0.0, *solved[:others]])
+            solved = solved[others:]
+            percents = np.array(at_levels, dtype=np.float64)
+            responses[fan] = _Response(percents, degrees)
+        return _Fit(base, responses)
+
+
+def _in_order(steps: Sequence[CoolingStep]) -> list[str]:
+    return list(dict.fromkeys(fan for step in steps for fan in step.percents))
+
+
+def _weight(step: CoolingStep) -> float:
+    return 1.0 if step.settled else _UNSETTLED_WEIGHT
