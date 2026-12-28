@@ -1,3 +1,4 @@
+import math
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -1062,8 +1063,34 @@ def test_five_minutes_without_a_flush_are_the_most() -> None:
         if percent == 0 and still_since is None:
             still_since = at
         elif percent == 100 and still_since is not None:
-            assert at - still_since < 330
+            assert at - still_since <= 301
             still_since = None
+
+
+@pytest.mark.parametrize("noisy", [False, True])
+def test_the_five_minutes_hold_while_another_fan_keeps_changing(noisy: bool) -> None:
+    pc, card = pc_with_a_card(tuple(float(p) for p in range(20, 101, 4)))
+    intake = simulated_fan("Intake")
+    pc = PC([*pc.fans, intake], pc.percents)
+    pc.link.card = card
+
+    def turn_faster_or_slower() -> None:
+        card.percent = 90 if card.percent == 30 else 30
+
+    changes = {take: turn_faster_or_slower for take in range(16, 200, 3)}
+    microphone = BusyMicrophone(pc, changes)
+    if noisy:
+        microphone.spoiled = set(range(17, 200, 2))
+    pc.run(microphone)
+    off = {"/exhaust": math.inf, "/intake": math.inf}
+    longest = 0.0
+    for at, fan, percent in pc.link.commands:
+        if percent == 0:
+            off[fan] = min(off[fan], at)
+        elif percent == 100 and fan in off:
+            longest = max(longest, at - off.pop(fan, math.inf))
+            off[fan] = math.inf
+    assert 200 < longest <= 301
 
 
 def test_a_pc_that_warms_up_too_fast_keeps_the_other_fans_turning() -> None:

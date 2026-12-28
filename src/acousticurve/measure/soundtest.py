@@ -71,7 +71,10 @@ _FALLS_C = 0.5
 """Cooled is when no temperature falls by more than this within the time below."""
 _FALLS_IN_S = 15.0
 _FLUSH_AGAIN_S = 300.0
-"""The fans never stand still for longer without a flush."""
+"""The fans never stand still for longer without a flush, so nothing is begun that could
+last beyond it."""
+_BETWEEN_S = 2.0
+"""What a recording takes beside its own time, at most."""
 _NEAR_GUARD_C = 5.0
 """A flush comes this far below where a guard on the heat starts to act."""
 _FEW_SPEEDS = 3
@@ -137,6 +140,10 @@ def fan_shares(plan: SoundTestPlan) -> list[FanShare]:
 
 class _TooWarmError(SoundTestError):
     """The guard on the heat speeds the fans up, so nothing can be recorded."""
+
+
+class _TimeUpError(Exception):
+    """The fans have stood still for long enough. A flush comes before this speed."""
 
 
 @dataclass(frozen=True)
@@ -650,15 +657,17 @@ class SoundTest:
     ) -> Step | _LeftOut:
         """One speed, after a flush where that is due."""
         if self._rest(others):
-            self._renew_background(fan, others, notes)
+            self._background_in_time(fan, others, notes)
         while True:
             near = self._near_guard()
-            late = self._clock() - self._flushed_at >= _FLUSH_AGAIN_S
             # At least one speed after each flush, or a warm PC would never get on.
-            if self._speeds and (near or late):
+            if (self._speeds and near) or self._is_late(_SETTLE_MOST_S):
                 self._flush_midway(fan, others, notes, warm=near)
             try:
                 step = self._step(fan, percent, stage, message)
+            except _TimeUpError:
+                self._flush_midway(fan, others, notes, warm=False)
+                continue
             except _TooWarmError:
                 self._in_vain += 1
                 if self._in_vain == _TAKES:
@@ -671,7 +680,21 @@ class SoundTest:
                 self._log_speed(fan, step)
                 return step
             self._changes += 1
+            self._background_in_time(fan, others, notes)
+
+    def _background_in_time(
+        self, fan: Fan, others: Sequence[Fan], notes: list[str]
+    ) -> None:
+        if self._is_late(_STOP_MOST_S):
+            self._flush_midway(fan, others, notes, warm=False)
+        else:
             self._renew_background(fan, others, notes)
+
+    def _is_late(self, first_s: float) -> bool:
+        """Whether there is no time left before the next flush for a recording, and for
+        the wait before it."""
+        needed_s = first_s + self._plan.record_s + _BETWEEN_S
+        return self._clock() - self._flushed_at + needed_s > _FLUSH_AGAIN_S
 
     def _near_guard(self) -> bool:
         """And warmer than after the latest flush: one that a flush does not cool, such
@@ -854,13 +877,20 @@ class SoundTest:
         before: Surroundings | None = None,
         seconds: float | None = None,
     ) -> _Taken:
-        """Ends early when something else has changed and stays that way."""
+        """Ends early when something else has changed and stays that way.
+
+        Raises _TimeUpError when a speed would have to be recorded again too late.
+        """
         seconds = seconds or self._plan.record_s
         taken = self._record(moved, seconds)
         for _ in range(_TAKES - 1):
             why = self._why_spoiled(taken, before)
             if why is None:
                 break
+            if fan is not None and self._is_late(0):
+                if percent is None:
+                    break
+                raise _TimeUpError
             what = "This" if percent is None else "This speed"
             detail = f"{why}. {what} is recorded again."
             self._tell(stage, f"{message}, once more", detail, fan=fan, percent=percent)
