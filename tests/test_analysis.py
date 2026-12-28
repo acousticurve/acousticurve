@@ -124,6 +124,29 @@ def test_pulsing_fans_are_steady_and_reported() -> None:
     assert choose_background([pulsing], TH) is pulsing
 
 
+def test_swelling_with_a_fan_that_holds_its_speed_is_no_pulse() -> None:
+    time = np.arange(8 * RATE) / RATE
+    own, other = (0.01 * np.sin(2 * np.pi * f * time) for f in (120, 128))
+    room = record(fan_audio(2, seed=99) + other, RATE)
+    both = Step(50, 800, record(fan_audio(2, seed=98) + own + other, RATE))
+    assert both.recording.pulses
+    (step,) = analyse_fan("Fan", None, [both], room, room).steps
+    assert step.tones and step.pulses == []
+
+
+def test_a_fan_whose_sound_follows_nothing_is_not_judged() -> None:
+    """Its speed is unknown, and its tones may be its usual sound."""
+    speeds = [900, 400, 1200, 600, 1500, 500, 1000]
+    steps = [
+        Step(40 + 10 * i, None, recording(rpm, i, ((1, 15.0),)))
+        for i, rpm in enumerate(speeds)
+    ]
+    result = analyse_fan("Fan", None, steps, ROOM, ROOM)
+    assert not result.followed
+    assert result.bad == result.fixed == []
+    assert analyse({}, rpm=dict.fromkeys(PERCENTS.tolist())).followed
+
+
 def test_pulse_of_a_background_tone_is_not_the_fans() -> None:
     time = np.arange(8 * RATE) / RATE
     hum = 0.01 * (np.sin(2 * np.pi * 120 * time) + np.sin(2 * np.pi * 122 * time))

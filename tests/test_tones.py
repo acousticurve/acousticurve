@@ -6,6 +6,7 @@ from synth import RATE, fan_audio
 from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
 from acousticurve.dsp.tones import (
     Series,
+    Tone,
     constant_frequencies,
     find_series,
     find_series_without_rpm,
@@ -60,3 +61,27 @@ def test_fan_without_speed_signal() -> None:
 def test_still_fan_without_speed_signal() -> None:
     still = [compute_spectrum(fan_audio(2, seed=i), RATE) for i in range(len(PERCENTS))]
     assert find_series_without_rpm(tones_of(still), PERCENTS, TH)[1] == []
+
+
+def made_up(percents: list[float], order: float) -> list[list[Tone]]:
+    """The one tone of a fan with 1500 rpm at 100 %."""
+    return [[Tone(order * p / 4, -60, 20)] for p in percents]
+
+
+def test_a_tone_is_followed_past_speeds_where_another_fan_hides_it() -> None:
+    percents = [float(p) for p in range(20, 101, 10)]
+    speeds = np.array(percents) / 4
+    tones = made_up(percents, 9)
+    hidden = [tones[i][0].freq_hz for i in (2, 5)]
+    for i in (2, 5):
+        tones[i].clear()
+    assert find_series(tones, speeds, 5, TH) == []
+    (series,) = find_series(tones, speeds, 5, TH, constants=hidden)
+    assert series.order == pytest.approx(9) and series.run == 7
+
+
+def test_without_a_speed_signal_the_best_offset_counts() -> None:
+    """At the faster speeds alone, others follow the tone nearly as well."""
+    percents = np.arange(40.0, 101.0, 10.0)
+    speeds, _ = find_series_without_rpm(made_up(percents.tolist(), 9), percents, TH)
+    assert speeds / percents == pytest.approx(np.full(7, speeds[0] / 40))
