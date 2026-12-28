@@ -119,26 +119,26 @@ class _Sound:
     def __init__(self, seed: int) -> None:
         rng = np.random.default_rng(seed)
         size = _NOISE_S * _RATE
-        spectrum = np.fft.rfft(rng.normal(size=size))
         falling = np.sqrt(1 + np.fft.rfftfreq(size, 1 / _RATE) / 300)
-        self._noise: Floats = np.fft.irfft(spectrum / falling, size)
+
+        def noise() -> Floats:
+            return np.fft.irfft(np.fft.rfft(rng.normal(size=size)) / falling, size)
+
+        self._room = noise()
+        self._air = {f.fan.identifier: noise() for f in _FANS}
         self._at = 0
         self._phases: dict[tuple[str, float, int], float] = {}
 
     def render(self, count: int, percents: Mapping[str, float]) -> Floats:
-        where = (self._at + np.arange(count)) % len(self._noise)
+        where = (self._at + np.arange(count)) % len(self._room)
         self._at += count
-        samples: Floats = 1e-3 * self._noise[where]
+        samples: Floats = 1e-3 * self._room[where]
         for fan in _FANS:
             percent = percents[fan.fan.identifier]
             if percent == 0 or fan.fan.maybe_pump:
                 continue
             strength = (fan.full_rpm * percent / 100 / 1500) ** 2.5
-            samples += (
-                2e-2
-                * strength
-                * self._noise[(where + fan.full_rpm * 40) % len(self._noise)]
-            )
+            samples += 2e-2 * strength * self._air[fan.fan.identifier][where]
             for ratio in (1.0, fan.second_fan):
                 if ratio is not None:
                     samples += self._blades(count, fan, percent, ratio, strength)

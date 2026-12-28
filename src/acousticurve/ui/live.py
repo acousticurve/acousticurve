@@ -1,6 +1,7 @@
 """What the microphone hears right now."""
 
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -8,7 +9,6 @@ import numpy as np
 from ..dsp.arrays import Bools, Floats
 from ..dsp.loudness import measure_loudness
 from ..dsp.spectrum import Correction, Spectrum, compute_spectrum
-from ..dsp.thresholds import Thresholds
 from ..dsp.tones import Tone, find_tones
 
 LOWEST_HZ = 20.0
@@ -16,8 +16,12 @@ HIGHEST_HZ = 20000.0
 
 _WINDOW_S = 2
 _MOST_TONES = 5
+_TONE_EXCESS_DB = 10.0
+"""More than a sound test asks for: two seconds average out less of the noise."""
 _COLUMNS = 500
 """Points in a drawn curve; a screen shows no more."""
+_LABEL_WIDTH = 2.4
+"""How far a tone's label reaches on the logarithmic axis, as a ratio."""
 _BOTTOM_DB = -170.0
 """Silence is drawn no lower."""
 _QUIETEST_DB = -100.0
@@ -81,7 +85,7 @@ class LiveView:
                 else np.maximum(held, spectrum.level_db)
             )
             self._peaks = peaks
-        tones = find_tones(spectrum, Thresholds().tone_excess_db)
+        tones = find_tones(spectrum, _TONE_EXCESS_DB)
         tones.sort(key=lambda t: t.level_db, reverse=True)
         return LiveSnapshot(
             spectrum,
@@ -148,6 +152,17 @@ def axis_range(freqs: Floats, level_db: Floats) -> tuple[float, float]:
     low = np.floor(np.min(level_db[middle]) / 10) * 10
     high = np.ceil(np.max(level_db) / 10) * 10
     return float(low), float(high + 10)
+
+
+def label_rows(freqs: Sequence[float]) -> list[int]:
+    """How many labels high to write each tone's, so that close ones do not overlap."""
+    rows = [0] * len(freqs)
+    last: list[float] = []
+    for i in sorted(range(len(freqs)), key=lambda i: freqs[i]):
+        while rows[i] < len(last) and freqs[i] < last[rows[i]] * _LABEL_WIDTH:
+            rows[i] += 1
+        last[rows[i] : rows[i] + 1] = [freqs[i]]
+    return rows
 
 
 def level_fraction(level_db: float) -> float:

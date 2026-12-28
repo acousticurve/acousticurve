@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -14,6 +16,7 @@ from acousticurve.ui.state import (
     SILENCE,
     advice,
     choose_fans,
+    chosen_file,
     device_labels,
     duration_text,
     estimate_seconds,
@@ -104,6 +107,14 @@ def test_a_pump_is_not_ticked_until_the_user_does() -> None:
     ]
     again = choose_fans(fans, {"exhaust": False, "pump": True})
     assert [c.ticked for c in again] == [False, True]
+
+
+def test_the_file_a_dialog_gives() -> None:
+    picked = {"selections": {"mic.txt": "C:\\mic.txt"}, "file_path_name": "C:\\mic.*"}
+    typed = {"file_path_name": "C:\\typed.txt"}
+    assert chosen_file(picked) == Path("C:\\mic.txt")
+    assert chosen_file(typed) == Path("C:\\typed.txt")
+    assert chosen_file(None) is None
 
 
 def test_fan_readings() -> None:

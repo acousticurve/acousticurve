@@ -4,6 +4,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..audio.devices import InputDevice
 from ..dsp.tones import Tone
@@ -135,6 +136,19 @@ def level_text(level_db: float, dba_offset: float | None) -> str:
 
 def tone_label(tone: Tone) -> str:
     return f"tone {tone.freq_hz:.0f} Hz"
+
+
+def chosen_file(answer: object) -> Path | None:
+    """What a Dear PyGui file dialog gives, whose path may end in the filter's ".*"."""
+    if not isinstance(answer, dict):
+        return None
+    values: dict[object, object] = dict(answer)
+    selected = values.get("selections")
+    if isinstance(selected, dict) and selected:
+        paths: list[object] = list(selected.values())
+        return Path(str(paths[0]))
+    typed = values.get("file_path_name")
+    return Path(typed) if isinstance(typed, str) else None
 
 
 @dataclass(frozen=True)

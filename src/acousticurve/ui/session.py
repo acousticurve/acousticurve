@@ -401,6 +401,11 @@ class Session:
 
     # The sound test
 
+    def result_messages(self) -> list[str]:
+        if self.result is None:
+            return []
+        return microphone_notices(self.result.profile.mode, None)
+
     def why_not_start(self) -> str | None:
         return why_not_start(
             connected=self.fancontrol == "connected",

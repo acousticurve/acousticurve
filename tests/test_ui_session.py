@@ -29,6 +29,7 @@ from acousticurve.profile.store import Profile
 from acousticurve.settings import Settings, load_settings
 from acousticurve.ui.services import LiveMicrophone, OnBlock, Services
 from acousticurve.ui.session import Session
+from acousticurve.ui.state import SHARED_MODE
 
 RATE = 8000
 DESK = InputDevice(1, "Blue Yeti", 1, RATE)
@@ -353,6 +354,7 @@ def test_a_test_from_start_to_saved(rig: Rig) -> None:
     assert not session.testing
     assert session.screen == "results"
     assert [v.name for v in session.views] == ["Exhaust"]
+    assert session.result_messages() == [SHARED_MODE]
     session.save_result()
     rig.until(lambda: session.saved_message is not None)
     assert session.saved_message == f"Saved to {rig.folder / 'result.json'}"

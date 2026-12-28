@@ -60,8 +60,7 @@ def loudness_label(offset_db: float | None) -> str:
 
 def _sentence(fan: FanResult) -> str:
     if fan.bad:
-        *others, last = [_range(b) for b in fan.bad]
-        speeds = f"{', '.join(others)} and {last}" if others else last
+        speeds = _speeds([(b.low_percent, b.high_percent) for b in fan.bad])
         return f"{fan.name} hums at {speeds}"
     if len(_turning(fan.steps)) < Thresholds().min_trend_steps:
         return f"Too few speeds to tell if {fan.name} hums"
@@ -74,10 +73,22 @@ def _turning(steps: Sequence[StepResult]) -> list[StepResult]:
     return [s for s in steps if s.rpm or not has_rpm]
 
 
-def _range(bad: BadRange) -> str:
-    if bad.low_percent == bad.high_percent:
-        return f"{bad.low_percent:g} %"
-    return f"{bad.low_percent:g}-{bad.high_percent:g} %"
+def _speeds(ranges: Sequence[tuple[float, float]]) -> str:
+    *others, last = [
+        f"{low:g} %" if low == high else f"{low:g}-{high:g} %" for low, high in ranges
+    ]
+    return f"{', '.join(others)} and {last}" if others else last
+
+
+def _pulsing(steps: Sequence[StepResult]) -> list[tuple[float, float]]:
+    ranges: list[tuple[float, float]] = []
+    previous = False
+    for step in steps:
+        if step.pulses:
+            start = ranges.pop()[0] if previous else step.percent
+            ranges.append((start, step.percent))
+        previous = bool(step.pulses)
+    return ranges
 
 
 def _shaded(bad: BadRange, percents: Sequence[float]) -> tuple[float, float]:
@@ -110,10 +121,8 @@ def _notes(fan: FanResult) -> list[str]:
         f"A tone at {t.freq_hz:.0f} Hz is there at most speeds, so no speed avoids it."
         for t in fan.unavoidable
     ]
-    pulsing = [f"{s.percent:g}" for s in fan.steps if s.pulses]
-    if pulsing:
+    if pulsing := _pulsing(fan.steps):
         notes.append(
-            "Two fans on this header pulse against each other "
-            f"at {', '.join(pulsing)} %."
+            f"Two fans on this header pulse against each other at {_speeds(pulsing)}."
         )
     return notes

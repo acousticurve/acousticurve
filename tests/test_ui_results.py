@@ -86,6 +86,15 @@ def test_notes_are_for_everybody() -> None:
     ]
 
 
+def test_neighbouring_speeds_that_pulse_are_one_range() -> None:
+    steps = [
+        replace(s, pulses=[Pulse(200, 1.5, 6)] if s.percent in (40, 45, 50, 70) else [])
+        for s in fan().steps
+    ]
+    (note,) = fan_view(replace(fan(), steps=steps)).notes
+    assert note.endswith("at 40-50 % and 70 %.")
+
+
 def test_worth_trying_is_the_header_advice() -> None:
     free = [UnusedHeader("/fan/2", "System Fan #2")]
     pulse = [Pulse(200, 1.5, 6)]

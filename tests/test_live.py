@@ -9,6 +9,7 @@ from acousticurve.ui.live import (
     LiveSnapshot,
     LiveView,
     axis_range,
+    label_rows,
     level_fraction,
     make_frame,
     outline,
@@ -51,7 +52,9 @@ def test_marks_a_tone() -> None:
 
 
 def test_noise_has_no_tones() -> None:
-    assert heard(noise(2)).tones == ()
+    rng = np.random.default_rng(5)
+    for _ in range(100):
+        assert heard(rng.normal(size=2 * RATE) * 1e-3).tones == ()
 
 
 def test_marks_the_five_strongest_tones_loudest_first() -> None:
@@ -169,6 +172,13 @@ def test_the_axis_does_not_shrink_while_listening() -> None:
 def test_silence_can_be_drawn() -> None:
     low, high = make_frame(heard(np.zeros(2 * RATE)), None).limits
     assert -200 < low < high < 0
+
+
+def test_labels_of_close_tones_go_above_each_other() -> None:
+    assert label_rows([]) == []
+    assert label_rows([100, 1000, 10000]) == [0, 0, 0]
+    assert label_rows([1000, 100, 110]) == [0, 0, 1]
+    assert label_rows([100, 110, 120, 1000]) == [0, 1, 2, 0]
 
 
 def test_level_bar_stays_within_its_ends() -> None:
