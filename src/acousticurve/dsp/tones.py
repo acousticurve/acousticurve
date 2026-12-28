@@ -30,10 +30,18 @@ class Series:
     """The steps it was followed through."""
 
 
+_APART = 4
+
+
 def find_tones(
-    spec: Spectrum, min_excess_db: float, low_hz: float = 20.0, high_hz: float = 8000.0
+    spec: Spectrum,
+    min_excess_db: float,
+    low_hz: float = 20.0,
+    high_hz: float = 8000.0,
+    apart: int = _APART,
 ) -> list[Tone]:
-    peaks, _ = find_peaks(spec.excess_db, height=min_excess_db, distance=4)
+    """apart: of tones closer than so many lines of the spectrum, only the strongest."""
+    peaks, _ = find_peaks(spec.excess_db, height=min_excess_db, distance=apart)
     return [
         Tone(float(spec.freqs[i]), float(spec.level_db[i]), float(spec.excess_db[i]))
         for i in peaks
@@ -65,7 +73,8 @@ def constant_frequencies(
     speeds: the fan's, in any unit; nan where unknown.
     """
     least = th.background_tone_excess_db
-    found = [t.freq_hz for b in backgrounds for t in find_tones(b, least)]
+    # All of them: which of two close ones is the stronger can change meanwhile.
+    found = [t.freq_hz for b in backgrounds for t in find_tones(b, least, apart=1)]
     per_step = [np.array([t.freq_hz for t in find_tones(s, least)]) for s in steps]
     for freqs in per_step:
         for freq in freqs.tolist():

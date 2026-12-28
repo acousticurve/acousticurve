@@ -164,11 +164,11 @@ def _beneath(
 ) -> list[str]:
     """The hardware sensors these curves read."""
     custom = {
-        identifier: _sources(entry)
+        identifier: sources(entry)
         for entry in objects(inner.get("CustomSensors"))
         if (identifier := text(entry, "Identifier")) is not None
     }
-    waiting = [s for c in curves for s in _sources(c)]
+    waiting = [s for c in curves for s in sources(c)]
     seen: set[str] = set()
     hardware: list[str] = []
     while waiting:
@@ -185,8 +185,8 @@ def _beneath(
     return hardware
 
 
-def _sources(entry: Mapping[str, object]) -> list[str]:
-    """What a curve or custom sensor reads; the field's name differs between kinds."""
+def sources(entry: Mapping[str, object]) -> list[str]:
+    """What a curve or custom sensor reads or follows. The field's name differs."""
     named = [
         source
         for key, value in entry.items()

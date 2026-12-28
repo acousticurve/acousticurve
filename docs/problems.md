@@ -44,8 +44,8 @@ the processor stays cool. It does not start without a processor temperature betw
 FanControl's settings, check that the source **CPU** is on, restart FanControl and look at the temperature it shows. Then
 press **Try again** on the Start page.
 
-**"The test ended, because ... got too warm."** The fans sped up to cool the PC, so nothing could be measured. Close heavy
-programs, let the PC cool down and start again.
+**"The test ended, because ... got too warm."** Cooling the PC with the fans at full speed was not enough to go on.
+Close heavy programs, let the PC cool down and start again.
 
 **"FanControl twice ran ... at another speed than the test asked for."** Something else sets this fan too, such as the mainboard maker's fan program or the graphics card itself. Close that
 program, or untick the fan and test the others.
@@ -60,6 +60,9 @@ trying for about 10 minutes, also after you close AcoustiCurve.
 **"FanControl has stopped updating your temperatures and fans ..."** FanControl was running, but its values stood
 still. A graphics driver that hangs can cause this. Try again in a few minutes.
 
+**The result says that the other ticked fans ran at 25 %.** Your PC warmed up quickly with its fans off, so they were
+kept turning. A quiet fan is harder to hear then. Test again when the PC has less to do.
+
 ## Microphone
 
 **"Could not open ... Another program may be using it."** Close programs that use the microphone, such as a call or a
@@ -68,12 +71,13 @@ recorder.
 **"There is no sound from the microphone", or "No signal".** Look for a switch on the microphone or its cable, and for
 its input volume in Windows. In Windows' privacy settings, desktop apps need permission to use the microphone.
 
-**"The microphone hears almost no difference between slow and full speed."** The ticked fans may be quieter than your
-room. Wait until it is quieter, or tick a louder fan too. Move the microphone closer to the PC. Switch off noise removal and automatic volume.
-[Choose and place a microphone](microphone.md) has more.
+**"The microphone hears almost no difference when the ticked fans run at full speed."** The message has both levels,
+with the fans off and at full speed. The ticked fans may be quieter than your room. Wait until it is quieter, or tick a
+louder fan too. Move the microphone closer to the PC. Switch off noise removal and automatic volume. [Choose and place a
+microphone](microphone.md) has more.
 
-**"The microphone goes silent when the sound is steady."** Something removes steady noise, and that is what fans make.
-Switch off noise removal, or use another microphone.
+**"The microphone goes silent when the sound is steady", or "when there is little to hear".** Something removes steady
+or quiet sounds, and that is what fans make. Switch off noise removal, or use another microphone.
 
 **The microphone I plugged in is not listed.** Press **Refresh**.
 

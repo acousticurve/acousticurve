@@ -185,6 +185,29 @@ def test_from_start_to_a_stopped_test_with_the_keyboard_alone(opened: Open) -> N
     assert session.status().lamp == "own"
 
 
+def test_a_test_that_heard_nothing_leads_to_the_microphone(opened: Open) -> None:
+    window = opened("ended-microphone")
+    window.refresh()
+    message = window.session.test_page().message
+    assert message is not None
+    assert window.focused() == "The test ended"
+    assert f"{message.fact} {message.text}" in window.names()
+    assert "What happens in the sound test" not in window.names()
+    window.tab_to("Start again")
+    window.click("Go to the Microphone page")
+    assert window.session.page == "microphone"
+
+
+def test_the_rail_leads_back_to_a_running_test(opened: Open) -> None:
+    window = opened("running")
+    assert "Sound test, running, open now" in window.names()
+    window.click("Live sound")
+    assert window.session.page == "live"
+    window.click("Sound test, running")
+    assert window.session.page == "test"
+    assert window.session.testing
+
+
 def test_a_stray_key_after_starting_a_test_does_not_stop_it(opened: Open) -> None:
     window = opened("before")
     window.tab_to("Start the sound test")
@@ -418,6 +441,25 @@ def test_a_fault_in_the_session_still_gives_the_fans_back(
     assert (session.taken_at_fault != {}) == (fault != "start")
     assert session.taken == {}
     assert session.closed == 1
+    caplog.clear()
+
+
+@pytest.mark.usefixtures("application")
+def test_a_fault_gives_the_fans_back_before_the_window_goes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    session = Faulty(tmp_path, "running", "pump")
+    taken: list[dict[str, float]] = []
+    close = Window.close
+
+    def note(window: Window) -> None:
+        taken.append(session.taken)
+        close(window)
+
+    monkeypatch.setattr(Window, "close", note)
+    with pytest.raises(RuntimeError, match="broken"):
+        show_pages(session, tmp_path)
+    assert session.taken_at_fault != {} and taken == [{}]
     caplog.clear()
 
 

@@ -220,6 +220,8 @@ def test_a_graphics_card_that_the_user_ticks(
     check_result(window, [FRONT, CARD], hums)
     assert window.result is not None
     front, tested_card = window.result.profile.fans
+    if card == "restless":  # it may rest while the room is recorded
+        stays = ROOM in front.notes
     assert front.notes == [ROOM] * stays
     assert tested_card.notes[-1] == LEFT_OUT
     assert set(tested_card.notes) <= {ROOM, BACKGROUND, LEFT_OUT}

@@ -1,4 +1,5 @@
 import json
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -26,6 +27,13 @@ from acousticurve.fancontrol.config import objects, section, text
 from acousticurve.fancontrol.link import FanControlLink, recover
 from acousticurve.fancontrol.model import FanControlError, FanLink, LongTestLink
 from acousticurve.fancontrol.rpc import Sensor
+
+
+def within(seconds: float, condition: Callable[[], bool]) -> bool:
+    until = time.monotonic() + seconds
+    while not condition() and time.monotonic() < until:
+        time.sleep(0.01)
+    return condition()
 
 
 class FakeWatchdog:
@@ -209,7 +217,7 @@ def test_temperatures_and_unit(tmp_path: Path) -> None:
 def test_read(setup: Setup) -> None:
     readings = setup.link.read()
     assert readings.rpm == {EXHAUST: 700.0, FRONT: None, PUMP: 2000.0}
-    assert readings.percent == {EXHAUST: 30.0, FRONT: 30.0, PUMP: 50.0}
+    assert readings.percent == {EXHAUST: 35.0, FRONT: 35.0, PUMP: 50.0}
     assert readings.temperatures == {CPU: 45.0, GPU: 40.0, DIMM: 42.0}
 
 
@@ -228,6 +236,92 @@ def test_a_whole_test(setup: Setup) -> None:
     setup.assert_given_back()
     link.end()
     assert len(setup.fake.loads) == 2
+
+
+SLOW_CPU = "Time/Slow CPU"
+
+
+def test_the_others_keep_the_fastest_speed_that_their_curve_had(setup: Setup) -> None:
+    link = setup.link
+    link.begin([FRONT], 100, hold_others=True)
+    assert link.read().percent == {EXHAUST: 35.0, FRONT: 100.0, PUMP: 50.0}
+    setup.fake.set_value(SLOW_CPU, 70.0)
+    assert link.read().percent[EXHAUST] == 70.0
+    setup.fake.set_value(SLOW_CPU, 45.0)
+    # Its offset is not added again with each look.
+    assert [link.read().percent[EXHAUST] for _ in range(5)] == [70.0] * 5
+    setup.fake.set_value(SLOW_CPU, 80.0)
+    assert link.read().percent[EXHAUST] == 87.5, "its own curve goes on"
+    setup.fake.set_value(SLOW_CPU, 100.0)
+    assert link.read().percent[EXHAUST] == 90.0, "the user's own maximum"
+    link.end()
+    setup.assert_given_back()
+
+
+def test_the_others_are_left_alone_unless_asked(setup: Setup) -> None:
+    setup.link.begin([FRONT], 100)
+    setup.fake.set_value(SLOW_CPU, 70.0)
+    assert setup.link.read().percent[EXHAUST] == 70.0
+    setup.fake.set_value(SLOW_CPU, 45.0)
+    assert setup.link.read().percent[EXHAUST] == 35.0
+
+
+def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([FRONT], 100, hold_others=True)
+    (floor,) = setup.work.glob("*/floor-*.sensor")
+    written = floor.read_bytes()
+    floor.unlink()
+    floor.mkdir()
+    setup.fake.gets = lambda fan, percent: 60.0
+    monkeypatch.setattr(setup.fake, "_commands", lambda: {EXHAUST: 60.0})
+    assert setup.link.read().percent[EXHAUST] == 60.0
+    floor.rmdir()
+    floor.write_bytes(written)
+    assert setup.link.read().percent[EXHAUST] == 60.0
+    assert floor.read_bytes() == b"055.0"
+
+
+FOLLOWS_FRONT: dict[str, object] = {
+    "Name": "Sync",
+    "CommandMode": 0,
+    "SelectedControl": {"Identifier": FRONT},
+}
+IN_RPM = {**graph("Turns", CPU, "50,600", "90,1400"), "CommandMode": 1}
+
+
+def mixed(name: str) -> dict[str, object]:
+    return {"Name": "Both", "CommandMode": 0, "SelectedFanCurves": [{"Name": name}]}
+
+
+@pytest.mark.parametrize(
+    ("entry", "curves"),
+    [
+        (control(EXHAUST, "AIO pump"), []),
+        (control(EXHAUST, "No curve", SelectedFanCurve=None), []),
+        (control(EXHAUST, "By hand", ManualControl=True), []),
+        (control(EXHAUST, "Off", Enable=False), []),
+        (control(EXHAUST, "Gone", SelectedFanCurve={"Name": "Gone"}), []),
+        (control(EXHAUST, "Follows", SelectedFanCurve={"Name": "Sync"}), []),
+        (control(EXHAUST, "In rpm", SelectedFanCurve={"Name": "Turns"}), []),
+        (control(EXHAUST, "Mix", SelectedFanCurve={"Name": "Both"}), [mixed("Sync")]),
+        (control(EXHAUST, "Mix", SelectedFanCurve={"Name": "Both"}), [mixed("Turns")]),
+    ],
+)
+def test_what_cannot_be_held_is_not_touched(
+    tmp_path: Path, entry: dict[str, object], curves: list[dict[str, object]]
+) -> None:
+    config = with_controls(entry, control(FRONT, "Front"))
+    inner = section(config, "FanControl")
+    more = [FOLLOWS_FRONT, IN_RPM, *curves]
+    config["FanControl"] = {**inner, "FanCurves": [*objects(inner["FanCurves"]), *more]}
+    setup = Setup(tmp_path, config)
+    setup.link.begin([FRONT], 100, hold_others=True)
+    written = setup.fake.current_config().read_text(encoding="utf-8")
+    controls = objects(section(json.loads(written), "FanControl")["Controls"])
+    assert controls[0] == entry
+    assert list(setup.work.glob("*/floor-*")) == []
 
 
 def test_the_guard_raises_a_slow_fan(setup: Setup) -> None:
@@ -480,6 +574,44 @@ def test_end_tries_again(setup: Setup) -> None:
     setup.link.begin([EXHAUST], 25)
     setup.fake.refuses = [True, True]
     setup.link.end()
+    setup.assert_given_back()
+
+
+def test_the_fans_do_not_wait_for_a_look_that_takes_long(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([EXHAUST], 25)
+    looking, answer = threading.Event(), threading.Event()
+
+    def slow() -> list[Sensor]:
+        looking.set()
+        answer.wait(5)
+        return []
+
+    monkeypatch.setattr(setup.fake, "sensors", slow)
+    assert looking.wait(5)
+    ending = threading.Thread(target=setup.link.end)
+    ending.start()
+    assert within(1, lambda: setup.fake.current_config() == setup.fake.config)
+    answer.set()
+    ending.join()
+    setup.assert_given_back()
+
+
+def test_a_test_stopped_while_the_helper_starts_moves_no_fan(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cancelled = threading.Event()
+    start = setup.watchdog.start
+
+    def stopped_meanwhile(state_file: Path) -> FakeWatchdog:
+        cancelled.set()
+        return start(state_file)
+
+    monkeypatch.setattr(setup.watchdog, "start", stopped_meanwhile)
+    with pytest.raises(FanControlError, match="stopped"):
+        setup.new_link().begin([EXHAUST], 25, cancelled=cancelled)
+    assert setup.fake.loads == []
     setup.assert_given_back()
 
 

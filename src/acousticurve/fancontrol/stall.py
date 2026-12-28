@@ -34,7 +34,10 @@ class GuardWatch:
         self._thread.start()
 
     def stop(self) -> None:
+        """No more looks. One that has begun goes on until it has its answer."""
         self._stop.set()
+
+    def join(self) -> None:
         self._thread.join()
 
     def check(self) -> None:

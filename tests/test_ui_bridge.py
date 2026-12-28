@@ -183,6 +183,17 @@ def test_says_why_a_test_ended_by_itself(tmp_path: Path) -> None:
     session.start()
     until(session, lambda: ends != [], bridge.tick)
     session.close()
-    assert [title for title, _ in ends] == [
-        "The test ended, because the CPU got too warm."
-    ]
+    assert [title for title, _ in ends] == ["The test ended"]
+    assert ends[0][1].startswith("The test ended, because the CPU got too warm. Your")
+
+
+def test_says_that_the_microphone_ended_a_test(tmp_path: Path) -> None:
+    session = DemoSession(tmp_path, "ended-microphone")
+    bridge = Bridge(session)
+    ends = endings(bridge)
+    session.start()
+    until(session, lambda: ends != [], bridge.tick)
+    session.close()
+    ((title, text),) = ends
+    assert title == "The test ended"
+    assert text.startswith("The microphone hears almost no difference")

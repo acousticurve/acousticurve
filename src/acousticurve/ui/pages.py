@@ -42,6 +42,8 @@ class RailStep:
     label: str
     state: Literal["done", "current", "later"]
     enabled: bool
+    running: bool = False
+    """A test goes on there, whichever page is open."""
 
 
 @dataclass(frozen=True)
@@ -190,16 +192,21 @@ class SoundTestPage:
     title: str
     text: str
     message: Message | None
-    """Above the title: how the last test ended."""
+    """How the last test ended. Above the title, or below it if `ended`."""
     steps: tuple[StepOfTest, ...]
-    """What will happen. Shown before the test."""
+    """What will happen. Shown before a test."""
     warning: Message | None
     minutes_left: int | None
     parts: tuple[PartOfTest, ...]
     fans: tuple[FanInTest, ...]
     stopping: bool
     next: Next
-    """Start. While the test runs, the window shows Stop instead."""
+    """Start, or what to do first after a test that ended by itself. While the test
+    runs, the window shows Stop instead."""
+    ended: bool = False
+    """The page is about a test that ended by itself."""
+    again: str = ""
+    """A second button, which starts the test again as it was."""
 
 
 @dataclass(frozen=True)
@@ -318,7 +325,7 @@ class Pages(Protocol):
 
     def show(self, page: Page) -> None: ...
     def show_next(self) -> None:
-        """The main button of Start, Microphone and Fans."""
+        """The main button of Start, Microphone, Fans and Sound test."""
         ...
 
     def show_fan(self, index: int) -> None: ...
@@ -342,5 +349,6 @@ class Pages(Protocol):
     def reset_peaks(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...
     def choose_colours(self, colours: Colours) -> None: ...
+    def give_back(self) -> None: ...
     def ask_to_close(self) -> None: ...
     def close(self) -> None: ...

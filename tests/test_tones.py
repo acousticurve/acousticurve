@@ -5,7 +5,7 @@ from synth import RATE, fan_audio
 
 from acousticurve.dsp.following import find_lines
 from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
-from acousticurve.dsp.tones import Tone, find_tones
+from acousticurve.dsp.tones import Tone, constant_frequencies, find_tones
 
 
 def orders(specs: list[Spectrum]) -> list[float]:
@@ -33,6 +33,19 @@ def test_constant_tone_is_not_a_fan() -> None:
     specs = sweep(constant=[(440, 2e-3)])
     assert any(abs(f - 440) < 3 for f in constants_of(specs))
     assert orders(specs) == [pytest.approx(9.0, abs=0.05)]
+
+
+def test_two_constant_tones_side_by_side_are_both_known() -> None:
+    """Which of them is the louder one can change from one recording to the next."""
+    t = np.arange(8 * RATE) / RATE
+    noise = np.random.default_rng(0).normal(size=len(t)) * 1e-3
+    sound = noise + 3e-4 * np.sin(2 * np.pi * 73.2 * t)
+    sound += 4e-4 * np.sin(2 * np.pi * 77.6 * t)
+    room = compute_spectrum(sound, RATE)
+    assert len(find_tones(room, TH.background_tone_excess_db, high_hz=100)) == 1
+    known = constant_frequencies([], [room], np.array([]), TH)
+    for freq in (73.2, 77.6):
+        assert any(abs(f - freq) < 1.5 for f in known)
 
 
 def test_no_fan_gives_no_series() -> None:

@@ -79,7 +79,7 @@ def test_stopping_the_demo_gives_the_fans_back(tmp_path: Path) -> None:
     cancelled = threading.Event()
 
     def stop_soon(progress: Progress) -> None:
-        if progress.stage == "background":
+        if progress.stage == "room":
             cancelled.set()
 
     with pytest.raises(SoundTestError, match="You stopped the test"):
@@ -121,7 +121,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "filtered": (lambda s: "filtering" in s.microphone_page().message.text, True),
     "measurement": (lambda s: s.microphone_page().kind, "measurement"),
     "unplugged": (lambda s: s.microphone_page().can_retry, True),
-    "fans": (lambda s: s.fans_page().next.note, "4 fans, about 18 minutes"),
+    "fans": (lambda s: s.fans_page().next.note, "4 fans, about 20 minutes"),
     "fans-warm": (lambda s: s.fans_page().warning is not None, True),
     "fans-none": (lambda s: s.fans_page().next.enabled, False),
     "ordinary-fans": (
@@ -162,6 +162,10 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "ended": (
         lambda s: getattr(s.test_page().message, "fact", ""),
         "The test ended, because the CPU got too warm.",
+    ),
+    "ended-microphone": (
+        lambda s: (s.test_page().title, s.test_page().next.label, s.test_page().again),
+        ("The test ended", "Go to the Microphone page", "Start again"),
     ),
     "not-back": (lambda s: (s.closing, s.can_close), (True, False)),
     "results": (

@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain
 from pathlib import Path
-from threading import RLock
+from threading import Event, RLock
 from typing import Protocol
 
 from . import restart, watchdog
@@ -39,7 +39,7 @@ from .restore import (
 from .rpc import Rpc, Sensor
 from .stall import GuardWatch
 from .startup import RunKey, Startup
-from .testconfig import make_test_config
+from .testconfig import make_test_config, offsets_of_holdable
 from .warmth import (
     NO_CPU_HELP,
     ended_by_heat,
@@ -54,6 +54,8 @@ _WHOLE_POWER = {
 }
 """What the power of a whole device is called, the best one first."""
 _CPU_COOLER = re.compile(r"cpu|\baio|water", re.IGNORECASE)
+_MOVED_PERCENT = 1.0
+"""A board rounds what it is asked for by less than this."""
 _WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu", "D3D 3D": "gpu"}
 
 
@@ -84,10 +86,35 @@ class _Setup:
     fahrenheit: bool
 
 
+@dataclass
+class _Floor:
+    """The slowest that a fan on its own curve may run during a test."""
+
+    file: Path
+    offset: float
+    """FanControl adds it to the user's curve and to the floor alike."""
+    percent: float
+
+    def write(self) -> None:
+        percent = _speed(min(max(self.percent - self.offset, 0.0), 100.0))
+        when_free(lambda: _overwrite(self.file, percent))
+
+    def follow(self, shown: float | None) -> None:
+        """Up only: a fan that changes its speed spoils recordings."""
+        if shown is None or shown <= self.percent + _MOVED_PERCENT:
+            return
+        before, self.percent = self.percent, shown
+        try:
+            self.write()
+        except OSError:
+            self.percent = before  # its curve goes on, and the next look tries again
+
+
 @dataclass(frozen=True)
 class _Running:
     session: Session
     files: dict[str, Path]
+    floors: dict[str, _Floor]
     watchdog: _Watchdog
     asleep: Sequence[Temperature] = ()
     """They showed nothing at the start, so FanControl does not guard them."""
@@ -176,6 +203,8 @@ class FanControlLink:
         )
         tested: set[str] = set()
         if self._running is not None:
+            for fan, floor in self._running.floors.items():
+                floor.follow(values.get(fan))
             tested = {_own_speed(fan) for fan in self._running.files}
             for temperature in self._running.asleep:
                 if too_warm(temperature, values.get(temperature.identifier)):
@@ -198,6 +227,9 @@ class FanControlLink:
         fans: Sequence[str],
         percent: float,
         limits: Mapping[str, float] | None = None,
+        *,
+        hold_others: bool = False,
+        cancelled: Event | None = None,
     ) -> None:
         with self._lock:
             if self._running is not None:
@@ -214,19 +246,35 @@ class FanControlLink:
             # Nobody knows what a guard on a sensor without a value does.
             asleep = [t for t in guards if values.get(t.identifier) is None]
             awake = [t for t in guards if t not in asleep]
-            running = self._prepare(setup.config, fans, percent, awake)
+            others = [
+                f.identifier
+                for f in setup.fans
+                if hold_others and f.identifier not in fans and not f.maybe_pump
+            ]
+            offsets = offsets_of_holdable(setup.config, others, fans)
+            running = self._prepare(setup.config, fans, percent, awake, offsets)
             self._running = replace(running, asleep=asleep)
+            stopped = cancelled is not None and cancelled.is_set()
             try:
+                if stopped:
+                    raise FanControlError("The test was stopped before it began.")
                 self._switch(self._running.session)
                 _logger.info(
                     "The test's config is loaded in place of %s, with guards on %s",
                     self._running.session.user_config.name,
                     ", ".join(t.name for t in awake),
                 )
+                names = {f.identifier: f.name for f in setup.fans}
+                for fan, floor in running.floors.items():
+                    _logger.info(
+                        "%s stays on its own curve, at %.0f %% or faster",
+                        names[fan],
+                        floor.percent,
+                    )
                 watch = GuardWatch(self._rpc, processors(guards))
                 self._running = replace(self._running, watch=watch)
             except BaseException:
-                self._finish(reload=True)
+                self._finish(reload=not stopped)
                 raise
 
     def set_percent(self, fan: str, percent: float) -> None:
@@ -249,8 +297,10 @@ class FanControlLink:
     def _finish(self, *, reload: bool = False) -> None:
         if self._running is None:
             return
-        if self._running.watch is not None:
-            self._running.watch.stop()
+        watch = self._running.watch
+        if watch is not None:
+            watch.stop()
+        # First of all: a look at the sensors or the helper can take seconds to end.
         give_back(
             self._rpc,
             self._state_file,
@@ -259,6 +309,8 @@ class FanControlLink:
             reload=reload,
         )
         self._running.watchdog.stop()
+        if watch is not None:
+            watch.join()
         self._running = None
 
     def _look(self) -> _Setup:
@@ -283,18 +335,28 @@ class FanControlLink:
         fans: Sequence[str],
         percent: float,
         guards: Sequence[Temperature],
+        offsets: Mapping[str, float],
     ) -> _Running:
+        """offsets: of the other fans that get a floor, at the speed they have now."""
         speed = _speed(percent)
         token = secrets.token_hex(4)
         folder = self._work_folder / f"test-{token}"
         session = Session(
             self._user_config(), folder / f"acousticurve-test-{token}.json"
         )
-        made = make_test_config(config, fans, guards, folder)
+        made = make_test_config(config, fans, guards, folder, offsets)
+        shown = self._rpc.values(offsets)
+        floors = {
+            fan: _Floor(file, offsets[fan], shown.get(fan) or 0.0)
+            for fan, file in made.floors.items()
+        }
         try:
             folder.mkdir(parents=True)
             for file in made.files.values():
                 file.write_bytes(speed)
+            for floor in floors.values():
+                floor.file.write_bytes(b"")
+                floor.write()
             session.test_config.write_text(
                 json.dumps(made.config, ensure_ascii=False, indent=2), encoding="utf-8"
             )
@@ -310,7 +372,7 @@ class FanControlLink:
         except BaseException:
             forget(self._state_file, session, self._startup)
             raise
-        return _Running(session, made.files, helper)
+        return _Running(session, made.files, floors, helper)
 
     def _switch(self, session: Session) -> None:
         self._rpc.load_config(session.test_config)

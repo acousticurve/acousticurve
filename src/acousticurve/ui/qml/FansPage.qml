@@ -39,7 +39,7 @@ PageFrame {
     }
 
     Lead {
-        text: "Each ticked fan stops for a moment, then runs from slow to fast."
+        text: "The ticked fans stand still for minutes at a time, while one after the other runs from slow to fast."
     }
 
     Gap {

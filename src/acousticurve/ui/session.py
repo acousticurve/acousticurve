@@ -29,7 +29,7 @@ from ..measure.model import (
     SoundTestPlan,
     SoundTestResult,
 )
-from ..measure.soundtest import estimate_seconds, fan_seconds
+from ..measure.soundtest import estimate_seconds, fan_shares
 from ..settings import Settings, load_settings, save_settings
 from ..units import TemperatureUnit
 from .fans import Fans
@@ -58,6 +58,8 @@ from .worker import Action, Worker
 
 _PATIENCE_S = 5.0
 """For a microphone or FanControl that hangs while the window closes."""
+_AT_ONCE_S = 1.0
+"""How long the window stands still for the fans to come back."""
 _SAVING_S = 30.0
 
 _STEPS: tuple[tuple[Page, str], ...] = (
@@ -96,6 +98,7 @@ class _Ended:
     result: SoundTestResult | None
     text: str = ""
     fans_back: bool = True
+    by_microphone: bool = False
 
 
 class Session:
@@ -127,7 +130,12 @@ class Session:
         self._test: RunningTest | None = None
         self._stopping = False
         self._cancelled = threading.Event()
+        self._given_back = threading.Event()
         self._test_message: Message | None = None
+        self._ended_by_itself = False
+        """The latest test, and people have not begun afresh since."""
+        self._microphone_first = False
+        """That is what it ended for."""
         self._fans_lost = False
         self._asked_again = False
         self._restart_covered = True
@@ -184,6 +192,7 @@ class Session:
                 label,
                 "current" if page == here else "done" if done[page] else "later",
                 page == "test" or not self.testing,
+                running=page == "test" and self.testing,
             )
             for page, label in _STEPS
         )
@@ -208,6 +217,8 @@ class Session:
                     self._go("fans")
             case "fans" if self.fans_page().next.enabled:
                 self._go("test")
+            case "test" if not self.testing:
+                self._go_on_from_test()
             case _:
                 pass
 
@@ -230,6 +241,9 @@ class Session:
         if self.page not in ("live", "settings"):
             self._came_from = self.page
         self.page = page
+        if page in ("start", "microphone", "fans") and not self._fans_lost:
+            self._ended_by_itself = False
+            self._test_message = None
 
     # Start, and who has the fans
 
@@ -319,7 +333,7 @@ class Session:
     def test_page(self) -> SoundTestPage:
         test = self._test
         if test is None:
-            return self._before_test()
+            return self._after_test() if self._ended_by_itself else self._before_test()
         title, text = test.title, test.text
         if self._stopping:
             title, text = "Stopping", "Giving your fans back to FanControl."
@@ -365,6 +379,44 @@ class Session:
                 waits is None,
             ),
         )
+
+    def _after_test(self) -> SoundTestPage:
+        """The reason stays until people begin afresh, on an earlier page."""
+        waits = self._why_not_start()
+        first = self._first_after_test()
+        again = "Start again"
+        return SoundTestPage(
+            running=False,
+            title="The test ended",
+            text="",
+            message=self._test_message,
+            steps=(),
+            warning=None,
+            minutes_left=None,
+            parts=(),
+            fans=(),
+            stopping=False,
+            next=Next(again, waits or "", waits is None)
+            if first is None
+            else Next(f"Go to the {dict(_STEPS)[first]} page", waits or ""),
+            ended=True,
+            again=again if first is not None and waits is None else "",
+        )
+
+    def _first_after_test(self) -> Page | None:
+        """Where to go before the test can start again, or before it is of any use."""
+        if self._fans.why_not_ready() is not None:
+            return "start"
+        if self._microphone_first or self._microphones.why_not_ready() is not None:
+            return "microphone"
+        return None if self._fans.chosen else "fans"
+
+    def _go_on_from_test(self) -> None:
+        first = self._first_after_test() if self._ended_by_itself else None
+        if first is None:
+            self.start_test()
+        else:
+            self._go(first)
 
     def start_test(self) -> None:
         if self._why_not_start() is None:
@@ -448,12 +500,15 @@ class Session:
         tested = listed([names[fan] for fan in plan.still_to_test])
         _logger.info("Sound test of %s, %s", tested, plan.microphone_kind)
         self._test = test = RunningTest(plan, names, self._clock)
-        self._stopping = self._resuming = False
+        self._stopping = self._resuming = self._ended_by_itself = False
         self._test_message = None
         self._cancelled.clear()
+        self._given_back.clear()
         self._go("test")
         link = _SharedLink(
-            found.link, lambda now: self._inbox.put(lambda: self._fans.show(now))
+            found.link,
+            lambda now: self._inbox.put(lambda: self._fans.show(now)),
+            self._given_back,
         )
 
         def progressed(progress: Progress) -> None:
@@ -483,7 +538,9 @@ class Session:
                 )
             )
         except SoundTestError as error:
-            return _Ended(error.result, str(error), error.fans_back)
+            return _Ended(
+                error.result, str(error), error.fans_back, error.by_microphone
+            )
         except Exception as error:
             _logger.exception("the sound test failed")
             try:
@@ -521,6 +578,8 @@ class Session:
             return
         finished = 0 if test is None else test.finished
         self._test_message = _how_it_ended(ended, finished)
+        self._ended_by_itself = ended.text != _STOPPED
+        self._microphone_first = ended.by_microphone
         self._go("test")
 
     # Results
@@ -633,10 +692,17 @@ class Session:
     def ask_to_close(self) -> None:
         """Go on drawing until can_close, so that people see what is waited for. If the
         fans do not come back, they see that, and have to ask a second time."""
-        _logger.info("Somebody closes the window")
         self._asked_again = self.closing and self._fans_lost
         self.closing = True
+        self.give_back()
+        _logger.info("Somebody closes the window")
+
+    def give_back(self) -> None:
+        """Before anything else is done or drawn: whoever closes the app may end it
+        within seconds."""
         self.stop_test()
+        if self.testing:
+            self._given_back.wait(_AT_ONCE_S)
 
     @property
     def can_close(self) -> bool:
@@ -662,9 +728,15 @@ class Session:
 class _SharedLink:
     """The test's connection. The window shows what the test reads."""
 
-    def __init__(self, link: FanLink, show: Callable[[Readings], None]) -> None:
+    def __init__(
+        self,
+        link: FanLink,
+        show: Callable[[Readings], None],
+        given_back: threading.Event,
+    ) -> None:
         self._link = link
         self._show = show
+        self._given_back = given_back
 
     @property
     def restart_covered(self) -> bool:
@@ -690,35 +762,45 @@ class _SharedLink:
         self._show(readings)
         return readings
 
-    def begin(self, fans: Sequence[str], percent: float) -> None:
-        self._link.begin(fans, percent)
+    def begin(
+        self,
+        fans: Sequence[str],
+        percent: float,
+        *,
+        hold_others: bool = False,
+        cancelled: threading.Event | None = None,
+    ) -> None:
+        self._link.begin(fans, percent, hold_others=hold_others, cancelled=cancelled)
 
     def set_percent(self, fan: str, percent: float) -> None:
         self._link.set_percent(fan, percent)
 
     def end(self) -> None:
         self._link.end()
+        self._given_back.set()
 
 
 def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
     names = listed([f.name for f in fans])
-    room = f"{plan.room_s:g} seconds"
-    each = number_of(round(fan_seconds(plan) / 60), "minute")
+    longest_s = max((share.seconds for share in fan_shares(plan)), default=0.0)
+    each = number_of(round(longest_s / 60), "minute")
     return (
         StepOfTest(
-            "Your microphone is checked",
-            "The fans run slowly, then at full speed once.",
+            "The ticked fans run at full speed",
+            "This cools your PC and checks your microphone.",
             "1 minute",
         ),
         StepOfTest(
-            f"The ticked fans stop for about {room}",
-            "This records your room without them. Fans you did not tick keep running.",
-            room,
+            "Then they stand still for minutes at a time",
+            "A water cooler's pump must not be one of them. Fans you did not tick keep "
+            "running.",
+            "Most of the test",
         ),
         StepOfTest(
-            "Each fan runs from slow to fast",
-            f"{names or 'No fan is ticked yet'}.",
-            f"{each} each",
+            "One at a time runs from slow to fast",
+            f"{names or 'No fan is ticked yet'}. In between, all of them run at full "
+            "speed to cool your PC.",
+            f"{each} each" if len(plan.still_to_test) > 1 else each,
         ),
         StepOfTest(
             "Your own fan settings come back",

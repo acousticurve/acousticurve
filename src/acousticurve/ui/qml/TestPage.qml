@@ -22,6 +22,18 @@ PageFrame {
     }
 
     footer: Row {
+        spacing: Theme.px(16)
+
+        Push {
+            text: page.test.again
+            visible: !page.test.running && page.test.again !== ""
+
+            onClicked: {
+                page.actions.start_test();
+                now.forceActiveFocus(Qt.OtherFocusReason);
+            }
+        }
+
         Push {
             enabled: page.test.next.enabled
             look: "primary"
@@ -29,7 +41,7 @@ PageFrame {
             visible: !page.test.running
 
             onClicked: {
-                page.actions.start_test();
+                page.actions.show_next();
                 // Not on Stop, where a stray key would end the test.
                 now.forceActiveFocus(Qt.OtherFocusReason);
             }
@@ -55,12 +67,12 @@ PageFrame {
 
         Notice {
             message: page.test.message ?? page.nothing
-            visible: page.test.message ? true : false
+            visible: page.test.message && !page.test.ended ? true : false
             width: parent.width
         }
 
         Gap {
-            visible: page.test.message ? true : false
+            visible: page.test.message && !page.test.ended ? true : false
         }
 
         Title {
@@ -70,11 +82,18 @@ PageFrame {
         }
 
         Gap {
-            size: 8
+            size: page.test.ended ? 16 : 8
+        }
+
+        Notice {
+            message: page.test.message ?? page.nothing
+            visible: page.test.message && page.test.ended ? true : false
+            width: parent.width
         }
 
         Lead {
             text: page.test.text
+            visible: !page.test.ended
         }
 
         Gap {}
@@ -109,6 +128,7 @@ PageFrame {
                     "fact": "Did you change something in FanControl?",
                     "text": "Save it there first. Unsaved changes are lost when the test starts."
                 })
+            visible: !page.test.ended
             width: parent.width
         }
 
@@ -119,6 +139,7 @@ PageFrame {
         Words {
             color: Theme.ink2
             text: "Stay quiet and leave the PC alone until it is done. Windows tells you when it is."
+            visible: !page.test.ended
             width: parent.width
         }
     }

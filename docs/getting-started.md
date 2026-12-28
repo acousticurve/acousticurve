@@ -45,19 +45,21 @@ ordinary name, such as "CPU Fan", and is then ticked. A pump has to keep running
 Most names stand for one connector on the mainboard. If a splitter or a hub joins several fans there, they are tested
 together.
 
-Untick a fan if you do not want it to stop. Fans you leave out stay on your own settings during the test, so they can
-be heard in it. For the clearest result, test all the case fans together.
+**The ticked fans stand still for minutes at a time.** Untick a fan if you do not want it to stop. Fans you leave out
+keep running during the test, so they can be heard in it. For the clearest result, test all the case fans together.
 
 ## Run the sound test
 
 Press **Start the sound test**, then keep quiet and leave the PC alone. After a short countdown:
 
-1. The fans run slowly, then at full speed. If the microphone hears no difference, the test ends here and says what to
-   change.
-2. The fans stop for about 10 seconds. This recording of the room is what all others are compared with.
-3. Each fan in turn stops, then runs from 20 to 100 % in steps of 5 %. The others run at 25 % meanwhile.
+1. The ticked fans run at full speed for up to 2 minutes. This cools the PC, and the microphone listens.
+2. They all stop, and your room is recorded for 10 seconds. If the microphone hears almost no difference to full speed,
+   the test ends here and says what to change.
+3. One fan after the other runs from 20 to 100 % in steps of 5 %. The other ticked fans stand still meanwhile.
 4. Speeds with an unclear tone are recorded once more, to make sure.
-5. Your own settings come back.
+5. Between two fans, and whenever the PC gets warm, all ticked fans run at full speed for up to 2 minutes to cool it.
+   Then the test goes on where it was.
+6. Your own settings come back.
 
 <!-- Screenshot: Sound test page while it runs, third fan at 50 %. -->
 
@@ -66,6 +68,9 @@ all.
 
 **Stop the test** ends it and gives your fans back. Fans that were finished are kept, and you can test the remaining ones
 later.
+
+If the test ends by itself, the page says "The test ended", why, and what to do next. Your fans are back then, or the
+page says that they are not.
 
 ## Read the result
 
