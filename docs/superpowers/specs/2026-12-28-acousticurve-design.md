@@ -383,6 +383,30 @@ One go is slightly better, because the room and the microphone stay the same. It
   are missing. Each part's steps are compared with their own 100 % step, so a warmer room does not count as a warmer fan.
 - Everyday use is not recorded again.
 
+### 9.7 Noticing when something else disturbs a test **[owner, 2026-12-28]**
+
+FanControl's list has the processor's total usage and power, and every fan's rpm. The graphics card's power comes from
+FanControl or, if its sources are off, from nvidia-smi.
+
+**Sound test.** Another program matters when it changes the sound: fans the test does not control (graphics card, power
+supply, pump) speed up, or the graphics card starts to whine. So each recording also keeps processor usage and power,
+graphics power, and the rpm of every fan that is not being swept.
+
+- A recording is spoiled if one of those fans moved by over 5 % (and over 30 rpm) during it or since the fan's own
+  background recording, or if usage or power rose clearly above the level at that background. It is made again, like after
+  a noise, and after three tries it is kept with a note that says what moved. If the new level stays, the background is
+  recorded again instead.
+- Before the start: "The PC is busy: CPU at 98 %. Close heavy programs for a better result." It informs and does not block;
+  only warmth blocks.
+
+**Cooling test.** Heat that changes within a step is noticed already (power moves by over 25 %). A step whose heat is
+steady but different from its 100 % step was not. A step whose power differs by over 10 % is repeated once. If it differs
+again in the same way, that is the fan's own effect (a warm processor lowers its power): it is kept, and the result says
+so, since temperatures at different power do not compare directly. Otherwise it counts as disturbed. While waiting for the
+PC to cool down, a processor or card that is already busy is named before hours are spent.
+
+Both results keep these readings, so that a strange figure can be explained later.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
