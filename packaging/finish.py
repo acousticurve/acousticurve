@@ -3,18 +3,25 @@
 Run by build.ps1 with the folder that PyInstaller made.
 """
 
+import posixpath
+import re
 import shutil
 import sys
+from collections import Counter
 from importlib.metadata import Distribution, distribution, version
+from itertools import pairwise
 from pathlib import Path, PurePath
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 from packaging.requirements import Requirement
 from PySide6.QtCore import qVersion
 
 HERE = Path(__file__).parent
 FANCONTROL = ("fancontrol", "grpc", "google.protobuf")
 """How the files begin that only FanControl's own licence covers."""
+OUR_FILES = "https://github.com/acousticurve/acousticurve/blob/main/"
+"""Where a link leads whose file is not in the package."""
 
 
 def main(package: Path) -> int:
@@ -72,12 +79,42 @@ def write_help(folder: Path) -> None:
     """As HTML, because most PCs have nothing that opens a Markdown file."""
     folder.mkdir(parents=True, exist_ok=True)
     frame = (HERE / "help.html").read_text(encoding="utf-8")
-    for file in (HERE.parent / "docs").glob("*.md"):
+    markdown = MarkdownIt("commonmark").enable("table")
+    files = list((HERE.parent / "docs").glob("*.md"))
+    packed = {file.name for file in files}
+    for file in files:
         text = file.read_text(encoding="utf-8")
         title = text.partition("\n")[0].removeprefix("# ")
-        body = MarkdownIt("commonmark").enable("table").render(text)
+        tokens = markdown.parse(text)
+        name_headings(tokens)
+        for token in tokens:
+            for part in token.children or []:
+                if part.type == "link_open":
+                    part.attrSet("href", in_package(str(part.attrGet("href")), packed))
+        body = markdown.renderer.render(tokens, markdown.options, {})
         page = frame.replace("TITLE", title).replace("BODY", body)
         (folder / f"{file.stem}.html").write_text(page, encoding="utf-8")
+
+
+def name_headings(tokens: list[Token]) -> None:
+    """Give each heading the id that GitHub gives it, so that links to it work."""
+    seen: Counter[str] = Counter()
+    for heading, inside in pairwise(tokens):
+        if heading.type == "heading_open":
+            words = "".join(part.content for part in inside.children or [])
+            name = re.sub(r"[^\w\- ]", "", words.lower()).replace(" ", "-")
+            heading.attrSet("id", f"{name}-{seen[name]}" if seen[name] else name)
+            seen[name] += 1
+
+
+def in_package(link: str, packed: set[str]) -> str:
+    """Where a link of a page in docs/ leads from the same page in the package."""
+    file, mark, heading = link.partition("#")
+    if not file or ":" in file:  # a heading of the same page, or a website
+        return link
+    if file in packed:
+        return file.removesuffix(".md") + ".html" + mark + heading
+    return OUR_FILES + posixpath.normpath(f"docs/{file}") + mark + heading
 
 
 def libraries(name: str, seen: set[str]) -> list[Distribution]:
