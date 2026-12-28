@@ -6,7 +6,7 @@ Run by build.ps1 with the folder that PyInstaller made.
 import shutil
 import sys
 from importlib.metadata import Distribution, distribution, version
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from markdown_it import MarkdownIt
 from packaging.requirements import Requirement
@@ -54,13 +54,18 @@ def write_licences(folder: Path) -> None:
     for library in libraries("acousticurve", set()):
         for file in library.files or []:
             # Qt's are above; its own packages name only the one that costs money.
-            if (
-                ".dist-info" in file.parts[0]
-                and "licen" in file.name.lower()
-                and "Qt-Commercial" not in file.name
-            ):
-                place = folder / "libraries" / library.name / file.name
-                copy(Path(str(file.locate())), place)
+            if is_licence(file) and "Qt-Commercial" not in file.name:
+                inside = file.relative_to(file.parts[0])
+                copy(
+                    Path(str(file.locate())),
+                    folder / "libraries" / library.name / inside,
+                )
+
+
+def is_licence(file: PurePath) -> bool:
+    return ".dist-info" in file.parts[0] and (
+        "licenses" in file.parts or "licen" in file.name.lower()
+    )
 
 
 def write_help(folder: Path) -> None:

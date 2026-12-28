@@ -1,6 +1,7 @@
 import runpy
 import subprocess
 import sys
+from importlib.metadata import distribution
 from pathlib import Path
 
 import PySide6
@@ -55,6 +56,15 @@ def test_the_package_has_the_licences(tmp_path: Path) -> None:
     libraries = {file.parent.name for file in folder.glob("libraries/*/*")}
     assert {"Python", "numpy", "scipy"} <= libraries
     assert "pytest" not in libraries
+
+
+def test_no_licence_replaces_another_of_the_same_name(tmp_path: Path) -> None:
+    finish(tmp_path)
+    folder = tmp_path / "licences" / "libraries" / "numpy"
+    packed = {f.read_bytes() for f in folder.rglob("*") if f.is_file()}
+    own = [f for f in distribution("numpy").files or [] if "licenses" in f.parts]
+    assert own
+    assert {Path(str(f.locate())).read_bytes() for f in own} == packed
 
 
 def test_the_package_has_the_help_as_pages_for_a_browser(tmp_path: Path) -> None:

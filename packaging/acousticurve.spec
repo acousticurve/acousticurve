@@ -52,9 +52,14 @@ QML_MODULES = {
     "QtQuick/Window",
 }
 
+# Written by uv, about the PC that the package is built on.
+OF_THIS_PC = {"direct_url.json", "uv_cache.json"}
+
 
 def is_used(entry):
     path = PurePath(entry[0].replace("\\", "/"))
+    if path.name in OF_THIS_PC:
+        return False
     if path.parts[0] != "PySide6":
         return True
     inside = path.relative_to("PySide6")
