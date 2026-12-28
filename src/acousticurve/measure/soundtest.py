@@ -45,6 +45,7 @@ from .disturbance import (
     same_level,
     summarise,
 )
+from .heat_history import HeatHistory, HeatLog, PhaseKind, joined
 from .miccheck import TOO_LOUD, closer_text, hardly_heard_text, is_clipped
 from .model import (
     STOPPED,
@@ -120,6 +121,17 @@ _FASTER = 1.1
 """A fan that turns less than this much faster at 100 % has ignored the command."""
 _CHANGED_DB = 3.0
 """More than the same fans differ between two recordings with nothing moved."""
+
+_PHASES: dict[Stage, PhaseKind] = {
+    "microphone": "full speed",
+    "flush": "full speed",
+    "place": "full speed",
+    "room": "off",
+    "background": "off",
+    "step": "fan",
+    "repeat": "fan",
+}
+"""What the ticked fans do in each stage. In the others they are not the test's."""
 
 _FLUSHING = (
     "Cooling your PC",
@@ -313,6 +325,8 @@ class SoundTest:
         self._finished: list[FanResult] = []
         self._spectra: dict[str, Spectrum] = {}
         self._surroundings: dict[str, Surroundings] = {}
+        self._heat_log: HeatLog | None = None
+        self._heat: HeatHistory | None = None
 
     def run(
         self, on_progress: Callable[[Progress], None], cancelled: threading.Event
@@ -377,6 +391,7 @@ class SoundTest:
         self._began_at = self._clock()
         fans = self._fans = self._chosen_fans()
         self._temperatures = [t for t in self._link.temperatures() if t.guarded]
+        self._heat_log = HeatLog(self._temperatures, self._clock)
         if self._meter is not None and self._read().power_w.get("gpu") is None:
             self._metered = True
             self._meter.start()
@@ -449,6 +464,7 @@ class SoundTest:
             ended_by=_ended_by(why),
             unfinished=None if why is None else self._unfinished(),
             heat=self._heat_at_end(why),
+            temperatures=self._heat,
         )
         if earlier is None:
             return SoundTestResult(profile, dict(self._spectra))
@@ -691,6 +707,7 @@ class SoundTest:
 
         room = self._unless_guarded(fans, listen)
         self._notice_cards(room.running)
+        self._notice_running(room.running)
         self._room_db = room.taken.recording.loudness.level_db
         self._keep("room", room.taken)
         if names := [f.name for f in fans if f.identifier in room.running]:
@@ -970,6 +987,10 @@ class SoundTest:
     def _notice_cards(self, running: set[str]) -> None:
         self._restless_cards |= {fan for fan in running if is_graphics(fan)}
 
+    def _notice_running(self, running: set[str]) -> None:
+        if running:
+            self._note_heat(HeatLog.some_turn)
+
     def _log_speed(self, fan: Fan, step: Step | _LeftOut) -> None:
         if isinstance(step, _LeftOut):
             what = f"left out, it ran at {step.got:.0f} %"
@@ -1030,6 +1051,7 @@ class SoundTest:
         background = self._record_unspoiled("background", message, [fan], fan=fan)
         running |= self._running([fan, *others])
         self._notice_cards(running - {fan.identifier})
+        self._notice_running(running)
         if fan.identifier in running:
             notes.append(_runs_on(fan))
         if not is_unspoiled(background.recording, self._th):
@@ -1111,7 +1133,7 @@ class SoundTest:
     def _leave_out(self, fan: Fan, percent: float, readings: Readings) -> _LeftOut:
         """Raises for the second speed in a row, unless the fan just runs no slower."""
         if (warm := self._warm(readings)) is not None:
-            raise _too_warm_error(warm)
+            raise self._guard_acted(warm)
         last = self._last_left_out
         got = readings.percent.get(fan.identifier) or 0.0
         left_out = self._last_left_out = _LeftOut(percent, got)
@@ -1239,8 +1261,26 @@ class SoundTest:
         return (self._clock() - self._began_at) / self._planned_s
 
     def _read(self) -> Readings:
-        self._latest = self._link.read()
-        return self._latest
+        readings = self._latest = self._link.read()
+        self._note_heat(lambda log: log.add(readings))
+        return readings
+
+    def _note_heat(self, note: Callable[[HeatLog], bool]) -> None:
+        """Only a chart comes of it, so nothing that fails here may end the test."""
+        if self._heat_log is None:
+            return
+        try:
+            if note(self._heat_log):
+                self._heat = self._heat_log.history()
+                if self._plan.on_heat is not None:
+                    self._plan.on_heat(self._heat)
+        except Exception:
+            _logger.exception("The temperatures are no longer kept for the chart")
+            self._heat_log = self._heat = None
+
+    def _guard_acted(self, warm: Temperature) -> _TooWarmError:
+        self._note_heat(HeatLog.guard_acted)
+        return _TooWarmError(ended_by_heat(warm))
 
     def _check_others(self, readings: Readings) -> None:
         """Only while the tested fans are slow: full speed is what finds out."""
@@ -1254,7 +1294,7 @@ class SoundTest:
             (readings.percent.get(fan) or 0.0) - asked > _OFF_BY
             for fan, asked in self._asked.items()
         ):
-            raise _too_warm_error(warm)
+            raise self._guard_acted(warm)
 
     def _warm(self, readings: Readings) -> Temperature | None:
         """One that is warm enough for the guard to act."""
@@ -1380,6 +1420,7 @@ class SoundTest:
         result: SoundTestResult | None = None,
         lost: bool = False,
     ) -> None:
+        self._tell_phase(stage, fan)
         # Each speed has a line of its own once it is recorded, and so has each advice.
         if stage not in ("countdown", "place") and (stage != "step" or detail):
             _logger.info("%s", f"{message}. {detail}".strip())
@@ -1401,6 +1442,16 @@ class SoundTest:
             )
         )
 
+    def _tell_phase(self, stage: Stage, fan: Fan | None) -> None:
+        kind = _PHASES.get(stage)
+        if kind is None:
+            self._note_heat(HeatLog.end_phase)
+            return
+        if kind == "off" and (self._others_percent or self._restless_cards):
+            kind = "slow"
+        name = fan.name if kind == "fan" and fan is not None else ""
+        self._note_heat(lambda log: log.phase(kind, name))
+
 
 def _ended_by(why: Exception | None) -> str | None:
     """As the profile keeps it."""
@@ -1413,10 +1464,6 @@ def _ended_by(why: Exception | None) -> str | None:
             return "microphone"
         case _:
             return "stop" if str(why) == STOPPED else "fault"
-
-
-def _too_warm_error(temperature: Temperature) -> _TooWarmError:
-    return _TooWarmError(ended_by_heat(temperature))
 
 
 def _runs_on(fan: Fan) -> str:
@@ -1477,6 +1524,7 @@ def _joined(earlier: Profile, later: Profile) -> Profile:
         ended_by=later.ended_by,
         unfinished=unfinished,
         heat=later.heat,
+        temperatures=joined(earlier.temperatures, later.temperatures),
     )
 
 

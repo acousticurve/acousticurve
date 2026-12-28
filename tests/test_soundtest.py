@@ -22,8 +22,10 @@ from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.dsp.thresholds import Thresholds
+from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure import soundtest, system
 from acousticurve.measure.cooling_model import PowerMeter
+from acousticurve.measure.heat_history import HeatHistory
 from acousticurve.measure.model import (
     Heard,
     Microphone,
@@ -36,7 +38,7 @@ from acousticurve.measure.model import (
     Wish,
 )
 from acousticurve.measure.soundtest import SoundTest, estimate_seconds
-from acousticurve.profile.store import FanToTest
+from acousticurve.profile.store import FanToTest, Profile
 
 FEW = (30.0, 45.0, 60.0)
 FULL_SPEED, ROOM, FIRST_STEP = 0, 1, 2
@@ -688,9 +690,15 @@ def test_stopping_keeps_the_fans_that_are_finished() -> None:
     (finished,) = [p for p in pc.progress if p.finished is not None]
     assert finished.finished == profile.fans[0]
     assert finished.result is not None
-    assert finished.result.profile == replace(
-        profile, ended=None, ended_by=None, unfinished=None
+    so_far = finished.result.profile
+    assert so_far == replace(
+        profile,
+        ended=None,
+        ended_by=None,
+        unfinished=None,
+        temperatures=so_far.temperatures,
     )
+    assert heat_of(so_far).at_s == heat_of(profile).at_s[: len(heat_of(so_far).at_s)]
 
 
 def test_a_fan_without_all_its_speeds_gets_no_verdict() -> None:
@@ -1444,3 +1452,144 @@ def test_stopping_in_the_middle_of_a_flush() -> None:
         test.run(pc.progress.append, pc.cancelled)
     assert ended.value.result is not None, "the first fan was finished"
     assert pc.link.ended == 1
+
+
+# What the chart of the temperatures shows
+
+
+def heat_of(profile: Profile) -> HeatHistory:
+    assert profile.temperatures is not None
+    return profile.temperatures
+
+
+def phases_of(result: SoundTestResult) -> list[str]:
+    return [p.fan or p.kind for p in heat_of(result.profile).phases]
+
+
+def test_the_phases_of_a_whole_test_are_kept(whole: tuple[PC, SoundTestResult]) -> None:
+    pc, result = whole
+    history = heat_of(result.profile)
+    assert phases_of(result) == [
+        *("full speed", "off", "Exhaust"),
+        *("full speed", "off", "Intake"),
+    ]
+    assert all(a.end_s == b.start_s for a, b in pairwise(history.phases))
+    assert history.phases[0].start_s == pytest.approx(5, abs=0.1), "after the countdown"
+    assert history.end_s == pytest.approx(pc.clock.now, abs=0.1)
+    assert history.guards_s == ()
+
+
+def test_the_temperatures_are_those_the_test_read_anyway(
+    whole: tuple[PC, SoundTestResult],
+) -> None:
+    pc, result = whole
+    history = heat_of(result.profile)
+    (cpu,) = history.parts
+    assert (cpu.name, cpu.guard_from_c, set(cpu.celsius)) == ("CPU", 80, {45})
+    read_at = {round(at, 1) for at in pc.link.read_at}
+    assert set(history.at_s) <= read_at
+    assert all(b - a >= 0.9 for a, b in pairwise(history.at_s))
+    assert len(history.at_s) > 100
+
+
+def test_a_flush_shows_as_falling_temperatures() -> None:
+    pc = warming(Heat(watts=100, joules_per_c=400, fans_w_per_c=4))
+    history = heat_of(pc.run().profile)
+    (cpu,) = history.parts
+    shown = dict(zip(history.at_s, cpu.celsius, strict=True))
+    flushed = [p for p in history.phases if p.kind == "full speed"][1:]
+    assert len(flushed) == flushes(pc)
+    for flush in flushed:
+        during = [c for at, c in shown.items() if flush.start_s <= at <= flush.end_s]
+        first, last = during[0], during[-1]
+        assert first is not None and last is not None and last < first - 5
+
+
+def test_fans_that_do_not_all_stand_still_are_not_called_off() -> None:
+    result = warming(Heat(watts=90, joules_per_c=150)).run()
+    kinds = phases_of(result)
+    assert kinds[1] == "off" and kinds[-2] == "slow"
+    card = simulated_fan("Card")
+    card.never_stops = True
+    assert phases_of(PC([card]).run()) == ["full speed", "slow", "Card"]
+
+
+def test_the_window_gets_the_temperatures_about_once_a_second() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    shown: list[HeatHistory] = []
+    pc.plan = replace(pc.plan, on_heat=shown.append)
+    history = heat_of(pc.run().profile)
+    assert shown[-1] == history
+    samples = [len(h.at_s) for h in shown]
+    assert samples == sorted(samples)
+    assert len(shown) <= pc.clock.now / 0.9 + len(history.phases) + 1
+
+
+def test_a_chart_that_fails_ends_no_test(caplog: pytest.LogCaptureFixture) -> None:
+    pc = PC([simulated_fan("Exhaust")])
+
+    def fail(history: HeatHistory) -> None:
+        raise RuntimeError("no room")
+
+    pc.plan = replace(pc.plan, on_heat=fail)
+    result = pc.run()
+    assert [len(f.steps) for f in result.profile.fans] == [3]
+    assert result.profile.temperatures is None
+    assert [r.message for r in caplog.records].count(
+        "The temperatures are no longer kept for the chart"
+    ) == 1
+
+
+def test_the_moment_a_guard_sped_up_the_fans_is_marked() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    history = heat_of(pc.run(WarmMicrophone(pc, {ROOM})).profile)
+    (moment,) = history.guards_s
+    room, flush = history.phases[1:3]
+    assert room.start_s < moment <= flush.start_s
+    calm = PC([simulated_fan("Exhaust")])
+    calm.link.guard = lambda fan, percent: 60 if percent == 45 else percent
+    assert heat_of(calm.run().profile).guards_s == (), "not the heat"
+
+
+def test_a_test_stopped_in_the_first_seconds_has_what_there_was() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.microphone.after(1, pc.cancelled.set)
+    result = pc.failure().result
+    assert result is not None and phases_of(result) == ["full speed", "off"]
+
+
+def test_a_resumed_test_goes_on_with_the_chart() -> None:
+    pc, earlier = stopped_result()
+    result = resumed(pc, earlier).run()
+    assert phases_of(earlier) == [
+        *("full speed", "off", "Exhaust"),
+        *("full speed", "off", "Intake"),
+    ]
+    assert phases_of(result) == [
+        *phases_of(earlier),
+        *("break", "full speed", "off", "Intake"),
+    ]
+
+
+def test_a_resumed_test_that_ends_soon_shows_that_too() -> None:
+    pc, earlier = stopped_result()
+    after = resumed(pc, earlier)
+    after.microphone.after(1, after.cancelled.set)
+    result = after.failure().result
+    assert result is not None
+    assert phases_of(result)[-3:] == ["break", "full speed", "off"]
+
+
+def test_a_resumed_test_that_never_had_the_fans_adds_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pc, earlier = stopped_result()
+    after = resumed(pc, earlier)
+
+    def refuse(*_: object, **__: object) -> None:
+        raise FanControlError("FanControl was closed.")
+
+    monkeypatch.setattr(after.link, "begin", refuse)
+    result = after.failure().result
+    assert result is not None
+    assert result.profile.temperatures == earlier.profile.temperatures

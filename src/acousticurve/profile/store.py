@@ -8,7 +8,7 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, get_args
 
 import numpy as np
 
@@ -19,6 +19,7 @@ from ..dsp.pulsing import Pulse
 from ..dsp.spectrum import Spectrum
 from ..dsp.tones import Series, Tone
 from ..measure.disturbance import Spread, Surroundings
+from ..measure.heat_history import HeatHistory, HeatPhase, PartHeat, PhaseKind
 from .json_object import JsonObject
 
 FORMAT_VERSION = 1
@@ -35,8 +36,10 @@ _ADDED_LATER: dict[str, object] = {
     "ended_by": None,
     "unfinished": None,
     "heat": [],
+    "temperatures": None,
 }
 
+_PHASE_KINDS: tuple[PhaseKind, ...] = get_args(PhaseKind.__value__)
 
 _FAN_ADDED_LATER: dict[str, object] = {"followed": True, "silent": []}
 
@@ -90,6 +93,8 @@ class Profile:
     """The fan that was being tested then, without a verdict. It is in remaining too."""
     heat: list[HeatAtEnd] = field(default_factory=list)
     """Only when that is what ended the test."""
+    temperatures: HeatHistory | None = None
+    """From its start to its end, with what the fans did."""
 
 
 def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) -> None:
@@ -155,6 +160,7 @@ def load_profile(path: Path) -> Profile:
             data.optional_text("ended_by"),
             data.optional("unfinished", _fan),
             data.many("heat", _heat),
+            data.optional("temperatures", _temperatures),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
@@ -170,6 +176,36 @@ def _heat(data: JsonObject) -> HeatAtEnd:
         data.text("name"),
         data.number("celsius"),
         data.number("limit_c"),
+    )
+
+
+def _temperatures(data: JsonObject) -> HeatHistory:
+    return HeatHistory(
+        tuple(at for at in data.items("at_s") if isinstance(at, int | float)),
+        tuple(data.many("parts", _part_heat)),
+        tuple(data.many("phases", _phase)),
+        tuple(at for at in data.items("guards_s") if isinstance(at, int | float)),
+    )
+
+
+def _part_heat(data: JsonObject) -> PartHeat:
+    return PartHeat(
+        data.text("name"),
+        data.number("guard_from_c"),
+        tuple(
+            celsius if isinstance(celsius, int | float) else None
+            for celsius in data.items("celsius")
+        ),
+    )
+
+
+def _phase(data: JsonObject) -> HeatPhase:
+    kind = data.text("kind")
+    known = next((k for k in _PHASE_KINDS if k == kind), None)
+    if known is None:
+        raise ValueError(f"{kind} is no phase of a test")
+    return HeatPhase(
+        known, data.number("start_s"), data.number("end_s"), data.text("fan")
     )
 
 

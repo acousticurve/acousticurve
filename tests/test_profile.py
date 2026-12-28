@@ -10,7 +10,14 @@ from acousticurve.dsp.badspeeds import BadRange, FixedTone
 from acousticurve.dsp.pulsing import Pulse
 from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.dsp.tones import Series, Tone
+from acousticurve.fancontrol.model import Readings, Temperature
 from acousticurve.measure.disturbance import Spread, Surroundings
+from acousticurve.measure.heat_history import (
+    HeatHistory,
+    HeatLog,
+    HeatPhase,
+    PartHeat,
+)
 from acousticurve.profile.store import (
     FanToTest,
     HeatAtEnd,
@@ -90,6 +97,32 @@ def test_why_a_test_ended_is_kept(tmp_path: Path) -> None:
     assert load_profile(path) == ended
 
 
+def test_the_temperatures_are_kept(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    history = HeatHistory(
+        (0.0, 1.1, 2.2),
+        (PartHeat("CPU", 75, (45.5, None, 46)), PartHeat("Drive", 70, (38, 38, 39))),
+        (HeatPhase("off", 0.4, 1.5), HeatPhase("fan", 1.5, 2.2, "Exhaust")),
+        (1.9,),
+    )
+    kept = replace(PROFILE, temperatures=history)
+    save_profile(kept, SPECTRA, path)
+    assert load_profile(path) == kept
+
+
+def test_an_hour_of_temperatures_is_a_small_file(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    cpu, memory = "/amdcpu/0/temperature/0", "/memory/dimm/0/temperature/0"
+    now = [0.0]
+    sensors = [Temperature(cpu, "Chip", 90), Temperature(memory, "Module", 70)]
+    log = HeatLog(sensors, lambda: now[0])
+    for second in range(3600):
+        now[0] = float(second)
+        log.add(Readings({}, {}, {cpu: 45.5 + second % 30, memory: 41.5}))
+    save_profile(replace(PROFILE, temperatures=log.history()), SPECTRA, path)
+    assert path.stat().st_size < 50_000
+
+
 def test_an_older_file_has_no_room(tmp_path: Path) -> None:
     path = tmp_path / "result.json"
     save_profile(PROFILE, SPECTRA, path)
@@ -97,7 +130,7 @@ def test_an_older_file_has_no_room(tmp_path: Path) -> None:
     for added in ("measured", "room_db", "full_speed_db", "dba_offset_db"):
         del fields[added]
     del fields["remaining"], fields["loudness_compares"], fields["surroundings"]
-    for added in ("ended", "ended_by", "unfinished", "heat"):
+    for added in ("ended", "ended_by", "unfinished", "heat", "temperatures"):
         del fields[added]
     del fields["fans"][0]["silent"], fields["fans"][0]["followed"]
     path.write_text(json.dumps(fields), encoding="utf-8")

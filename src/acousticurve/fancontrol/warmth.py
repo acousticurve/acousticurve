@@ -37,6 +37,7 @@ _PARTS = (
     (r"memory|dimm", Part("Memory", "Memory", "the memory")),
     (f"^{DRIVE.pattern}", Part("Drive", "Drive", "the drive")),
 )
+_ORDER = ("CPU", "Graphics card", "Memory", "Drive")
 
 
 def part_of(temperature: Temperature) -> Part:
@@ -45,6 +46,20 @@ def part_of(temperature: Temperature) -> Part:
             return part
     name = temperature.name
     return Part(name, name, name, known=False)
+
+
+def by_part(
+    temperatures: Sequence[Temperature],
+) -> list[tuple[Part, list[Temperature]]]:
+    """Those of a known part first, in the order in which people want to see them."""
+    groups: dict[Part, list[Temperature]] = {}
+    for temperature in temperatures:
+        groups.setdefault(part_of(temperature), []).append(temperature)
+
+    def place(part: Part) -> int:
+        return _ORDER.index(part.name) if part.known else len(_ORDER)
+
+    return [(part, groups[part]) for part in sorted(groups, key=place)]
 
 
 def processors(temperatures: Sequence[Temperature]) -> list[str]:

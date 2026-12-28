@@ -8,6 +8,7 @@ from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import (
     NO_CPU_HELP,
     Part,
+    by_part,
     part_of,
     starts_below_c,
     too_warm,
@@ -18,7 +19,6 @@ from .pages import HeatRow
 
 _LONG_S = 600.0
 _BAR_ENDS_C = 100.0
-_ORDER = ("CPU", "Graphics card", "Memory", "Drive")
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ def heat_rows(
     temperatures: Sequence[Temperature], now: Readings | None, *, fahrenheit: bool
 ) -> tuple[HeatRow, ...]:
     rows: list[HeatRow] = []
-    for part, sensors in _parts(temperatures):
+    for part, sensors in by_part(temperatures):
         hottest = max(sensors, key=lambda t: _nearness(t, now))
         value = _value(hottest, now)
         limit = format_temperature(hottest.limit_c, fahrenheit=fahrenheit)
@@ -70,7 +70,7 @@ def heat_text(
     if now is None:
         return ""
     found: list[str] = []
-    for part, sensors in _parts(temperatures)[:2]:
+    for part, sensors in by_part(temperatures)[:2]:
         value = _value(max(sensors, key=lambda t: _nearness(t, now)), now)
         reading = format_temperature(value, fahrenheit=fahrenheit)
         name = part.short
@@ -113,17 +113,6 @@ def obstacle(
 
 def _start(part: Part) -> str:
     return part.in_text[0].upper() + part.in_text[1:]
-
-
-def _parts(temperatures: Sequence[Temperature]) -> list[tuple[Part, list[Temperature]]]:
-    groups: dict[Part, list[Temperature]] = {}
-    for temperature in temperatures:
-        groups.setdefault(part_of(temperature), []).append(temperature)
-
-    def place(part: Part) -> int:
-        return _ORDER.index(part.name) if part.known else len(_ORDER)
-
-    return [(part, groups[part]) for part in sorted(groups, key=place)]
 
 
 def _value(temperature: Temperature, now: Readings | None) -> float | None:

@@ -1,6 +1,6 @@
 """The sound test's settings, its progress, and what it needs."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from queue import SimpleQueue
 from typing import Literal, Protocol
@@ -9,6 +9,7 @@ from ..analysis import FanResult
 from ..dsp.arrays import Floats
 from ..dsp.spectrum import Correction, Spectrum
 from ..profile.store import Profile
+from .heat_history import HeatHistory
 
 type MicrophoneKind = Literal[
     "webcam", "headset", "bluetooth", "built-in", "desk", "measurement", "unknown"
@@ -102,6 +103,9 @@ class SoundTestPlan:
     wishes: SimpleQueue[Wish] | None = field(default=None, compare=False)
     """None where nobody can press anything. The test then ends if the microphone hears
     too little, rather than help to find a better place."""
+
+    on_heat: Callable[[HeatHistory], None] | None = field(default=None, compare=False)
+    """Gets the temperatures so far, about once a second, on the test's own thread."""
 
     @property
     def still_to_test(self) -> tuple[str, ...]:
