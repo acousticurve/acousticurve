@@ -26,7 +26,8 @@ Fifteen curves for four fan groups (the RAM fan runs at a fixed speed), in a pat
 
 - **A helper curve per fan and temperature** ("Front intakes from GPU"), joined by a Max curve ("Front intakes
   (highest)"). Each helper stays readable, and the most demanding temperature wins.
-- **An averaged sensor for the CPU**: a Time sensor over 20 s, so that short spikes do not rev the fans.
+- **An averaged sensor for the CPU**: a Time sensor over 20 s, so that short spikes do not rev the fans. The app chooses
+  the time from measurements instead (design, 9.5).
 - **Quick up, slow down**: 8 % a second up, 3 % down; response 2 s up and 10-15 s down, 5 and 30 s for RAM.
 - **Flat curves** for fans that change nothing.
 

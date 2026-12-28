@@ -1,0 +1,74 @@
+"""The cooling test's settings, its results, and what it needs.
+
+Percent, degrees Celsius and seconds throughout. Fans and temperatures go by their
+FanControl identifiers.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+from ..dsp.arrays import Floats
+
+type Load = Literal["cpu", "gpu", "ram"]
+
+
+class LoadRunner(Protocol):
+    """Keeps parts of the PC busy, at low priority so that Windows stays usable."""
+
+    def available(self) -> list[Load]: ...
+
+    def start(self, loads: Sequence[Load], seconds: float) -> None:
+        """They end by themselves after this time, even if the app is gone."""
+        ...
+
+    def running(self) -> bool:
+        """All that were started still run."""
+        ...
+
+    def stop(self) -> None:
+        """Safe to call twice."""
+        ...
+
+
+@dataclass(frozen=True)
+class CoolingTestPlan:
+    fans: tuple[str, ...]
+    loads: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",), ("cpu", "gpu", "ram"))
+    """Run one after another; each is a set of loads at the same time."""
+    percents: tuple[float, ...] = (25.0, 50.0, 100.0)
+    everyday_s: float = 1800.0
+    """Temperatures of normal use, recorded with the fans on the user's own curves."""
+    longest_step_s: float = 600.0
+
+
+@dataclass(frozen=True, eq=False)
+class TemperatureLog:
+    """Readings at a fixed interval, by sensor."""
+
+    interval_s: float
+    values: Mapping[str, Floats]
+
+
+@dataclass(frozen=True)
+class CoolingStep:
+    loads: tuple[Load, ...]
+    percents: Mapping[str, float]
+    """Of every tested fan, during this step."""
+    temperatures: Mapping[str, float]
+    """Averages over the end of the step."""
+    settled: bool
+    """False: still changing when the time was up."""
+
+
+@dataclass(frozen=True)
+class CoolingResult:
+    names: Mapping[str, str]
+    """Of each sensor when measured. FanControl can renumber sensors in an update, so an
+    identifier is only good while its name is still the same."""
+    limits: Mapping[str, float]
+    """What the user wants each temperature to stay below."""
+    steps: Sequence[CoolingStep]
+    everyday: TemperatureLog
+    load_rises: Sequence[TemperatureLog]
+    """From just before a load starts until the temperatures have settled."""

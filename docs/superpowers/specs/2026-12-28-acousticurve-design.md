@@ -330,16 +330,34 @@ A header counts as unused when it reads 0 rpm and has no active curve. 0 rpm alo
 intakes read 0 rpm while running, because they send no speed signal. Headers FanControl does not know stay invisible,
 and a fan may be plugged in but stopped, so the user is asked to check.
 
-### 9.5 Lessons from the owner's profiling (proposed for pieces 3 and 4)
+### 9.5 Lessons from the owner's profiling (approved 2026-12-28, for pieces 3 and 4)
 
 From [the lessons](../research/fan-profiling-lessons-2026-12-28.md):
 
 - **Cooling test:** measure every fan against every temperature, with separate CPU, graphics and RAM loads. Rank changes
   by decibels saved per degree.
-- **Curve builder:** one helper curve per fan and per temperature that the fan affects, joined by a Max curve; a 20 s
-  averaged CPU sensor; a hottest-of sensor for like parts; quick up and slow down; a flat quiet speed for a fan that
+- **Curve builder:** one helper curve per fan and per temperature that the fan affects, joined by a Max curve; averaged
+  sensors where measurement calls for them (below); a hottest-of sensor for like parts; quick up and slow down; a flat quiet speed for a fan that
   affects nothing. Max only: if every helper skips a humming range, their Max does too, but an average may not.
 - **Already in the first version:** the test stops when FanControl's readings freeze, since its guard is then frozen too.
+
+**Averaging is measured, not assumed.** An averaged sensor stops fans from following every spike, but it lags. For each
+temperature that drives a curve, the app looks at two recordings: everyday use, and the rise when a load starts.
+
+- Spikes: count how often the temperature turns by 3 °C or more in everyday use. If that is rare, no averaged sensor is
+  made. Otherwise take the shortest window after which a longer one gains little.
+- Lag: a sudden load first heats the chip at once, which no fan can prevent, then the cooler slowly, which fans can. The
+  window's delay times that slow rate must stay under 2 °C, or the window is shortened.
+- An averaged sensor that is already in the user's config and fits is used as it is.
+
+On the owner's logs (8 and 11 hours) the turns per hour fell from 138 and 268 without averaging to 61 and 110 at 10 s, 37
+and 66 at 20 s, 28 and 48 at 30 s and 19 and 32 at 60 s. After a sudden load a 20 s average ran up to 28 °C behind. So 20 s
+was a fair choice there, and says nothing about another PC.
+
+**Sensors can be renumbered.** Going from FanControl 289 to 291 on the owner's PC, `/amdcpu/0/temperature/15` changed from
+"CCD1 (Tdie)" to "Core #5". Saved results keep each sensor's name, and nothing is exported for a sensor whose name no
+longer matches. FanControl also lists fixed values as temperatures ("CPU Temperature Limit" 95, "Warning Temperature" 82):
+they are never treated as readings, but they are good default limits.
 
 FanControl 291 is the version to test on: it is what users are offered, and it fixes a memory-sensor fault that could
 crash Windows.
