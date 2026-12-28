@@ -13,7 +13,7 @@ from acousticurve.fancontrol.model import UnusedHeader
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.profile.store import FanToTest, HeatAtEnd, Profile
 from acousticurve.ui.pages import Message
-from acousticurve.ui.results import fan_page, judge, results_page, sound_curves
+from acousticurve.ui.results import BACK, fan_page, judge, results_page, sound_curves
 
 TODAY = date(2026, 12, 28)
 PULSE = [Pulse(200, 1.5, 6)]
@@ -468,10 +468,8 @@ def test_an_ended_test_shows_every_fan_as_far_as_it_got() -> None:
         )
     )
     page = results_page(result, TODAY)
-    assert page.title == "The test ended"
-    assert page.messages == (
-        Message("problem", "The test ended, because the CPU got too warm.", "Wait."),
-    )
+    assert page.title == "The test ended: the CPU got too warm"
+    assert page.messages == (Message("problem", "", "Wait."),)
     assert [(r.verdict, r.title, r.index, r.link) for r in page.rows] == [
         ("hums", "A hums at 45 to 55 %", 0, "How to avoid it"),
         ("unfinished", "B is not finished", -1, ""),
@@ -490,6 +488,54 @@ def test_a_test_that_heard_no_fan_still_has_all_speeds_as_places() -> None:
     result = ended(replace(profile(), remaining=[FanToTest("b", "B")]))
     (row,) = results_page(result, TODAY).rows
     assert [b.state for b in row.strip.bars] == ["waiting"] * 17
+
+
+@pytest.mark.parametrize(
+    ("why", "title", "fact", "text"),
+    [
+        (
+            "The microphone heard almost no difference. Move it.",
+            "The test ended: the microphone heard almost no difference",
+            "",
+            "Move it.",
+        ),
+        (
+            "The test stopped, because FanControl switched to another config.",
+            "The test ended: FanControl switched to another config",
+            "",
+            "",
+        ),
+        (
+            "There is no sound from the microphone. Is it muted?",
+            "The test ended: there is no sound from the microphone",
+            "",
+            "Is it muted?",
+        ),
+        (
+            "The microphone goes silent when the sound is steady. Look for that.",
+            "The test ended",
+            "The microphone goes silent when the sound is steady.",
+            "Look for that.",
+        ),
+        ("oops", "The test ended", "oops", ""),
+        (
+            "Could not open HD Webcam. Another program may be using it.",
+            "The test ended",
+            "Could not open HD Webcam.",
+            "Another program may be using it.",
+        ),
+    ],
+)
+def test_a_short_reason_is_said_once_in_the_title(
+    why: str, title: str, fact: str, text: str
+) -> None:
+    page = results_page(ended(profile(fan("A")), why, "fault"), TODAY, back=True)
+    assert page.title == title and len(title) <= 63, "as much as Windows shows"
+    assert page.messages == (Message("problem", fact, f"{BACK} {text}".strip()),)
+    without = results_page(ended(profile(fan("A")), why, "fault"), TODAY)
+    assert without.messages == (
+        (Message("problem", fact, text),) if fact or text else ()
+    )
 
 
 def test_a_stopped_test_is_no_fault() -> None:
@@ -539,6 +585,15 @@ def test_the_difference_fits_the_levels_that_are_shown() -> None:
         curves = sound_curves(SoundTestResult(levels, spectra))
         assert curves is not None
         assert f"The difference is {difference} dB." in curves.text
+
+
+def test_what_the_test_needs_is_only_said_when_it_was_not_there() -> None:
+    spectra = {"room": spectrum(-90), "full speed": spectrum(-90)}
+    for full, needed in ((-50.0, True), (-47.1, True), (-47.0, False)):
+        levels = replace(profile(), room_db=-50.0, full_speed_db=full)
+        curves = sound_curves(SoundTestResult(levels, spectra))
+        assert curves is not None
+        assert ("needs at least 3 dB" in curves.text) == needed
 
 
 def test_no_chart_without_both_recordings() -> None:

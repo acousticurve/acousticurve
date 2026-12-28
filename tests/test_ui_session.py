@@ -1059,7 +1059,7 @@ def test_stopping_keeps_the_finished_fans_and_offers_the_others(rig: Rig) -> Non
 
 
 HOT = "The test ended, because the CPU got too warm. Close heavy programs."
-DEAF = "The microphone hears almost no difference. Put the webcam closer to the PC."
+DEAF = "The microphone heard almost no difference. Put the webcam closer to the PC."
 
 
 def stopped(result: SoundTestResult) -> SoundTestResult:
@@ -1077,14 +1077,8 @@ def test_results_open_however_a_test_ends(rig: Rig) -> None:
     rig.finish(SoundTestError(HOT, result))
     assert rig.session.page == "results"
     page = rig.session.results_page()
-    assert page.title == "The test ended"
-    assert page.messages == (
-        Message(
-            "problem",
-            "The test ended, because the CPU got too warm.",
-            f"{BACK} Close heavy programs.",
-        ),
-    )
+    assert page.title == "The test ended: the CPU got too warm"
+    assert page.messages == (Message("problem", "", f"{BACK} Close heavy programs."),)
     assert [r.verdict for r in page.rows] == ["not-tested", "not-tested"]
     assert (page.next, page.again) == (Next("Start again"), "")
     rig.until(lambda: rig.session.results_page().saved != "")
@@ -1099,12 +1093,9 @@ def test_after_a_test_that_heard_nothing_the_microphone_is_next(rig: Rig) -> Non
     result = ended(result_with(remaining=["a", "b"]), DEAF, "microphone")
     rig.finish(SoundTestError(DEAF, result, by_microphone=True))
     page = session.results_page()
+    assert page.title == "The test ended: the microphone heard almost no difference"
     assert page.messages == (
-        Message(
-            "problem",
-            "The microphone hears almost no difference.",
-            f"{BACK} Put the webcam closer to the PC.",
-        ),
+        Message("problem", "", f"{BACK} Put the webcam closer to the PC."),
     )
     assert page.next == Next("Go to the Microphone page")
     assert page.again == "Start again"
@@ -1142,7 +1133,8 @@ def test_a_test_with_nothing_measured_does_not_hide_the_last_result(rig: Rig) ->
     rig.begin_test()
     rig.finish(SoundTestError(HOT))
     page = rig.session.results_page()
-    assert (page.title, page.text) == ("The test ended", "Nothing was measured yet.")
+    assert page.title == "The test ended: the CPU got too warm"
+    assert page.text == "Nothing was measured yet."
     assert page.next == Next("Start again")
     assert rig.saved == []
     rig.session.show("fans")
@@ -1186,8 +1178,8 @@ def test_says_why_and_that_the_fans_are_not_back(rig: Rig) -> None:
     page = rig.session.results_page()
     fans, why = page.messages
     assert fans.fact == "Your fans are still on the test settings."
-    assert why.fact == "The test ended, because the CPU got too warm."
-    assert BACK not in why.text
+    assert page.title == "The test ended: the CPU got too warm"
+    assert (why.fact, why.text) == ("", "Close heavy programs.")
     assert page.next is not None and page.next.label == "Go to the Start page"
     rig.session.show_next()
     assert rig.session.page == "start"

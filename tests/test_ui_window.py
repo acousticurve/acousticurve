@@ -16,7 +16,7 @@ from PySide6.QtCore import (
     QTimer,
     QUrl,
 )
-from PySide6.QtGui import QAccessible, QGuiApplication
+from PySide6.QtGui import QAccessible, QGuiApplication, QImage
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
@@ -190,14 +190,67 @@ def test_a_test_that_heard_nothing_leads_to_the_microphone(opened: Open) -> None
     window.refresh()
     page = window.session.results_page()
     (message,) = page.messages
-    assert window.focused() == "The test ended"
+    assert window.focused() == page.title
     names = window.names()
-    assert f"{message.fact} {message.text}" in names
+    assert message.text in names
     assert page.sound is not None and page.sound.text in names
     assert "The room and the fans at full speed, by pitch" in " ".join(names)
     window.tab_to("Start again")
     window.click("Go to the Microphone page")
     assert window.session.page == "microphone"
+
+
+@pytest.mark.parametrize(
+    ("state", "order"),
+    [
+        ("ended", ["warm", "fans", "heard"]),
+        ("ended-microphone", ["heard", "fans"]),
+        ("stopped", ["fans", "heard"]),
+        ("results", ["fans", "heard"]),
+    ],
+)
+def test_what_matters_most_comes_first(
+    opened: Open, state: str, order: list[str]
+) -> None:
+    window = opened(state)
+    row = window.session.results_page().rows[0]
+    parts = {
+        "How warm your PC was": "warm",
+        "What the microphone heard": "heard",
+        row.title: "fans",
+    }
+    places = {
+        parts[name]: item.mapToScene(QPointF()).y()
+        for item in window.items()
+        if (name := spoken(item)) in parts
+    }
+    assert sorted(places, key=lambda part: places[part]) == order
+
+
+@pytest.mark.parametrize("state", ["results", "ended", "fan-hums"])
+def test_nothing_shows_through_the_footer(opened: Open, state: str) -> None:
+    """Without a graphics card, Qt drew shapes there that were scrolled out of sight."""
+    window = opened(state)
+    scrolling = max(
+        (i for i in window.items() if i.property("contentY") is not None),
+        key=QQuickItem.width,
+    )
+
+    def footer() -> QImage:
+        wait(20)
+        whole = window.view.grabWindow()
+        assert whole.pixel(228, 300) == whole.pixel(228, whole.height() - 5)
+        top = round(scrolling.height()) + 2
+        return whole.copy(226, top, whole.width() - 246, whole.height() - top)
+
+    (content,) = scrolling.childItems()[:1]
+    content.setVisible(False)
+    alone = footer()
+    content.setVisible(True)
+    last = scrolling.property("contentHeight") - scrolling.height()
+    for place in range(0, round(last), 40):
+        scrolling.setProperty("contentY", place)
+        assert footer() == alone, place
 
 
 def test_the_rail_leads_back_to_a_running_test(opened: Open) -> None:

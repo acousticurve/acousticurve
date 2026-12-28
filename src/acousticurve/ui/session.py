@@ -58,6 +58,7 @@ from .results import (
     how_it_ended,
     results_page,
     sound_curves,
+    split_reason,
 )
 from .running import RunningTest
 from .services import LiveMicrophone, SavedResult, Services
@@ -553,8 +554,8 @@ class Session:
         self._fans_lost = not ended.fans_back
         if self._fans_lost:
             self._fans.lose(ended.text)
-            (lost,) = how_it_ended(ended.text, back=False)
-            self._about_fans = replace(lost, text=f"{lost.text} {_HELPER}".strip())
+            fact, rest = split_reason(ended.text)
+            self._about_fans = Message("problem", fact, f"{rest} {_HELPER}".strip())
         self._go("results")
 
     # Results
