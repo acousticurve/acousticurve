@@ -99,10 +99,16 @@ class CoolingStep:
     """The one that was to run slower; None when all were to run at 100 %."""
     asked: float = 100.0
     """Its speed in the plan. The guard may have held it higher."""
+    power_change: PowerChange = "none"
     part: int = 0
     """Goes up each time a stopped test goes on. The room may be warmer then, so a step
     is only compared with the 100 % steps of its own part."""
 
+
+type PowerChange = Literal["none", "own", "disturbed"]
+"""Whether the power was the same as in the 100 % step that a step is compared with. If
+not, either the fan did it, as a warm processor lowers its power. Or something else did,
+and then the step tells nothing about the fan."""
 
 type WhyLeftOut = Literal["too-warm", "no-change"]
 """A temperature came close to its limit, so the speed is too slow. Or a slower speed

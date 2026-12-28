@@ -18,6 +18,7 @@ from .cooling_model import (
     HeatSource,
     LeftOutStep,
     Load,
+    PowerChange,
     TemperatureLog,
     WhyLeftOut,
 )
@@ -47,6 +48,7 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
                 "steady": step.steady,
                 "fan": step.fan,
                 "asked": step.asked,
+                "power_change": step.power_change,
                 "part": step.part,
             }
             for step in result.steps
@@ -138,6 +140,7 @@ def _step(data: JsonObject) -> CoolingStep:
         _step_of_version_1(data),
         fan=data.optional_text("fan"),
         asked=data.number("asked"),
+        power_change=_power_change(data.text("power_change")),
         part=data.integer("part"),
     )
 
@@ -194,6 +197,14 @@ def _left_out(data: JsonObject) -> LeftOutStep:
         _why(data.text("why")),
         data.optional_text("sensor"),
     )
+
+
+def _power_change(value: str) -> PowerChange:
+    match value:
+        case "none" | "own" | "disturbed":
+            return value
+        case _:
+            raise ValueError(f"{value} is not a change of power")
 
 
 def _why(value: str) -> WhyLeftOut:

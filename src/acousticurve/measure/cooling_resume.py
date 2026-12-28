@@ -17,7 +17,11 @@ def open_steps(plan: CoolingTestPlan, earlier: CoolingResult | None) -> OpenStep
     """
     done: set[tuple[tuple[Load, ...], str | None, float]] = set()
     if earlier is not None:
-        done |= {(step.loads, step.fan, step.asked) for step in earlier.steps}
+        done |= {
+            (step.loads, step.fan, step.asked)
+            for step in earlier.steps
+            if step.power_change != "disturbed"
+        }
         done |= {(left.loads, left.fan, left.percent) for left in earlier.left_out}
     missing: OpenSteps = {}
     for loads in plan.loads:

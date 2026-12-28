@@ -1,0 +1,144 @@
+"""Whether something else than the test warms the PC, told by its power."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+
+import numpy as np
+
+from .cooling_model import (
+    MATTERS_C,
+    CoolingResult,
+    CoolingStep,
+    HeatSource,
+    Load,
+    PowerChange,
+    TemperatureLog,
+    load_name,
+)
+
+_DIFFERS = 0.1
+"""Of the power. Smaller differences warm a part by a degree or two at most."""
+_BUSY_W = 100.0
+"""Hardly any processor or graphics card uses this much while it is idle."""
+_BUSIER = 1.5
+_BUSIER_W = 25.0
+"""Compared with the quiet moments of everyday use."""
+_QUIET_SHARE = 10
+"""Percent of everyday use."""
+
+SOURCE_NAMES: Mapping[HeatSource, str] = {
+    "cpu": "processor",
+    "gpu": "graphics card",
+}
+
+
+def heat_sources(loads: Sequence[Load]) -> set[HeatSource]:
+    """Copying memory also keeps the processor busy."""
+    return {"gpu" if load == "gpu" else "cpu" for load in loads}
+
+
+def power_changes(before: CoolingStep, after: CoolingStep) -> dict[HeatSource, float]:
+    """Where it differs clearly, as a share.
+
+    An idle source can double its few watts at any time, so it is compared with the
+    loaded ones.
+    """
+    loaded = heat_sources(after.loads)
+    most = max((before.power_w.get(source, 0) for source in loaded), default=0)
+    changes: dict[HeatSource, float] = {}
+    for source, watts in before.power_w.items():
+        level = watts if source in loaded else most
+        if level > 0 and source in after.power_w:
+            change = (after.power_w[source] - watts) / level
+            if abs(change) > _DIFFERS:
+                changes[source] = change
+    return changes
+
+
+def judge(full: CoolingStep, first: CoolingStep, again: CoolingStep) -> PowerChange:
+    """Of the second try of a step whose first try had another power than full."""
+    if not power_changes(full, again):
+        return "none"
+    same_twice = again.steady and not power_changes(first, again)
+    return "own" if same_twice and _explained(full, again) else "disturbed"
+
+
+def _explained(full: CoolingStep, step: CoolingStep) -> bool:
+    """A fan can only change the power by making something warmer."""
+    return step.fan is None or any(
+        degrees - full.temperatures[sensor] >= MATTERS_C
+        for sensor, degrees in step.temperatures.items()
+    )
+
+
+def compare_with_last(
+    steps: Sequence[CoolingStep], first: CoolingStep, last: CoolingStep
+) -> list[CoolingStep]:
+    """The steps after the 100 % step at the end showed that the first was disturbed."""
+
+    def judged(step: CoolingStep) -> CoolingStep:
+        if step is first:
+            return replace(step, power_change="disturbed")
+        if step is last or not power_changes(last, step):
+            return replace(step, power_change="none")
+        if step.power_change == "own" and _explained(last, step):
+            return step
+        return replace(step, power_change="disturbed")
+
+    group = (first.part, first.loads)
+    return [judged(s) if (s.part, s.loads) == group else s for s in steps]
+
+
+def power_notes(result: CoolingResult) -> list[str]:
+    """For the user, on the steps whose power was not that of their 100 % step."""
+    counted = [step for step in result.steps if step.power_change != "disturbed"]
+    good = {(step.loads, step.fan, step.asked) for step in counted}
+    notes: list[str] = []
+    for step in result.steps:
+        if step.fan is None or step.power_change == "none":
+            continue
+        name = load_name(step.loads)
+        fan = result.fans.get(step.fan, step.fan)
+        where = f"{name[0].upper()}{name[1:]}, {fan} at {step.asked:.0f} %"
+        full = next(
+            (
+                one
+                for one in counted
+                if one.fan is None and (one.part, one.loads) == (step.part, step.loads)
+            ),
+            None,
+        )
+        changes = power_changes(full, step) if full is not None else {}
+        power = " and ".join(
+            f"the {SOURCE_NAMES[source]} used {abs(change):.0%} "
+            f"{'more' if change > 0 else 'less'} power"
+            for source, change in changes.items()
+        ).replace("%", " %")
+        power = power or "the PC used more or less power"
+        if step.power_change == "own":
+            notes.append(
+                f"{where}: {power} than at full fan speed, also in a second try. That "
+                "seems to come from the fan, so its temperatures do not compare "
+                "directly."
+            )
+        elif (step.loads, step.fan, step.asked) not in good:
+            notes.append(
+                f"{where}: {power} than at full fan speed, probably because of another "
+                "program. This step does not count. Go on with the test to measure it "
+                "again."
+            )
+    return notes
+
+
+def busy_sources(
+    power_w: Mapping[HeatSource, float], everyday: TemperatureLog
+) -> list[HeatSource]:
+    """Those that work already although no load of ours runs."""
+    busy: list[HeatSource] = []
+    for source, watts in power_w.items():
+        known = everyday.power_w.get(source, np.empty(0))
+        known = known[~np.isnan(known)]
+        quiet = float(np.percentile(known, _QUIET_SHARE)) if len(known) else watts
+        if watts >= _BUSY_W or watts > max(_BUSIER * quiet, quiet + _BUSIER_W):
+            busy.append(source)
+    return busy

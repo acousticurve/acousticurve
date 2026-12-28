@@ -35,6 +35,7 @@ RESULT = CoolingResult(
             {"cpu": 141.5, "gpu": 22.0},
             fan="/control/2",
             asked=20.0,
+            power_change="own",
             part=1,
         ),
         CoolingStep(

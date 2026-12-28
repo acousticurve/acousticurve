@@ -7,6 +7,7 @@ from acousticurve.fancontrol.model import Fan, Readings, Temperature, UnusedHead
 from acousticurve.measure.cooling_model import HeatSource, Load
 
 FULL = 100.0
+_WARMER_PER_WATT = 0.15
 FANS = {"front": "Front intakes", "rear": "Exhaust", "floor": "Floor intake"}
 
 
@@ -71,6 +72,8 @@ class SimulatedPC:
     power: Callable[[HeatSource], float | None] | None = None
     """What FanControl shows; without it, what the loads ask for."""
     ends_at: float = 0.0
+    extra_w: dict[HeatSource, float] = field(default_factory=dict)
+    """What another program adds to the power, and so to the heat."""
 
     def __post_init__(self) -> None:
         self.percent = dict.fromkeys(FANS, self.curve_percent)
@@ -85,6 +88,9 @@ class SimulatedPC:
             self.at.pop(due)()
         for key, part in self.parts.items():
             aims = part.aims(self.active, self.actual())
+            aims[1] += _WARMER_PER_WATT * sum(
+                watts for source, watts in self.extra_w.items() if source == key
+            )
             for i, slowness in enumerate((self.chip_s, self.cooler_s)):
                 share = min(seconds / slowness, 1.0)
                 self.heat[key][i] += (aims[i] - self.heat[key][i]) * share
@@ -131,9 +137,10 @@ class SimulatedPC:
         return Readings(dict.fromkeys(FANS, 900.0), self.actual(), temperatures, power)
 
     def steady_power(self, source: HeatSource) -> float:
+        extra = self.extra_w.get(source, 0)
         if source == "gpu":
-            return 300.0 if "gpu" in self.active else 15.0
-        return 140.0 if "cpu" in self.active else 40.0
+            return extra + (300.0 if "gpu" in self.active else 15.0)
+        return extra + (140.0 if "cpu" in self.active else 40.0)
 
     def begin(
         self,

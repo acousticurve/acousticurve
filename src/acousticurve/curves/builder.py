@@ -49,8 +49,8 @@ def build_plan(
     if not fans:
         raise CurveError(
             "No fan was measured at enough speeds, so there are no new curves. If the "
-            "cooling test was stopped, please go on with it. If it is finished, the "
-            "slower speeds got too warm for your limits."
+            "cooling test was stopped or disturbed, please go on with it. If it is "
+            "finished, the slower speeds got too warm for your limits."
         )
     sensors = _limited_sensors(cooling, model, notes)
     if not sensors:

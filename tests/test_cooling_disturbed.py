@@ -1,0 +1,264 @@
+"""Another program that works while the cooling test runs."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+
+import pytest
+from cooling_pc import FANS, FakeMeter, SimulatedPC
+from test_curves_samples import FRONT, profile, sound
+
+from acousticurve.curves.builder import build_plan
+from acousticurve.curves.effects import CoolingModel
+from acousticurve.measure.cooling import (
+    CoolingProgress,
+    CoolingTest,
+    CoolingTestError,
+)
+from acousticurve.measure.cooling_model import (
+    CoolingResult,
+    CoolingStep,
+    CoolingTestPlan,
+    HeatSource,
+)
+from acousticurve.measure.cooling_resume import open_steps
+
+LIMITS = {"cpu": 95.0, "gpu": 90.0, "ram": 80.0}
+PLAN = CoolingTestPlan(tuple(FANS), (("cpu",),), everyday_s=60)
+EXHAUST = "CPU load, Exhaust at 25 %"
+
+
+def run(
+    pc: SimulatedPC,
+    on_message: Callable[[str], None] = lambda message: None,
+    earlier: CoolingResult | None = None,
+    plan: CoolingTestPlan = PLAN,
+) -> CoolingResult:
+    def tell(progress: CoolingProgress) -> None:
+        on_message(progress.message)
+
+    test = CoolingTest(
+        pc, pc, plan, LIMITS, pc.clock, pc.sleep, FakeMeter(), earlier=earlier
+    )
+    return test.run(tell, lambda: False)
+
+
+def program(
+    pc: SimulatedPC, watts: Mapping[str, float], source: HeatSource = "cpu"
+) -> Callable[[str], None]:
+    """Uses this much while the step whose message begins like this runs."""
+
+    def follow(message: str) -> None:
+        fitting = [w for start, w in watts.items() if message.startswith(start)]
+        pc.extra_w = {source: fitting[-1]} if fitting else {}
+
+    return follow
+
+
+def at(result: CoolingResult, fan: str, percent: float) -> CoolingStep:
+    (step,) = [s for s in result.steps if (s.fan, s.asked) == (fan, percent)]
+    return step
+
+
+def effect(result: CoolingResult, fan: str, sensor: str = "cpu") -> float:
+    model = CoolingModel(result.steps, result.left_out)
+    return model.effect(fan, sensor, 25).degrees
+
+
+@pytest.fixture(scope="module")
+def calm() -> CoolingResult:
+    return run(SimulatedPC())
+
+
+def test_a_calm_pc_repeats_nothing(calm: CoolingResult) -> None:
+    messages: list[str] = []
+    run(SimulatedPC(), messages.append)
+    assert not any("again:" in message for message in messages)
+    assert {step.power_change for step in calm.steps} == {"none"}
+
+
+def test_a_step_with_more_power_is_repeated(calm: CoolingResult) -> None:
+    pc = SimulatedPC()
+    result = run(pc, program(pc, {EXHAUST: 40, f"{EXHAUST} again": 0}))
+    assert at(result, "rear", 25).power_change == "none"
+    assert effect(result, "rear") == pytest.approx(effect(calm, "rear"), abs=0.3)
+    assert not result.notes
+
+
+@pytest.fixture
+def disturbed() -> CoolingResult:
+    pc = SimulatedPC()
+    return run(pc, program(pc, {EXHAUST: 40, f"{EXHAUST} again": 80}))
+
+
+def test_a_step_disturbed_twice_is_no_effect_of_the_fan(
+    calm: CoolingResult, disturbed: CoolingResult
+) -> None:
+    step = at(disturbed, "rear", 25)
+    assert step.power_change == "disturbed" and step.power_w["cpu"] > 200
+    (note,) = disturbed.notes
+    assert note.startswith(EXHAUST) and "does not count" in note
+    # The step at 50 % still tells what the exhaust does.
+    for result in (calm, disturbed):
+        model = CoolingModel(result.steps, result.left_out)
+        assert model.effect("rear", "cpu", 50).degrees == pytest.approx(5, abs=0.3)
+
+
+def test_a_disturbed_step_is_measured_when_the_test_goes_on(
+    calm: CoolingResult, disturbed: CoolingResult
+) -> None:
+    assert open_steps(PLAN, disturbed) == {("cpu",): {"rear": [25.0]}}
+    result = run(SimulatedPC(), earlier=disturbed)
+    assert not open_steps(PLAN, result)
+    assert not result.notes
+    assert effect(result, "rear") == pytest.approx(effect(calm, "rear"), abs=0.3)
+
+
+def test_a_fan_with_only_disturbed_steps_gets_no_curve() -> None:
+    pc = SimulatedPC()
+    watts = {
+        "CPU load, Exhaust at 25 %": 40,
+        "CPU load, Exhaust at 25 % again": 80,
+        "CPU load, Exhaust at 50 %": 40,
+        "CPU load, Exhaust at 50 % again": 80,
+    }
+    result = run(pc, program(pc, watts))
+    sounds = profile(
+        *(replace(sound(FRONT), identifier=f, name=name) for f, name in FANS.items())
+    )
+    plan = build_plan(sounds, result, {})
+    assert [fan.identifier for fan in plan.fans] == ["front", "floor"]
+    assert any(note.startswith("Exhaust was not measured") for note in plan.notes)
+
+
+def test_less_power_twice_and_a_warmer_part_is_the_fans_own_effect(
+    calm: CoolingResult,
+) -> None:
+    pc = SimulatedPC()
+
+    def throttled(source: HeatSource) -> float:
+        hot = source == "cpu" and pc.percent["rear"] == 25
+        return pc.steady_power(source) - (25 if hot else 0)
+
+    pc.power = throttled
+    messages: list[str] = []
+    result = run(pc, messages.append)
+    assert any(message.startswith(f"{EXHAUST} again:") for message in messages)
+    assert at(result, "rear", 25).power_change == "own"
+    assert effect(result, "rear") == pytest.approx(effect(calm, "rear"), abs=0.3)
+    (note,) = result.notes
+    assert note.startswith(EXHAUST) and "18 % less power" in note
+    assert not open_steps(PLAN, result)
+
+
+def test_less_power_without_a_warmer_part_is_not_the_fans_doing() -> None:
+    pc = SimulatedPC()
+
+    def slower(source: HeatSource) -> float:
+        return pc.steady_power(source) - (25 if pc.percent["floor"] == 25 else 0)
+
+    pc.power = slower
+    result = run(pc)
+    assert at(result, "floor", 25).power_change == "disturbed"
+    # Nothing is known about it, so the next speed is measured as well.
+    assert at(result, "floor", 50).power_change == "none"
+
+
+def test_a_program_during_the_first_step_does_not_spoil_the_others(
+    calm: CoolingResult,
+) -> None:
+    pc = SimulatedPC()
+    full = "CPU load, all fans at 100 %"
+    result = run(pc, program(pc, {full: 60, f"{full} again": 0}))
+    first, *slower, last = result.steps
+    assert first.power_change == "disturbed" and last.power_change == "none"
+    assert {step.power_change for step in slower} == {"none"}
+    for fan in FANS:
+        assert effect(result, fan) == pytest.approx(effect(calm, fan), abs=0.3)
+
+
+def test_a_program_until_the_middle_spoils_what_it_ran_through() -> None:
+    pc = SimulatedPC()
+    fans = [f"CPU load, {FANS[fan]}" for fan in ("floor", "rear")]
+    busy = {start: 60.0 for start in ("CPU load, all fans at 100 %", *fans)}
+    busy["CPU load, all fans at 100 % again"] = 0
+    order = replace(PLAN, fans=("floor", "rear", "front"))
+    result = run(pc, program(pc, busy), plan=order)
+    assert {fan: at(result, fan, 25).power_change for fan in FANS} == {
+        "floor": "disturbed",
+        "rear": "disturbed",
+        "front": "none",
+    }
+    assert not result.left_out
+    (missing,) = open_steps(order, result).values()
+    assert missing == {"floor": [25, 50], "rear": [25, 50]}
+
+
+def test_a_stop_during_the_second_try_leaves_the_step_open() -> None:
+    pc = SimulatedPC()
+    seen: list[str] = []
+    follow = program(pc, {EXHAUST: 40})
+
+    def tell(progress: CoolingProgress) -> None:
+        seen.append(progress.message)
+        follow(progress.message)
+
+    test = CoolingTest(pc, pc, PLAN, LIMITS, pc.clock, pc.sleep, FakeMeter())
+    with pytest.raises(CoolingTestError) as caught:
+        test.run(tell, lambda: seen[-1:] != [] and "again:" in seen[-1])
+    result = caught.value.result
+    assert result is not None
+    assert open_steps(PLAN, result)["cpu",]["rear"] == [25, 50]
+
+
+def test_a_few_watts_of_an_idle_card_do_not_count() -> None:
+    pc = SimulatedPC()
+    result = run(pc, program(pc, {EXHAUST: 12}, "gpu"))
+    assert at(result, "rear", 25).power_change == "none"
+    pc = SimulatedPC()
+    changing = {EXHAUST: 50.0, f"{EXHAUST} again": 100.0}
+    result = run(pc, program(pc, changing, "gpu"))
+    assert at(result, "rear", 25).power_change == "disturbed"
+
+
+@pytest.mark.parametrize(
+    ("source", "watts", "name"), [("cpu", 70, "processor"), ("gpu", 90, "graphics")]
+)
+def test_a_busy_pc_is_named_before_the_load(
+    source: HeatSource, watts: float, name: str
+) -> None:
+    pc = SimulatedPC(extra_w={source: watts})
+    messages: list[tuple[str, tuple[str, ...]]] = []
+    result = run(pc, lambda message: messages.append((message, pc.active)))
+    named = [active for message, active in messages if "Already busy" in message]
+    assert named and not any(named)
+    assert any(name in message for message, _ in messages if "Already busy" in message)
+    (note,) = result.notes
+    assert name in note and "busy before it started" in note
+
+
+def test_a_program_that_starts_after_everyday_use_is_named_sooner() -> None:
+    pc = SimulatedPC()
+    messages: list[str] = []
+
+    def start(message: str) -> None:
+        messages.append(message)
+        if message.startswith("Letting the PC cool down"):
+            pc.extra_w = {"cpu": 35}
+
+    run(pc, start)
+    assert any("Already busy" in message for message in messages)
+
+
+def test_a_program_closed_in_time_leaves_no_note() -> None:
+    pc = SimulatedPC(extra_w={"cpu": 90})
+    messages: list[str] = []
+
+    def close(message: str) -> None:
+        messages.append(message)
+        if "Already busy" in message:
+            pc.extra_w = {}
+
+    result = run(pc, close)
+    assert not result.notes
+    named = next(i for i, message in enumerate(messages) if "Already busy" in message)
+    assert "Letting the PC cool down" in messages[named:]

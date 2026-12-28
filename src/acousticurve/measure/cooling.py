@@ -10,6 +10,15 @@ from threading import Event
 from typing import Literal
 
 from ..fancontrol.model import FanControlError, LongTestLink, Readings
+from .cooling_heat import (
+    SOURCE_NAMES,
+    busy_sources,
+    compare_with_last,
+    heat_sources,
+    judge,
+    power_changes,
+    power_notes,
+)
 from .cooling_model import (
     ENDED_EARLY,
     MATTERS_C,
@@ -38,6 +47,8 @@ _MARGIN_C = 2.0
 _STILL_RISING_C = 1.0
 """Warmer than this in the minute at full speed, and the fans do not help."""
 _FULL_SPEED_S = 60
+_BUSY_AFTER_S = 30
+"""What a program does for a moment does not count."""
 _DRIFT_C = 1.5
 _HELD_PERCENT = 3.0
 """A fan this far from its setting was held there by something else."""
@@ -210,7 +221,7 @@ class CoolingTest:
             )
 
     def _result(self) -> CoolingResult:
-        return CoolingResult(
+        result = CoolingResult(
             self._plan,
             self._fans,
             self._names,
@@ -219,8 +230,8 @@ class CoolingTest:
             self._everyday,
             tuple(self._rises),
             tuple(self._left_out),
-            tuple(self._notes),
         )
+        return replace(result, notes=(*self._notes, *power_notes(result)))
 
     def _keep(self) -> None:
         try:
@@ -298,7 +309,13 @@ class CoolingTest:
         self._steps = [*earlier.steps]
         self._rises = [*earlier.load_rises]
         self._left_out = [*earlier.left_out]
-        self._notes = [n for n in earlier.notes if not n.startswith(ENDED_EARLY)]
+        # These are made anew from the steps.
+        old = power_notes(earlier)
+        self._notes = [
+            note
+            for note in earlier.notes
+            if note not in old and not note.startswith(ENDED_EARLY)
+        ]
 
     def _record_everyday(self) -> TemperatureLog:
         recording = Recording(self._names)
@@ -317,8 +334,7 @@ class CoolingTest:
         name = load_name(loads)
         name = name[0].upper() + name[1:]
         full = f"{name}, all fans at 100 %"
-        self._tell("cool-down", "Letting the PC cool down", loads)
-        self._cool_down()
+        self._cool_down(name, loads)
         rise = Recording(self._names)
         self._tell("load-rise", full, loads)
         for _ in range(BEFORE_LOAD_S):
@@ -332,7 +348,7 @@ class CoolingTest:
         for fan, percents in missing.items():
             to_do = [*percents]
             while to_do:
-                step = self._slower_step(name, loads, fan, to_do.pop(0))
+                step = self._slower_step(name, loads, fan, to_do.pop(0), first)
                 if step is not None and _changed_nothing(first, step):
                     # The guard may have held the fan at a higher speed than asked.
                     held = step.percents[fan]
@@ -344,21 +360,33 @@ class CoolingTest:
 
         self._tell("repeat", f"{full} again", loads)
         self._set_fans({})
-        last = self._measured("repeat", full, loads, Recording(self._names))
-        self._note_drift(name, first, last)
+        last = self._measured("repeat", full, loads, Recording(self._names), first)
+        if last.power_change == "own":
+            self._compare_with_last(first, last)
+            self._note(
+                f"{name}: the PC used more or less power at the start than at the end, "
+                "so its steps were compared with the end."
+            )
+        elif last.power_change == "none":
+            self._note_drift(name, first, last)
         self._keep()
         self._loaded = False
         self._loads.stop()
 
     def _slower_step(
-        self, name: str, loads: tuple[Load, ...], fan: str, percent: float
+        self,
+        name: str,
+        loads: tuple[Load, ...],
+        fan: str,
+        percent: float,
+        full: CoolingStep,
     ) -> CoolingStep | None:
         """None if it was left out for heat."""
         message = f"{name}, {self._fans[fan]} at {percent:.0f} %"
         self._tell("step", message, loads, fan, percent)
         self._set_fans({fan: percent})
         try:
-            return self._measured("step", message, loads, Recording(self._names))
+            return self._measured("step", message, loads, Recording(self._names), full)
         except _TooWarmError as warm:
             part = self._names[warm.sensor]
             self._notes.append(
@@ -385,39 +413,81 @@ class CoolingTest:
         name: str,
         loads: tuple[Load, ...],
         recording: Recording,
+        full: CoolingStep | None = None,
     ) -> CoolingStep:
-        """The step, or a second try if the heat was not steady."""
+        """The step, or another try if the heat was not steady or not that of full."""
         self._time.step_started()
         step = self._step(loads, recording)
         self._steps.append(step)
         if stage == "load-rise":
             self._rises.append(recording.log())
         if not step.steady:
-            self._now = replace(self._now, message=f"{name} again: the load changed")
-            self._report()
-            try:
-                step = self._step(loads, Recording(self._names))
-            except _TooWarmError:
-                self._steps.pop()
-                raise
-            self._steps[-1] = step
-            if not step.steady:
-                self._notes.append(
-                    f"{name}: the load kept changing, so this step is less certain."
-                )
+            step = self._try_again(f"{name} again: the load changed", loads)
+        if full is not None and power_changes(full, step):
+            # A stop during the second try must not leave it as the fan's doing.
+            self._steps[-1] = replace(step, power_change="disturbed")
+            if step.steady:
+                again = self._try_again(f"{name} again: the power changed", loads)
+                change = judge(full, step, again)
+                self._steps[-1] = replace(again, power_change=change)
+            step = self._steps[-1]
+        if not step.steady and step.power_change == "none":
+            self._notes.append(
+                f"{name}: the load kept changing, so this step is less certain."
+            )
         self._time.step_finished()
         return step
 
-    def _cool_down(self) -> None:
-        """So that a load's rise does not start with the heat of the one before."""
+    def _try_again(self, message: str, loads: tuple[Load, ...]) -> CoolingStep:
+        """In place of the last step."""
+        self._now = replace(self._now, message=message)
+        self._report()
+        try:
+            self._steps[-1] = self._step(loads, Recording(self._names))
+        except _TooWarmError:
+            self._steps.pop()
+            raise
+        return self._steps[-1]
+
+    def _compare_with_last(self, first: CoolingStep, last: CoolingStep) -> None:
+        """The steps so far were compared with a 100 % step that was disturbed."""
+        self._steps = compare_with_last(self._steps, first, last)
+        doubtful = {
+            (step.loads, step.fan)
+            for step in self._steps
+            if step.part == self._part and step.power_change == "disturbed"
+        }
+        self._left_out = [
+            left
+            for left in self._left_out
+            if left.why != "no-change" or (left.loads, left.fan) not in doubtful
+        ]
+
+    def _cool_down(self, name: str, loads: tuple[Load, ...]) -> None:
+        """So that a load's rise does not start with the heat of the one before.
+
+        Waits longer for a busy PC, so that somebody can close what keeps it busy.
+        """
+        cooling = "Letting the PC cool down"
         recording = Recording(self._names)
-        while recording.step_length < COOL_DOWN_S and not recording.settled():
+        busy = ""
+        while recording.step_length < COOL_DOWN_S and (busy or not recording.settled()):
+            said = f". Already busy: {busy}. Please close heavy programs"
+            self._tell("cool-down", cooling + (said if busy else ""), loads)
             self._read_into(recording)
             self._check_limits()
+            if recording.step_length >= _BUSY_AFTER_S:
+                sources = busy_sources(recording.power(), self._everyday)
+                busy = " and ".join(SOURCE_NAMES[source] for source in sources)
+        if busy:
+            self._notes.append(
+                f"{name}: other programs kept the {busy} busy before it started, so "
+                "the results are less certain."
+            )
 
     def _start(self, loads: Sequence[Load], steps: int) -> None:
-        # Every step may need a second try.
-        longest = 2 * self._plan.longest_step_s + _FULL_SPEED_S
+        # Every step may need two more tries.
+        longest = 3 * self._plan.longest_step_s + _FULL_SPEED_S
         try:
             self._loads.start(loads, longest * (steps + 1))
         except OSError as error:
@@ -448,8 +518,6 @@ class CoolingTest:
                 self._percents.items(), speeds.averages().values(), strict=True
             )
         }
-        # Copying memory also keeps the processor busy.
-        loaded: set[HeatSource] = {"gpu" if load == "gpu" else "cpu" for load in loads}
         slower = next((f for f, asked in self._percents.items() if asked < FULL), None)
         return CoolingStep(
             loads,
@@ -457,10 +525,10 @@ class CoolingTest:
             recording.averages(),
             settled,
             recording.power(),
-            recording.heat_is_steady(loaded),
+            recording.heat_is_steady(heat_sources(loads)),
             slower,
             FULL if slower is None else self._percents[slower],
-            self._part,
+            part=self._part,
         )
 
     def _recover(self, sensor: str) -> None:
@@ -608,6 +676,7 @@ def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:
     return (
         full.steady
         and slower.steady
+        and slower.power_change == "none"
         and slower.settled
         and all(
             abs(degrees - full.temperatures[sensor]) < MATTERS_C

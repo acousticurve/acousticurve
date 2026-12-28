@@ -67,7 +67,9 @@ class CoolingModel:
     def __init__(
         self, steps: Sequence[CoolingStep], left_out: Sequence[LeftOutStep] = ()
     ) -> None:
-        self._steps = [step for step in steps if step.percents]
+        self._steps = [
+            step for step in steps if step.percents and step.power_change != "disturbed"
+        ]
         self._too_warm = [left for left in left_out if left.why == "too-warm"]
         everywhere = [set(step.percents) for step in self._steps]
         shared = set.intersection(*everywhere) if everywhere else set[str]()
