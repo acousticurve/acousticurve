@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from .config import objects, section, text
 from .model import FanControlError, Temperature
+from .options import drives_read_every_s, is_drive
 from .rpc import Sensor
 
 GUARD_BAND_C = 10.0
@@ -78,6 +79,8 @@ def list_temperatures(
         for entry in objects(inner.get("TemperatureSensors"))
     }
 
+    drives_s = drives_read_every_s(config)
+
     def describe(identifier: str) -> Temperature:
         sensor = known.get(identifier)
         name = sensor.name if sensor else ""
@@ -90,6 +93,7 @@ def list_temperatures(
                 device_limits.get(_device(identifier), math.inf),
             ),
             identifier in guarded,
+            drives_s if is_drive(identifier) else 1.0,
         )
 
     return [describe(i) for i in dict.fromkeys([*guarded, *measured])]
@@ -189,6 +193,7 @@ def _whole_devices(
             devices.setdefault(device, []).append(sensor)
     chosen: list[str] = []
     for own in devices.values():
+        own = [s for s in own if _is_possible(s.value)] or own
         first = next((s for s in own if whole.match(s.name)), None)
         hottest = max(own, key=lambda s: -math.inf if s.value is None else s.value)
         chosen.append((first or hottest).identifier)

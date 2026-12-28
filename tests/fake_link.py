@@ -12,6 +12,7 @@ from acousticurve.dsp.arrays import Floats
 from acousticurve.fancontrol.model import (
     Fan,
     FanControlError,
+    Finding,
     Readings,
     Temperature,
     UnusedHeader,
@@ -91,6 +92,9 @@ class FakeLink:
         ]
 
     def unused_headers(self) -> list[UnusedHeader]:
+        return []
+
+    def findings(self) -> list[Finding]:
         return []
 
     def uses_fahrenheit(self) -> bool:

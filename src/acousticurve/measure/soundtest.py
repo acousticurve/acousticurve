@@ -14,7 +14,7 @@ from ..dsp.loudness import above_background, measure_loudness
 from ..dsp.spectrum import Spectrum
 from ..dsp.thresholds import Thresholds
 from ..fancontrol.model import Fan, FanControlError, FanLink, Readings, Temperature
-from ..fancontrol.warmth import part_of, too_warm
+from ..fancontrol.warmth import ended_by_heat, too_warm
 from ..profile.store import FanToTest, Profile
 from .cooling_model import PowerMeter
 from .disturbance import (
@@ -699,10 +699,7 @@ class SoundTest:
 
 
 def _too_warm_error(temperature: Temperature) -> _TooWarmError:
-    return _TooWarmError(
-        f"The test ended, because {part_of(temperature).in_text} got too warm. "
-        "Close heavy programs, let the PC cool down and start again."
-    )
+    return _TooWarmError(ended_by_heat(temperature))
 
 
 def _left_out_notes(fan: Fan, left_out: Sequence[_LeftOut]) -> list[str]:
