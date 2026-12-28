@@ -12,7 +12,7 @@ PageFrame {
     readonly property int minutes: test.minutes_left ?? -1
 
     goBack: test.running ? null : () => actions.back()
-    note: test.running ? "Stop works at once. Your fans go back to your own settings." : test.next.note
+    note: test.running ? "You can stop at any time. Your fans then go back to your own settings." : test.next.note
     opening: test.running ? now : before
 
     onMinutesChanged: {

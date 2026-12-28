@@ -68,7 +68,8 @@ recorder.
 **"There is no sound from the microphone", or "No signal".** Look for a switch on the microphone or its cable, and for
 its input volume in Windows. In Windows' privacy settings, desktop apps need permission to use the microphone.
 
-**"The microphone hardly hears the fans."** Move it closer to the PC. Switch off noise removal and automatic volume.
+**"The microphone hears almost no difference between slow and full speed."** The ticked fans may be quieter than your
+room. Wait until it is quieter, or tick a louder fan too. Move the microphone closer to the PC. Switch off noise removal and automatic volume.
 [Choose and place a microphone](microphone.md) has more.
 
 **"The microphone goes silent when the sound is steady."** Something removes steady noise, and that is what fans make.

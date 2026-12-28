@@ -51,7 +51,7 @@ class RunningTest:
         if now is None or now.detail or now.fan is None:
             return "" if now is None else now.detail
         place = self._fans.index(now.fan) + 1
-        return f"Fan {place} of {len(self._fans)}. It gets loud at times."
+        return f"Fan {place} of {len(self._fans)}."
 
     @property
     def finished(self) -> int:

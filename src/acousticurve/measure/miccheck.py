@@ -80,7 +80,11 @@ def check_microphone(
             return _stop(_ignored(ignoring))
         place = _PLACE.get(kind, _PLACE_ANY)
         advice = place if kind == "measurement" else f"{place} {_SWITCH_OFF}"
-        return _stop(f"The microphone hardly hears the fans. {advice}")
+        return _stop(
+            "The microphone hears almost no difference between slow and full speed. "
+            "The ticked fans may be quieter than your room: wait until it is quieter, "
+            f"or tick a louder fan too. {advice}"
+        )
 
     warnings: list[str] = []
     if clipped:

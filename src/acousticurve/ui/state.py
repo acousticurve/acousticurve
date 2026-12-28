@@ -92,7 +92,11 @@ _GUESSES: tuple[tuple[str, MicrophoneKind], ...] = (
     (r"web ?cam|\bcamera\b|\bbrio\b|\bc9\d\d", "webcam"),
     (r"headset", "headset"),
     (r"microphone array", "built-in"),
-    (r"blue yeti|\bsnowball\b|\bquadcast\b|røde nt|rode nt", "desk"),
+    (
+        r"\byeti\b|\bsnowball\b|\bquadcast\b|\br[øo]de\b|\bshure\b|\bfifine\b|"
+        r"elgato wave",
+        "desk",
+    ),
 )
 _VIRTUAL = re.compile(
     r"voicemeeter|vb-audio|^cable\b|nvidia broadcast|steam streaming|\bvirtual\b|"

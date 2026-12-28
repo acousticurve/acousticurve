@@ -715,7 +715,7 @@ def test_fans_that_did_speed_up_leave_it_to_the_microphone() -> None:
                 size=len(samples)
             ) / 99, rate
 
-    assert "hardly hears the fans" in deaf.fails(Deaf(deaf.link, deaf.clock))
+    assert "quieter than your room" in deaf.fails(Deaf(deaf.link, deaf.clock))
 
 
 def test_muted_microphone_ends_the_test() -> None:

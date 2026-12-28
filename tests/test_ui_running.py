@@ -107,7 +107,7 @@ def test_says_what_happens_now() -> None:
             percent=50,
         )
     )
-    assert run.test.text == "Fan 1 of 2. It gets loud at times."
+    assert run.test.text == "Fan 1 of 2."
     now = Readings({"a": 760.4}, {"a": 50.0}, {})
     rear, front = run.test.fans(now)
     assert rear.message.text == "Now at 50 %, 760 rpm"
@@ -162,7 +162,7 @@ def test_a_resumed_test_starts_with_the_finished_fans() -> None:
     assert front.message.text == "Waiting"
     run.start()
     run.say("step", "b")
-    assert run.test.text == "Fan 1 of 1. It gets loud at times."
+    assert run.test.text == "Fan 1 of 1."
 
 
 @pytest.mark.parametrize("pace", [0.7, 1.0, 1.4])

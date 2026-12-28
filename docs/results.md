@@ -26,7 +26,7 @@ with another microphone.
 **"Front intake pulses from 40 % up."** Two fans turn at almost the same speed, and their sounds swell and fade
 together. See [below](#it-pulses).
 
-**"CPU cooler does not hum."** You can use every speed. Slower is still quieter.
+**"CPU cooler does not hum."** You can use every speed.
 
 **"Too few speeds to tell if Top exhaust hums."** At least five different speeds are needed. The fan stood still at many
 of them, some had to be left out, or it hardly changed its speed.

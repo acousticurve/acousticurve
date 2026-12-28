@@ -75,7 +75,7 @@ def test_noise_gate_stops_the_test() -> None:
 
 def test_fans_that_are_not_heard_stop_the_test() -> None:
     room = fan_audio(2, seed=5)
-    assert "hardly hears the fans" in stopped_by(check(HOLD, HOLD + 0.1 * room))
+    assert "quieter than your room" in stopped_by(check(HOLD, HOLD + 0.1 * room))
 
 
 @pytest.mark.parametrize("depth_db", [6, 20])

@@ -295,12 +295,14 @@ class SoundTest:
 
     def _check_microphone(self, fans: Sequence[Fan]) -> list[str]:
         checking = "Checking your microphone"
-        self._tell("microphone", checking, "The fans get loud once.")
+        self._tell(
+            "microphone", checking, "The fans run slowly first, then at full speed."
+        )
         self._settle(fans)
         slow = self._link.read()
         quiet, _, before = self._listen(self._plan.record_s, fans)
         self._done += 1
-        self._tell("microphone", checking, "The fans are at full speed. That is loud.")
+        self._tell("microphone", checking, "The fans are at full speed now.")
         self._set(fans, 100)
         self._settle(fans)
         fast = self._link.read()
@@ -367,7 +369,7 @@ class SoundTest:
         self._tell(
             "room",
             "The tested fans are off",
-            "Hearing how quiet your room is. They start again in a few seconds.",
+            "Recording your room without them. They start again in a few seconds.",
         )
         self._set(fans, 0)
         self._wait_until_stopped(fans)

@@ -191,7 +191,7 @@ def _answer(profile: Profile, judged: Sequence[Judgement]) -> tuple[str, str]:
     title = _title(len(clear), len(humming), pulsing, whole=whole)
     if not humming:
         of = "" if whole else " of this fan" if len(clear) == 1 else " of these fans"
-        fine = f"You can use every speed{of}. Slower is still quieter."
+        fine = f"You can use every speed{of}."
         return title, _SWELLS if pulsing else fine
     if not all(judged[i].avoidable for i in humming):
         return title, "Each fan has its own page with what you can do."
@@ -199,11 +199,11 @@ def _answer(profile: Profile, judged: Sequence[Judgement]) -> tuple[str, str]:
         name, where = profile.fans[humming[0]].name, judged[humming[0]].hums
         return (
             title,
-            f"Keep {name} away from {ranges_text(where)}, and the hum is gone.",
+            f"Keep {name} away from {ranges_text(where)} to avoid the hum.",
         )
     return (
         title,
-        "Keep each of them away from its humming speeds, and the hum is gone.",
+        "Keep each of them away from its humming speeds.",
     )
 
 

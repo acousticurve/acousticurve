@@ -179,17 +179,17 @@ def test_a_fan_that_keeps_one_speed_is_not_called_fine() -> None:
         (
             [fan("A"), fan("B", (45, 55)), pulsing("C", 40), fan("D")],
             "One of your 4 fans hums, and one pulses",
-            "Keep B away from 45 to 55 %, and the hum is gone.",
+            "Keep B away from 45 to 55 % to avoid the hum.",
         ),
         (
             [fan("A"), fan("B"), fan("C")],
             "None of your 3 fans hums",
-            "You can use every speed. Slower is still quieter.",
+            "You can use every speed.",
         ),
         (
             [fan("A", (45, 55)), fan("B", (45, 55)), fan("C")],
             "Two of your 3 fans hum",
-            "Keep each of them away from its humming speeds, and the hum is gone.",
+            "Keep each of them away from its humming speeds.",
         ),
         (
             [pulsing("A", 40), fan("B")],
@@ -199,17 +199,17 @@ def test_a_fan_that_keeps_one_speed_is_not_called_fine() -> None:
         (
             [fan("A")],
             "Your fan does not hum",
-            "You can use every speed. Slower is still quieter.",
+            "You can use every speed.",
         ),
         (
             [fan("A"), short("B"), fan("C")],
             "None of the 2 fans with a clear result hums",
-            "You can use every speed of these fans. Slower is still quieter.",
+            "You can use every speed of these fans.",
         ),
         (
             [fan("A"), hidden("B")],
             "The one fan with a clear result does not hum",
-            "You can use every speed of this fan. Slower is still quieter.",
+            "You can use every speed of this fan.",
         ),
         (
             [hidden("A"), short("B")],
