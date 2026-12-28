@@ -102,6 +102,30 @@ def test_wrong_value(
     assert "row 3" in fails(folder, [ROOM, row], capsys)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "helper", "passed"),
+    [
+        (["--watchdog", "state.json"], "fancontrol.watchdog.main", ["state.json"]),
+        (["self-check"], "selfcheck.self_check", None),
+    ],
+)
+def test_starts_a_helper(
+    monkeypatch: pytest.MonkeyPatch,
+    arguments: list[str],
+    helper: str,
+    passed: list[str] | None,
+) -> None:
+    calls: list[list[str] | None] = []
+
+    def run(argv: list[str] | None = None) -> int:
+        calls.append(argv)
+        return 7
+
+    monkeypatch.setattr(f"acousticurve.{helper}", run)
+    assert main(arguments) == 7
+    assert calls == [passed]
+
+
 def test_missing_csv(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert analyse(tmp_path / "none.csv", tmp_path / "out.json") == 2
     assert "none.csv" in capsys.readouterr().err
