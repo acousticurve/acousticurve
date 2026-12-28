@@ -8,7 +8,7 @@ from threading import Event
 
 import pytest
 from cooling_pc import FakeMeter
-from fake_fancontrol import Clock
+from fake_fancontrol import Clock, FakeStartup
 from running_pc import RunningPC
 from test_curves_samples import FRONT, profile, sound
 from typical_pcs import TCTL, TYPICAL_PCS, UNPROTECTED_PCS, TypicalPC
@@ -16,8 +16,10 @@ from typical_pcs import TCTL, TYPICAL_PCS, UNPROTECTED_PCS, TypicalPC
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.export import export_config
 from acousticurve.dsp.thresholds import Thresholds
+from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restore, stall
 from acousticurve.fancontrol.config import read_config
+from acousticurve.fancontrol.link import recover
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.cooling import (
     CoolingProgress,
@@ -313,6 +315,58 @@ def test_warm_memory_or_a_warm_drive_is_flushed_and_ends_the_test(
         test.run(look, Event())
     assert ended.value.result is not None and ended.value.fans_back
     assert ended.value.result.profile.ended_by == "heat"
+
+
+@pytest.mark.parametrize("back_after_s", [60, 300])
+@pytest.mark.parametrize("by_hand", [True, False])
+def test_fancontrol_dies_while_the_fans_stand_still(
+    back_after_s: int,
+    by_hand: bool,
+    clock: Clock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Also just when somebody presses Stop. It is started again, sooner or later, and
+    begins with the test's config, as that was its last."""
+    pc = replace(TYPICAL_PCS[0], heats={})
+    running = RunningPC(pc, tmp_path)
+    cancelled = Event()
+    fans = tuple(pc.fans[:2])
+    told: list[Progress] = []
+
+    def look(progress: Progress) -> None:
+        told.append(progress)
+        if progress.stage == "restoring" and progress.lost:
+            assert clock.now == 0, "before it waits for anything"
+        if progress.percent == 50:
+            running.fake.answers = False
+            if by_hand:
+                cancelled.set()
+
+    def start_fancontrol() -> None:
+        running.fake.answers = clock.now >= back_after_s
+
+    clock.on_sleep = start_fancontrol
+    test = SoundTest(
+        running.link,
+        running,
+        SoundTestPlan(fans, percents=(30, 40, 50, 60, 70, 80)),
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    with pytest.raises(SoundTestError) as ended:
+        test.run(look, cancelled)
+    assert [p.message for p in told if p.lost] == ["Your fans may be standing still"]
+    assert ended.value.fans_back is (back_after_s < 120)
+    if not ended.value.fans_back:
+        assert "may be standing still" in str(ended.value)
+        running.fake.answers = True
+        monkeypatch.setattr(link_module, "connect_rpc", lambda: running.fake)
+        monkeypatch.setattr(link_module, "RunKey", FakeStartup)
+        assert recover(tmp_path / "work"), "what the window does every few seconds"
+    assert running.fake.current_config() == running.fake.config
 
 
 def test_a_warm_part_that_no_flush_cools_costs_no_time(

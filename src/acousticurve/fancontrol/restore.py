@@ -115,18 +115,19 @@ def give_back(
     startup: Startup,
     *,
     reload: bool = False,
+    on_trouble: Callable[[], None] | None = None,
 ) -> None:
     """Load the user's config, unless FanControl has left the test config already.
 
     reload is for a load that failed and may yet take effect. This may take two minutes
-    before it raises.
+    before it raises, so on_trouble is called once, when the first attempt fails.
     """
     failure: FanControlError | None = None
     now = ""
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
         try:
-            if reload or rpc.current_config().name == session.test_config.name:
+            if reload or _current(rpc).name == session.test_config.name:
                 rpc.load_config(session.user_config)
                 done = switched_to(rpc, session.user_config)
                 now = (
@@ -141,14 +142,27 @@ def give_back(
             _logger.info(now)
             forget(state_file, session, startup)
             return
+        if on_trouble is not None:
+            _logger.warning("The fans are not back yet: %s", failure or "no switch")
+            on_trouble()
+            on_trouble = None
         sleep(1)
     _logger.warning(
         "The user's own config could not be loaded: %s", failure or "no switch"
     )
     raise FanControlError(
-        "Your fans are still on the test settings, because FanControl did not switch "
-        f"back. Open FanControl and choose your config {session.user_config.name}."
+        "Your fans are still on the test settings and may be standing still. Start "
+        f"FanControl now, or choose your config {session.user_config.name} there."
     ) from failure
+
+
+def _current(rpc: Rpc) -> Path:
+    """One that is still starting has none yet, and then takes up its last one, which
+    is the test's."""
+    current = rpc.current_config()
+    if not current.name or current.is_dir():
+        raise FanControlError("FanControl has not loaded a config yet.")
+    return current
 
 
 def forget(state_file: Path, session: Session, startup: Startup) -> None:
@@ -163,7 +177,10 @@ def forget(state_file: Path, session: Session, startup: Startup) -> None:
         startup.remove()
     except OSError:  # at the next sign-in it finds nothing to do and goes
         _logger.warning("the restore at sign-in could not be removed", exc_info=True)
-    when_free(lambda: state_file.unlink(missing_ok=True))
+    try:
+        when_free(lambda: state_file.unlink(missing_ok=True))
+    except OSError:  # whoever finds it sees that the fans are back, and tries again
+        _logger.warning("%s could not be removed", state_file, exc_info=True)
 
 
 def _same(one: Path, other: Path) -> bool:

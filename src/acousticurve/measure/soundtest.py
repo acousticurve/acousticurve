@@ -303,10 +303,19 @@ class SoundTest:
             )
         finally:
             try:
-                self._link.end()
+                self._link.end(self._tell_lost)
             except FanControlError as error:
                 lost = error
         return lost
+
+    def _tell_lost(self) -> None:
+        self._tell(
+            "restoring",
+            "Your fans may be standing still",
+            "FanControl does not take them back. Start it now if it is closed. "
+            "AcoustiCurve goes on trying, and says when your fans are back.",
+            lost=True,
+        )
 
     def _run(self) -> None:
         self._began_at = self._clock()
@@ -1113,6 +1122,7 @@ class SoundTest:
         heard: Heard | None = None,
         finished: FanResult | None = None,
         result: SoundTestResult | None = None,
+        lost: bool = False,
     ) -> None:
         # Each speed has a line of its own once it is recorded.
         if stage != "countdown" and (stage != "step" or detail):
@@ -1130,6 +1140,7 @@ class SoundTest:
                 finished,
                 result,
                 slow=self._took() > _SLOW,
+                lost=lost,
             )
         )
 

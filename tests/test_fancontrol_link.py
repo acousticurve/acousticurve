@@ -1045,6 +1045,69 @@ def wait_until(done: Callable[[], bool]) -> None:
         time.sleep(0.001)
 
 
+def test_says_at_once_that_fancontrol_does_not_take_the_fans_back(
+    setup: Setup, clock: Clock
+) -> None:
+    told: list[float] = []
+    setup.link.begin([EXHAUST], 0)
+    setup.fake.answers = False
+    start = clock.now
+
+    def come_back() -> None:
+        setup.fake.answers = clock.now > start + 60
+
+    clock.on_sleep = come_back
+    setup.link.end(lambda: told.append(clock.now - start))
+    assert told == [0], "once, and before it waits"
+    setup.assert_given_back()
+
+
+def test_a_locked_file_does_not_hide_that_the_fans_are_back(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([EXHAUST], 0)
+    unlink = Path.unlink
+
+    def locked(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "restore.json":
+            raise PermissionError(13, "Access is denied")
+        unlink(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    setup.link.end()
+    assert setup.fake.current_config() == setup.fake.config
+    monkeypatch.undo()
+    # The file that is left does no harm to the next test.
+    setup.new_link().begin([EXHAUST], 0)
+    assert len(setup.fake.loads) == 3
+
+
+def test_says_nothing_when_the_fans_come_back_at_once(setup: Setup) -> None:
+    told: list[str] = []
+    setup.link.begin([EXHAUST], 0)
+    setup.link.end(lambda: told.append("trouble"))
+    assert told == []
+    setup.assert_given_back()
+
+
+@pytest.mark.parametrize("shown", ["", "."])
+def test_a_fancontrol_that_is_still_starting_has_not_left_the_test(
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch, shown: str
+) -> None:
+    """It answers before it has loaded a config, and then loads the test's again."""
+    setup.link.begin([EXHAUST], 0)
+    current = setup.fake.current_config
+    start = clock.now
+
+    def starting() -> Path:
+        return current() if clock.now > start + 5 else setup.fake.config.parent / shown
+
+    monkeypatch.setattr(setup.fake, "current_config", starting)
+    setup.link.end()
+    monkeypatch.undo()
+    setup.assert_given_back()
+
+
 def test_end_keeps_trying_for_two_minutes(setup: Setup, clock: Clock) -> None:
     setup.link.begin([EXHAUST], 25)
     setup.fake.answers = False

@@ -80,8 +80,8 @@ _STEPS: tuple[tuple[Page, str], ...] = (
 )
 _PATH = [page for page, _ in _STEPS]
 _HELPER = (
-    "A small helper goes on trying for about 10 minutes, also after you close this "
-    "window."
+    "AcoustiCurve goes on trying while this window is open. A small helper does so too "
+    "for about 10 minutes, also after you close it."
 )
 _AFTER_A_RESTART = (
     "If the PC restarts during a test, open AcoustiCurve again to get your fan "
@@ -177,6 +177,8 @@ class Session:
             # Connecting again gives them back first.
             self._fans_lost = False
             self._about_fans = Message("good", "", BACK)
+        if self._fans_lost and not self.testing:
+            self._fans.keep_trying()
         self._microphones.watch(testing=self.testing)
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
@@ -273,6 +275,8 @@ class Session:
         )
 
     def status(self) -> FansStatus:
+        if self._test is not None and self._test.lost:
+            return FansStatus("lost", "Fans may stand still", "Start FanControl now")
         if self._stopping:
             return FansStatus("test", "Going back", "To your own settings")
         if self.testing:
@@ -347,7 +351,8 @@ class Session:
         if test is None:
             return self._before_test()
         title, text = test.title, test.text
-        if self._stopping:
+        stopping = self._stopping or test.lost
+        if self._stopping and not test.lost:
             title, text = "Stopping", "Giving your fans back to FanControl."
         return SoundTestPage(
             running=True,
@@ -355,10 +360,10 @@ class Session:
             text=text,
             steps=(),
             warning=None,
-            minutes_left=None if self._stopping else test.minutes_left(),
+            minutes_left=None if stopping else test.minutes_left(),
             parts=test.parts(),
             fans=test.fans(self._fans.readings),
-            stopping=self._stopping,
+            stopping=stopping,
             next=Next("", ""),
         )
 
@@ -530,6 +535,8 @@ class Session:
 
     def _progressed(self, test: RunningTest, progress: Progress) -> None:
         test.add(progress)
+        if progress.lost:
+            self._go("test")
         if progress.result is not None:
             self._result = progress.result
             self._save(progress.result)
@@ -555,6 +562,8 @@ class Session:
             if changed:
                 self._save(result)
         self._fans_lost = not ended.fans_back
+        if ended.fans_back and test is not None and test.lost:
+            self._about_fans = Message("good", "", BACK)
         if self._fans_lost:
             self._fans.lose(ended.text)
             (lost,) = how_it_ended(ended.text, back=False)
@@ -724,12 +733,14 @@ class Session:
     @property
     def fans_left(self) -> Message | None:
         """What happened and what to do, while the fans are not back after a test."""
+        if self._test is not None and self._test.lost:
+            return Message("problem", f"{self._test.title}.", self._test.text)
         return self._about_fans if self._fans_lost else None
 
     def ask_to_close(self) -> None:
         """Go on drawing until can_close, so that people see what is waited for. If the
         fans do not come back, they see that, and have to ask a second time."""
-        self._asked_again = self.closing and self._fans_lost
+        self._asked_again = self.closing and self.fans_left is not None
         self.closing = True
         self.give_back()
         _logger.info("Somebody closes the window")
@@ -743,14 +754,17 @@ class Session:
 
     @property
     def can_close(self) -> bool:
-        told = not self._fans_lost or self._asked_again
-        return self.closing and not self.testing and told
+        waits = self.testing or self._fans_lost
+        return self.closing and (self._asked_again or not waits)
 
     def close(self) -> None:
-        """Stop everything. Waits for a test to give the fans back, however long."""
+        """Stop everything. Waits for a test to give the fans back, unless people were
+        told that they are not back and closed the window all the same. Then the helper
+        goes on trying."""
         self.closing = True
         self._cancelled.set()
-        self._fan_worker.finish(None if self.testing else _PATIENCE_S)
+        waits = self.testing and not self._asked_again
+        self._fan_worker.finish(None if waits else _PATIENCE_S)
         self._drain()  # a test that just ended may have something to save
         self._file_worker.finish(_SAVING_S)
         self._microphones.close(_PATIENCE_S)
@@ -812,8 +826,8 @@ class _SharedLink:
     def set_percent(self, fan: str, percent: float) -> None:
         self._link.set_percent(fan, percent)
 
-    def end(self) -> None:
-        self._link.end()
+    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
+        self._link.end(on_trouble)
         self._given_back.set()
 
 

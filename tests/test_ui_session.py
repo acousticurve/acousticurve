@@ -128,7 +128,7 @@ class FakeLink:
 
     def set_percent(self, fan: str, percent: float) -> None: ...
 
-    def end(self) -> None:
+    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         self.ends += 1
         if self.never_ends:
             raise FanControlError("Your fans are still on the test settings. Help.")
@@ -182,6 +182,9 @@ class Rig:
         self.outcome: SoundTestResult | Exception | None = None
         self.release = threading.Event()
         self.ahead_s = 0.0
+        self.connects = 0
+        self.hangs = False
+        """The test takes long to end, as FanControl does not answer."""
         self.session = Session(
             Services(
                 list_microphones=lambda: self.devices,
@@ -208,6 +211,7 @@ class Rig:
         return self.opened[-1]
 
     def connect(self) -> FanLink:
+        self.connects += 1
         if self.connect_error is not None:
             raise self.connect_error
         return self.link
@@ -226,7 +230,7 @@ class Rig:
             Progress("step", "Listening to Exhaust at 45 %", 9, 39, fan="a", percent=45)
         )
         while not self.release.wait(0.005):
-            if cancelled.is_set():
+            if cancelled.is_set() and not self.hangs:
                 partial = self.outcome
                 if isinstance(partial, Exception):
                     raise partial
@@ -308,6 +312,7 @@ class Rig:
 def rig(tmp_path: Path) -> Iterator[Rig]:
     rig = Rig(tmp_path)
     yield rig
+    rig.hangs = False
     rig.session.close()
 
 
@@ -1191,7 +1196,7 @@ def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
     rig.finish(SoundTestError(text, whole, fans_back=False))
     (message,) = rig.session.results_page().messages
     assert message.fact == "Your fans are still on the test settings."
-    assert message.text.startswith("Open FanControl. A small helper goes on trying")
+    assert message.text.startswith("Open FanControl. AcoustiCurve goes on trying")
     rig.session.show("start")
     assert rig.session.fans_left == message, "until they are back"
     assert rig.session.status().lamp == "lost"
@@ -1343,9 +1348,96 @@ def test_closing_waits_for_the_fans(rig: Rig) -> None:
 LEFT = Message(
     "problem",
     "Your fans are still on the test settings.",
-    "Help. A small helper goes on trying for about 10 minutes, also after you close "
-    "this window.",
+    "Help. AcoustiCurve goes on trying while this window is open. A small helper does "
+    "so too for about 10 minutes, also after you close it.",
 )
+MAY_STAND = "Your fans may be standing still"
+
+
+def loses_fancontrol(rig: Rig) -> None:
+    """As the sound test reports it, at the first attempt that fails."""
+    rig.on_progress(
+        Progress("restoring", MAY_STAND, 9, 39, "Start FanControl now.", lost=True)
+    )
+    rig.until(lambda: rig.session.status().lamp == "lost")
+
+
+@pytest.mark.parametrize("stopped_by_hand", [False, True])
+def test_a_lost_fancontrol_is_said_while_the_test_still_ends(
+    rig: Rig, stopped_by_hand: bool
+) -> None:
+    rig.begin_test()
+    rig.hangs = True
+    session = rig.session
+    session.show("live")
+    if stopped_by_hand:
+        session.stop_test()
+    loses_fancontrol(rig)
+    assert session.testing and session.page == "test"
+    page = session.test_page()
+    assert (page.title, page.text) == (MAY_STAND, "Start FanControl now.")
+    assert page.stopping and page.minutes_left is None
+    assert session.status().text == "Fans may stand still"
+    assert session.status().detail == "Start FanControl now"
+    rig.hangs = False
+    rig.finish(result_with(EXHAUST, INTAKE))
+    assert session.fans_left is None
+    assert session.results_page().messages == (Message("good", "", BACK),)
+
+
+def test_a_closing_window_says_that_the_fans_may_stand_still(rig: Rig) -> None:
+    rig.begin_test()
+    rig.hangs = True
+    session = rig.session
+    session.ask_to_close()
+    loses_fancontrol(rig)
+    assert session.fans_left == Message(
+        "problem", f"{MAY_STAND}.", "Start FanControl now."
+    )
+    assert session.testing and not session.can_close
+    session.ask_to_close()
+    assert session.can_close, "the helper goes on trying"
+    rig.hangs = False
+
+
+def test_goes_on_trying_until_the_fans_are_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.connect_error = FanControlError("FanControl isn't running.")
+    rig.finish(ZeroDivisionError("oops"))
+    session, tries = rig.session, rig.connects
+    for _ in range(3):
+        rig.ahead_s += 6
+        rig.until(lambda before=rig.connects: rig.connects > before)
+        assert session.status().text == "Not connected", "it does not flicker"
+        assert session.fans_left == LEFT
+    assert rig.connects == tries + 3
+    rig.connect_error = None
+    rig.ahead_s += 6
+    rig.until(lambda: session.fans_left is None)
+    assert session.results_page().messages[0] == Message("good", "", BACK)
+    assert session.status().lamp == "own"
+
+
+def test_a_closing_window_goes_once_the_fans_are_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.finish(ZeroDivisionError("oops"))
+    rig.session.ask_to_close()
+    assert not rig.session.can_close
+    rig.ahead_s += 6
+    rig.until(lambda: rig.session.can_close)
+
+
+def test_without_a_lost_fan_nothing_connects_by_itself(rig: Rig) -> None:
+    rig.connect_error = FanControlError("FanControl isn't running.")
+    rig.session.start()
+    rig.until(lambda: rig.session.status().lamp == "lost")
+    rig.ahead_s += 60
+    for _ in range(20):
+        rig.session.pump()
+        time.sleep(0.002)
+    assert rig.connects == 1
 
 
 def test_closing_says_that_the_fans_did_not_come_back(rig: Rig) -> None:

@@ -125,6 +125,8 @@ class Progress:
     """Comes with finished: everything so far, to be saved against a crash."""
     slow: bool = False
     """The test has taken more than twice the estimate, and ends at three times."""
+    lost: bool = False
+    """FanControl does not take the fans back, so they may be standing still."""
 
 
 @dataclass(frozen=True)

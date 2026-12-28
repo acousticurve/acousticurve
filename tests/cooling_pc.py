@@ -186,7 +186,7 @@ class SimulatedPC:
         self.events.append(f"{fan} {percent:.0f}")
         self.percent[fan] = percent
 
-    def end(self) -> None:
+    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         self.events.append("end")
         self.percent = dict.fromkeys(FANS, self.curve_percent)
 

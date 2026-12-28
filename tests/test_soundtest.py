@@ -620,6 +620,24 @@ def test_fans_that_do_not_come_back_are_reported() -> None:
     assert failure.result.profile.ended is None, "it went to its end"
 
 
+@pytest.mark.parametrize("never", [True, False])
+def test_says_that_the_fans_may_stand_still_while_it_goes_on_trying(
+    never: bool,
+) -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.link.fails_at = 4
+    pc.link.never_ends, pc.link.ends_late = never, True
+    assert pc.failure().fans_back is not never
+    restoring, lost = pc.progress[-2:]
+    assert restoring.stage == lost.stage == "restoring"
+    assert (restoring.lost, lost.lost) == (False, True)
+    assert lost.message == "Your fans may be standing still"
+    assert lost.detail == (
+        "FanControl does not take them back. Start it now if it is closed. "
+        "AcoustiCurve goes on trying, and says when your fans are back."
+    )
+
+
 def resumed(pc: PC, earlier: SoundTestResult) -> PC:
     after = PC(pc.fans, pc.percents)
     after.plan = replace(after.plan, earlier=earlier)

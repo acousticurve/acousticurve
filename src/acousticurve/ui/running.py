@@ -60,7 +60,13 @@ class RunningTest:
         text = now.detail
         if not text and now.fan is not None:
             text = f"Fan {self._fans.index(now.fan) + 1} of {len(self._fans)}."
-        return f"{text} {_SLOW}".strip() if now.slow else text
+        slow = now.slow and now.stage != "restoring"
+        return f"{text} {_SLOW}".strip() if slow else text
+
+    @property
+    def lost(self) -> bool:
+        """The test is over, but FanControl does not take the fans back."""
+        return self._now is not None and self._now.lost
 
     @property
     def finished(self) -> int:

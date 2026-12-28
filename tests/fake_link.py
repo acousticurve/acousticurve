@@ -89,6 +89,8 @@ class FakeLink:
         """FanControl's own loop hangs: it answers, but nothing moves any more."""
         self.never_ends = False
         """FanControl does not switch back at the end."""
+        self.ends_late = False
+        """Not at the first attempt."""
         self.guarded = True
         self.card: SimulatedFan | None = None
         """A graphics card's fan, which FanControl shows but cannot set."""
@@ -164,9 +166,11 @@ class FakeLink:
         due = self._clock.now + _COMMAND_DELAY_S
         self._pending.append((due, fan, self.guard(fan, percent)))
 
-    def end(self) -> None:
+    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         self.ended += 1
         self.ended_at = time.monotonic()
+        if (self.never_ends or self.ends_late) and on_trouble is not None:
+            on_trouble()
         if self.never_ends:
             raise FanControlError("Your fans are still on the test settings.")
 

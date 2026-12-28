@@ -90,16 +90,16 @@ the test ends. This needs a speed signal. A graphics card's fans are left out, b
 | --- | --- |
 | The test is finished | Your own config comes back. |
 | You press **Stop the test** | The same. It takes a few seconds and never asks "Are you sure?". |
-| You close the window | The same. The window closes once your fans are back. If FanControl does not take them back within 2 minutes, it stays open and says what to do. |
+| You close the window | The same. The window closes once your fans are back. If FanControl does not take them back at once, it stays open and says what to do. Close it a second time to leave the rest to the safety helper. |
 | The microphone is unplugged, or hears no difference | The test ends and your own config comes back. |
 | You choose another config in FanControl | The test ends. FanControl stays on the config you chose. |
 | AcoustiCurve crashes | The safety helper notices within a few seconds and loads your own config. |
 | You end AcoustiCurve in Task Manager | Windows first asks the window to close, and the app gives your fans back before it does anything else. If it is ended before that, the safety helper does it. |
 | Only the safety helper is ended | AcoustiCurve starts it again, and the test goes on. If it does not start, the test ends and your own config comes back. |
-| Both are ended | Your fans stay on the test's settings, with the guard. Open AcoustiCurve again: see below. |
+| Both are ended | Your fans stay on the test's settings, with the guard. Most of them are then **standing still**. Open AcoustiCurve again: see below. |
 | AcoustiCurve hangs | After a minute without a sign of life, the safety helper loads your own config. |
-| FanControl hangs | The app tries for 2 minutes to give the fans back, and the safety helper for 10. |
-| FanControl is closed | The test ends. Without FanControl, nothing here can move your fans. Start it again: see below. |
+| FanControl hangs | The app says at once that your fans may be standing still. It goes on trying to give them back as long as its window is open, and the safety helper for 10 minutes. |
+| FanControl is closed or crashes | The same. Without FanControl, nothing here can move your fans, and most of them may be **standing still**. Start FanControl at once: within seconds, the app gives the fans back and says so. |
 | Windows restarts, or the power goes | After you sign in, AcoustiCurve gives the fans back by itself. See below. |
 
 ## The safety helper
@@ -113,19 +113,21 @@ Leave it alone during a test. It is a separate program, so that **End task** on 
 If it cannot start separately, it starts as a part of AcoustiCurve, and **End task** may then end both. The log
 `acousticurve.log` says so: "The safety helper runs as a part of the app".
 
-**If both are gone** and your fans are still slow, open AcoustiCurve again. As soon as it has connected to FanControl, it
+**If both are gone**, most of the tested fans are standing still. Open AcoustiCurve again at once. As soon as it has connected to FanControl, it
 gives the fans back. You can also choose your own config in FanControl, or sign out of Windows and in again. Until then
 the guard in the test's config still speeds the fans up when a part gets too warm.
 
 ## After a restart, or if FanControl was closed
 
-FanControl may start again with the test's config. The tested fans then stay at the last speed the test asked for. The
-guard is in that config, so FanControl still speeds them up when a part gets too warm.
+FanControl may start again with the test's config. The tested fans then stay at the last speed the test asked for, which
+means standing still for most of them. The guard is in that config, so FanControl still speeds them up when a part gets
+too warm.
 
 After a restart of Windows, AcoustiCurve starts by itself when you sign in, without a window. It waits half a minute, then
 tries for 10 minutes to reach FanControl and load your own config. This works only if FanControl is started too.
 
-If your fans are not back after that, or if only FanControl was closed, start FanControl and do one of these:
+If only FanControl was closed and the window of AcoustiCurve is still open, just start FanControl. If your fans are not
+back after that, do one of these:
 
 - **Start AcoustiCurve.** As soon as it has connected to FanControl, it gives the fans back from the test that did not
   end.

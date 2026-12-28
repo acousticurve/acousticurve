@@ -264,11 +264,13 @@ class FanControlLink:
         except OSError as error:
             raise FanControlError("The fan's speed could not be set.") from error
 
-    def end(self) -> None:
+    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         with self._lock:
-            self._finish()
+            self._finish(on_trouble=on_trouble)
 
-    def _finish(self, *, reload: bool = False) -> None:
+    def _finish(
+        self, *, reload: bool = False, on_trouble: Callable[[], None] | None = None
+    ) -> None:
         if self._running is None:
             return
         watch = self._running.watch
@@ -281,6 +283,7 @@ class FanControlLink:
             self._running.session,
             self._startup,
             reload=reload,
+            on_trouble=on_trouble,
         )
         self._running.watchdog.stop()
         if watch is not None:

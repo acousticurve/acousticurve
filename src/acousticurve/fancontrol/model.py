@@ -4,7 +4,7 @@ Tests and the demo use a stand-in with the same methods, and a change in FanCont
 own connection stays behind this interface.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from threading import Event
 from typing import Literal, Protocol
@@ -162,8 +162,12 @@ class FanLink(Protocol):
         """Takes effect within about 1.5 s. The guard may hold the fan higher."""
         ...
 
-    def end(self) -> None:
-        """Give every fan back to the user's own config. Safe to call twice."""
+    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
+        """Give every fan back to the user's own config. Safe to call twice.
+
+        on_trouble: called once if FanControl does not take them back at once. This goes
+        on trying for two minutes before it raises FanControlError.
+        """
         ...
 
 
