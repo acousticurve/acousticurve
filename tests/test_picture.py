@@ -2,7 +2,6 @@
 
 import re
 import struct
-import sys
 from collections.abc import Iterator
 from itertools import combinations
 from pathlib import Path
@@ -134,7 +133,6 @@ def test_a_clipboard_that_does_not_take_it(monkeypatch: pytest.MonkeyPatch) -> N
         return False
 
     busy = SimpleNamespace(setMimeData=nothing, ownsClipboard=nothing)
-    there = SimpleNamespace(clipboard=lambda: busy)
+    there = SimpleNamespace(clipboard=lambda: busy, platformName=lambda: "windows")
     monkeypatch.setattr(picture, "QGuiApplication", there)
-    monkeypatch.setattr(sys, "platform", "win32")
     assert copy_text("a").fact == "It was not copied."

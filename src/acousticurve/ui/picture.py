@@ -4,7 +4,6 @@ Each function says what came of it, for the window to show. Nothing is sent anyw
 """
 
 import logging
-import sys
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData
@@ -69,7 +68,8 @@ def _copy(data: QMimeData) -> Message:
     clipboard = QGuiApplication.clipboard()
     clipboard.setMimeData(data)
     # Qt reports no failure. Elsewhere it does not know whose the clipboard is.
-    if sys.platform == "win32" and not clipboard.ownsClipboard():
+    there = QGuiApplication.platformName() == "windows"
+    if there and not clipboard.ownsClipboard():
         _logger.warning("Windows did not take what was to be copied")
         return _NOT_COPIED
     return _COPIED

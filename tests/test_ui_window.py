@@ -524,7 +524,7 @@ def test_the_picture_is_saved_where_people_say(
     assert QImage(str(pictures / "AcoustiCurve result.png")).width() == 1080
     again = Desktop(Path()).place_for_picture().fileName()
     assert again == "AcoustiCurve result (2).png"
-    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "platform", "linux")  # no Explorer on somebody's screen
     window.click("Open folder")
     assert [Path(QUrl(one).toLocalFile()) for one in web] == [pictures]
 
@@ -597,6 +597,7 @@ def test_a_report_can_be_saved_with_the_keyboard_alone(
     another = Desktop(Path()).in_downloads(name).fileName()
     assert another == name.replace(".zip", " (2).zip")
     assert window.focused() == "Open folder"
+    monkeypatch.setattr(sys, "platform", "linux")  # no Explorer on somebody's screen
     window.press(Qt.Key.Key_Return)
     assert len(web) == 1 and web[0].startswith("file:")
     window.press(Qt.Key.Key_Escape)
