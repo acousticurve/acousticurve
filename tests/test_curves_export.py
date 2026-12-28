@@ -349,7 +349,7 @@ def test_a_graphics_card_gets_no_speed_it_cannot_run(
 
 
 def test_zero_percent_on_a_card_needs_fancontrols_setting() -> None:
-    with pytest.raises(CurveError, match="0 % hardware curve override"):
+    with pytest.raises(CurveError, match="0% hardware curve override"):
         new_config(*for_a_card(0, override=False), NAMES)
     exported = new_config(*for_a_card(0, override=True), NAMES)
     front = by_name(exported, "Controls", "Front")

@@ -187,7 +187,7 @@ def _check_cards(plan: CurvePlan, config: Mapping[str, object]) -> None:
         if slow and not can_be_zero(config, fan.identifier):
             raise CurveError(
                 f"The new curve stops {fan.name} at times. For an NVIDIA card, "
-                'FanControl only does that with its setting "0 % hardware curve '
+                'FanControl only does that with its setting "0% hardware curve '
                 'override". Please turn it on, or make the curves again.'
             )
 
