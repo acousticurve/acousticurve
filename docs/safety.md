@@ -70,7 +70,8 @@ by hand, with a curve in rpm, or with one that follows a ticked fan.
 | You close the window | The same. The window closes once your fans are back. If FanControl does not take them back within 2 minutes, it stays open and says what to do. |
 | The microphone is unplugged, or hears no difference | The test ends and your own config comes back. |
 | You choose another config in FanControl | The test ends. FanControl stays on the config you chose. |
-| AcoustiCurve crashes, or is ended in Task Manager | If Windows asks the window to close first, the app loads your own config before it does anything else. Otherwise the safety helper notices within a few seconds and loads it. |
+| AcoustiCurve crashes | The safety helper notices within a few seconds and loads your own config. |
+| You end AcoustiCurve in Task Manager | Windows first asks the window to close, and the app gives your fans back before it does anything else. If it is ended before that, the safety helper does it. |
 | Only the safety helper is ended | AcoustiCurve starts it again, and the test goes on. If it does not start, the test ends and your own config comes back. |
 | Both are ended | Your fans stay on the test's settings, with the guard. Open AcoustiCurve again: see below. |
 | AcoustiCurve hangs | After a minute without a sign of life, the safety helper loads your own config. |
