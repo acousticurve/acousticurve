@@ -8,6 +8,7 @@ from fake_link import simulated_fan
 from test_soundtest import PC
 
 from acousticurve.measure.model import Place, Progress, SoundTestError, Wish
+from acousticurve.measure.soundtest import estimate_seconds
 
 FAR, NEAR = 0.01, 1.0
 """How loud the fans are there, for FakeMicrophone.near."""
@@ -26,8 +27,10 @@ class Person:
         self.opened = 0
         self.found = ""
         self.stages: list[str] = []
+        self.slow = False
 
     def see(self, progress: Progress) -> None:
+        self.slow |= progress.slow
         if self.stages[-1:] != [progress.stage]:
             self.stages.append(progress.stage)
             self.opened += progress.stage == "place"
@@ -174,6 +177,57 @@ def test_without_anybody_to_press_it_ends_as_before(pc: PC) -> None:
     assert not any(p.stage == "place" for p in pc.progress)
     assert ended.result is not None
     assert set(ended.result.spectra) == {"full speed", "room"}
+
+
+def test_the_time_in_the_guide_does_not_count_against_the_test(pc: PC) -> None:
+    """Which ends at three times the planned time."""
+
+    def look_for_long() -> None:
+        pc.clock.now += 560
+        pc.microphone.near = NEAR
+        person.wishes.put("check")
+
+    person = Person(pc, look_for_long)
+    assert outcome_of(pc, person) == ""
+    assert pc.clock.now > 3 * estimate_seconds(pc.plan)
+    assert not person.slow
+
+
+def test_after_the_guide_the_limit_counts_again(pc: PC) -> None:
+    def move() -> None:
+        pc.microphone.near = NEAR
+        person.wishes.put("check")
+        pc.microphone.after(6, take_long)
+
+    def take_long() -> None:
+        pc.clock.now += 3 * estimate_seconds(pc.plan)
+
+    person = Person(pc, move)
+    text = outcome_of(pc, person)
+    assert text.startswith("The test ended, because it took three times as long")
+
+
+def test_a_pc_that_cooled_down_in_the_guide_is_cooled_again_when_warm(pc: PC) -> None:
+    """It was as warm before the guide, when no flush could cool it further."""
+    pc.link.cpu_c = 76
+
+    def move() -> None:
+        pc.link.cpu_c = 60
+        pc.microphone.near = NEAR
+        person.wishes.put("check")
+
+    person = Person(pc, move)
+    flushed: list[str | None] = []
+
+    def see(progress: Progress) -> None:
+        person.see(progress)
+        if progress.percent == 45:
+            pc.link.cpu_c = 76
+        if progress.stage == "flush":
+            flushed.append(progress.fan)
+
+    pc.sound_test(person.wishes).run(see, pc.cancelled)
+    assert "/exhaust" in flushed
 
 
 def test_a_fancontrol_that_hangs_ends_the_guide_too(pc: PC) -> None:

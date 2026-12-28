@@ -516,7 +516,11 @@ class SoundTest:
         ignoring = [f.name for f in fans if _ignores(f, slow, fast)]
         place = self._judge(room, loud, rate, ignoring)
         if place.stands_out_db < USABLE_DB:
+            # The guide has a limit of its own, and people may take that long.
+            began, self._began_at, since = self._began_at, None, self._clock()
             room, place = self._find_place(fans, room, place, ignoring, notes)
+            if began is not None:
+                self._began_at = began + self._clock() - since
         told = describe(as_hint(place), self._plan.microphone_kind)
         notes[:0] = told[1:] if place.verdict == "good" else told
         return room
@@ -610,6 +614,7 @@ class SoundTest:
         self._full_speed_db = full.recording.loudness.level_db
         self._keep("full speed", full)
         self._flushed_at, self._speeds = self._clock(), 0
+        self._flushed_to = self._read().temperatures
         notes.clear()
         self._done = START_UNITS - 1
         room = self._record_room(fans, notes)

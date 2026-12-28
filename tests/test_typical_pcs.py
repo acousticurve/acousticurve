@@ -4,23 +4,28 @@ import logging
 import math
 from dataclasses import replace
 from pathlib import Path
+from queue import SimpleQueue
 from threading import Event
+from typing import override
 
 import pytest
 from cooling_pc import FakeMeter
 from fake_fancontrol import Clock, FakeStartup
-from running_pc import RunningPC
+from running_pc import RunningPC, fan_sound
+from synth import room_rumble
 from test_curves_samples import FRONT, profile, sound
 from typical_pcs import TCTL, TYPICAL_PCS, UNPROTECTED_PCS, TypicalPC
 
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.export import export_config
+from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restore, stall
 from acousticurve.fancontrol.config import read_config
 from acousticurve.fancontrol.link import recover
 from acousticurve.fancontrol.model import FanControlError
+from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingTest,
@@ -430,6 +435,86 @@ def test_unticked_fans_neither_slow_down_nor_spoil_a_sound_test(
     assert running.fake.current_config() == running.fake.config
 
 
+class FarPC(RunningPC):
+    """Its microphone hears only the room, so the guide to a better place opens."""
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        sound, rate = super().record(seconds)
+        room = fan_sound(0, 9, 1, 10, hums=False)[: len(sound)]
+        return room + room_rumble(len(sound), len(sound)), rate
+
+
+USB_PUMP = Sensor("/usb/cooler/fan/0", "Rpm", "Pump", "Some Cooler", 2500.0)
+
+
+@pytest.mark.parametrize(
+    ("fault", "said"),
+    [
+        ("processor", "no longer shows a CPU temperature"),
+        ("drive", "no longer shows the temperature of the drive"),
+        ("pump", "Some Cooler Pump stood still"),
+        ("frozen", "has stopped updating"),
+        ("gone", "is not answering"),
+        ("stop", "You stopped the test"),
+    ],
+)
+def test_all_is_watched_while_people_look_for_a_place(
+    fault: str,
+    said: str,
+    clock: Clock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pc = replace(TYPICAL_PCS[0], heats={})
+    running = FarPC(pc, tmp_path)
+    running.fake.add(USB_PUMP)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    cancelled = Event()
+    told: list[Progress] = []
+    began: list[float] = []
+
+    def look(progress: Progress) -> None:
+        told.append(progress)
+        if progress.stage != "place" or began or running.now < 90:
+            return
+        began.append(running.now)
+        match fault:
+            case "processor":
+                running.fake.set_value(TCTL, None)
+            case "drive":
+                running.fake.set_value("/nvme/0/temperature/0", None)
+            case "pump":
+                running.fake.set_value(USB_PUMP.identifier, 0.0)
+            case "frozen":
+                running.fake.frozen = True
+            case "gone":
+                running.fake.answers = False
+            case _:
+                cancelled.set()
+
+    def start_fancontrol() -> None:
+        running.fake.answers = clock.now >= 30
+
+    clock.on_sleep = start_fancontrol
+    plan = SoundTestPlan(tuple(pc.fans[:2]), wishes=SimpleQueue())
+    test = SoundTest(
+        running.link,
+        running,
+        plan,
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    with pytest.raises(SoundTestError, match=said) as ended:
+        test.run(look, cancelled)
+    assert running.now - began[0] <= 12
+    assert ended.value.fans_back
+    assert any(p.lost for p in told) is (fault == "gone")
+    assert running.fake.current_config() == running.fake.config
+
+
 (FOLLOWERS,) = [pc for pc in TYPICAL_PCS if "follow" in pc.name]
 
 
@@ -465,6 +550,41 @@ def test_no_unticked_fan_slows_down_with_the_ticked_ones(
     assert [len(fan.steps) for fan in result.profile.fans] == [7] * len(fans)
     first = result.profile.fans[0]
     assert any("Pump Fan" in note for note in first.notes) == (0 in ticked)
+    assert running.fake.current_config() == running.fake.config
+
+
+def test_the_unticked_fans_keep_their_speed_while_people_look_for_a_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pc = replace(FOLLOWERS, heats={})
+    running = FarPC(pc, tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    ticked, *others = pc.fans
+    before = running.link.read().percent
+    seen: list[float] = []
+
+    def look(progress: Progress) -> None:
+        now = running.link.read().percent
+        for fan in others:
+            assert (now[fan] or 0.0) >= (before[fan] or 0.0) - 0.1, progress.message
+        if progress.stage == "place":
+            seen.append(now[ticked] or 0.0)
+
+    test = SoundTest(
+        running.link,
+        running,
+        SoundTestPlan((ticked,), wishes=SimpleQueue()),
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    began = running.now
+    with pytest.raises(SoundTestError, match="waited 10 minutes") as ended:
+        test.run(look, Event())
+    assert set(seen[10:]) == {100.0}, "the ticked fan is at full speed"
+    assert 600 < running.now - began < 800
+    assert ended.value.fans_back
     assert running.fake.current_config() == running.fake.config
 
 

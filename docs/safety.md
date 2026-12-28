@@ -61,6 +61,11 @@ The whole test has a limit too. When it takes more than twice as long as planned
 ends and keeps the fans that are finished. With a single ticked fan there are no others to run at 25 %, so only this limit
 ends a test that has to cool the PC again and again.
 
+**If the microphone hears the fans too little**, the test waits while you look for a better place for it. All ticked fans
+run at full speed meanwhile, for up to 10 minutes, and stop for about half a minute each time you check a place. All
+protections on this page go on, and so do **Stop the test** and closing the window. Without a better place, the test ends
+after the 10 minutes and your own config comes back. This time does not count towards the limit of the whole test.
+
 The app also watches FanControl. If FanControl's readings have not changed for 10 seconds, its guard may be standing
 still too, so the test stops. It also stops if a guarded temperature is lost for 10 seconds, because FanControl then
 leaves its guard out. Only a graphics card may lose it: one that was cool and idle, which Windows can switch off.
