@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import theilslopes
+from scipy.stats import siegelslopes
 
 from .arrays import Bools, Floats
 from .spectrum import Spectrum
@@ -135,12 +135,18 @@ def _level_at(
     if np.count_nonzero(free) < max(2.0, 0.4 * np.count_nonzero(near)):
         return np.nan, np.nan
     bins = np.flatnonzero(free)
-    top = bins[np.argmax(spec.excess_db[bins])]
+    top = int(bins[np.argmax(spec.excess_db[bins])])
+    is_peak = spec.level_db[top] >= np.max(spec.level_db[max(top - 1, 0) : top + 2])
+    if not is_peak and spec.excess_db[top] >= _NOT_STANDING_OUT_DB:
+        return np.nan, np.nan  # the slope of a louder tone beside it
     return float(spec.level_db[top]), float(spec.excess_db[top])
 
 
 def _above_trend(log_speed: Floats, level_db: Floats, min_steps: int) -> Floats:
-    """How far each level is above a robust straight line through the others."""
+    """How far each level is above a straight line through the others.
+
+    Repeated medians keep the line in place even when a hum covers 40 % of the steps.
+    """
     measured = np.isfinite(level_db)
     above = _residual(log_speed, level_db, measured)
     for _ in range(3):  # leave out what stands out, so that it cannot lift the line
@@ -152,6 +158,6 @@ def _above_trend(log_speed: Floats, level_db: Floats, min_steps: int) -> Floats:
 
 
 def _residual(log_speed: Floats, level_db: Floats, used: Bools) -> Floats:
-    fit = theilslopes(level_db[used], log_speed[used])
+    fit = siegelslopes(level_db[used], log_speed[used])
     residual: Floats = level_db - (fit.slope * log_speed + fit.intercept)
     return residual

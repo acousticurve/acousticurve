@@ -33,10 +33,12 @@ def bad_percents(
     return [float(p) for p in PERCENTS[bad]]
 
 
-@pytest.mark.parametrize("width", [1, 2, 3, 4])
-def test_hum_is_found(width: int) -> None:
+@pytest.mark.parametrize(
+    ("width", "extra_db"), [(1, 15), (2, 15), (4, 15), (8, 15), (6, 10)]
+)
+def test_hum_is_found(width: int, extra_db: float) -> None:
     hum = [50.0 + 5 * i for i in range(width)]
-    assert bad_percents({p: {1: 15} for p in hum}) == hum
+    assert bad_percents({p: {1: extra_db} for p in hum}) == hum
 
 
 def test_harmonic_loud_at_one_speed_is_found() -> None:

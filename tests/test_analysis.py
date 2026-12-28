@@ -1,0 +1,118 @@
+from collections.abc import Mapping, Sequence
+
+import numpy as np
+import pytest
+from sweeps import PERCENTS, TH
+from synth import RATE, fan_audio
+
+from acousticurve.analysis import (
+    FanResult,
+    Recording,
+    Step,
+    analyse_fan,
+    choose_background,
+    record,
+)
+from acousticurve.dsp.badspeeds import BadRange
+from acousticurve.dsp.loudness import Loudness
+
+ROOM = record(fan_audio(2, seed=99), RATE)
+
+
+def analyse(
+    bumps: Mapping[float, Mapping[int, float]],
+    *,
+    rpm: Mapping[float, float | None] | None = None,
+    percents: Sequence[float] = tuple(PERCENTS.tolist()),
+    constant: Sequence[tuple[float, float]] = (),
+) -> FanResult:
+    """rpm: what the speed signal says, where that is not the simulated speed."""
+    steps = [
+        Step(
+            p,
+            (rpm or {}).get(p, p * 15),
+            record(
+                fan_audio(p * 15, seed=i, bumps=bumps.get(p, {}), constant=constant),
+                RATE,
+            ),
+        )
+        for i, p in enumerate(percents)
+    ]
+    return analyse_fan("Fan", None, steps, ROOM, ROOM)
+
+
+HUM = {50.0: {1: 15.0}, 55.0: {1: 15.0}}
+
+
+def test_hum_reaches_the_result() -> None:
+    result = analyse(HUM)
+    assert result.bad == [BadRange(50, 55, 750, 825)]
+    assert result.notes == []
+
+
+def test_stalled_step_is_left_out() -> None:
+    result = analyse(HUM, rpm={10: 0})
+    assert result.bad == [BadRange(50, 55, 750, 825)]
+    assert [s.percent for s in result.steps] == PERCENTS.tolist()
+
+
+def test_all_zero_rpm_uses_percent() -> None:
+    result = analyse({55: {1: 15}}, rpm=dict.fromkeys(PERCENTS.tolist(), 0.0))
+    assert result.bad == [BadRange(55, 55, None, None)]
+
+
+def test_missing_rpm_uses_percent() -> None:
+    result = analyse({55: {1: 15}}, rpm=dict.fromkeys(PERCENTS.tolist()))
+    assert result.bad == [BadRange(55, 55, None, None)]
+
+
+def test_quiet_fan_is_at_background() -> None:
+    steps = [Step(p, p * 15, ROOM) for p in PERCENTS.tolist()]
+    result = analyse_fan("Fan", None, steps, ROOM, ROOM)
+    assert all(s.at_background for s in result.steps)
+
+
+def test_loud_fan_is_not_at_background() -> None:
+    assert not analyse({}).steps[-1].at_background
+
+
+def test_few_steps_are_not_judged() -> None:
+    result = analyse({50: {1: 15}}, percents=[25, 50, 75, 100])
+    assert result.bad == [] and result.notes == ["Too few speeds to judge hums"]
+
+
+def test_tone_at_every_speed_is_reported_but_not_bad() -> None:
+    result = analyse({}, constant=[(440, 2e-2)])
+    assert result.bad == []
+    assert [round(t.freq_hz / 10) for t in result.unavoidable] == [44]
+
+
+def test_unsteady_step_is_noted() -> None:
+    x = fan_audio(750, seed=8)
+    x[: 3 * RATE] *= 10
+    steps = [Step(50, 750, record(x, RATE))]
+    result = analyse_fan("Fan", None, steps, ROOM, ROOM)
+    assert not result.steps[0].steady
+    assert "The recording at 50 % was unsteady" in result.notes
+
+
+def test_silent_step_is_noted() -> None:
+    steps = [Step(50, 750, record(np.zeros(8 * RATE), RATE))]
+    result = analyse_fan("Fan", None, steps, ROOM, ROOM)
+    assert "No signal at 50 %: was the microphone muted?" in result.notes
+
+
+def at_level(level_db: float, spread_db: float) -> Recording:
+    return Recording(ROOM.spectrum, Loudness(level_db, spread_db))
+
+
+def test_unsteady_background_is_never_chosen() -> None:
+    quiet_but_unsteady, louder, loudest = (
+        at_level(-90, 19),
+        at_level(-80, 2),
+        at_level(-70, 2),
+    )
+    chosen = choose_background([loudest, quiet_but_unsteady, louder], TH)
+    assert chosen is louder
+    with pytest.raises(ValueError, match="no steady background recording"):
+        choose_background([quiet_but_unsteady], TH)
