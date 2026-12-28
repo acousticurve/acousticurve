@@ -1,9 +1,16 @@
 """A PC with fans, loads and temperatures, and a clock that only moves in sleep."""
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from acousticurve.fancontrol.model import Fan, Readings, Temperature, UnusedHeader
+from acousticurve.fancontrol.model import (
+    Fan,
+    Finding,
+    Readings,
+    Temperature,
+    UnusedHeader,
+)
 from acousticurve.measure.cooling_model import HeatSource, Load
 
 FULL = 100.0
@@ -25,6 +32,7 @@ class Part:
     always: float = 0.0
     """Degrees above the room, whatever the PC does."""
     guarded: bool = True
+    read_every_s: float = 1.0
 
     def aims(self, loads: Sequence[Load], percent: Mapping[str, float]) -> list[float]:
         slower = sum(
@@ -61,6 +69,8 @@ class SimulatedPC:
     active: tuple[Load, ...] = ()
     missing: set[str] = field(default_factory=set)
     """Temperatures that show nothing."""
+    stuck: dict[str, float] = field(default_factory=dict)
+    """Temperatures that show this, whatever happens."""
     events: list[str] = field(default_factory=list)
     can_cover_restart: bool = True
     restart_covered: bool = False
@@ -78,6 +88,8 @@ class SimulatedPC:
     def __post_init__(self) -> None:
         self.percent = dict.fromkeys(FANS, self.curve_percent)
         self.heat = {part: [0.0, 0.0] for part in self.parts}
+        self._shown: dict[str, tuple[float, float]] = {}
+        """When each temperature was last read, and what it was."""
 
     def clock(self) -> float:
         return self.now
@@ -117,9 +129,12 @@ class SimulatedPC:
 
     def temperatures(self) -> list[Temperature]:
         return [
-            Temperature(key, part.name, 90, part.guarded)
+            Temperature(key, part.name, 90, part.guarded, part.read_every_s)
             for key, part in self.parts.items()
         ]
+
+    def findings(self) -> list[Finding]:
+        return []
 
     def uses_fahrenheit(self) -> bool:
         return False
@@ -127,14 +142,22 @@ class SimulatedPC:
     def read(self) -> Readings:
         self.on_read()
         temperatures = {
-            key: None
-            if key in self.missing
-            else self.room + self.parts[key].always + sum(heat)
-            for key, heat in self.heat.items()
+            key: None if key in self.missing else self._temperature(key)
+            for key in self.parts
         }
         shown = self.power or self.steady_power
         power = {source: shown(source) for source in ("cpu", "gpu")}
         return Readings(dict.fromkeys(FANS, 900.0), self.actual(), temperatures, power)
+
+    def _temperature(self, key: str) -> float:
+        if key in self.stuck:
+            return self.stuck[key]
+        part = self.parts[key]
+        read_at, _ = self._shown.get(key, (-math.inf, 0))
+        if self.now - read_at >= part.read_every_s:
+            degrees = self.room + part.always + sum(self.heat[key])
+            self._shown[key] = self.now, degrees
+        return self._shown[key][1]
 
     def steady_power(self, source: HeatSource) -> float:
         extra = self.extra_w.get(source, 0)

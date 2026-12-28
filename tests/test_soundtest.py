@@ -15,6 +15,7 @@ from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.measure.cooling_model import PowerMeter
 from acousticurve.measure.model import (
+    Heard,
     Microphone,
     MicrophoneCalibration,
     Progress,
@@ -262,6 +263,27 @@ def test_speeds_below_a_fans_own_minimum_are_left_out() -> None:
     assert [s.percent for s in first.steps] == [30, 45, 60]
     assert [s.percent for s in second.steps] == [20, 25, 30, 45, 60]
     assert "Card does not run below 30 %, so 20 % and 25 % were left out" in first.notes
+
+
+def test_speeds_at_which_a_fan_stands_still_are_not_recorded() -> None:
+    exhaust = simulated_fan("Exhaust")
+    exhaust.fan = replace(exhaust.fan, stands_still_below=27.5)
+    pc = PC([exhaust, simulated_fan("Intake")], (20, 25, 30, 40, 50, 60, 70))
+    result = pc.run()
+    first, second = result.profile.fans
+    assert (first.silent, second.silent) == ([20, 25], [])
+    assert [s.percent for s in first.steps] == [30, 40, 50, 60, 70]
+    assert [s.percent for s in second.steps] == [20, 25, 30, 40, 50, 60, 70]
+    (note,) = first.notes
+    assert note == (
+        "FanControl measured that Exhaust stands still below 27.5 %, so slower speeds "
+        "are silent and were not recorded"
+    )
+    assert "Exhaust/20" not in result.spectra and "Exhaust/30" in result.spectra
+    told = [p.heard for p in pc.progress if p.fan == "/exhaust" and p.heard is not None]
+    assert told[:2] == [Heard(20, 0.0, True), Heard(25, 0.0, True)]
+    assert len(told) == 7
+    assert pc.progress[-1].done == pc.progress[-1].total
 
 
 def test_a_warm_part_without_a_guard_does_not_matter() -> None:

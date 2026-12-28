@@ -315,6 +315,56 @@ def test_a_reused_sensor_must_still_be_there() -> None:
         new_config(replace(made, curves=curves), user_config(), NAMES)
 
 
+CARD_FAN = "/gpu-nvidia/0/control/1"
+
+
+def for_a_card(lowest: float, *, override: bool) -> tuple[CurvePlan, dict[str, object]]:
+    """The plan with the front intakes on an NVIDIA card, starting at this speed."""
+    made = plan()
+    curves = tuple(
+        replace(c, points=((20, lowest), *c.points[-2:]))
+        if isinstance(c, GraphCurve) and c.name.startswith("Front")
+        else c
+        for c in made.curves
+    )
+    fans = tuple(
+        replace(f, identifier=CARD_FAN) if f.identifier == FRONT else f
+        for f in made.fans
+    )
+    monitor = {"ZeroRPMOverride": override}
+    config = {
+        **adjusted_config(Identifier=CARD_FAN, SelectedStart=30, SelectedStop=30),
+        "Sensors": {"LibreHardwareMonitorSettings": monitor},
+    }
+    return replace(made, curves=curves, fans=fans), config
+
+
+@pytest.mark.parametrize("override", [True, False])
+@pytest.mark.parametrize("lowest", [1, 20, 29.5])
+def test_a_graphics_card_gets_no_speed_it_cannot_run(
+    lowest: float, override: bool
+) -> None:
+    with pytest.raises(CurveError, match=r"Front intakes.*30 %"):
+        new_config(*for_a_card(lowest, override=override), NAMES)
+
+
+def test_zero_percent_on_a_card_needs_fancontrols_setting() -> None:
+    with pytest.raises(CurveError, match="0% hardware curve override"):
+        new_config(*for_a_card(0, override=False), NAMES)
+    exported = new_config(*for_a_card(0, override=True), NAMES)
+    front = by_name(exported, "Controls", "Front")
+    # Between 0 and 30 % FanControl then goes straight to 0.
+    assert (front["SelectedStart"], front["SelectedStop"]) == (30, 30)
+    export = export_config(*for_a_card(0, override=True), NAMES)
+    assert not any("stop below" in note for note in export.notes)
+
+
+def test_a_card_from_30_percent_on_needs_no_setting() -> None:
+    exported = new_config(*for_a_card(30, override=False), NAMES)
+    front = by_name(exported, "Controls", "Front")
+    assert (front["SelectedStart"], front["SelectedStop"]) == (0, 0)
+
+
 def test_older_configs_keep_their_section() -> None:
     config = user_config()
     config["Main"] = config.pop("FanControl")

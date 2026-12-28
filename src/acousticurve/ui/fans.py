@@ -8,6 +8,7 @@ from typing import Literal
 from ..fancontrol.model import (
     Fan,
     FanLink,
+    Finding,
     Readings,
     Temperature,
     UnusedHeader,
@@ -38,6 +39,7 @@ class Found:
     unused: list[UnusedHeader]
     temperatures: list[Temperature]
     """The guarded ones: they protect the PC during a test."""
+    findings: list[Finding]
     fahrenheit: bool
 
 
@@ -82,6 +84,7 @@ class Fans:
                 link.fans(),
                 link.unused_headers(),
                 [t for t in link.temperatures() if t.guarded],
+                link.findings(),
                 link.uses_fahrenheit(),
             )
 
@@ -249,7 +252,7 @@ class Fans:
         return FansPage(
             self._rows([f for f in fans if not f.maybe_pump]),
             self._rows([f for f in fans if f.maybe_pump]),
-            "" if found is None else unused_text(found.unused),
+            "" if found is None else _not_listed(found),
             ()
             if found is None
             else heat_rows(
@@ -286,3 +289,9 @@ class Fans:
         self._state = "connected"
         self._message = ""
         self._next_reading = 0.0
+
+
+def _not_listed(found: Found) -> str:
+    """The headers that look unused, and fans that FanControl does not even see."""
+    unseen = [f.text for f in found.findings if f.about == "card-fans"]
+    return " ".join(text for text in (unused_text(found.unused), *unseen) if text)

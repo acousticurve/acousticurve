@@ -4,7 +4,7 @@ What it has loaded is kept in a file, so a second process sees the same FanContr
 """
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
 
@@ -154,14 +154,14 @@ class Clock:
 
 
 class FakeFanControl:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, shown: Sequence[Sensor] | None = None) -> None:
         self._updates = 0
         self.sensor_calls = 0
         self.frozen = False
         """It answers, but reads no sensor and moves no fan."""
         self.config = folder / "mine.json"
         self._log = folder / "loads.txt"
-        self._sensors = {s.identifier: s for s in sensors()}
+        self._sensors = {s.identifier: s for s in shown or sensors()}
         self.answers = True
         self.refuses: list[bool] = []
         """What the next loads do; when it runs out they succeed."""
@@ -172,11 +172,14 @@ class FakeFanControl:
 
     @classmethod
     def with_config(
-        cls, folder: Path, config: dict[str, object] | None = None
+        cls,
+        folder: Path,
+        config: Mapping[str, object] | None = None,
+        shown: Sequence[Sensor] | None = None,
     ) -> FakeFanControl:
         folder.mkdir(parents=True, exist_ok=True)
         text = json.dumps(config or user_config(), ensure_ascii=False)
-        fake = cls(folder)
+        fake = cls(folder, shown)
         fake.config.write_text(text, encoding="utf-8-sig")
         return fake
 
@@ -233,7 +236,7 @@ class FakeFanControl:
             raise FanControlError("FanControl is not answering.")
 
     def _commands(self) -> dict[str, float]:
-        """What each control on a Max or graph curve gets from the loaded config."""
+        """What each control on a curve gets from the loaded config."""
         text = self.current_config().read_text(encoding="utf-8-sig")
         config = json.loads(text)["FanControl"]
         curves = {c["Name"]: c for c in config["FanCurves"]}
@@ -253,6 +256,8 @@ class FakeFanControl:
             curve = curves[name]
             if "SelectedFanCurves" in curve:
                 return max(follow(c["Name"]) for c in curve["SelectedFanCurves"])
+            if "Percent" in curve:
+                return float(curve["Percent"])
             points = [tuple(float(n) for n in p.split(",")) for p in curve["Points"]]
             return _between(
                 points, temperature(curve["SelectedTempSource"]["Identifier"])

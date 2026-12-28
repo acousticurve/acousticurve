@@ -5,6 +5,7 @@ import math
 from collections.abc import Container, Mapping
 from dataclasses import dataclass, replace
 
+from ..fancontrol.options import NVIDIA_SLOWEST, can_be_zero, is_nvidia
 from .config import identifier, objects, section_name, section_of, text
 from .plan import (
     AveragedSensor,
@@ -64,6 +65,7 @@ def export_config(
     section = section_of(config)
     _check_names(plan, names_now)
     _check_fans(plan, section)
+    _check_cards(plan, config)
 
     old_sensors = objects(section, "CustomSensors")
     old_curves = objects(section, "FanCurves")
@@ -90,10 +92,16 @@ def export_config(
         *(_curve(c, curve_names, identifiers) for c in plan.curves),
     ]
     controls = {identifier(c): c for c in objects(section, "Controls")}
-    notes = [_reset_note(fan.name, controls[fan.identifier]) for fan in plan.fans]
+    neutral = {fan.identifier: _neutral(config, fan.identifier) for fan in plan.fans}
+    notes = [
+        _reset_note(fan.name, controls[fan.identifier], neutral[fan.identifier])
+        for fan in plan.fans
+    ]
     chosen = {fan.identifier: curve_names[fan.curve] for fan in plan.fans}
     section["Controls"] = [
-        _control(c, chosen[identifier(c)]) if identifier(c) in chosen else c
+        _control(c, chosen[identifier(c)], neutral[identifier(c)])
+        if identifier(c) in chosen
+        else c
         for c in objects(section, "Controls")
     ]
     return Export(
@@ -101,12 +109,23 @@ def export_config(
     )
 
 
-def _reset_note(fan: str, control: Mapping[str, object]) -> str:
+def _neutral(config: Mapping[str, object], fan: str) -> dict[str, int]:
+    values = {key: value for key, (value, _) in _NEUTRAL.items()}
+    if is_nvidia(fan) and can_be_zero(config, fan):
+        # Between two points of a curve, FanControl would ask for the speeds that the
+        # card refuses. With these it goes straight from 30 to 0 %.
+        values |= dict.fromkeys(("SelectedStart", "SelectedStop"), int(NVIDIA_SLOWEST))
+    return values
+
+
+def _reset_note(
+    fan: str, control: Mapping[str, object], neutral: Mapping[str, int]
+) -> str:
     """Empty if the new curve changes none of these settings."""
     reset = [
         f"{words} {value:g} %"
-        for key, (neutral, words) in _NEUTRAL.items()
-        if isinstance(value := control.get(key), int | float) and value != neutral
+        for key, (_, words) in _NEUTRAL.items()
+        if isinstance(value := control.get(key), int | float) and value != neutral[key]
     ]
     if control.get("Calibration") != _without_skips(control).get("Calibration"):
         reset.append("its speeds to skip")
@@ -151,6 +170,36 @@ def _check_fans(plan: CurvePlan, section: Mapping[str, object]) -> None:
             f"This FanControl config has no {' and no '.join(missing)}. "
             "Please choose the config you used for the tests."
         )
+
+
+def _check_cards(plan: CurvePlan, config: Mapping[str, object]) -> None:
+    """NVIDIA's do not run every speed that a curve can ask for."""
+    curves = {curve.name: curve for curve in plan.curves}
+    for fan in plan.fans:
+        if not is_nvidia(fan.identifier):
+            continue
+        slow = [p for p in _percents(curves, fan.curve) if p < NVIDIA_SLOWEST]
+        if any(slow):
+            raise CurveError(
+                f"{fan.name} is on an NVIDIA card, which does not run its fans slower "
+                f"than {NVIDIA_SLOWEST:g} %. Please make the curves again."
+            )
+        if slow and not can_be_zero(config, fan.identifier):
+            raise CurveError(
+                f"The new curve stops {fan.name} at times. For an NVIDIA card, "
+                'FanControl only does that with its setting "0% hardware curve '
+                'override". Please turn it on, or make the curves again.'
+            )
+
+
+def _percents(curves: Mapping[str, Curve], name: str) -> list[float]:
+    """At the points of this curve and of those that feed it."""
+    curve = curves[name]
+    if isinstance(curve, FlatCurve):
+        return [curve.percent]
+    if isinstance(curve, GraphCurve):
+        return [percent for _, percent in curve.points]
+    return [p for part in curve.curves for p in _percents(curves, part)]
 
 
 def _check_sources(
@@ -235,10 +284,12 @@ def _curve(
     }
 
 
-def _control(control: Mapping[str, object], curve: str) -> dict[str, object]:
+def _control(
+    control: Mapping[str, object], curve: str, neutral: Mapping[str, int]
+) -> dict[str, object]:
     return {
         **_without_skips(control),
-        **{key: neutral for key, (neutral, _) in _NEUTRAL.items()},
+        **neutral,
         "Enable": True,
         "ManualControl": False,
         "SelectedFanCurve": {"Name": curve},

@@ -150,6 +150,7 @@ class FansPage:
     fans: tuple[FanRow, ...]
     maybe_pumps: tuple[FanRow, ...]
     unused: str
+    """Which fans are not listed, and why. Can be empty."""
     heat: tuple[HeatRow, ...]
     warning: Message | None
     next: Next

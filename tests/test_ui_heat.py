@@ -74,6 +74,13 @@ def test_after_ten_minutes_it_says_where_to_look() -> None:
     assert found.help.endswith("Something keeps the PC busy. Task Manager shows what.")
 
 
+def test_a_card_that_sleeps_is_in_nobodys_way() -> None:
+    now = at((CPU, 45), (CARD, None))
+    assert obstacle([CPU, CARD], now, False, 0) is None
+    assert heat_rows([CPU, CARD], now, fahrenheit=False)[1].reading == "no reading"
+    assert obstacle([CARD], now, False, 0) is not None
+
+
 def test_a_test_needs_temperatures() -> None:
     none = obstacle([], readings({}), False, 0)
     assert none is not None

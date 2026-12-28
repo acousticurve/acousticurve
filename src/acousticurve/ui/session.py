@@ -17,6 +17,7 @@ from ..fancontrol.model import (
     Fan,
     FanControlError,
     FanLink,
+    Finding,
     Readings,
     Temperature,
     UnusedHeader,
@@ -648,6 +649,9 @@ class _SharedLink:
 
     def temperatures(self) -> list[Temperature]:
         return self._link.temperatures()
+
+    def findings(self) -> list[Finding]:
+        return self._link.findings()
 
     def uses_fahrenheit(self) -> bool:
         return self._link.uses_fahrenheit()
