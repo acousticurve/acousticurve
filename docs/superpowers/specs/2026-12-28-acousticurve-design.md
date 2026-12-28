@@ -441,6 +441,31 @@ Intel processors; NVIDIA, AMD and Intel graphics, and none; mainboards whose fan
 eight fans; a water cooler's pump; a laptop with no controllable fan; FanControl fresh from the installer, with no curves
 and default names; °F.
 
+### 9.9 Flush the heat, stop the others, sweep one fan **[owner, 2026-12-28]**
+
+The first real test showed two faults of holding the other ticked fans at 25 %: they mask quiet fans, and unticked fans
+that follow the temperature change speed and spoil recordings. So the sound test works like this:
+
+1. **Flush.** The ticked fans run at 100 % until no watched temperature falls by more than 0.5 °C in 15 s; at least 20 s,
+   at most 2 minutes. The recording at full speed for the microphone check is made here.
+2. **Stop.** All ticked fans go to 0 %. The room is recorded; it is the background, and the other half of the microphone
+   check.
+3. **Sweep.** One fan runs through its speeds while the other ticked fans stand still.
+4. **Flush again** before the next fan, and whenever a watched temperature comes within 5 °C of where its guard starts to
+   act, or after 5 minutes without a flush. The sweep then goes on at the speed it had reached, with a new background.
+5. **Too warm for this.** If a flush twice buys fewer than 3 speeds, the rest of the test holds the other ticked fans at
+   25 % as before, and a note says so. No question, no setting.
+
+**Unticked fans** never run slower than their own curves make them. During a test each also gets a floor: the speed it had
+at the start, raised to the highest one seen when it moved. So it stays steady when the PC cools down. A fan that could be a
+pump, has no curve, or is set by hand is not touched at all.
+
+The heat limits and guards are never relaxed, and there is no expert switch that does so. Before the test the page says
+that the ticked fans stand still for minutes at a time, and that a water cooler's pump must not be among them.
+
+The rate at which a PC warms up without its fans is not known yet: an estimate is 3 to 4 °C a minute at 55 W with 1 kg of
+cooler. The log therefore gets every watched temperature at each flush and at each speed.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
