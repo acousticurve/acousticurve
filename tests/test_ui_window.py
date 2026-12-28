@@ -9,6 +9,8 @@ import pytest
 from demo_states import LONG_NAME, STATES, session_in, until
 from draw_pages import wait
 from PySide6.QtCore import (
+    QMetaObject,
+    QObject,
     QPoint,
     QPointF,
     QStandardPaths,
@@ -16,7 +18,7 @@ from PySide6.QtCore import (
     QTimer,
     QUrl,
 )
-from PySide6.QtGui import QAccessible, QGuiApplication
+from PySide6.QtGui import QAccessible, QGuiApplication, QImage
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
@@ -190,14 +192,67 @@ def test_a_test_that_heard_nothing_leads_to_the_microphone(opened: Open) -> None
     window.refresh()
     page = window.session.results_page()
     (message,) = page.messages
-    assert window.focused() == "The test ended"
+    assert window.focused() == page.title
     names = window.names()
-    assert f"{message.fact} {message.text}" in names
+    assert message.text in names
     assert page.sound is not None and page.sound.text in names
     assert "The room and the fans at full speed, by pitch" in " ".join(names)
     window.tab_to("Start again")
     window.click("Go to the Microphone page")
     assert window.session.page == "microphone"
+
+
+@pytest.mark.parametrize(
+    ("state", "order"),
+    [
+        ("ended", ["warm", "fans", "heard"]),
+        ("ended-microphone", ["heard", "fans"]),
+        ("stopped", ["fans", "heard"]),
+        ("results", ["fans", "heard"]),
+    ],
+)
+def test_what_matters_most_comes_first(
+    opened: Open, state: str, order: list[str]
+) -> None:
+    window = opened(state)
+    row = window.session.results_page().rows[0]
+    parts = {
+        "How warm your PC was": "warm",
+        "What the microphone heard": "heard",
+        row.title: "fans",
+    }
+    places = {
+        parts[name]: item.mapToScene(QPointF()).y()
+        for item in window.items()
+        if (name := spoken(item)) in parts
+    }
+    assert sorted(places, key=lambda part: places[part]) == order
+
+
+@pytest.mark.parametrize("state", ["results", "ended", "fan-hums"])
+def test_nothing_shows_through_the_footer(opened: Open, state: str) -> None:
+    """Without a graphics card, Qt drew shapes there that were scrolled out of sight."""
+    window = opened(state)
+    scrolling = max(
+        (i for i in window.items() if i.property("contentY") is not None),
+        key=QQuickItem.width,
+    )
+
+    def footer() -> QImage:
+        wait(20)
+        whole = window.view.grabWindow()
+        assert whole.pixel(228, 300) == whole.pixel(228, whole.height() - 5)
+        top = round(scrolling.height()) + 2
+        return whole.copy(226, top, whole.width() - 246, whole.height() - top)
+
+    (content,) = scrolling.childItems()[:1]
+    content.setVisible(False)
+    alone = footer()
+    content.setVisible(True)
+    last = scrolling.property("contentHeight") - scrolling.height()
+    for place in range(0, round(last), 40):
+        scrolling.setProperty("contentY", place)
+        assert footer() == alone, place
 
 
 def test_the_rail_leads_back_to_a_running_test(opened: Open) -> None:
@@ -352,6 +407,55 @@ def test_settings_opens_the_folder_and_the_licences(
         window.tab_to(button)
         window.press(Qt.Key.Key_Return)
     assert [address.partition(":")[0] for address in web] == ["file", "file"]
+
+
+@pytest.mark.parametrize("state", ["results", "stopped-early", "settings"])
+def test_a_report_can_be_saved_with_the_keyboard_alone(
+    opened: Open,
+    web: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+) -> None:
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+
+    def folder_of(_: object) -> str:
+        return str(downloads)
+
+    places = SimpleNamespace(
+        StandardLocation=QStandardPaths.StandardLocation, writableLocation=folder_of
+    )
+    monkeypatch.setattr(desktop_module, "QStandardPaths", places)
+    window = opened(state)
+    window.tab_to("Save a report")
+    window.press(Qt.Key.Key_Return)
+    assert window.focused() == "Choose where to save it"
+    window.press(Qt.Key.Key_Tab)
+    window.press(Qt.Key.Key_Tab)
+    assert window.focused() == "Choose where to save it", "the page is behind it"
+    window.press(Qt.Key.Key_Return)
+    loaded = [item.property("item") for item in window.items()]
+    (dialog,) = [
+        one
+        for one in loaded
+        if isinstance(one, QObject) and not isinstance(one, QQuickItem)
+    ]
+    assert QMetaObject.invokeMethod(dialog, "accept")
+    # Windows does this by itself once its own dialog is gone.
+    window.view.requestActivate()
+    assert QTest.qWaitForWindowActive(window.view)
+    window.until(lambda: window.session.report_panel().state == "saved")
+    name = window.session.report_panel().name
+    assert [p.name for p in downloads.iterdir()] == [name]
+    another = Desktop(Path()).in_downloads(name).fileName()
+    assert another == name.replace(".zip", " (2).zip")
+    assert window.focused() == "Open folder"
+    window.press(Qt.Key.Key_Return)
+    assert len(web) == 1 and web[0].startswith("file:")
+    window.press(Qt.Key.Key_Escape)
+    assert window.session.report_panel().state == "closed"
+    assert window.focused() == "Save a report"
 
 
 def test_a_card_that_fancontrol_does_not_read_is_explained(

@@ -83,7 +83,7 @@ def test_fans_that_are_not_heard_stop_the_test() -> None:
     noise = fan_audio(2, seed=5)
     text = stopped_by(check(ROOM, ROOM + 0.1 * noise))
     assert "quieter than your room" in text
-    assert "hears almost no difference" in text
+    assert "heard almost no difference." in text
 
 
 def test_a_room_that_gets_quieter_is_no_fault_of_the_microphone() -> None:

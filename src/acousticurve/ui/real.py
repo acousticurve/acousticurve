@@ -23,6 +23,7 @@ from ..measure.power import NvidiaPower
 from ..measure.soundtest import SoundTest
 from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, load_spectra, save_profile
+from ..report import save_report
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
 from .state import day_name
@@ -79,6 +80,9 @@ def real_services(folder: Path) -> Services:
         run_sound_test=_run_sound_test,
         save_profile=lambda result, path: _save(result, path, folder),
         load_latest=lambda: _load_latest(folder),
+        save_report=lambda place, result, said: save_report(
+            place, folder, result, said
+        ),
         settings_path=folder / "settings.json",
     )
 

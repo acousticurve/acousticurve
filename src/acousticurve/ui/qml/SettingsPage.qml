@@ -202,6 +202,18 @@ PageFrame {
             }
 
             SettingRow {
+                help: "One zip file for whoever helps you: the logs, and your latest result if there is one."
+                name: "Something went wrong?"
+                width: parent.width
+
+                Push {
+                    text: "Save a report"
+
+                    onClicked: page.actions.open_report()
+                }
+            }
+
+            SettingRow {
                 help: "Free software under the GNU GPL. The window is drawn by Qt, under the GNU LGPL. Sound is never saved or sent."
                 name: `AcoustiCurve ${page.shown.version}`
                 width: parent.width

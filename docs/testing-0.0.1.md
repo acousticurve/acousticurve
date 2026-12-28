@@ -53,23 +53,24 @@ Send it to whoever gave you the app, or open an issue in the repository, which e
 
 - Mainboard, processor and graphics card, and whether you have a water cooler.
 - Which microphone, and where it was.
-- **Both logs, always**, also when all went well or no test got to its end. If there are older ones, whose names end in
-  `.1`, send them too.
-- **Both files of each result**, the `.json` and the `.spectra.npz`. If the app got a fan wrong, the second one lets us find
-  out why.
-- If the app never reached FanControl, its version. Otherwise the log has it, and your Windows version too.
+- **A report of each test, always**, also when all went well. On the Results page, press **Save a report** and choose where
+  to save it. That makes one zip file. AcoustiCurve sends nothing by itself.
+- If no test got that far, use **Save a report** in **Settings**. The report then has the logs, which often show why.
+- If the app never reached FanControl, FanControl's version.
 
-All the files are in the `data` folder beside the program. In the app, **Settings** has **Show folder**, which opens it.
+If AcoustiCurve does not open at all, send the files whose names begin with `acousticurve` from the `data` folder beside
+the program.
 
-| File in `data` | What is in it |
+| File in the zip | What is in it |
 | --- | --- |
-| `Results <day>.json` | When you tested. The names of your fans and of the microphone. For each speed: rpm, loudness, tones and hums. How busy the processor and graphics card were, their power, and the speeds of other fans. |
+| `About this report.txt` | Versions of AcoustiCurve, Windows and FanControl, the kind of microphone, and how the test ended. |
+| `Results <day>.json` | When you tested. The names of your fans, of the microphone and of its calibration file, if it has one. For each speed: rpm, loudness, tones and hums. How busy the processor and graphics card were, their power, and the speeds of other fans. |
 | `Results <day>.spectra.npz` | The average loudness at each pitch, for each recording. No sound can be played from it. |
 | `acousticurve.log` | Versions of AcoustiCurve, Windows and FanControl. The names of your fans, temperatures, microphone and FanControl config. The stages of each test, the temperatures at each speed, what was found and how it ended, the warnings you saw, and faults of the program. |
 | `acousticurve-helper.log` | What the small helper did that gives your fans back if the app cannot. It is there after your first test. |
 
-There are no recordings in any of them. All but the `.npz` open in Notepad, so please look through them before you send
-them.
+A log can have an older part, whose name ends in `.1`. There are no recordings in the report. All but the `.npz` open in
+Notepad, so please look through them before you send the zip.
 
 The logs show only the file name of a path, without its folders, and `<user>` in place of your Windows user name. A user
 name of one or two letters is taken out of paths only. **Other names stay as they are**, in the logs and in the results. If

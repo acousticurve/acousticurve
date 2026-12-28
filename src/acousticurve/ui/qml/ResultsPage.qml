@@ -10,6 +10,8 @@ PageFrame {
     required property var desktop
     readonly property var results: shown.results
     readonly property bool unfinished: results.next ? true : false
+    // At least one speed of a fan.
+    readonly property bool measured: results.rows.some(row => row.verdict !== "not-tested")
 
     // Beside the note about the remaining fans, a small window has no room for the date.
     note: results.saved !== "" ? results.saved : unfinished && width < 780 ? "" : results.measured
@@ -20,10 +22,10 @@ PageFrame {
 
         Push {
             anchors.verticalCenter: parent.verticalCenter
-            text: "Show the file"
-            visible: page.results.saved_file ? true : false
+            text: "Save a report"
+            visible: page.unfinished || page.results.saved_file ? true : false
 
-            onClicked: page.desktop.show_file(page.results.saved_file)
+            onClicked: page.actions.open_report()
         }
 
         Push {
@@ -104,9 +106,15 @@ PageFrame {
         }
     }
 
+    HeatPanel {
+        heat: page.results.heat
+        visible: page.results.heat.length > 0
+        width: parent.width
+    }
+
     Heard {
         sound: page.results.sound
-        visible: page.unfinished && page.results.sound ? true : false
+        visible: !page.measured && page.results.sound ? true : false
         width: parent.width
     }
 
@@ -149,15 +157,9 @@ PageFrame {
         width: parent.width
     }
 
-    HeatPanel {
-        heat: page.results.heat
-        visible: page.results.heat.length > 0
-        width: parent.width
-    }
-
     Heard {
         sound: page.results.sound
-        visible: !page.unfinished && page.results.sound ? true : false
+        visible: page.measured && page.results.sound ? true : false
         width: parent.width
     }
 }

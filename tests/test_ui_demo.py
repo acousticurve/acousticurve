@@ -172,12 +172,12 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "ended": (
         lambda s: (
-            s.results_page().messages[0].fact,
+            s.results_page().title,
             [r.verdict for r in s.results_page().rows],
             [(h.name, h.warm) for h in s.results_page().heat],
         ),
         (
-            "The test ended, because the CPU got too warm.",
+            "The test ended: the CPU got too warm",
             ["fine", "unfinished", "not-tested", "not-tested"],
             [("CPU", True), ("Graphics card", False), ("Memory", False)],
         ),
@@ -189,7 +189,12 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             s.results_page().again,
             s.results_page().sound is not None,
         ),
-        ("The test ended", "Go to the Microphone page", "Start again", True),
+        (
+            "The test ended: the microphone heard almost no difference",
+            "Go to the Microphone page",
+            "Start again",
+            True,
+        ),
     ),
     "not-back": (lambda s: (s.closing, s.can_close), (True, False)),
     "results": (
@@ -204,6 +209,10 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "live": (lambda s: len(s.live_page().freqs) > 100, True),
     "live-off": (lambda s: s.live_page().state, "off"),
     "settings": (lambda s: s.page, "settings"),
+    "report": (lambda s: len(s.report_panel().parts), 3),
+    "report-logs": (lambda s: len(s.report_panel().parts), 2),
+    "report-saved": (lambda s: s.report_panel().title, "Saved in Downloads"),
+    "report-failed": (lambda s: s.report_panel().state, "failed"),
 }
 
 

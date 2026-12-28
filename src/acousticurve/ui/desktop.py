@@ -6,7 +6,7 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QUrl, Slot
+from PySide6.QtCore import QObject, QStandardPaths, QUrl, Slot
 from PySide6.QtGui import QDesktopServices
 
 ICON = Path(__file__).with_name("acousticurve.ico")
@@ -27,6 +27,17 @@ class Desktop(QObject):
     @Slot()
     def show_folder(self) -> None:
         _open(self._folder)
+
+    @Slot(str, result=QUrl)
+    def in_downloads(self, name: str) -> QUrl:
+        """A place for a new file there."""
+        downloads = QStandardPaths.StandardLocation.DownloadLocation
+        place = first = Path(QStandardPaths.writableLocation(downloads)) / name
+        number = 1
+        while place.exists():
+            number += 1
+            place = first.with_stem(f"{first.stem} ({number})")
+        return QUrl.fromLocalFile(str(place))
 
     @Slot(str)
     def show_file(self, file: str) -> None:
