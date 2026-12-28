@@ -99,6 +99,9 @@ the fan has a speed sensor, pair it in FanControl and test again.
 Use the bug report form of this repository. Say what you did, what the app said, and which FanControl version, microphone
 and mainboard you have.
 
-The log is `data\acousticurve.log`, beside the program. It has faults of the program and is often empty, so copy the
-message from the window too. Read the log before you attach it: it can contain folder names, and with them your Windows
-user name. Please do not attach recordings of your room.
+Always attach the log, `data\acousticurve.log` beside the program. It has the versions, your fans, the stages of each test
+and how it ended, the messages you saw, and faults of the program. User names and folder paths are left out. It opens in
+Notepad, so you can read it first: a fan may carry your own name, if you gave it that.
+
+If a result is wrong, attach its two files from the same folder too, `Results <day>.json` and
+`Results <day>.spectra.npz`. Please do not attach recordings of your room.

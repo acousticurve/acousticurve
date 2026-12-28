@@ -53,18 +53,20 @@ Send it to whoever gave you the app, or use the bug report form of the repositor
 - Your FanControl version.
 - Mainboard, processor and graphics card, and whether you have a water cooler.
 - Which microphone, and where it was.
-- What the app said when something went wrong, word for word or as a picture. The log does not have these messages.
-- The results and the log, if you like. In the app, **Settings** has **Show folder**, which opens the `data` folder beside
-  the program.
+- **The log, always**, also when all went well or no test got to its end. It shows what happened, and the messages you saw.
+- **Both files of each result**, the `.json` and the `.spectra.npz`. If the app got a fan wrong, the second one lets us find
+  out why.
+
+All three are in the `data` folder beside the program. In the app, **Settings** has **Show folder**, which opens it.
 
 | File in `data` | What is in it |
 | --- | --- |
 | `Results <day>.json` | When you tested. The names of your fans and of the microphone. For each speed: rpm, loudness, tones and hums. How busy the processor and graphics card were, their power, and the speeds of other fans. |
 | `Results <day>.spectra.npz` | The average loudness at each pitch, for each recording. No sound can be played from it. |
-| `acousticurve.log` | Faults of the program. Often empty. It can contain folder names, and with them your Windows user name. |
+| `acousticurve.log` | Versions, your fans, the stages of each test and how it ended, the messages you saw, and faults of the program. User names and folder paths are left out. |
 
-There are no recordings in any of them. The first and the last open in Notepad, so you can read them before you decide. A
-fan or a microphone may carry your name if you or Windows gave it one.
+There are no recordings in any of them. The first and the last open in Notepad, so you can read them before you send them.
+Look at the names of your fans and your microphone: one may carry your own name, if you or Windows gave it that.
 
 ## Questions
 

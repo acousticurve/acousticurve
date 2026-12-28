@@ -76,7 +76,10 @@ The app follows the loudness of each tone through the recording. At least four r
 
 For each fan: the speeds, their loudness, the tones and the ranges that hum. Beside that, for each speed, the average
 loudness at each pitch, so that a result can be worked out again if the rules get better. The recordings themselves
-are not kept. All of it is in the `data` folder beside the program.
+are not kept.
+
+A log notes the versions, your fans, the stages of each test, how it ended, and the messages in the window. It leaves out
+user names and folder paths. All of this is in the `data` folder beside the program.
 
 ## Where to read more
 
