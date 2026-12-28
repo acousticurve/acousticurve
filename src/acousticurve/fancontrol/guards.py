@@ -26,7 +26,6 @@ _LIMITS_C = (
 )
 _OTHER_LIMIT_C = 80.0
 _HOTTEST_POSSIBLE_C = 120.0
-"""A header without a sensor often shows a number like 127 or -55."""
 _NOT_MEASURED = re.compile(
     r"\blimit\b|warning temperature|critical temperature|resolution|distance to",
     re.IGNORECASE,
@@ -35,6 +34,12 @@ _NOT_MEASURED = re.compile(
 the device heats up."""
 _DEVICE_LIMIT = re.compile(r"CPU Temperature Limit|Warning Temperature", re.IGNORECASE)
 _BELOW_DEVICE_LIMIT_C = 5.0
+
+
+def is_believable(value: float | None) -> bool:
+    """A header without a sensor often shows a number like 127 or -55, and a processor
+    that FanControl may not read shows 0."""
+    return value is not None and 0 < value < _HOTTEST_POSSIBLE_C
 
 
 def limit_for(identifier: str, name: str = "") -> float:
@@ -47,8 +52,8 @@ def limit_for(identifier: str, name: str = "") -> float:
 def list_temperatures(
     config: Mapping[str, object], sensors: Sequence[Sensor]
 ) -> list[Temperature]:
-    """The guarded ones first: the processor's, the graphics card's and the hardware
-    sensors under the user's curves. Then all others, only to be measured.
+    """The guarded ones first: the whole processor's, the graphics card's and those
+    under the user's curves. Then all others, only to be measured.
 
     One that FanControl does not have is left out if only a curve that drives no fan
     names it: that is often hardware long gone.
@@ -90,7 +95,7 @@ def list_temperatures(
             nicknames.get(identifier) or full_name,
             min(
                 limit_for(identifier, name),
-                device_limits.get(_device(identifier), math.inf),
+                device_limits.get(device_of(identifier), math.inf),
             ),
             identifier in guarded,
             drives_s if is_drive(identifier) else 1.0,
@@ -189,7 +194,7 @@ def _whole_devices(
     devices: dict[tuple[str, str], list[Sensor]] = {}
     for sensor in sensors:
         if kind.search(f"{sensor.identifier} {sensor.name}"):
-            device = _device(sensor.identifier), sensor.origin
+            device = device_of(sensor.identifier), sensor.origin
             devices.setdefault(device, []).append(sensor)
     chosen: list[str] = []
     for own in devices.values():
@@ -201,10 +206,10 @@ def _whole_devices(
 
 
 def _is_possible(value: float | None) -> bool:
-    return value is None or 0 < value < _HOTTEST_POSSIBLE_C
+    return value is None or is_believable(value)
 
 
-def _device(identifier: str) -> str:
+def device_of(identifier: str) -> str:
     return identifier.rpartition("/temperature/")[0]
 
 
@@ -214,5 +219,5 @@ def _device_limits(temperatures: Iterable[Sensor]) -> dict[str, float]:
         for sensor in temperatures
         if _DEVICE_LIMIT.fullmatch(sensor.name)
         and sensor.value  # 0 when the device does not say
-        and (device := _device(sensor.identifier))
+        and (device := device_of(sensor.identifier))
     }

@@ -532,6 +532,31 @@ def _fresh() -> TypicalPC:
     )
 
 
+def _without_processor(pc: TypicalPC, name: str) -> TypicalPC:
+    """FanControl's source for the processor is off, or cannot read this one."""
+    sensors = [s for s in pc.sensors if not s.identifier.startswith("/amdcpu")]
+    return replace(pc, name=name, sensors=sensors)
+
+
+def _processor_at_zero() -> TypicalPC:
+    """FanControl lists the processor, but was not allowed to read it."""
+    pc = _ryzen_nvidia()
+    sensors = [
+        replace(s, value=0.0)
+        if s.kind == "Temperature" and s.identifier.startswith("/amdcpu")
+        else s
+        for s in pc.sensors
+    ]
+    return replace(pc, name="Processor at 0 degrees", sensors=sensors)
+
+
+UNPROTECTED_PCS = (
+    _without_processor(_fresh(), "No processor temperature, no curves"),
+    _without_processor(_ryzen_nvidia(), "No processor temperature, but curves on it"),
+    _processor_at_zero(),
+)
+"""No test may slow a fan here, although the graphics card shows its temperature."""
+
 TYPICAL_PCS = (
     _ryzen_nvidia(),
     _water_cooled(fahrenheit=False),

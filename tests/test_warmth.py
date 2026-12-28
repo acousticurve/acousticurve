@@ -1,11 +1,13 @@
+import math
+
 import pytest
 
 from acousticurve.fancontrol.model import Temperature
 from acousticurve.fancontrol.warmth import (
-    nothing_to_watch,
     part_of,
     starts_below_c,
     too_warm,
+    why_unprotected,
 )
 
 
@@ -32,12 +34,42 @@ def test_too_warm_is_ten_degrees_below_the_limit() -> None:
     assert not too_warm(cpu, None)
 
 
-def test_what_has_to_show_a_temperature() -> None:
-    cpu = Temperature("/amdcpu/0/temperature/2", "CPU", 90)
-    card = Temperature("/gpu-nvidia/0/temperature/0", "Card", 85)
-    both = [card, cpu]
-    assert nothing_to_watch(both, {cpu.identifier: 40.0}) is None
-    assert nothing_to_watch([card], {card.identifier: 40.0}) is None
-    assert "The CPU shows" in (nothing_to_watch(both, {card.identifier: 40.0}) or "")
-    assert "The graphics card shows" in (nothing_to_watch([card], {}) or "")
-    assert "no processor or graphics card" in (nothing_to_watch([], {}) or "")
+CPU = Temperature("/amdcpu/0/temperature/2", "CPU", 90)
+CARD = Temperature("/gpu-nvidia/0/temperature/0", "Card", 85)
+NONE = "FanControl shows no CPU temperature."
+WRONG = "FanControl shows a CPU temperature that cannot be right."
+
+
+@pytest.mark.parametrize(
+    ("shown", "why"),
+    [
+        (40.0, None),
+        (None, NONE),
+        (0.0, WRONG),
+        (-55.0, WRONG),
+        (127.0, WRONG),
+        (math.nan, WRONG),
+    ],
+)
+def test_the_processor_has_to_show_what_can_be_right(
+    shown: float | None, why: str | None
+) -> None:
+    values = {CPU.identifier: shown, CARD.identifier: 40.0}
+    assert why_unprotected([CPU, CARD], values) == why
+
+
+def test_nothing_stands_in_for_the_processor() -> None:
+    copied = Temperature("File/CPU", "CPU", 80)
+    values = {CARD.identifier: 40.0, copied.identifier: 40.0}
+    assert why_unprotected([CARD, copied], values) == NONE
+    assert why_unprotected([], {}) == NONE
+
+
+def test_every_processor_counts_but_not_each_of_its_sensors() -> None:
+    """The first one is for the whole processor, others are there for a curve."""
+    empty = Temperature("/amdcpu/0/temperature/4", "CCD2 (Tdie)", 90)
+    second = Temperature("/amdcpu/1/temperature/2", "CPU", 90)
+    values = {CPU.identifier: 40.0, empty.identifier: 0.0}
+    assert why_unprotected([CPU, empty], values) is None
+    assert why_unprotected([CPU, empty, second], values) == NONE
+    assert why_unprotected([CPU], {empty.identifier: 40.0}) == NONE

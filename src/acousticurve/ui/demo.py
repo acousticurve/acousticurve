@@ -46,6 +46,7 @@ type DemoState = Literal[
     "no-fancontrol",
     "old-fancontrol",
     "too-warm",
+    "no-cpu",
     "microphone",
     "microphone-off",
     "microphone-unsure",
@@ -141,7 +142,7 @@ class DemoPc:
     pace: float = 0.05
     """1 is as slow as a real test."""
     fancontrol: Literal["running", "missing", "old"] = "running"
-    cpu_c: float = _TEMPERATURES[0][1]
+    cpu_c: float | None = _TEMPERATURES[0][1]
     cpu_percent: float = 4.0
     microphones: Sequence[InputDevice] = _REAL + _VIRTUAL
     muted: bool = False
@@ -459,6 +460,8 @@ class DemoSession(Session):
                 pc.fancontrol = "old"
             case "too-warm" | "fans-warm" | "before-warm":
                 pc.cpu_c = 84
+            case "no-cpu":
+                pc.cpu_c = None
             case "ordinary-fans":
                 pc.fans, pc.unused = _ORDINARY_FANS, ()
                 pc.temperatures = _TEMPERATURES[:1]

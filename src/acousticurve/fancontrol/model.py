@@ -66,7 +66,8 @@ class Finding:
         "speed-sensor",
     ]
     cannot: Literal["test", "protect", "judge"]
-    """Test a fan, keep a temperature under its limit, or judge as well as usual."""
+    """Test some fan or all, keep a temperature under its limit, or judge as well as
+    usual."""
     text: str
     """For the user."""
     settings: tuple[str, ...]

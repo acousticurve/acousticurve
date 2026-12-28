@@ -227,8 +227,10 @@ class Session:
         fancontrol, cool = self._fans.needs()
         waits = self._fans.why_not_ready()
         note = "About 20 to 30 minutes, mostly waiting"
-        if self._fans.obstacle() is not None:
+        if (found := self._fans.obstacle()) is not None:
             note = "You can set everything up while the PC cools down."
+            if found.can_retry:
+                note = found.note
         return StartPage(
             (fancontrol, self._microphones.need(), cool),
             Next("Set up the microphone", waits or note, waits is None),

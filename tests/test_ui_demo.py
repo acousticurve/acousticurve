@@ -105,6 +105,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "no-fancontrol": (lambda s: s.start_page().needs[0].button, "try-again"),
     "old-fancontrol": (lambda s: s.start_page().needs[0].button, "get-fancontrol"),
     "too-warm": (lambda s: s.status().too_warm, "CPU too warm to test"),
+    "no-cpu": (lambda s: s.start_page().needs[2].button, "try-again"),
     "microphone": (lambda s: s.microphone_page().message.mark, "good"),
     "microphone-off": (lambda s: s.microphone_page().next.enabled, False),
     "microphone-unsure": (lambda s: s.microphone_page().kind, None),

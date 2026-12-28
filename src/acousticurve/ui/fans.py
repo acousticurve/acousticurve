@@ -171,7 +171,10 @@ class Fans:
         found = self.obstacle()
         if found is None:
             return None
-        return Message("problem", found.fact, f"{found.text} {found.help}".strip())
+        help_text = found.help
+        if found.can_retry:
+            help_text = "Then press Try again on the Start page."
+        return Message("problem", found.fact, f"{found.text} {help_text}")
 
     def busy(self) -> Message | None:
         """Other programs at work, which a test can do without. It only informs."""
@@ -235,7 +238,8 @@ class Fans:
         in_the_way = self.obstacle()
         if in_the_way is not None:
             message = Message("problem", in_the_way.fact, in_the_way.text)
-            return running, Need(cool, message, in_the_way.help)
+            button = "try-again" if in_the_way.can_retry else ""
+            return running, Need(cool, message, in_the_way.help, button)
         if self.readings is None:
             return running, Need(
                 cool, Message("unknown", "", "Reading the temperatures...")

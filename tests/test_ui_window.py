@@ -279,6 +279,12 @@ def test_an_old_fancontrol_can_be_replaced_and_tried_again(
     assert window.session.status().lamp == "looking"
 
 
+def test_a_missing_cpu_temperature_can_be_looked_for_again(opened: Open) -> None:
+    window = opened("no-cpu")
+    window.click("Try again")
+    assert window.session.status().lamp == "looking"
+
+
 def test_settings_opens_the_folder_and_the_licences(
     opened: Open, web: list[str]
 ) -> None:

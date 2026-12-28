@@ -521,6 +521,42 @@ def test_a_temperature_that_goes_missing_keeps_the_test_from_starting(
     assert not rig.session.test_page().next.enabled
 
 
+class NoProcessorLink(FakeLink):
+    """FanControl's source for the processor is off."""
+
+    @override
+    def temperatures(self) -> list[Temperature]:
+        return [Temperature(GPU, "Some Card GPU Core", 80)]
+
+
+def test_without_a_processor_temperature_it_says_what_to_do(rig: Rig) -> None:
+    rig.link = NoProcessorLink()
+    rig.ready()
+    session = rig.session
+    fact = "FanControl shows no CPU temperature."
+    start = session.start_page()
+    need = start.needs[2]
+    assert (need.message.mark, need.message.fact) == ("problem", fact)
+    assert "the source CPU is switched on" in need.message.text
+    assert need.button == "try-again"
+    assert start.next.note == "The test needs the CPU's temperature."
+    warning = session.fans_page().warning
+    assert warning is not None and warning.fact == fact
+    assert warning.text == (
+        f"{need.message.text} Then press Try again on the Start page."
+    )
+    assert session.status().too_warm == "No CPU temperature"
+    begin = session.test_page().next
+    assert (begin.note, begin.enabled) == (start.next.note, False)
+    session.start_test()
+    assert not session.testing
+
+    rig.link = FakeLink()
+    session.connect()
+    rig.until(lambda: session.test_page().next.enabled)
+    assert session.fans_page().warning is None
+
+
 # The microphone
 
 

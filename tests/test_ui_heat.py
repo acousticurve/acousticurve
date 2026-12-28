@@ -68,7 +68,7 @@ def test_too_warm_follows_the_rule_of_the_test() -> None:
 
 
 def test_after_ten_minutes_it_says_where_to_look() -> None:
-    found = obstacle([CARD], at((CARD, 75)), True, 601)
+    found = obstacle([CPU, CARD], at((CPU, 45), (CARD, 75)), True, 601)
     assert found is not None
     assert found.fact == "The graphics card is at 167 °F."
     assert found.help.endswith("Something keeps the PC busy. Task Manager shows what.")
@@ -78,15 +78,16 @@ def test_a_card_that_sleeps_is_in_nobodys_way() -> None:
     now = at((CPU, 45), (CARD, None))
     assert obstacle([CPU, CARD], now, False, 0) is None
     assert heat_rows([CPU, CARD], now, fahrenheit=False)[1].reading == "no reading"
-    assert obstacle([CARD], now, False, 0) is not None
 
 
-def test_a_test_needs_temperatures() -> None:
-    none = obstacle([], readings({}), False, 0)
-    assert none is not None
-    assert "no processor or graphics card temperature" in none.text
-    silent = obstacle([CPU], at((CPU, None)), False, 0)
-    assert silent is not None
-    assert silent.text == (
-        "The CPU shows no temperature right now, so the fans cannot be slowed safely."
-    )
+def test_a_test_needs_the_processors_temperature() -> None:
+    for sensors in ([CARD], [CPU, CARD]):
+        found = obstacle(sensors, at((CARD, 40)), False, 0)
+        assert found is not None and found.can_retry
+        assert found.short == "No CPU temperature"
+        assert found.fact == "FanControl shows no CPU temperature."
+        assert "the source CPU is switched on" in found.text
+        assert found.note == "The test needs the CPU's temperature."
+    zero = obstacle([CPU], at((CPU, 0)), False, 0)
+    assert zero is not None
+    assert zero.fact == "FanControl shows a CPU temperature that cannot be right."
