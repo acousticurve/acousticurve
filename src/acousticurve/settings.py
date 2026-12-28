@@ -1,0 +1,49 @@
+"""What the app remembers between runs."""
+
+import json
+import os
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from .units import TemperatureUnit
+
+
+@dataclass(frozen=True)
+class Settings:
+    temperature_unit: TemperatureUnit = "same"
+    calibration_file: str | None = None
+    """For a measurement microphone. Whether its input volume is at 100 % is asked
+    every time, because any program can change that."""
+
+
+def load_settings(path: Path) -> Settings:
+    """A missing or damaged file, or value in it, gives the default."""
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return Settings()
+    if not isinstance(data, dict):
+        return Settings()
+    values: dict[object, object] = dict(data)
+    calibration = values.get("calibration_file")
+    return Settings(
+        _unit(values.get("temperature_unit")),
+        calibration if isinstance(calibration, str) else None,
+    )
+
+
+def save_settings(settings: Settings, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".tmp")
+    partial.write_text(json.dumps(asdict(settings), indent=2) + "\n", encoding="utf-8")
+    os.replace(partial, path)
+
+
+def _unit(value: object) -> TemperatureUnit:
+    match value:
+        case "celsius":
+            return "celsius"
+        case "fahrenheit":
+            return "fahrenheit"
+        case _:
+            return "same"

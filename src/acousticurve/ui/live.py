@@ -1,0 +1,122 @@
+"""What the microphone hears right now."""
+
+import threading
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..dsp.arrays import Bools, Floats
+from ..dsp.loudness import measure_loudness
+from ..dsp.spectrum import Correction, Spectrum, compute_spectrum
+from ..dsp.thresholds import Thresholds
+from ..dsp.tones import Tone, find_tones
+
+LOWEST_HZ = 20.0
+HIGHEST_HZ = 20000.0
+
+_WINDOW_S = 2
+_MOST_TONES = 5
+_COLUMNS = 500
+"""Points in a drawn curve; a screen shows no more."""
+_QUIETEST_DB = -100.0
+"""The empty end of the level bar; the other end is full scale."""
+
+
+@dataclass(frozen=True, eq=False)
+class LiveSnapshot:
+    spectrum: Spectrum
+    peak_hold_db: Floats
+    level_db: float
+    silent: bool
+    """No signal at all: muted, not quiet."""
+    clipped: bool
+    tones: tuple[Tone, ...]
+    """The strongest, loudest first. One moment cannot tell a fan's from others."""
+
+
+class LiveView:
+    """The last two seconds of sound. add and snapshot may be on different threads."""
+
+    def __init__(self, rate: int, correction_db: Correction | None = None) -> None:
+        self._rate = rate
+        self._correction_db = correction_db
+        self._lock = threading.Lock()
+        self._buffer: Floats = np.zeros(_WINDOW_S * rate)
+        self._next = 0
+        self._received = 0
+        self._clipped_until = 0
+        self._peaks: Floats | None = None
+
+    def add(self, samples: Floats, clipped: bool) -> None:
+        size = len(self._buffer)
+        kept = samples[-size:]
+        with self._lock:
+            self._received += len(samples)
+            if clipped:
+                self._clipped_until = self._received + self._rate
+            first = kept[: size - self._next]
+            self._buffer[self._next : self._next + len(first)] = first
+            rest = kept[len(first) :]
+            self._buffer[: len(rest)] = rest
+            self._next = (self._next + len(kept)) % size
+
+    def snapshot(self) -> LiveSnapshot | None:
+        """None until two seconds have arrived."""
+        with self._lock:
+            if self._received < len(self._buffer):
+                return None
+            samples = np.roll(self._buffer, -self._next)
+            clipped = self._received < self._clipped_until
+        spectrum = compute_spectrum(samples, self._rate, self._correction_db)
+        # The loudness of the whole two seconds would lag behind what people hear.
+        recent = samples[-self._rate // 2 :]
+        level = measure_loudness(recent, self._rate, self._correction_db).level_db
+        with self._lock:
+            held = self._peaks
+            peaks = (
+                spectrum.level_db
+                if held is None
+                else np.maximum(held, spectrum.level_db)
+            )
+            self._peaks = peaks
+        tones = find_tones(spectrum, Thresholds().tone_excess_db)
+        tones.sort(key=lambda t: t.level_db, reverse=True)
+        return LiveSnapshot(
+            spectrum,
+            peaks,
+            level,
+            not np.any(samples),
+            clipped,
+            tuple(tones[:_MOST_TONES]),
+        )
+
+    def reset_peaks(self) -> None:
+        with self._lock:
+            self._peaks = None
+
+
+def outline(freqs: Floats, level_db: Floats) -> tuple[Floats, Floats]:
+    """The curve in few enough points to draw: the highest of each narrow band."""
+    shown = np.flatnonzero((freqs >= LOWEST_HZ) & (freqs <= HIGHEST_HZ))
+    position = np.log(freqs[shown] / LOWEST_HZ) / np.log(HIGHEST_HZ / LOWEST_HZ)
+    column = np.minimum((position * _COLUMNS).astype(np.int64), _COLUMNS - 1)
+    starts = np.flatnonzero(np.diff(column, prepend=-1))
+    ends = np.append(starts[1:], len(shown))
+    tops = [
+        int(shown[start + np.argmax(level_db[shown[start:end]])])
+        for start, end in zip(starts.tolist(), ends.tolist(), strict=True)
+    ]
+    return freqs[tops], level_db[tops]
+
+
+def axis_range(freqs: Floats, level_db: Floats) -> tuple[float, float]:
+    """Round limits around a curve, without the depths at either end of hearing."""
+    middle: Bools = (freqs >= 100) & (freqs <= 10000)
+    low = np.floor(np.min(level_db[middle]) / 10) * 10
+    high = np.ceil(np.max(level_db) / 10) * 10
+    return float(low), float(high + 10)
+
+
+def level_fraction(level_db: float) -> float:
+    """How far to fill the level bar, from 0 to 1."""
+    return min(max(1 - level_db / _QUIETEST_DB, 0.0), 1.0)
