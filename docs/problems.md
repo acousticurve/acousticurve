@@ -61,6 +61,10 @@ trying for about 10 minutes, also after you close AcoustiCurve.
 fans need more speed to start than to go on. In FanControl, set the fan to 100 % by hand for a moment, then back to its
 curve. If that happens again, let its curve begin a little higher.
 
+**"... stands still. It may be resting ..."** Your own config is back. This fan turned before the test and does not now.
+That can be right: some fans rest while the PC is cool. FanControl knows no curve for it, or has never calibrated it, so the
+app cannot tell. Look at it again when the PC is warm.
+
 **"The test ended, because ... stood still. It is not ticked ..."** This fan or pump turned before the test and stopped in
 it. Most likely it shares a connector with a ticked fan, or the mainboard drives both alike. Test fewer fans at a time to
 find out which one, and leave that one unticked. If the message names a sensor that belongs to a ticked fan, pair the two

@@ -140,7 +140,7 @@ class FakeLink:
         if self.never_ends:
             raise FanControlError("Your fans are still on the test settings. Help.")
         if self.stands_still:
-            raise FansStandStillError(["Exhaust"])
+            raise FansStandStillError(["Exhaust"], [])
 
 
 def fan_result(identifier: str, name: str, *, hums: bool = False) -> FanResult:

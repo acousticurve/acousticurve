@@ -1,7 +1,7 @@
 """One process at a time gives the fans back.
 
-The app, its helper and the restore at sign-in can all do it. If one removed the test's
-files while another had the test's config loaded, the fans would be left without a speed.
+The app, its helper and the restore at sign-in can all do it. If one removed the files
+of the test's config while another had it loaded, the fans would have no speed at all.
 """
 
 import logging

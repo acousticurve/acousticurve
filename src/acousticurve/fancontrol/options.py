@@ -11,6 +11,9 @@ from .config import section
 NVIDIA_SLOWEST = 30.0
 """Percent. An NVIDIA card does not let its fans run slower than this by hand."""
 
+ANY_FAN_TURNS = 60.0
+"""Percent. No fan that works rests when it is asked for this much."""
+
 WHOLE_POWER = {
     "cpu": ("CPU Package", "Package"),
     "gpu": ("GPU Package", "GPU Power", "GPU PPT", "GPU Core"),
@@ -93,6 +96,31 @@ def stands_still_below(control: Mapping[str, object]) -> float:
     if _is_number(stop) and still <= stop <= turning:
         return float(stop)
     return float(still)
+
+
+def turns_from(control: Mapping[str, object]) -> float | None:
+    """The percent from which this fan has to turn when FanControl is on it. None where
+    nobody can tell: it has no curve, so the board may let it rest."""
+    if not is_driven(control):
+        return None
+    saved = control.get("Calibration")
+    turned = [
+        point
+        for point in (saved if isinstance(saved, list) else [])
+        if isinstance(point, list)
+        and len(point) > 1
+        and _is_number(point[1])
+        and point[1] > 0
+    ]
+    return stands_still_below(control) if turned else ANY_FAN_TURNS
+
+
+def is_driven(control: Mapping[str, object]) -> bool:
+    """By FanControl, with a curve or by hand."""
+    by_hand = control.get("ManualControl") is True
+    return control.get("Enable") is True and (
+        by_hand or bool(section(control, "SelectedFanCurve"))
+    )
 
 
 def _is_number(value: object) -> TypeIs[int | float]:

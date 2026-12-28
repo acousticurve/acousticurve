@@ -527,6 +527,8 @@ def with_slow_curves(pc: TypicalPC, percent: float = 30.0) -> TypicalPC:
         graph(c["Name"], processor, f"0,{percent:g}", f"100,{percent:g}")
         for c in config["FanControl"]["FanCurves"]
     ]
+    for one in config["FanControl"]["Controls"]:
+        one["Calibration"] = [[0, 0, False], [10, 0, False], [15, 200, False]]
     return replace(pc, config=config, heats={})
 
 
@@ -708,6 +710,70 @@ def test_a_fan_that_its_own_curve_stops_is_back(percent: float, tmp_path: Path) 
     running.link.end()
     assert not any(running.turns(fan) for fan in fans)
     assert len(running.fake.loads) == 2
+
+
+def never_calibrated(running: RunningPC, percent: float) -> None:
+    config = json.loads(running.fake.config.read_text(encoding="utf-8-sig"))
+    for one in config["FanControl"]["Controls"]:
+        one["Calibration"] = []
+        one["SelectedOffset"] = one["MinimumPercent"] = 0
+    for one in config["FanControl"]["FanCurves"]:
+        one["Points"] = [f"0,{percent}", f"100,{percent}"]
+    running.fake.config.write_text(json.dumps(config), encoding="utf-8")
+
+
+def left_to_the_bios(running: RunningPC) -> None:
+    config = json.loads(running.fake.config.read_text(encoding="utf-8-sig"))
+    first = running.pc.fans[0]
+    for one in config["FanControl"]["Controls"]:
+        if one["Identifier"] == first:
+            one["Enable"], one["SelectedFanCurve"] = False, None
+    running.fake.config.write_text(json.dumps(config), encoding="utf-8")
+    turn = running.fake.on_look
+
+    def look(percents: Mapping[str, float | None]) -> None:
+        turn(percents)
+        if len(running.fake.loads) > 1:
+            running.fake.set_value(first.replace("/control/", "/fan/"), 0.0)
+
+    running.fake.on_look = look
+
+
+@pytest.mark.parametrize("way", ["curve", "BIOS"])
+def test_a_fan_that_may_be_resting_is_called_that(way: str, tmp_path: Path) -> None:
+    """Without a curve or a calibration, nothing tells if it should turn."""
+    running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
+    first = running.pc.fans[0]
+    never_calibrated(running, 30)
+    if way == "BIOS":
+        left_to_the_bios(running)
+    running.link.begin([first], 0)
+    if way == "curve":  # the PC has cooled down meanwhile
+        never_calibrated(running, 9)
+    with pytest.raises(FansStandStillError) as told:
+        running.link.end()
+    assert str(told.value) == (
+        "Front stands still. It may be resting: FanControl's settings do not tell if "
+        "it should turn now. If it stands still when the PC gets warm too, set it to "
+        "100 % for a moment in FanControl."
+    )
+    assert len(running.fake.loads) == 2, "no second try"
+
+
+def test_a_fan_that_is_asked_for_much_is_not_resting(tmp_path: Path) -> None:
+    running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
+    never_calibrated(running, 70)
+    stop_all(running, running.pc.fans[:2])
+    running.blocked = {running.pc.fans[0]}
+    with pytest.raises(FansStandStillError, match=FIRST):
+        running.link.end()
+    assert len(running.fake.loads) == 4
+
+
+def test_both_kinds_of_standing_fans_are_named() -> None:
+    told = str(FansStandStillError(["Front"], ["Left", "Rear"]))
+    assert told.startswith("Front does not turn, although FanControl asks it to.")
+    assert "Left and Rear stand still. They may be resting" in told
 
 
 @pytest.mark.parametrize("blocked", [True, False])

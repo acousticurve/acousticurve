@@ -110,7 +110,8 @@ helper does it:
 2. Your own config is loaded.
 3. The app looks at the rpm for 10 seconds. If a fan that turned before the test stands still, although FanControl asks it
    to turn, it gets full speed and your config once more. If it still does not turn, the app names it. Then set it to
-   100 % for a moment in FanControl.
+   100 % for a moment in FanControl. If FanControl's settings do not tell whether the fan should turn, because it has no
+   curve or was never calibrated there, the app only says that it may be resting.
 
 A fan that your own curve lets stand still is back. If FanControl shows no speed for a fan, the app cannot see whether it
 turns. It says so, and asks you to look.

@@ -24,19 +24,40 @@ class TooWarmError(FanControlError):
 
 
 class FansStandStillError(FanControlError):
-    """The user's settings are back, but a fan that turned before the test does not."""
+    """The user's settings are back, but a fan that turned before the test does not, or
+    may be resting."""
 
-    def __init__(self, names: Sequence[str]) -> None:
-        one = len(names) == 1
-        does, it, its = (
-            ("does", "it", "its curve") if one else ("do", "them", "their curves")
-        )
-        *first, last = names
-        listed = f"{', '.join(first)} and {last}" if first else last
-        super().__init__(
-            f"{listed} {does} not turn, although FanControl asks {it} to. Set {it} to "
-            f"100 % for a moment in FanControl, then back to {its}."
-        )
+    def __init__(self, names: Sequence[str], maybe_resting: Sequence[str] = ()) -> None:
+        """maybe_resting: nothing tells if these should turn now."""
+        texts: list[str] = []
+        if names:
+            does, it, its = (
+                ("does", "it", "its curve")
+                if len(names) == 1
+                else ("do", "them", "their curves")
+            )
+            texts.append(
+                f"{_listed(names)} {does} not turn, although FanControl asks {it} to. "
+                f"Set {it} to 100 % for a moment in FanControl, then back to {its}."
+            )
+        if maybe_resting:
+            stands, they, stand, it = (
+                ("stands", "It", "it stands", "it")
+                if len(maybe_resting) == 1
+                else ("stand", "They", "they stand", "them")
+            )
+            texts.append(
+                f"{_listed(maybe_resting)} {stands} still. {they} may be resting: "
+                f"FanControl's settings do not tell if {they.lower()} should turn now. "
+                f"If {stand} still when the PC gets warm too, set {it} to 100 % for a "
+                "moment in FanControl."
+            )
+        super().__init__(" ".join(texts))
+
+
+def _listed(names: Sequence[str]) -> str:
+    *first, last = names
+    return f"{', '.join(first)} and {last}" if first else last
 
 
 class WrongFanControlError(FanControlError):
@@ -58,6 +79,8 @@ class Fan:
     """By name. A water cooler's pump may hang on such a header, and nothing tells."""
     follows: tuple[str, ...] = ()
     """The fans, by identifier, that its curve makes it run along with."""
+    turns_from: float | None = None
+    """The percent from which it has to turn. None where nothing tells."""
 
 
 @dataclass(frozen=True)

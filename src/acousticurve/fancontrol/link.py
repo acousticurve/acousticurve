@@ -29,7 +29,14 @@ from .model import (
     TooWarmError,
     UnusedHeader,
 )
-from .options import WHOLE_POWER, WHOLE_USAGE, is_graphics, stands_still_below
+from .options import (
+    WHOLE_POWER,
+    WHOLE_USAGE,
+    is_driven,
+    is_graphics,
+    stands_still_below,
+    turns_from,
+)
 from .restore import (
     Session,
     TestedFan,
@@ -457,6 +464,7 @@ class FanControlLink:
                     None if rpm is None else sensor,
                     turned=bool(rpm),
                     stands_still_below=fan.stands_still_below,
+                    turns_from=fan.turns_from,
                 )
             )
         return tuple(found)
@@ -598,6 +606,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
                 stands_still_below(entry),
                 _CPU_COOLER.search(f"{own_name} {name}") is not None,
                 followed.of(identifier).fans,
+                turns_from(entry),
             )
         )
     unused = [
@@ -676,10 +685,7 @@ def _in_use(
     unlike a header, a graphics card's fan is always there, although it often rests."""
     if is_graphics(identifier):
         return True
-    driven = entry.get("ManualControl") is True or bool(
-        section(entry, "SelectedFanCurve")
-    )
-    if entry.get("Enable") is True and driven:
+    if is_driven(entry):
         return True
     paired = text(section(entry, "PairedFanSensor"), "Identifier")
     return bool(speeds.get(paired or _own_speed(identifier)))

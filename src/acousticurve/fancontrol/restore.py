@@ -48,6 +48,21 @@ class TestedFan:
     turned: bool
     stands_still_below: float = 0.0
     """Percent, from FanControl's calibration."""
+    turns_from: float | None = None
+    """The percent from which it has to turn. None where nothing tells."""
+
+
+@dataclass(frozen=True)
+class _Still:
+    """The fans that stand still, by name."""
+
+    faulty: tuple[str, ...] = ()
+    """FanControl asks them to turn."""
+    maybe_resting: tuple[str, ...] = ()
+
+    @property
+    def any(self) -> bool:
+        return bool(self.faulty or self.maybe_resting)
 
 
 @dataclass(frozen=True)
@@ -96,13 +111,14 @@ def load_session(state_file: Path) -> Session | None:
 
 
 def _tested_fan(entry: Mapping[str, object]) -> TestedFan:
-    below = entry.get("stands_still_below")
+    below, turns_from = entry.get("stands_still_below"), entry.get("turns_from")
     return TestedFan(
         text(entry, "name") or "A fan",
         text(entry, "control") or "",
         text(entry, "speed_sensor"),
         turned=entry.get("turned") is True,
         stands_still_below=float(below) if isinstance(below, int | float) else 0.0,
+        turns_from=float(turns_from) if isinstance(turns_from, int | float) else None,
     )
 
 
@@ -241,21 +257,23 @@ def _give_back(
     nobody_looks: bool,
 ) -> None:
     _load_own(rpc, state_file, session, _START_S, trouble, reload=reload)
-    still = _standing(rpc, state_file, session, trouble) if slowed else ()
-    if still and _can_start_again(rpc, session):
-        _logger.warning("%s: full speed once more", _names(still))
+    still = _standing(rpc, state_file, session, trouble) if slowed else _Still()
+    if still.faulty and _can_start_again(rpc, session):
+        _logger.warning("%s: full speed once more", ", ".join(still.faulty))
         with suppress(FanControlError):
             rpc.load_config(session.test_config)
             switched_to(rpc, session.test_config)
         _load_own(rpc, state_file, session, _SECOND_START_S, trouble, reload=True)
         still = _standing(rpc, state_file, session, trouble)
-    if still:
-        _logger.warning("%s: 0 rpm, although asked to turn", _names(still))
-    if not (still and nobody_looks):
+    if still.faulty:
+        _logger.warning("%s: 0 rpm, although asked to turn", ", ".join(still.faulty))
+    if still.maybe_resting:
+        _logger.info("%s: 0 rpm, may be resting", ", ".join(still.maybe_resting))
+    if not (still.any and nobody_looks):
         _make_sure(rpc, state_file, session, trouble)
         forget(state_file, session, startup)
-    if still:
-        raise FansStandStillError([fan.name for fan in still])
+    if still.any:
+        raise FansStandStillError(still.faulty, still.maybe_resting)
 
 
 def _make_sure(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) -> None:
@@ -365,14 +383,12 @@ def _let_them_start(rpc: Rpc, session: Session, most_s: float) -> None:
         before = now
 
 
-def _standing(
-    rpc: Rpc, state_file: Path, session: Session, trouble: _Once
-) -> tuple[TestedFan, ...]:
-    """Those that turned before the test and are asked to turn, but have stood still for
+def _standing(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) -> _Still:
+    """Those that turned before the test and could turn now, but have stood still for
     10 s. When FanControl shows only old values, this waits for new ones."""
     watched = [fan for fan in session.fans if fan.turned]
     if not watched:
-        return ()
+        return _Still()
     began = updated = monotonic()
     shown: dict[str, float | None] = {}
     since: dict[str, float] = {}
@@ -386,7 +402,7 @@ def _standing(
             if repr(latest) != repr(shown):
                 shown, updated = latest, now
         for fan in watched:
-            if _should_turn(fan, shown):
+            if _stands(fan, shown):
                 since.setdefault(fan.control, now)
             else:
                 since.pop(fan.control, None)
@@ -395,23 +411,34 @@ def _standing(
         if is_old:
             trouble.tell("FanControl has stopped updating")
         if now - began >= _KEEP_TRYING_S:
-            return tuple(
-                f
-                for f in watched
-                if f in still or (is_old and shown.get(f.speed_sensor or "") == 0)
-            )
+            old = [f for f in watched if shown.get(f.speed_sensor or "") == 0]
+            return _told_apart([*still, *(old if is_old else ())], shown)
         if now - began >= _STANDS_S and not is_old and len(still) == len(since):
-            return tuple(still)
+            return _told_apart(still, shown)
 
 
-def _should_turn(fan: TestedFan, shown: Mapping[str, float | None]) -> bool:
-    """Whether it stands still although it should not."""
+def _stands(fan: TestedFan, shown: Mapping[str, float | None]) -> bool:
+    """Whether it stands still, and nothing says that it should."""
     if shown.get(fan.speed_sensor or "") != 0:
         return False
     percent = shown.get(fan.control)
     if percent is None:  # nothing asks for a stop, unless a card rests by itself
         return not is_graphics(fan.control)
     return percent > 0 and percent >= fan.stands_still_below
+
+
+def _told_apart(
+    still: Sequence[TestedFan], shown: Mapping[str, float | None]
+) -> _Still:
+    def is_faulty(fan: TestedFan) -> bool:
+        percent = shown.get(fan.control) or 0.0
+        return fan.turns_from is not None and percent >= fan.turns_from
+
+    names = {fan.name: is_faulty(fan) for fan in still}
+    return _Still(
+        tuple(name for name, faulty in names.items() if faulty),
+        tuple(name for name, faulty in names.items() if not faulty),
+    )
 
 
 def _can_start_again(rpc: Rpc, session: Session) -> bool:
@@ -421,10 +448,6 @@ def _can_start_again(rpc: Rpc, session: Session) -> bool:
     except FanControlError:
         return False
     return _same(current, session.user_config) and session.test_config.exists()
-
-
-def _names(fans: Sequence[TestedFan]) -> str:
-    return ", ".join(fan.name for fan in fans)
 
 
 def _current(rpc: Rpc) -> Path:
