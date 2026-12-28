@@ -1,0 +1,177 @@
+"""Every part that reads FanControl, on the same set of typical PCs."""
+
+import math
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from cooling_pc import FakeMeter
+from fake_fancontrol import Clock
+from running_pc import RunningPC
+from test_curves_samples import FRONT, profile, sound
+from typical_pcs import TYPICAL_PCS, TypicalPC
+
+from acousticurve.curves.builder import build_plan
+from acousticurve.curves.export import export_config
+from acousticurve.fancontrol import restore, stall
+from acousticurve.fancontrol.config import read_config
+from acousticurve.fancontrol.model import FanControlError
+from acousticurve.measure.cooling import CoolingTest, CoolingTestError
+from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan, Load
+
+WITH_FANS = [pc for pc in TYPICAL_PCS if pc.fans]
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(restore, "sleep", clock.sleep)
+    monkeypatch.setattr(restore, "monotonic", clock)
+    monkeypatch.setattr(stall, "monotonic", clock)
+    return clock
+
+
+def named(pc: TypicalPC) -> str:
+    return pc.name
+
+
+@pytest.fixture(params=TYPICAL_PCS, ids=named)
+def running(request: pytest.FixtureRequest, tmp_path: Path) -> RunningPC:
+    pc = request.param
+    assert isinstance(pc, TypicalPC)
+    return RunningPC(pc, tmp_path)
+
+
+@pytest.fixture(params=WITH_FANS, ids=named)
+def with_fans(request: pytest.FixtureRequest, tmp_path: Path) -> RunningPC:
+    pc = request.param
+    assert isinstance(pc, TypicalPC)
+    return RunningPC(pc, tmp_path)
+
+
+def test_fans(running: RunningPC) -> None:
+    pc, fans = running.pc, running.link.fans()
+    assert [fan.identifier for fan in fans] == [*pc.fans]
+    assert all(fan.name for fan in fans)
+    assert {f.identifier for f in fans if f.has_speed_signal} == {*pc.signals}
+    assert {f.identifier for f in fans if f.maybe_pump} == {*pc.pumps}
+
+
+def test_unused_headers(running: RunningPC) -> None:
+    unused = [header.identifier for header in running.link.unused_headers()]
+    assert unused == [*running.pc.unused]
+
+
+def test_guards_and_limits(running: RunningPC) -> None:
+    listed = running.link.temperatures()
+    guards = {t.identifier: t.limit_c for t in listed if t.guarded}
+    assert guards == running.pc.guards
+    readings = running.link.read().temperatures
+    shown = [value for value in readings.values() if value is not None]
+    assert all(0 < value < 110 for value in shown)
+    names = [t.name for t in listed]
+    assert not any("Warning" in name or "Distance" in name for name in names)
+
+
+def test_power_usage_and_unit(running: RunningPC) -> None:
+    readings = running.link.read()
+    for shown, expected in (
+        (readings.power_w, running.pc.power_w),
+        (readings.usage, running.pc.usage),
+    ):
+        assert {s: v for s, v in shown.items() if v is not None} == expected
+    assert running.link.uses_fahrenheit() is running.pc.fahrenheit
+
+
+def test_every_fan_can_be_taken_over(with_fans: RunningPC) -> None:
+    link, fans = with_fans.link, with_fans.pc.fans
+    link.begin(fans, 25)
+    assert link.read().percent == dict.fromkeys(fans, 25)
+    for fan in fans:
+        link.set_percent(fan, 100)
+        assert link.read().percent[fan] == 100
+        link.set_percent(fan, 0)
+        assert link.read().percent[fan] == 0
+    link.end()
+    assert with_fans.fake.current_config() == with_fans.fake.config
+
+
+def test_each_guard_speeds_the_fans_up(with_fans: RunningPC) -> None:
+    link, pc = with_fans.link, with_fans.pc
+    link.begin(pc.fans, 0)
+    idle = link.read().temperatures
+    for guard, limit in pc.guards.items():
+        if idle[guard] is None:
+            continue
+        with_fans.fake.set_value(guard, limit)
+        assert link.read().percent == dict.fromkeys(pc.fans, 100)
+        with_fans.fake.set_value(guard, idle[guard])
+        assert link.read().percent == dict.fromkeys(pc.fans, 0)
+
+
+def cooling_test(running: RunningPC, plan: CoolingTestPlan) -> CoolingResult:
+    test = CoolingTest(
+        running.link,
+        running,
+        plan,
+        {},
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    return test.run(lambda progress: None, lambda: False)
+
+
+def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
+    pc = with_fans.pc
+    fans = tuple(pc.fans[:2])
+    loads: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",))
+    plan = CoolingTestPlan(fans, loads, (25.0,), everyday_s=10, longest_step_s=200)
+    before = with_fans.link.read().temperatures
+    awake = {
+        load
+        for load, device in pc.heats.items()
+        if any(v is not None for s, v in before.items() if s.startswith(device))
+    }
+    result = cooling_test(with_fans, plan)
+
+    possible = [one for one in loads if one[0] in awake]
+    assert result.plan.loads == tuple(possible)
+    assert len(result.steps) == len(possible) * (len(fans) + 2)
+    left_out = [note for note in result.notes if "load was left out" in note]
+    assert [*result.notes] == left_out
+    assert len(left_out) == len(pc.heats.keys() & {"cpu", "gpu"} - awake)
+    shown = {s for s, v in with_fans.link.read().temperatures.items() if v is not None}
+    assert set(result.limits) == {*pc.guards} & shown
+    warmest = {s: max(step.temperatures[s] for step in result.steps) for s in shown}
+    for load in possible:
+        guards = [g for g in result.limits if g.startswith(pc.heats[load[0]])]
+        assert all(warmest[guard] > 60 for guard in guards)
+
+    names = {fan.identifier: fan.name for fan in with_fans.link.fans()}
+    sounds = profile(
+        *(replace(sound(FRONT), identifier=fan, name=names[fan]) for fan in fans)
+    )
+    config = read_config(with_fans.fake.config)
+    today = {t.identifier: t.name for t in with_fans.link.temperatures()}
+    made = build_plan(sounds, result, config)
+    assert [fan.identifier for fan in made.fans] == [*fans]
+    export = export_config(made, config, today)
+    folder = with_fans.fake.config.parent
+    after = RunningPC(replace(pc, config=export.config), folder / "after")
+    percents = after.link.read().percent
+    for fan in made.fans:
+        percent = percents[fan.identifier]
+        assert percent is not None and percent >= fan.quiet_percent
+        for guard in result.limits:
+            after.fake.set_value(guard, pc.guards[guard])
+        assert math.isclose(after.link.read().percent[fan.identifier] or 0, 100)
+
+
+def test_a_laptop_has_nothing_to_test(tmp_path: Path) -> None:
+    (pc,) = [pc for pc in TYPICAL_PCS if not pc.fans]
+    laptop = RunningPC(pc, tmp_path)
+    with pytest.raises(FanControlError, match="Choose the fans"):
+        laptop.link.begin([], 25)
+    with pytest.raises(CoolingTestError, match="at least one fan"):
+        cooling_test(laptop, CoolingTestPlan(()))
