@@ -236,6 +236,24 @@ def test_a_speed_that_was_left_out_keeps_its_place() -> None:
     ]
 
 
+def test_a_fan_that_stands_still_is_silent_and_not_missing() -> None:
+    slow = replace(fan("Slow"), steps=fan().steps[2:], silent=[20, 25])
+    page = results_page(profile(slow), TODAY)
+    assert [(b.percent, b.height, b.state) for b in page.rows[0].strip.bars[:3]] == [
+        (20, 0, "hidden"),
+        (25, 0, "hidden"),
+        (30, pytest.approx(8 / 24), "measured"),
+    ]
+    alone = fan_page(profile(slow), 0, [])
+    assert [(p.percent, p.db, p.rpm) for p in alone.points[:2]] == [
+        (20, 0, 0),
+        (25, 0, 0),
+    ]
+    assert alone.table[:2] == (("20 %", "0", "0.0", ""), ("25 %", "0", "0.0", ""))
+    assert len(alone.table) == 17
+    assert "room" not in " ".join(note.fact for note in alone.notes)
+
+
 def test_messages_about_the_whole_test() -> None:
     result = profile(fan("A"))
     assert results_page(result, TODAY).messages == ()

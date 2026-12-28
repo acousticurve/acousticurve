@@ -34,6 +34,9 @@ _ADDED_LATER: dict[str, object] = {
 }
 
 
+_FAN_ADDED_LATER: dict[str, object] = {"silent": []}
+
+
 @dataclass(frozen=True)
 class FanToTest:
     identifier: str
@@ -148,6 +151,7 @@ def _spread(data: JsonObject) -> Spread:
 
 
 def _fan(data: JsonObject) -> FanResult:
+    data = data.filled(_FAN_ADDED_LATER)
     return FanResult(
         data.text("name"),
         data.optional_text("identifier"),
@@ -157,6 +161,7 @@ def _fan(data: JsonObject) -> FanResult:
         data.many("fixed", _fixed_tone),
         data.many("unavoidable", _fixed_tone),
         [str(note) for note in data.items("notes")],
+        [float(p) for p in data.items("silent") if isinstance(p, int | float)],
     )
 
 

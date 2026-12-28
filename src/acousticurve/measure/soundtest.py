@@ -355,7 +355,21 @@ class SoundTest:
         self._last_left_out = None
         steps: list[Step] = []
         left_out: list[_LeftOut] = []
+        silent = [p for p in self._plan.percents if p < fan.stands_still_below]
+        if silent:
+            notes.append(
+                f"FanControl measured that {fan.name} stands still below "
+                f"{fan.stands_still_below:g} %, so slower speeds are silent and were "
+                "not recorded"
+            )
+        for percent in silent:
+            self._done += 1
+            message = f"{fan.name} stands still at {percent:g} %"
+            heard = Heard(percent, 0.0, at_background=True)
+            self._tell("step", message, fan=fan, percent=percent, heard=heard)
         for percent in self._plan.percents:
+            if percent in silent:
+                continue
             message = f"Listening to {fan.name} at {percent:g} %"
             step = self._step(fan, percent, "step", message)
             while step is None:
@@ -386,7 +400,9 @@ class SoundTest:
             result = self._watched(analyse)
         for name, taken in self._of_fan.items():
             self._keep(name, taken)
-        return replace(result, notes=list(dict.fromkeys([*notes, *result.notes])))
+        return replace(
+            result, notes=list(dict.fromkeys([*notes, *result.notes])), silent=silent
+        )
 
     def _keep(self, name: str, taken: _Taken) -> None:
         """For the result."""
