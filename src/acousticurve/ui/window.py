@@ -121,7 +121,7 @@ class Window:
         self._engine.load(QUrl.fromLocalFile(_QML / "Main.qml"))
         roots = self._engine.rootObjects()
         if not roots or not isinstance(roots[0], QQuickWindow):
-            raise WindowError("The window could not be drawn.")
+            raise WindowError("The window could not be displayed.")
         self.view: QQuickWindow = roots[0]
         self._taskbar = Taskbar(self.view.winId())
         self._notification = Notification(self.view.winId())

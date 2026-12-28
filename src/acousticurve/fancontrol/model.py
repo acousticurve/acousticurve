@@ -37,20 +37,21 @@ class FansStandStillError(FanControlError):
                 else ("do", "them", "their curves")
             )
             texts.append(
-                f"{_listed(names)} {does} not turn, although FanControl asks {it} to. "
-                f"Set {it} to 100 % for a moment in FanControl, then back to {its}."
+                f"{_listed(names)} {does} not spin, although FanControl is telling "
+                f"{it} to. Briefly set {it} to 100% in FanControl, then back to {its}."
             )
         if maybe_resting:
-            stands, they, stand, it = (
-                ("stands", "It", "it stands", "it")
+            verb, they_are, it = (
+                ("is", "it is", "it")
                 if len(maybe_resting) == 1
-                else ("stand", "They", "they stand", "them")
+                else ("are", "they are", "them")
             )
             texts.append(
-                f"{_listed(maybe_resting)} {stands} still. {they} may be resting: "
-                f"FanControl's settings do not tell if {they.lower()} should turn now. "
-                f"If {stand} still when the PC gets warm too, set {it} to 100 % for a "
-                "moment in FanControl."
+                f"{_listed(maybe_resting)} {verb} not spinning. This may be normal: "
+                "some fans stop when the PC is cool, and FanControl's settings do not "
+                f"show whether {they_are} supposed to spin now. If {they_are} still "
+                f"stopped when the PC gets warm, briefly set {it} to 100% in "
+                "FanControl."
             )
         super().__init__(" ".join(texts))
 

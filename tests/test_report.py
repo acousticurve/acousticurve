@@ -88,13 +88,13 @@ def test_the_text_says_what_was_used_and_how_it_ended(data: Path, place: Path) -
     result = data / "Results 28 December.json"
     save_profile(PROFILE, {}, result)
     save_report(
-        place, data, result, ["The test ended: the CPU got too warm", "Let it cool."]
+        place, data, result, ["The test stopped: the CPU got too hot", "Let it cool."]
     )
     lines = about(place).splitlines()
     assert lines[0].startswith("AcoustiCurve 0.")
     assert lines[1].startswith(("Linux", "Windows"))
     assert lines[2:4] == ["FanControl 269.0.0.0", "Microphone: webcam, shared mode"]
-    assert lines[-2:] == ["The test ended: the CPU got too warm", "Let it cool."]
+    assert lines[-2:] == ["The test stopped: the CPU got too hot", "Let it cool."]
 
 
 def test_the_text_names_neither_the_user_nor_a_folder(

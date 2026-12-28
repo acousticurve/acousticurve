@@ -24,23 +24,31 @@ _CLIFF_DB = 20.0
 _CUTOFFS_HZ = range(3000, 8501, 250)
 
 _PLACE: dict[MicrophoneKind, str] = {
-    "webcam": "Put the webcam closer to the PC.",
-    "headset": "Lay the headset next to the PC; do not wear it.",
-    "bluetooth": "Lay the headset next to the PC; do not wear it. Bluetooth headsets "
-    "are poor for this: a webcam or a microphone with a cable works better.",
+    "webcam": "Move the webcam closer to the PC.",
+    "headset": "Take the headset off and put it next to the PC.",
+    "bluetooth": "Take the headset off and put it next to the PC. Bluetooth "
+    "headsets are not ideal for this; a webcam or a wired "
+    "microphone works better.",
     "built-in": "A webcam or a headset next to the PC works better than a "
     "built-in microphone.",
 }
-_PLACE_ANY = "Put the microphone closer to the PC."
+_PLACE_ANY = "Move the microphone closer to the PC."
 _SWITCH_OFF = (
-    "Switch off noise removal and automatic volume in the maker's app, if the "
-    "microphone has one."
+    "Turn off noise suppression and automatic gain in the "
+    "microphone's software, if it has any."
 )
-NO_SOUND = "There is no sound from the microphone. Is it muted?"
-FADES = "The microphone lets steady sounds fade"
-TOO_LOUD = (
+NO_SOUND = "No sound from the microphone. Is it muted?"
+FADES = "The microphone fades out steady sounds"
+FADES_0_0_1 = "The microphone lets steady sounds fade"
+"""As in the results that version 0.0.1 saved."""
+TOO_LOUD_0_0_1 = (
     "The fans are too loud for the microphone. Move it a little further away, or "
     "turn its volume down in Windows' sound settings."
+)
+TOO_LOUD = (
+    "The fans are too loud for the microphone. Move it a little "
+    "further away, or lower its input volume in Windows' sound "
+    "settings."
 )
 
 
@@ -81,27 +89,28 @@ def hardly_heard_text(kind: MicrophoneKind) -> str:
     place = closer_text(kind)
     advice = place if kind == "measurement" else f"{place} {_SWITCH_OFF}"
     return (
-        "The microphone heard almost no difference. The ticked fans at full speed "
-        "may be quieter than your room: wait until it is quieter, or tick a "
-        f"louder fan too. {advice}"
+        "The microphone picked up almost no difference. The selected fans at full "
+        "speed may be quieter than the background noise: wait until the room is "
+        f"quieter, or select a louder fan as well. {advice}"
     )
 
 
 def goes_silent_text(kind: MicrophoneKind) -> str:
     return (
-        "The microphone goes silent when there is little to hear or the sound is "
-        f"steady. {_electronics(kind)}"
+        "The microphone cuts out when the sound is quiet or steady. "
+        f"{_electronics(kind)}"
     )
 
 
 def fades_text(kind: MicrophoneKind) -> str:
-    return f"{FADES}, so fans may seem quieter than they are. {_electronics(kind)}"
+    return f"{FADES}, so fans may measure quieter than they are. {_electronics(kind)}"
 
 
 def cutoff_text(cutoff_hz: float, kind: MicrophoneKind) -> str:
     return (
-        f"The microphone hears nothing above about {cutoff_hz / 1000:.0f} kHz, so "
-        f"high whines may be missed.{_narrow_advice(kind)}"
+        "The microphone does not pick up anything above about "
+        f"{cutoff_hz / 1000:.0f} kHz, so high-pitched whine may be "
+        f"missed.{_narrow_advice(kind)}"
     )
 
 
@@ -110,29 +119,27 @@ def closer_text(kind: MicrophoneKind) -> str:
 
 
 def ignored_text(names: Sequence[str]) -> str:
-    its, this, it = ("its speed", "this fan", "it")
-    if len(names) > 1:
-        its, this, it = ("their speeds", "these fans", "them")
+    this, it = ("this fan", "it") if len(names) == 1 else ("these fans", "them")
     return (
-        f"{in_a_row(names)} did not change {its} when the test asked for more. Check "
-        f"in FanControl that it can set {this}, or untick {it} and test the others."
+        f"{in_a_row(names)} did not speed up when the test asked for it. Check that "
+        f"FanControl can control {this}, or deselect {it} and test the others."
     )
 
 
 def _electronics(kind: MicrophoneKind) -> str:
     if kind == "bluetooth":
-        return f"{_SWITCH_OFF} A webcam or a microphone with a cable works better."
+        return f"{_SWITCH_OFF} A webcam or a wired microphone works better."
     return _SWITCH_OFF
 
 
 def _narrow_advice(kind: MicrophoneKind) -> str:
     if kind == "bluetooth":
         return (
-            " Bluetooth headsets do that; a webcam or a microphone with a cable "
-            "works better."
+            " This is common with Bluetooth headsets; a webcam or a "
+            "wired microphone works better."
         )
     if kind == "headset":
-        return " If the headset uses Bluetooth, connect it with a cable."
+        return " If the headset is connected over Bluetooth, use a cable instead."
     return ""
 
 

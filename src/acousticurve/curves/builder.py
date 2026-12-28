@@ -44,21 +44,22 @@ def build_plan(
     measured = _measured_fans(profile, model, notes)
     if not measured:
         raise CurveError(
-            "There is no fan with both a sound test and a cooling test yet. "
-            "Please run both tests first."
+            "No fan has finished both a sound test and a cooling test "
+            "yet. Run both tests first."
         )
     fans = _known_fans(measured, model, cooling, notes)
     if not fans:
         raise CurveError(
-            "No fan was measured at enough speeds, so there are no new curves. If the "
-            "cooling test was stopped or disturbed, please go on with it. If it is "
-            "finished, the slower speeds got too warm for your limits."
+            "No fan was measured at enough speeds, so no new curves were "
+            "created. If the cooling test was stopped or disturbed, "
+            "continue it. If it is finished, the slower speeds exceeded "
+            "your temperature limits."
         )
     sensors = _limited_sensors(cooling, model, notes)
     if not sensors:
         raise CurveError(
-            "None of the measured temperatures has a limit. "
-            "Please set at least one, then try again."
+            "None of the measured temperatures has a limit. Set at least "
+            "one, then try again."
         )
 
     speeds = {
@@ -66,7 +67,7 @@ def build_plan(
     }
     notes += [f"{fan.name}: {note}." for fan in fans.values() for note in fan.notes]
     notes += [
-        f"{fans[fan].name} hums at every speed we tried, so it gets its quietest one."
+        (f"{fans[fan].name} hums at every speed tested, so it uses its quietest one.")
         for fan, one in speeds.items()
         if one.hums_everywhere
     ]
@@ -149,8 +150,8 @@ def _measured_fans(
             fans[fan.identifier] = fan
         else:
             notes.append(
-                f"{fan.name} has not been through both tests, "
-                "so it stays on the curve it has now."
+                f"{fan.name} has not finished both tests, so it keeps its "
+                "current curve."
             )
     return fans
 
@@ -170,13 +171,13 @@ def _known_fans(
             continue
         under = " and the ".join(load_name(loads) for loads in unknown)
         why = (
-            f"{result.name}: a part got too warm at slower speeds under the {under}"
+            (f"{result.name}: a part got too hot at slower speeds under the {under}")
             if all(model.got_too_warm(fan, loads) for loads in unknown)
             else f"{result.name} was not measured at enough speeds under the {under}"
         )
         notes.append(
-            f"{why}, so it stays on the curve it has now. How warm your PC gets with "
-            "that curve is not in our estimates."
+            f"{why}, so it keeps its current curve. The temperature "
+            "estimates do not include this curve."
         )
     return known
 
@@ -186,8 +187,8 @@ def _limited_sensors(
 ) -> list[str]:
     known = [s for s in cooling.limits if s in cooling.names]
     notes += [
-        f"{cooling.names[sensor]} was not measured in the cooling test, "
-        "so no curve looks after it."
+        f"{cooling.names[sensor]} was not measured in the cooling "
+        "test, so no curve takes it into account."
         for sensor in known
         if sensor not in model.sensors
     ]
@@ -208,9 +209,9 @@ def _targets(
     too_warm = [cooling.names[s] for s in sensors if coolest[s] >= cooling.limits[s]]
     if too_warm:
         raise CurveError(
-            "Even with every fan at full speed, these get warmer than the limit you "
-            f"set: {', '.join(too_warm)}. Please choose a higher limit or improve the "
-            "cooling, then try again."
+            "Even with every fan at full speed, these exceed the limit "
+            f"you set: {', '.join(too_warm)}. Set a higher limit or "
+            "improve the cooling, then try again."
         )
     targets: dict[str, float] = {}
     for sensor in sensors:
@@ -221,11 +222,14 @@ def _targets(
         ):
             if close:
                 notes.append(
-                    f"{name} comes close to its limit, and your fans hardly change it."
+                    f"{name} gets close to its limit, and your fans make little "
+                    "difference to it."
                 )
             continue
         if close:
-            notes.append(f"{name} comes close to its limit even at full fan speed.")
+            notes.append(
+                f"{name} gets close to its limit even with the fans at full speed."
+            )
         # The last degree would cost a lot of noise and is within measuring error.
         nearly = min(coolest[sensor] + MATTERS_C, (coolest[sensor] + limit) / 2)
         targets[sensor] = max(limit - MARGIN_C, nearly)

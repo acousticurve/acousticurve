@@ -27,8 +27,8 @@ _QUIET_SHARE = 10
 """Percent of everyday use."""
 
 SOURCE_NAMES: Mapping[HeatSource, str] = {
-    "cpu": "processor",
-    "gpu": "graphics card",
+    "cpu": "CPU",
+    "gpu": "GPU",
 }
 
 
@@ -74,7 +74,7 @@ def _explained(full: CoolingStep, step: CoolingStep) -> bool:
 def compare_with_last(
     steps: Sequence[CoolingStep], first: CoolingStep, last: CoolingStep
 ) -> list[CoolingStep]:
-    """The steps after the 100 % step at the end showed that the first was disturbed."""
+    """The steps after the 100% step at the end showed that the first was disturbed."""
 
     def judged(step: CoolingStep) -> CoolingStep:
         if step is first:
@@ -90,7 +90,7 @@ def compare_with_last(
 
 
 def power_notes(result: CoolingResult) -> list[str]:
-    """For the user, on the steps whose power was not that of their 100 % step."""
+    """For the user, on the steps whose power was not that of their 100% step."""
     counted = [step for step in result.steps if step.power_change != "disturbed"]
     good = {(step.loads, step.fan, step.asked) for step in counted}
     notes: list[str] = []
@@ -99,7 +99,7 @@ def power_notes(result: CoolingResult) -> list[str]:
             continue
         name = load_name(step.loads)
         fan = result.fans.get(step.fan, step.fan)
-        where = f"{name[0].upper()}{name[1:]}, {fan} at {step.asked:.0f} %"
+        where = f"{name[0].upper()}{name[1:]}, {fan} at {step.asked:.0f}%"
         full = next(
             (
                 one
@@ -110,11 +110,11 @@ def power_notes(result: CoolingResult) -> list[str]:
         )
         changes = power_changes(full, step) if full is not None else {}
         power = " and ".join(
-            f"the {SOURCE_NAMES[source]} used {abs(change):.0%} "
+            f"the {SOURCE_NAMES[source]} drew {abs(change):.0%} "
             f"{'more' if change > 0 else 'less'} power"
             for source, change in changes.items()
-        ).replace("%", " %")
-        power = power or "the PC used more or less power"
+        )
+        power = power or "the PC drew more or less power"
         if step.power_change == "own":
             notes.append(
                 f"{where}: {power} than at full fan speed, also in a second try. That "

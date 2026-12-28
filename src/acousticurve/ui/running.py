@@ -16,8 +16,9 @@ _TRUST_PLAN_S = 180.0
 """The plan's word counts for as much as this long measured."""
 
 _SLOW = (
-    "This takes much longer than planned. At three times the planned time, the test "
-    "ends by itself and keeps the fans that are finished."
+    "The test is taking much longer than planned. It will stop "
+    "at three times the planned time and keep the results of "
+    "finished fans."
 )
 
 
@@ -105,8 +106,8 @@ class RunningTest:
             return None
         minutes = f"{now.minutes_left} more minute"
         waits = (
-            "The ticked fans run at full speed meanwhile. The test waits "
-            f"{minutes}{'' if now.minutes_left == 1 else 's'} for you."
+            "The selected fans run at full speed in the meantime. The "
+            f"test waits {minutes}{'' if now.minutes_left == 1 else 's'}."
         )
         return PlaceNow(
             now.advice,
@@ -139,7 +140,7 @@ class RunningTest:
         total_s = room_s + sum(share.seconds for share in self._shares)
         done = 0 if self._now is None else self._now.done
         room = PartOfTest(
-            "Room", room_s / total_s, min(done / START_UNITS, 1.0), done < START_UNITS
+            "Setup", room_s / total_s, min(done / START_UNITS, 1.0), done < START_UNITS
         )
         current = None if self._now is None else self._now.fan
         return (
@@ -235,9 +236,9 @@ class RunningTest:
 
 def _speed_text(now: Progress, readings: Readings | None) -> str:
     if now.stage == "flush":
-        return "At full speed, to cool your PC"
+        return "Full speed, cooling the PC"
     if now.percent is None or now.fan is None:
-        return "Off, to hear everything else"
+        return "Stopped, recording background noise"
     rpm = None if readings is None else readings.rpm.get(now.fan)
-    turning = "" if rpm is None else f", {rpm:,.0f} rpm"
-    return f"Now at {now.percent:g} %{turning}"
+    turning = "" if rpm is None else f", {rpm:,.0f} RPM"
+    return f"Now at {now.percent:g}%{turning}"

@@ -9,7 +9,7 @@ Rectangle {
     required property var shown
     required property var actions
     readonly property var status: shown.status
-    // Such as 1366x768 at 150 %: who controls the fans has to be in sight there too.
+    // Such as 1366x768 at 150%: who controls the fans has to be in sight there too.
     readonly property bool low: height < Theme.px(520)
 
     color: Theme.rail
@@ -98,7 +98,7 @@ Rectangle {
                     current: rail.shown.page === "live"
                     low: rail.low
                     sign: "wave"
-                    text: "Live sound"
+                    text: "Live spectrum"
                     width: always.width
 
                     onClicked: rail.actions.show("live")

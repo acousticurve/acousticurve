@@ -47,7 +47,7 @@ FAN = FanResult(
     bad=[BadRange(45, 50, 700, None)],
     fixed=[FixedTone(700, (0, 1), False)],
     unavoidable=[FixedTone(440, (0,), True)],
-    notes=["The recording at 50 % was unsteady"],
+    notes=["The recording at 50% was unsteady"],
     followed=False,
     silent=[20.0, 25.0],
 )

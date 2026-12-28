@@ -17,7 +17,7 @@ PageFrame {
     readonly property real spare: viewHeight - Theme.px(304) - fans.height
 
     goBack: test.running ? null : () => actions.back()
-    note: test.running ? "You can stop at any time. Your fans then go back to your own settings." : test.next.note
+    note: test.running ? "You can stop at any time. Your fan settings are then restored." : test.next.note
     opening: test.running ? now : before
 
     onFindingChanged: {
@@ -107,8 +107,8 @@ PageFrame {
         Notice {
             message: ({
                     "mark": "problem",
-                    "fact": "Did you change something in FanControl?",
-                    "text": "Save it there first. Unsaved changes are lost when the test starts."
+                    "fact": "Have you changed anything in FanControl?",
+                    "text": "Save it in FanControl first. Unsaved changes are lost when the test starts."
                 })
             width: parent.width
         }
@@ -119,7 +119,7 @@ PageFrame {
 
         Words {
             color: Theme.ink2
-            text: "Stay quiet and leave the PC alone until it is done. Windows tells you when it is."
+            text: "Stay quiet and leave the PC alone until the test is done. You will get a Windows notification."
             width: parent.width
         }
     }
@@ -323,7 +323,7 @@ PageFrame {
 
         Small {
             visible: !page.finding
-            text: "Each bar is one speed; the taller, the louder. Whether a fan hums is known once all its speeds are measured."
+            text: "Each bar is one speed. Taller bars are louder. Hums are only identified once all speeds of a fan are measured."
             width: parent.width
         }
     }

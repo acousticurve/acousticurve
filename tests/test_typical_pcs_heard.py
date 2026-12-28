@@ -181,7 +181,7 @@ def test_a_typical_pc_as_the_window_sets_it_up(
     window.session.answer_water("no")
     assert window.ticked() == fans
     has_card = any("/gpu-" in fan for fan in pc.fans)
-    about_cards = "Graphics card fans are not ticked at first"
+    about_cards = "GPU fans are not selected by default"
     assert (about_cards in window.session.fans_page().unused) is has_card
 
     window.test()
@@ -190,7 +190,7 @@ def test_a_typical_pc_as_the_window_sets_it_up(
     assert window.result is not None
     followed = {i for f in window.pc.link.fans() if f.maybe_pump for i in f.follows}
     for fan in window.result.profile.fans:
-        along = [note for note in fan.notes if "ran along with it" in note]
+        along = [note for note in fan.notes if "ran at the same time" in note]
         assert fan.notes == along and bool(along) == (fan.identifier in followed)
     for fan in fans:
         about_the_tone = fan in hums
@@ -198,12 +198,12 @@ def test_a_typical_pc_as_the_window_sets_it_up(
         assert len(window.fan_page(fan).notes) <= most
 
 
-ROOM = "GPU Fan 1 did not stop, so the recording of the room has its sound in it"
+ROOM = "GPU Fan 1 did not stop, so the background noise recording includes its sound"
 BACKGROUND = (
-    "GPU Fan 1 did not stop, so the recording of its background has its sound in it "
-    "and a hum can be missed"
+    "GPU Fan 1 did not stop, so its background noise recording includes its own "
+    "sound and a hum may be missed"
 )
-LEFT_OUT = "Left out 20 %: FanControl ran the fan at 30 % instead"
+LEFT_OUT = "20% was skipped because FanControl ran the fan at 30% instead"
 
 
 @pytest.mark.parametrize("signal", [True, False], ids=["rpm", "no rpm"])

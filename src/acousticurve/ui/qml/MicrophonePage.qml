@@ -24,7 +24,7 @@ PageFrame {
     Title {
         id: title
 
-        text: page.noneReal ? "No real microphone found" : "Which microphone will listen?"
+        text: page.noneReal ? "No real microphone found" : "Which microphone do you want to use?"
     }
 
     Gap {
@@ -32,7 +32,7 @@ PageFrame {
     }
 
     Lead {
-        text: page.noneReal ? "There are only virtual inputs, which other programs make. They can remove the hum you are looking for." : "Any real one will do. The nearer to the PC, the better."
+        text: page.noneReal ? "Only virtual microphones were found, which are created by other programs. They can filter out the hum you are looking for." : "Any real microphone will do. The closer to the PC, the better."
         visible: !page.noneReal || page.microphone.virtual.length > 0
     }
 
@@ -88,14 +88,14 @@ PageFrame {
 
                         anchors.verticalCenter: parent.verticalCenter
                         strong: true
-                        text: "What is it?"
+                        text: "What type is it?"
                         wrapMode: Text.NoWrap
                     }
 
                     Choice {
                         id: kind
 
-                        Accessible.name: "Kind of microphone"
+                        Accessible.name: "Microphone type"
                         anchors.right: parent.right
                         options: page.shown.kinds
                         placeholder: "Choose, if you know"
@@ -189,13 +189,13 @@ PageFrame {
 
                 Small {
                     anchors.verticalCenter: choose.verticalCenter
-                    text: page.microphone.calibration ? `In use: ${page.microphone.calibration}` : "It came with the microphone, and makes its levels right at every pitch."
+                    text: page.microphone.calibration ? `In use: ${page.microphone.calibration}` : "This file comes with the microphone and corrects its levels at every frequency."
                     width: parent.width - choose.width - parent.spacing
                 }
             }
 
             TickRow {
-                text: "The input volume is at 100 % in Windows"
+                text: "The input volume in Windows is set to 100%"
                 ticked: page.microphone.volume_confirmed
                 visible: page.microphone.kind === "measurement"
                 width: parent.width
@@ -205,7 +205,7 @@ PageFrame {
 
                 Words {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "The input volume is at 100 % in Windows"
+                    text: "The input volume in Windows is set to 100%"
                     x: Theme.px(52)
                 }
             }

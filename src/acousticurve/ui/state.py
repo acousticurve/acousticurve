@@ -56,33 +56,33 @@ KINDS = (
     KindChoice(
         "headset",
         "Headset",
-        "Take it off and lay it next to the PC, microphone towards the case.",
+        ("Take it off and put it next to the PC, with the microphone facing the case."),
     ),
     KindChoice(
         "bluetooth",
         "Bluetooth headset",
-        "These often remove fan noise. Use a webcam or a cabled microphone if you "
-        "have one.",
+        "These often filter out fan noise. Use a webcam or a wired "
+        "microphone if you have one.",
     ),
     KindChoice(
         "built-in",
         "Built into the laptop or monitor",
-        "Keep the laptop or monitor where it is during the test.",
+        "Do not move the laptop or monitor during the test.",
     ),
     KindChoice(
         "desk",
-        "Microphone on the desk",
+        "Desk microphone",
         "Point it at the PC, and do not move it during the test.",
     ),
     KindChoice(
         "measurement",
         "Measurement microphone",
-        "Put it on a stand near the PC, out of the breeze of the fans.",
+        "Put it on a stand near the PC, out of the airflow.",
     ),
     KindChoice(
         "unknown",
         "Not sure",
-        "Put it near the PC if you can, and do not move it during the test.",
+        ("Put it near the PC if you can, and do not move it during the test."),
     ),
 )
 
@@ -146,7 +146,7 @@ def unused_text(headers: Sequence[UnusedHeader]) -> str:
         return ""
     look = "it looks" if len(headers) == 1 else "they look"
     names = listed([h.name for h in headers])
-    return f"Not listed, because {look} unused: {names}."
+    return f"Not listed because {look} unused: {names}."
 
 
 def listed(words: Sequence[str], joint: str = "and") -> str:
@@ -156,7 +156,7 @@ def listed(words: Sequence[str], joint: str = "and") -> str:
 
 
 def ranges_text(ranges: Sequence[tuple[float, float]]) -> str:
-    return listed([f"{a:g} %" if a == b else f"{a:g} to {b:g} %" for a, b in ranges])
+    return listed([f"{a:g}%" if a == b else f"{a:g} to {b:g}%" for a, b in ranges])
 
 
 def count_text(count: int) -> str:

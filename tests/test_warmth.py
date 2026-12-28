@@ -16,9 +16,9 @@ from acousticurve.fancontrol.warmth import (
     [
         ("/amdcpu/0/temperature/2", "CPU"),
         ("/intelcpu/0/temperature/9", "CPU"),
-        ("/gpu-nvidia/0/temperature/0", "Graphics card"),
-        ("NvApi/0/temperature", "Graphics card"),
-        ("/memory/dimm/1/temperature/0", "Memory"),
+        ("/gpu-nvidia/0/temperature/0", "GPU"),
+        ("NvApi/0/temperature", "GPU"),
+        ("/memory/dimm/1/temperature/0", "RAM"),
         ("/lpc/it8689e/0/temperature/3", "PCIe x16"),
     ],
 )
@@ -36,8 +36,8 @@ def test_too_warm_is_ten_degrees_below_the_limit() -> None:
 
 CPU = Temperature("/amdcpu/0/temperature/2", "CPU", 90)
 CARD = Temperature("/gpu-nvidia/0/temperature/0", "Card", 85)
-NONE = "FanControl shows no CPU temperature."
-WRONG = "FanControl shows a CPU temperature that cannot be right."
+NONE = "FanControl does not show a CPU temperature."
+WRONG = "FanControl shows an invalid CPU temperature."
 
 
 @pytest.mark.parametrize(

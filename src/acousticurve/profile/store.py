@@ -93,7 +93,7 @@ class Profile:
     """What else went on in the PC, to explain a strange figure. The keys are those of
     the spectra, such as "room" or "Exhaust/45"."""
     ended: str | None = None
-    """Why the test ended early, for the user; None when it went to its end."""
+    """Why the test ended early, for the user; None when finished normally."""
     ended_by: str | None = None
     """"stop", "microphone", "heat" or "fault"."""
     unfinished: FanResult | None = None

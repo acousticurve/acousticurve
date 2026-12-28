@@ -282,7 +282,7 @@ Panel {
                     id: words
 
                     Accessible.ignored: true
-                    text: "Fans speed up from here"
+                    text: "Fans speed up above this"
                     wrapMode: Text.NoWrap
                     x: Theme.px(6)
                     y: -height

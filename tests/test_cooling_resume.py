@@ -20,7 +20,7 @@ from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 
 LIMITS = {"cpu": 75.0, "gpu": 85.0, "ram": 80.0}
-"""The exhaust at 25 % is too warm for the processor."""
+"""The exhaust at 25% is too warm for the processor."""
 PLAN = CoolingTestPlan(tuple(FANS), (("cpu",), ("gpu",)), everyday_s=60)
 
 
@@ -97,7 +97,7 @@ def test_every_finished_step_is_saved_and_can_be_gone_on_from(
 
 
 def test_only_what_is_missing_is_measured() -> None:
-    earlier = stop_in("CPU load, Floor intake at 25 %")
+    earlier = stop_in("CPU load, Floor intake at 25%")
     pc = SimulatedPC()
     result = build(pc, earlier).run(ignore, never)
     assert pc.events == [
@@ -111,11 +111,11 @@ def test_only_what_is_missing_is_measured() -> None:
         *("floor 25", "floor 100"),
         *("stop", "stop", "end"),
     ]
-    assert not any("ended early" in note for note in result.notes)
+    assert not any("stopped early" in note for note in result.notes)
 
 
 def test_finished_loads_do_not_run_again() -> None:
-    earlier = stop_in("Graphics load, Floor intake at 25 %")
+    earlier = stop_in("GPU load, Floor intake at 25%")
     pc = SimulatedPC()
     build(pc, earlier).run(ignore, never)
     assert [e for e in pc.events if e.startswith("start")] == ["start gpu"]
@@ -124,7 +124,7 @@ def test_finished_loads_do_not_run_again() -> None:
 def test_a_warmer_room_does_not_count_as_a_warmer_fan() -> None:
     high = {**LIMITS, "cpu": 90.0}
     whole = build(SimulatedPC(), limits=high).run(ignore, never)
-    earlier = stop_in("CPU load, Exhaust at 50 %", high)
+    earlier = stop_in("CPU load, Exhaust at 50%", high)
     result = build(SimulatedPC(room=26), earlier, limits=high).run(ignore, never)
     assert {step.part for step in result.steps} == {0, 1}
     before, after = CoolingModel(whole.steps), CoolingModel(result.steps)
@@ -141,12 +141,12 @@ def test_a_warmer_room_does_not_count_as_a_warmer_fan() -> None:
 
 
 def test_stopped_twice() -> None:
-    earlier = stop_in("CPU load, Exhaust at 50 %")
+    earlier = stop_in("CPU load, Exhaust at 50%")
     seen: list[str] = []
     with pytest.raises(CoolingTestError) as caught:
         build(SimulatedPC(), earlier).run(
             lambda now: seen.append(now.message),
-            lambda: "Graphics load, Front intakes at 50 %" in seen,
+            lambda: "GPU load, Front intakes at 50%" in seen,
         )
     assert caught.value.result is not None
     result = build(SimulatedPC(), caught.value.result).run(ignore, never)
@@ -155,7 +155,7 @@ def test_stopped_twice() -> None:
 
 
 def test_progress_goes_on_where_it_stopped() -> None:
-    earlier = stop_in("Graphics load, Front intakes at 50 %")
+    earlier = stop_in("GPU load, Front intakes at 50%")
     seen: list[CoolingProgress] = []
     build(SimulatedPC(), earlier).run(seen.append, never)
     assert {now.total for now in seen if now.total} == {16}
@@ -166,7 +166,7 @@ def test_progress_goes_on_where_it_stopped() -> None:
 
 
 def test_everyday_use_is_recorded_if_there_is_none() -> None:
-    earlier = stop_in("CPU load, Exhaust at 50 %")
+    earlier = stop_in("CPU load, Exhaust at 50%")
     empty = replace(earlier, everyday=TemperatureLog(1.0, {}))
     result = build(SimulatedPC(), empty).run(ignore, never)
     assert len(result.everyday.values["cpu"]) == 60
@@ -174,14 +174,14 @@ def test_everyday_use_is_recorded_if_there_is_none() -> None:
 
 @pytest.fixture(scope="module")
 def stopped() -> CoolingResult:
-    return stop_in("CPU load, Exhaust at 50 %")
+    return stop_in("CPU load, Exhaust at 50%")
 
 
 def test_other_fans_are_refused(
     stopped: CoolingResult, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fewer = replace(PLAN, fans=("front", "rear"))
-    assert "Other fans" in refused(stopped, SimulatedPC(), fewer)
+    assert "Different fans" in refused(stopped, SimulatedPC(), fewer)
     monkeypatch.setitem(FANS, "rear", "Radiator")
     text = refused(stopped, SimulatedPC())
     assert '"Exhaust"' in text and '"Radiator"' in text

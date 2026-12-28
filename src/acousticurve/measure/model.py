@@ -141,7 +141,7 @@ class Place:
 class Progress:
     stage: Stage
     message: str
-    """For the user, such as "Listening to Exhaust at 45 %"."""
+    """For the user, such as "Measuring Exhaust at 45%"."""
     done: int
     total: int
     detail: str = ""

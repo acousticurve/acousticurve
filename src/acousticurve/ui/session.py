@@ -91,12 +91,13 @@ _STEPS: tuple[tuple[Page, str], ...] = (
 )
 _PATH = [page for page, _ in _STEPS]
 _HELPER = (
-    "AcoustiCurve goes on trying while this window is open. A small helper does so too "
-    "for about 10 minutes, also after you close it."
+    "AcoustiCurve keeps trying while this window is open. A "
+    "background helper also keeps trying for about 10 minutes, "
+    "even after you close the window."
 )
 _AFTER_A_RESTART = (
-    "If the PC restarts during a test, open AcoustiCurve again to get your fan "
-    "settings back."
+    "If the PC restarts during a test, open AcoustiCurve again "
+    "to restore your fan settings."
 )
 
 _logger = logging.getLogger(__name__)
@@ -111,7 +112,7 @@ class _File:
 
 @dataclass(frozen=True)
 class _Ended:
-    """How a sound test ended. No text means that it went to its end."""
+    """How a sound test ended. No text means that finished normally."""
 
     result: SoundTestResult | None
     text: str = ""
@@ -295,7 +296,7 @@ class Session:
     def start_page(self) -> StartPage:
         fancontrol, cool = self._fans.needs()
         waits = self._fans.why_not_ready()
-        note = "About 7 minutes for each fan, mostly waiting"
+        note = "About 7 minutes per fan, mostly waiting"
         if (found := self._fans.obstacle()) is not None:
             note = "You can set everything up while the PC cools down."
             if found.can_retry:
@@ -307,9 +308,9 @@ class Session:
 
     def status(self) -> FansStatus:
         if self._test is not None and self._test.lost:
-            return FansStatus("lost", "Fans may stand still", "Start FanControl now")
+            return FansStatus("lost", "Fans may be stopped", "Start FanControl now")
         if self._stopping:
-            return FansStatus("test", "Going back", "To your own settings")
+            return FansStatus("test", "Restoring", "Your fan settings")
         if self.testing:
             return FansStatus("test", "Under test", self._fans.heat_text())
         return self._fans.status()
@@ -362,7 +363,7 @@ class Session:
     def _use_calibration(self, path: Path) -> bool:
         used = self._microphones.use_calibration(path)
         self.problem = (
-            None if used else f"Could not read {path.name} as a calibration file."
+            None if used else f"{path.name} could not be read as a calibration file."
         )
         return used
 
@@ -393,7 +394,7 @@ class Session:
         self._fans.answer_water(cooled)
         fans = self._fans.water_fans
         self._remember(replace(self._settings, water_cooled=cooled, water_fans=fans))
-        _logger.info("CPU cooled with water: %s", water)
+        _logger.info("Water-cooled CPU: %s", water)
 
     # The sound test
 
@@ -404,7 +405,7 @@ class Session:
         title, text = test.title, test.text
         stopping = self._stopping or test.lost
         if self._stopping and not test.lost:
-            title, text = "Stopping", "Giving your fans back to FanControl."
+            title, text = "Stopping", "Restoring your fan settings."
         return SoundTestPage(
             running=True,
             title=title,
@@ -426,12 +427,12 @@ class Session:
         if fans:
             time_text = duration_text(estimate_seconds(plan))
             text = (
-                f"It takes {time_text} for {number_of(len(fans), 'fan')}, "
-                "and works by itself."
+                f"The test takes {time_text} for "
+                f"{number_of(len(fans), 'fan')} and runs automatically."
             )
         found = self._fans.found
         if found and not any(is_drive(t.identifier) for t in found.temperatures):
-            text += " Close programs that copy or download."
+            text += " Pause any large file copies or downloads."
         waits = self._why_not_start()
         return SoundTestPage(
             running=False,
@@ -615,7 +616,7 @@ class Session:
                 link.end()
             except FanControlError as failure:
                 return _Ended(None, str(failure), False)
-            return _Ended(None, f"The test ended, because something failed: {error}.")
+            return _Ended(None, f"The test stopped because of an error: {error}.")
 
     def _covered(self, covered: bool) -> None:
         self._restart_covered = covered
@@ -633,8 +634,8 @@ class Session:
         self._stopping = False
         _logger.info(
             "The sound test ended: %s%s",
-            ended.text or "it went to its end.",
-            "" if ended.fans_back else " The fans are not back.",
+            ended.text or "finished normally.",
+            "" if ended.fans_back else " The fan settings are not restored.",
         )
         result = ended.result
         if result is None and test is not None and test.finished and self._result:
@@ -677,7 +678,7 @@ class Session:
             return replace(
                 _NO_RESULTS,
                 title=ended_title(why),
-                text="Nothing was measured yet.",
+                text="Nothing was measured.",
                 messages=(*about_fans, *told),
                 next=following,
                 again=again,
@@ -897,7 +898,7 @@ class Session:
         self._asked_again = self.closing and self.fans_left is not None
         self.closing = True
         self.give_back()
-        _logger.info("Somebody closes the window")
+        _logger.info("Window closed by the user")
 
     def give_back(self) -> None:
         """Before anything else is done or drawn: whoever closes the app may end it
@@ -1009,26 +1010,27 @@ def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
     each = number_of(round(longest_s / 60), "minute")
     return (
         StepOfTest(
-            "The ticked fans run at full speed",
-            "This cools your PC and checks your microphone.",
+            "Selected fans run at full speed",
+            "This cools the PC and checks your microphone.",
             "1 minute",
         ),
         StepOfTest(
-            "Then they stand still for minutes at a time",
-            "A water cooler's pump must not be one of them. Fans you did not tick keep "
-            "running.",
+            "Then they stop for minutes at a time",
+            "Do not include a water-cooling pump. Fans you did not "
+            "select keep running.",
             "Most of the test",
         ),
         StepOfTest(
-            "One at a time runs from slow to fast",
-            f"{names or 'No fan is ticked yet'}. In between, all of them run at full "
-            "speed to cool your PC.",
+            "Each fan runs from slow to fast, one at a time",
+            f"{names or 'No fans selected yet'}. When the PC needs "
+            "cooling, all selected fans run at full speed again.",
             f"{each} each" if len(plan.still_to_test) > 1 else each,
         ),
         StepOfTest(
-            "Your own fan settings come back",
-            "First the ticked fans run at full speed for a moment, so that all of them "
-            "start. The same happens when you press Stop, or if AcoustiCurve closes.",
+            "Your fan settings are restored",
+            "The selected fans run at full speed briefly to make sure "
+            "they all start. The same happens if you stop the test or "
+            "AcoustiCurve closes.",
             "15 seconds",
         ),
     )
@@ -1036,7 +1038,7 @@ def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
 
 _NO_RESULTS = ResultsPage(
     "No results yet",
-    "They are here once the sound test has measured something.",
+    "Results appear here after you run the sound test.",
     (),
     (),
     "",

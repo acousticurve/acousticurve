@@ -105,7 +105,7 @@ def choose_background(candidates: Sequence[Recording], th: Thresholds) -> Record
     """The quietest unspoiled recording."""
     steady = [c for c in candidates if is_unspoiled(c, th)]
     if not steady:
-        raise ValueError("no steady background recording")
+        raise ValueError("no steady recording of the background noise")
     return min(steady, key=lambda c: c.loudness.level_db)
 
 
@@ -131,7 +131,9 @@ def analyse_fan(
     usable = turning(steps)
     has_rpm = any(s.rpm for s in steps)
     if speeds_measured(steps, th) < th.min_trend_steps:
-        return replace(result, notes=[*result.notes, "Too few speeds to judge hums"])
+        return replace(
+            result, notes=[*result.notes, "Not enough speeds to look for hums"]
+        )
 
     spectra = [steps[i].recording.spectrum for i in usable]
     repeats = [r.spectrum if (r := steps[i].repeat) else None for i in usable]
@@ -280,20 +282,20 @@ def _notes(steps: Sequence[Step], th: Thresholds) -> list[str]:
     disturbed: dict[str, list[str]] = {}
     for step in steps:
         if step.disturbance is not None:
-            disturbed.setdefault(step.disturbance, []).append(f"{step.percent:g} %")
+            disturbed.setdefault(step.disturbance, []).append(f"{step.percent:g}%")
     for what, speeds in disturbed.items():
         recordings = "recording" if len(speeds) == 1 else "recordings"
         notes.append(f"{what} during the {recordings} at {in_a_row(speeds)}")
     for step in steps:
         if step.recording.loudness.silent:
-            notes.append(f"No signal at {step.percent:g} %: was the microphone muted?")
+            notes.append(f"No signal at {step.percent:g}%. Was the microphone muted?")
         elif not is_unspoiled(step.recording, th):
-            notes.append(f"The recording at {step.percent:g} % was unsteady")
+            notes.append(f"The recording at {step.percent:g}% was unsteady")
     return notes
 
 
 def in_a_row(words: Sequence[str]) -> str:
-    """Such as "20 %, 25 % and 30 %"."""
+    """Such as "20%, 25% and 30%"."""
     *others, last = words
     return f"{', '.join(others)} and {last}" if others else last
 

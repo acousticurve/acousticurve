@@ -34,7 +34,7 @@ def fan(
 
 
 def humming(name: str, *hums: tuple[float, float]) -> FanResult:
-    """At 45 to 55 %, unless told otherwise. It is louder there."""
+    """At 45 to 55%, unless told otherwise. It is louder there."""
     if not hums:
         bad = [BadRange(45, 55, None, None)]
         return replace(fan(name, _HUMMING), bad=bad)
@@ -122,8 +122,8 @@ def _covered() -> dict[str, Spectrum]:
 USUAL = ("CPU cooler", "Rear exhaust", "Front intake", "Top exhaust")
 CPU, REAR, FRONT, TOP = USUAL
 STOPPED = "You stopped the test."
-WARM = "The test stopped, because CPU package reached 85 °C. Let the PC cool down."
-DEAF = "The microphone heard almost no difference. Put the webcam closer to the PC."
+WARM = "The test stopped because CPU package reached 85 °C. Let the PC cool down."
+DEAF = "The microphone picked up almost no difference. Put the webcam closer to the PC."
 ARABIC = "مروحة خلفية"
 
 EXAMPLES: dict[str, SoundTestResult] = {

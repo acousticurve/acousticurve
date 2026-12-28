@@ -163,7 +163,7 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
     possible = [one for one in loads if one[0] in awake]
     assert result.plan.loads == tuple(possible)
     assert len(result.steps) == len(possible) * (len(fans) + 2)
-    left_out = [note for note in result.notes if "load was left out" in note]
+    left_out = [note for note in result.notes if "load was skipped" in note]
     assert [*result.notes] == left_out
     assert len(left_out) == len(pc.heats.keys() & {"cpu", "gpu"} - awake)
     shown = {s for s, v in with_fans.link.read().temperatures.items() if v is not None}
@@ -217,18 +217,18 @@ def test_the_log_tells_the_story_of_a_sound_test(
     lines = [record.getMessage() for record in caplog.records]
     story = "\n".join(lines)
     order = [
-        "The test's config is loaded in place of mine.json",
+        "The test config is loaded instead of mine.json",
         "Checking your microphone",
         "Cooling your PC",
-        "Flush of ",
-        "The tested fans are off",
-        "Microphone's place: ",
-        "Front at 20 %: 260 rpm; AMD Ryzen 7 7700X Core (Tctl/Tdie) 48.0 °C",
-        "Front is finished: hums at 50 %",
-        "Listening without ",
-        " at 40 %: left out, it ran at 60 %",
-        "Giving your fans back",
-        "The user's own config mine.json is loaded again",
+        "Cooldown of ",
+        "Selected fans stopped",
+        "Microphone position: ",
+        "Front at 20%: 260 RPM; AMD Ryzen 7 7700X Core (Tctl/Tdie) 48.0 °C",
+        "Front is finished: hums at 50%",
+        "Recording background noise for ",
+        " at 40%: left out, it ran at 60%",
+        "Restoring your fan settings",
+        "The user's config mine.json is loaded again",
     ]
     found = [story.find(text) for text in order]
     assert -1 not in found and found == sorted(found), story
@@ -279,7 +279,7 @@ def test_a_processor_temperature_lost_midway_ends_the_sound_test(
         running.sleep,
         FakeMeter(None),
     )
-    with pytest.raises(SoundTestError, match="no longer shows a CPU") as ended:
+    with pytest.raises(SoundTestError, match="no longer shows a valid CPU") as ended:
         test.run(lose, Event())
     assert ended.value.fans_back
     assert running.fake.current_config() == running.fake.config
@@ -319,7 +319,7 @@ def test_warm_memory_or_a_warm_drive_is_flushed_and_ends_the_test(
         assert len(test.run(look, Event()).profile.fans[0].steps) == 6
         assert stages.count("flush") > 1
         return
-    with pytest.raises(SoundTestError, match="got too warm") as ended:
+    with pytest.raises(SoundTestError, match="got too hot") as ended:
         test.run(look, Event())
     assert ended.value.result is not None and ended.value.fans_back
     assert ended.value.result.profile.ended_by == "heat"
@@ -366,10 +366,10 @@ def test_fancontrol_dies_while_the_fans_stand_still(
     )
     with pytest.raises(SoundTestError) as ended:
         test.run(look, cancelled)
-    assert [p.message for p in told if p.lost] == ["Your fans may be standing still"]
+    assert [p.message for p in told if p.lost] == ["Your fans may be stopped"]
     assert ended.value.fans_back is (back_after_s < 120)
     if not ended.value.fans_back:
-        assert "may be standing still" in str(ended.value)
+        assert "may be stopped" in str(ended.value)
         clock.now = back_after_s
         running.fake.answers = True
         monkeypatch.setattr(link_module, "connect_rpc", lambda: running.fake)
@@ -455,10 +455,10 @@ USB_PUMP = Sensor("/usb/cooler/fan/0", "Rpm", "Pump", "Some Cooler", 2500.0)
 @pytest.mark.parametrize(
     ("fault", "said"),
     [
-        ("processor", "no longer shows a CPU temperature"),
+        ("processor", "no longer shows a valid CPU temperature"),
         ("drive", "no longer shows the temperature of the drive"),
-        ("pump", "Some Cooler Pump stood still"),
-        ("frozen", "has stopped updating"),
+        ("pump", "Some Cooler Pump stopped"),
+        ("frozen", "FanControl stopped updating"),
         ("gone", "is not answering"),
         ("stop", "You stopped the test"),
     ],
@@ -650,7 +650,9 @@ def stuck(tmp_path: Path, hands: Callable[[RunningPC], None]) -> RunningPC:
     return running
 
 
-FIRST = "Front does not turn, although FanControl asks it to. Set it to 100 %"
+FIRST = (
+    "Front does not spin, although FanControl is telling it to. Briefly set it to 100%"
+)
 
 
 def test_a_fan_that_does_not_start_gets_a_second_try_and_is_named(
@@ -753,9 +755,10 @@ def test_a_fan_that_may_be_resting_is_called_that(way: str, tmp_path: Path) -> N
     with pytest.raises(FansStandStillError) as told:
         running.link.end()
     assert str(told.value) == (
-        "Front stands still. It may be resting: FanControl's settings do not tell if "
-        "it should turn now. If it stands still when the PC gets warm too, set it to "
-        "100 % for a moment in FanControl."
+        "Front is not spinning. This may be normal: some fans stop when the PC is "
+        "cool, and FanControl's settings do not show whether it is supposed to spin "
+        "now. If it is still stopped when the PC gets warm, briefly set it to 100% "
+        "in FanControl."
     )
     assert len(running.fake.loads) == 2, "no second try"
 
@@ -772,8 +775,8 @@ def test_a_fan_that_is_asked_for_much_is_not_resting(tmp_path: Path) -> None:
 
 def test_both_kinds_of_standing_fans_are_named() -> None:
     told = str(FansStandStillError(["Front"], ["Left", "Rear"]))
-    assert told.startswith("Front does not turn, although FanControl asks it to.")
-    assert "Left and Rear stand still. They may be resting" in told
+    assert told.startswith("Front does not spin, although FanControl is telling it to.")
+    assert "Left and Rear are not spinning. This may be normal" in told
 
 
 @pytest.mark.parametrize("blocked", [True, False])
@@ -788,7 +791,7 @@ def test_another_config_chosen_meanwhile_stays_but_its_fans_are_looked_at(
     stuck.fake.load_config(other)
     loads = len(stuck.fake.loads)
     if blocked:
-        with pytest.raises(FansStandStillError, match="Front, .* do not turn"):
+        with pytest.raises(FansStandStillError, match="Front, .* do not spin"):
             stuck.link.end()
     else:
         stuck.link.end()
@@ -826,7 +829,7 @@ def test_a_fan_that_the_board_stops_by_itself_ends_no_test(
     def look(progress: Progress) -> None:
         if progress.percent == 50:
             running.board_stops = {rear}
-        if progress.message.startswith("Rear stands still"):
+        if progress.message.startswith("Rear has stopped"):
             looked.append(progress.detail)
 
     test = SoundTest(
@@ -843,8 +846,8 @@ def test_a_fan_that_the_board_stops_by_itself_ends_no_test(
     assert len(looked) == 1 and "full speed" in looked[0]
     (note,) = [n for fan in profile.fans for n in fan.notes if "Rear" in n]
     assert note == (
-        "Rear stood still for a while, also when the ticked fans ran at full speed. It "
-        "is not ticked, so the test went on without watching it"
+        "Rear stopped for a while, even when the selected fans ran at full speed. "
+        "You did not select it, so the test continued without monitoring it"
     )
 
 
@@ -865,7 +868,7 @@ def test_a_fan_that_the_board_stops_by_itself_ends_no_cooling_test(
     )
     result = test.run(look, lambda: False)
     assert len(result.steps) == 4
-    assert [n for n in result.notes if "Rear stood still" in n]
+    assert [n for n in result.notes if "Rear stopped" in n]
 
 
 def test_a_fan_on_a_ticked_fans_connector_ends_the_test(
@@ -885,7 +888,9 @@ def test_a_fan_on_a_ticked_fans_connector_ends_the_test(
         running.sleep,
         FakeMeter(None),
     )
-    with pytest.raises(SoundTestError, match="Rear stood still.*run along") as ended:
+    with pytest.raises(
+        SoundTestError, match="Rear stopped.*seems to be linked"
+    ) as ended:
         test.run(lambda progress: None, Event())
     assert running.now < 120
     assert ended.value.fans_back
@@ -916,16 +921,16 @@ def test_a_speed_that_nothing_in_fancontrol_drives_is_watched_too(
         FakeMeter(None),
     )
     if ends:
-        with pytest.raises(SoundTestError, match="Some Hub Fan 4 stood still"):
+        with pytest.raises(SoundTestError, match="Some Hub Fan 4 stopped"):
             test.run(lambda progress: None, Event())
         return
     profile = test.run(lambda progress: None, Event()).profile
     assert [len(fan.steps) for fan in profile.fans] == [6, 6]
     (note,) = [n for fan in profile.fans for n in fan.notes if "Hub" in n]
     assert note == (
-        "Some Hub Fan 4 is not ticked, but got slower and faster together with a "
-        "ticked fan. FanControl may show that fan's speed under this name, or the two "
-        "run together"
+        "Some Hub Fan 4 was not selected, but its speed changed together with a "
+        "selected fan. FanControl may be showing the same fan twice, or the two "
+        "fans are linked"
     )
 
 
@@ -953,12 +958,12 @@ def test_the_answer_about_water_decides_about_a_cpu_fan_that_rests(
         FakeMeter(None),
     )
     if not air_cooled:
-        with pytest.raises(SoundTestError, match="CPU Fan stood still"):
+        with pytest.raises(SoundTestError, match="CPU Fan stopped"):
             test.run(look, Event())
         return
     (fan,) = test.run(look, Event()).profile.fans
     assert len(fan.steps) == 5
-    assert [n for n in fan.notes if n.startswith("CPU Fan stood still for a while")]
+    assert [n for n in fan.notes if n.startswith("CPU Fan stopped for a while")]
 
 
 @pytest.mark.parametrize("along", [False, True])
@@ -995,13 +1000,13 @@ def test_sensors_with_other_numbers_than_their_fans_end_no_good_test(
         FakeMeter(None),
     )
     if along:
-        with pytest.raises(SoundTestError, match="stood still.*pair them"):
+        with pytest.raises(SoundTestError, match="stopped.*pair that fan"):
             test.run(lambda progress: None, Event())
         return
     (fan,) = test.run(lambda progress: None, Event()).profile.fans
     assert len(fan.steps) == 5
-    (note,) = [n for n in fan.notes if "not ticked" in n]
-    assert note.startswith("Rear is not ticked, but got slower and faster")
+    (note,) = [n for n in fan.notes if "not selected" in n]
+    assert note.startswith("Rear was not selected, but its speed changed")
 
 
 (FOLLOWERS,) = [pc for pc in TYPICAL_PCS if "follow" in pc.name]
@@ -1102,7 +1107,7 @@ def test_the_memory_is_guarded_while_the_cooling_test_heats_it(tmp_path: Path) -
 def test_a_laptop_has_nothing_to_test(tmp_path: Path) -> None:
     (pc,) = [pc for pc in TYPICAL_PCS if not pc.fans]
     laptop = RunningPC(pc, tmp_path)
-    with pytest.raises(FanControlError, match="Choose the fans"):
+    with pytest.raises(FanControlError, match="Select the fans"):
         laptop.link.begin([], 25)
     with pytest.raises(CoolingTestError, match="at least one fan"):
         cooling_test(laptop, CoolingTestPlan(()))

@@ -5,7 +5,7 @@ TickRow {
 
     required property var fan
     readonly property bool measured: fan.percent !== undefined && fan.percent !== null
-    readonly property string percent: measured ? `${Math.round(fan.percent)} %` : ""
+    readonly property string percent: measured ? `${Math.round(fan.percent)}%` : ""
 
     Accessible.description: [percent, fan.speed].filter(t => t).join(", ")
     inner: name.height + 2 * Theme.px(8)

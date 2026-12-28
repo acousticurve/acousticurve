@@ -128,7 +128,8 @@ def with_limits(
     """
     if limits.keys() - {t.identifier for t in temperatures}:
         raise FanControlError(
-            "FanControl no longer shows a temperature that you gave a limit."
+            "FanControl no longer shows one of the temperatures that you "
+            "set a limit for."
         )
     lowered = [
         replace(t, limit_c=min(t.limit_c, limits.get(t.identifier, t.limit_c)))

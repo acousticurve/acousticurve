@@ -62,9 +62,9 @@ class GuardWatch:
             self._seen, self._since = sensors, now
         elif now - self._since >= LONGEST_GAP_S:
             return (
-                "FanControl has stopped updating your temperatures and fans, so the "
-                "test stopped. A graphics driver that hangs can cause this. Try again "
-                "in a few minutes."
+                "The test stopped because FanControl stopped updating "
+                "temperatures and fan speeds. This can happen when a GPU "
+                "driver hangs. Try again in a few minutes."
             )
         return None
 

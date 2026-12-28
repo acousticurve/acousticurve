@@ -87,7 +87,7 @@ _SETTLE_LEAST_S = 2.5
 _SETTLE_MOST_S = 15.0
 """For a small change of speed."""
 _FAR_MOST_S = 60.0
-"""For any other. Some boards change what a fan gets by only 2 to 6 % a second, whatever
+"""For any other. Some boards change what a fan gets by only 2 to 6% a second, whatever
 FanControl asks for."""
 _NO_SIGNAL_WAIT_S = 8.0
 """How long a fan gets whose speed cannot be read, for a small change."""
@@ -136,7 +136,7 @@ _MOST_REPEATS = 6
 _MOST_CHANGES = 5
 """New backgrounds for one fan, while others in the PC keep changing their speed."""
 _FASTER = 1.1
-"""A fan that turns less than this much faster at 100 % has ignored the command."""
+"""A fan that turns less than this much faster at 100% has ignored the command."""
 CHANGED_DB = 3.0
 """More than the same fans differ between two recordings with nothing moved."""
 
@@ -153,24 +153,27 @@ _PHASES: dict[Stage, PhaseKind] = {
 
 _FLUSHING = (
     "Cooling your PC",
-    "The ticked fans run at full speed until it gets no cooler, for up to 2 minutes.",
+    "The selected fans run at full speed for up to 2 minutes.",
 )
 
 _TOO_FAST = (
-    "The test ended, because the PC warms up too fast. Close heavy programs, let it "
-    "cool down and tick fewer fans: the others then go on cooling it."
+    "The test stopped because the PC heats up too quickly. Close "
+    "demanding programs, let the PC cool down and select fewer "
+    "fans, so the others keep cooling it."
 )
 _TOO_LONG = (
-    "The test ended, because it took three times as long as planned. Heat, noise or "
-    "other fans that change their speed made it record much again. Close heavy "
-    "programs, then test the fans that are left."
+    "The test stopped because it took three times as long as "
+    "planned. Heat, noise or other fans changing speed meant "
+    "that too many recordings had to be repeated. Close "
+    "demanding programs, then test the remaining fans."
 )
 
 _SLEPT_S = 30.0
 """Much longer than any single wait of a test."""
 _SLEPT = (
-    "The test ended, because the PC slept or stopped for a while. Switch off sleep in "
-    "Windows' power settings, then start again."
+    "The test stopped because the PC went to sleep or froze for "
+    "a while. Turn off sleep in Windows' power settings, then "
+    "start again."
 )
 
 _logger = logging.getLogger(__name__)
@@ -361,7 +364,7 @@ class SoundTest:
         self._room_alone = True
         """What the other tested fans run at while one is swept."""
         self._restless_cards: set[str] = set()
-        """Graphics cards that keep or start their fans at 0 %, so that these get a
+        """Graphics cards that keep or start their fans at 0%, so that these get a
         speed they hold."""
         calibration = plan.calibration
         self._correction = None if calibration is None else calibration.correction_db
@@ -415,9 +418,9 @@ class SoundTest:
         try:
             self._tell(
                 "restoring",
-                "Giving your fans back",
-                "They run at full speed for a moment, so that all of them start. Then "
-                "your own settings come back.",
+                "Restoring your fan settings",
+                "The fans run at full speed briefly to make sure they all "
+                "start. Then your own settings are loaded.",
             )
         finally:
             try:
@@ -429,9 +432,10 @@ class SoundTest:
     def _tell_lost(self) -> None:
         self._tell(
             "restoring",
-            "Your fans may be standing still",
-            "FanControl does not take them back. Start it now if it is closed. "
-            "AcoustiCurve goes on trying, and says when your fans are back.",
+            "Your fans may be stopped",
+            "FanControl is not responding. If it is closed, start it "
+            "now. AcoustiCurve keeps trying and will tell you when your "
+            "fan settings are restored.",
             lost=True,
         )
 
@@ -446,7 +450,7 @@ class SoundTest:
         for left in range(self._plan.countdown_s, 0, -1):
             seconds = "second" if left == 1 else "seconds"
             self._tell(
-                "countdown", f"Starting in {left} {seconds}", "Please keep quiet."
+                "countdown", f"Starting in {left} {seconds}", "Please stay quiet."
             )
             self._pause(1)
         self._check_cancelled()
@@ -468,7 +472,7 @@ class SoundTest:
                 "%s is finished: %s",
                 fan.name,
                 ". ".join(
-                    [f"hums at {in_a_row(hums)} %" if hums else "no hum", *result.notes]
+                    [f"hums at {in_a_row(hums)}%" if hums else "no hum", *result.notes]
                 ),
             )
             self._tell(
@@ -551,7 +555,7 @@ class SoundTest:
     def _chosen_fans(self) -> list[Fan]:
         """With names that differ, since the names are what tells the results apart."""
         if not self._plan.fans:
-            raise SoundTestError("Choose at least one fan to test.")
+            raise SoundTestError("Select at least one fan to test.")
         known = {f.identifier: f for f in self._link.fans()}
         names: dict[str | None, str] = {}
         if self._plan.earlier is not None:
@@ -560,8 +564,8 @@ class SoundTest:
         for identifier in self._plan.fans:
             if identifier not in known:
                 raise SoundTestError(
-                    "FanControl no longer has one of the fans you chose. "
-                    "Go back and choose again."
+                    "One of the fans you selected is no longer in FanControl. Go "
+                    "back and select again."
                 )
             fan = known[identifier]
             name, number = names.get(identifier, fan.name), 1
@@ -602,7 +606,7 @@ class SoundTest:
         self._tell(
             "microphone",
             "Checking your microphone",
-            "The ticked fans are at full speed, which also cools your PC.",
+            ("The selected fans run at full speed, which also cools your PC."),
         )
         self._settle(fans)
         fast = self._read()
@@ -677,7 +681,7 @@ class SoundTest:
         assert self._samples is not None
         kind = self._plan.microphone_kind
         found = last_check(place)
-        _logger.info("The guide for the microphone's place is open. %s", found)
+        _logger.info("Waiting for a better microphone position. %s", found)
         guide = PlaceGuide(room.samples, self._samples[1], kind)
         while not wishes.empty():
             wishes.get()
@@ -696,14 +700,14 @@ class SoundTest:
                 now.hint,
                 math.ceil((until - self._clock()) / 60),
             )
-            self._tell("place", "Place the microphone", found, place=shown)
+            self._tell("place", "Position the microphone", found, place=shown)
             samples, _ = self._watched(lambda: self._microphone.record(_GUIDE_PART_S))
             guide.add(samples, is_clipped(samples))
             if not wishes.empty():
                 return wishes.get()
         raise SoundTestError(
-            f"{self._no_place_text(place)} The test waited 10 minutes for a better "
-            "place.",
+            f"{self._no_place_text(place)} The test waited 10 minutes for "
+            "a better microphone position.",
             by_microphone=True,
         )
 
@@ -713,8 +717,8 @@ class SoundTest:
         """The fans and the room once more, since both sound different elsewhere."""
         self._tell(
             "microphone",
-            "Checking this place",
-            "Keep quiet, and leave the microphone where it is.",
+            "Checking this position",
+            "Stay quiet and leave the microphone where it is.",
         )
         self._settle(fans)
         full = self._record(fans, self._plan.record_s)
@@ -736,15 +740,16 @@ class SoundTest:
         if not place.can_go_on:
             return hardly_heard_text(kind)
         return (
-            f"The fans hardly stand out from the room. {closer_text(kind)} Switch off "
-            "what makes a steady noise there."
+            "The fans are barely louder than the background noise. "
+            f"{closer_text(kind)} Turn off anything else that makes a "
+            "steady noise."
         )
 
     def _record_room(self, fans: Sequence[Fan], notes: list[str]) -> _Room:
-        title = "The tested fans are off"
+        title = "Selected fans stopped"
 
         def listen() -> _Room:
-            self._tell("room", title, "Recording your room without them.")
+            self._tell("room", title, "Recording the background noise.")
             self._set(fans, 0)
             self._wait_until_stopped(fans)
             running = self._running(fans)
@@ -763,13 +768,13 @@ class SoundTest:
         if names := [f.name for f in fans if f.identifier in room.running]:
             whose = "its" if len(names) == 1 else "their"
             notes.append(
-                f"{in_a_row(names)} did not stop, so the recording of the room has "
-                f"{whose} sound in it"
+                f"{in_a_row(names)} did not stop, so the background noise "
+                f"recording includes {whose} sound"
             )
         if not is_unspoiled(room.taken.recording, self._th):
-            notes.append("The recording of the room was unsteady")
+            notes.append("The background noise was unsteady")
         if (what := disturbance(room.taken.around, None)) is not None:
-            notes.append(f"{what} during the recording of the room")
+            notes.append(f"{what} during the background noise recording")
         self._done += 1
         return room
 
@@ -794,13 +799,13 @@ class SoundTest:
         self, names: Sequence[str], fans: Sequence[Fan], fan: Fan | None = None
     ) -> None:
         one = len(names) == 1
-        stands, they = ("stands", "It is") if one else ("stand", "They are")
-        runs = "it runs" if one else "they run"
+        has, they = ("has", "It is") if one else ("have", "They are")
+        linked = "it is" if one else "they are"
         why = (
-            f"{they} not ticked. All ticked fans run at full speed, to see if {runs} "
-            "along with them."
+            f"{they} not selected. All selected fans run at full speed to check "
+            f"whether {linked} linked to them."
         )
-        self._flush(fans, fan, (f"{in_a_row(names)} {stands} still", why))
+        self._flush(fans, fan, (f"{in_a_row(names)} {has} stopped", why))
 
     def _flush(
         self,
@@ -838,7 +843,7 @@ class SoundTest:
         last = self._read()
         self._flushed_to = last.temperatures
         _logger.info(
-            "Flush of %.0f s, from %s to %s",
+            "Cooldown of %.0f s, from %s to %s",
             self._flushed_at - since,
             self._heat_text(first),
             self._heat_text(last),
@@ -884,20 +889,20 @@ class SoundTest:
         silent = [p for p in self._plan.percents if p < fan.stands_still_below]
         if silent:
             notes.append(
-                f"FanControl measured that {fan.name} stands still below "
-                f"{fan.stands_still_below:g} %, so slower speeds are silent and were "
-                "not recorded"
+                f"According to FanControl's calibration, {fan.name} stops "
+                f"below {fan.stands_still_below:g}%, so slower speeds are "
+                "silent and were not recorded"
             )
         self._sweeping = _Sweeping(fan, steps, silent, room.taken.recording, reference)
         for percent in silent:
             self._done += 1
-            message = f"{fan.name} stands still at {percent:g} %"
+            message = f"{fan.name} is stopped at {percent:g}%"
             heard = Heard(percent, 0.0, at_background=True)
             self._tell("step", message, fan=fan, percent=percent, heard=heard)
         for percent in self._plan.percents:
             if percent in silent:
                 continue
-            message = f"Listening to {fan.name} at {percent:g} %"
+            message = f"Measuring {fan.name} at {percent:g}%"
             step = self._measure(fan, others, percent, "step", message, notes)
             self._done += 1
             if isinstance(step, Step):
@@ -921,7 +926,7 @@ class SoundTest:
         doubtful = _to_repeat(result, self._th)
         for i in doubtful:
             percent = steps[i].percent
-            message = f"{fan.name} at {percent:g} %, to make sure"
+            message = f"Rechecking {fan.name} at {percent:g}%"
             again = self._measure(fan, others, percent, "repeat", message, notes)
             if isinstance(again, Step):
                 steps[i] = replace(steps[i], repeat=again.recording)
@@ -933,8 +938,9 @@ class SoundTest:
         notes += self._new_let_be()
         if self._others_percent:
             notes.append(
-                "The PC got warm too quickly with its fans off, so the other ticked "
-                f"fans ran at {self._others_percent:g} % from then on"
+                "The PC heated up too quickly with its fans stopped, so the "
+                f"other selected fans ran at {self._others_percent:g}% for "
+                "the rest of the test"
             )
         return replace(
             result,
@@ -1062,11 +1068,11 @@ class SoundTest:
 
     def _log_speed(self, fan: Fan, step: Step | _LeftOut) -> None:
         if isinstance(step, _LeftOut):
-            what = f"left out, it ran at {step.got:.0f} %"
+            what = f"left out, it ran at {step.got:.0f}%"
         else:
-            what = "no rpm" if step.rpm is None else f"{step.rpm:.0f} rpm"
+            what = "no RPM" if step.rpm is None else f"{step.rpm:.0f} RPM"
         heat = self._heat_text(self._read())
-        _logger.info("%s at %g %%: %s; %s", fan.name, step.percent, what, heat)
+        _logger.info("%s at %g%%: %s; %s", fan.name, step.percent, what, heat)
 
     def _keep(self, name: str, taken: _Taken) -> None:
         """For the result."""
@@ -1109,8 +1115,10 @@ class SoundTest:
     def _record_background(
         self, fan: Fan, others: Sequence[Fan], notes: list[str]
     ) -> _Taken:
-        message = f"Listening without {fan.name}"
-        detail = "This tells its sound from all others."
+        message = f"Recording background noise for {fan.name}"
+        detail = (
+            "This fan is stopped so its sound can be separated from everything else."
+        )
         self._tell("background", message, self._why_again or detail, fan=fan)
         self._set([fan], 0)
         self._rest(others)
@@ -1124,9 +1132,9 @@ class SoundTest:
         if fan.identifier in running:
             notes.append(_runs_on(fan))
         if not is_unspoiled(background.recording, self._th):
-            notes.append("The recording of the background was unsteady")
+            notes.append("The background noise was unsteady")
         if (what := disturbance(background.around, None)) is not None:
-            notes.append(f"{what} during the recording of the background")
+            notes.append(f"{what} during the background noise recording")
         return background
 
     def _asked_to_stop(self, fan: Fan) -> bool:
@@ -1188,14 +1196,15 @@ class SoundTest:
         """What to say of fans that are not in the test, each once."""
         now = self._read()
         told = {
-            name: f"{name} stood still for a while, also when the ticked fans ran at "
-            "full speed. It is not ticked, so the test went on without watching it"
+            name: f"{name} stopped for a while, even when the selected fans ran "
+            "at full speed. You did not select it, so the test continued "
+            "without monitoring it"
             for name in now.stopped_by_themselves
         }
         told |= {
-            name: f"{name} is not ticked, but got slower and faster together with a "
-            "ticked fan. FanControl may show that fan's speed under this name, or the "
-            "two run together"
+            name: f"{name} was not selected, but its speed changed together "
+            "with a selected fan. FanControl may be showing the same fan "
+            "twice, or the two fans are linked"
             for name in now.went_along
         }
         new = [name for name in told if name not in self._let_be]
@@ -1218,9 +1227,10 @@ class SoundTest:
         if got > percent and abs(got - last.got) <= _SAME_SPEED:
             return left_out
         raise SoundTestError(
-            f"FanControl twice ran {fan.name} at another speed than the test "
-            f"asked for, last at {got:.0f} % instead of {percent:g} %. Check in "
-            "FanControl what else sets this fan, and try again."
+            f"FanControl ran {fan.name} at the wrong speed twice in a "
+            f"row, most recently at {got:.0f}% instead of {percent:g}%. "
+            "Check in FanControl what else controls this fan, then try "
+            "again."
         )
 
     def _record_unspoiled(
@@ -1249,8 +1259,8 @@ class SoundTest:
                     break
                 raise _TimeUpError
             what = "This" if percent is None else "This speed"
-            detail = f"{why}. {what} is recorded again."
-            self._tell(stage, f"{message}, once more", detail, fan=fan, percent=percent)
+            detail = f"{why}. {what} is being recorded again."
+            self._tell(stage, f"{message} (repeat)", detail, fan=fan, percent=percent)
             last, taken = taken, self._record(moved, seconds)
             changed = disturbance(taken.around, before) is not None
             if changed and same_level(taken.around, last.around):
@@ -1351,7 +1361,7 @@ class SoundTest:
                 if self._plan.on_heat is not None:
                     self._plan.on_heat(self._heat)
         except Exception:
-            _logger.exception("The temperatures are no longer kept for the chart")
+            _logger.exception("Temperatures are no longer recorded for the chart")
             self._heat_log = self._heat = None
 
     def _guard_acted(self, warm: Temperature) -> _TooWarmError:
@@ -1548,8 +1558,8 @@ def _drifts(before: float | None, after: float | None) -> bool:
 
 def _runs_on(fan: Fan) -> str:
     return (
-        f"{fan.name} did not stop, so the recording of its background has its sound in "
-        "it and a hum can be missed"
+        f"{fan.name} did not stop, so its background noise recording "
+        "includes its own sound and a hum may be missed"
     )
 
 
@@ -1557,9 +1567,9 @@ def _ran_along(fan: Fan, followers: Sequence[str]) -> str:
     one = len(followers) == 1
     return (
         f"In FanControl, {in_a_row(followers)} follow{'s' if one else ''} {fan.name}. "
-        f"{'It' if one else 'They'} ran along with it, so this result has "
-        f"{'its' if one else 'their'} sound in it, and a hum can be "
-        f"{'its own' if one else 'theirs'}"
+        f"{'It' if one else 'They'} ran at the same time, so this result includes "
+        f"{'its' if one else 'their'} sound, and a hum may come from "
+        f"{'that fan' if one else 'those fans'}"
     )
 
 
@@ -1568,12 +1578,18 @@ def _left_out_notes(fan: Fan, left_out: Sequence[_LeftOut]) -> list[str]:
     if len(left_out) > 1 and all(
         s.percent < slowest and abs(s.got - slowest) <= _SAME_SPEED for s in left_out
     ):
-        speeds = in_a_row([f"{s.percent:g} %" for s in left_out])
+        speeds = in_a_row([f"{s.percent:g}%" for s in left_out])
         return [
-            f"{fan.name} does not run below {slowest:.0f} %, so {speeds} were left out"
+            (
+                f"{fan.name} does not run slower than {slowest:.0f}%, so "
+                f"{speeds} were skipped"
+            )
         ]
     return [
-        f"Left out {s.percent:g} %: FanControl ran the fan at {s.got:.0f} % instead"
+        (
+            f"{s.percent:g}% was skipped because FanControl ran the fan "
+            f"at {s.got:.0f}% instead"
+        )
         for s in left_out
     ]
 

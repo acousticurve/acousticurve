@@ -58,7 +58,7 @@ QtObject {
         return text.replace(/(\d) (?=%|dB)/g, "$1\u00a0");
     }
 
-    // A length at 100 %, as it is in this window.
+    // A length at 100%, as it is in this window.
     function px(length: real): int {
         return Math.round(length * (large ? 1.125 : 1));
     }

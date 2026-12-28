@@ -205,14 +205,14 @@ def test_a_step_that_gets_too_warm_is_left_out() -> None:
             warm.append(sum(pc.heat["cpu"]) + pc.room)
 
     pc.on_read = watch
-    # 67 degrees with every fan at full speed, 74.5 with the exhaust at 25 %.
+    # 67 degrees with every fan at full speed, 74.5 with the exhaust at 25%.
     result = run(pc, limits={**LIMITS, "cpu": 75})
     assert max(warm) == pytest.approx(73, abs=0.3)
     assert len(result.steps) == 6
     assert LeftOutStep(("cpu",), "rear", 25, "too-warm", "cpu") in result.left_out
     assert all(s.percents["rear"] != 25 for s in result.steps)
     (note,) = result.notes
-    assert "CPU load, Exhaust at 25 %" in note and "left out" in note
+    assert "CPU load, Exhaust at 25%" in note and "left out" in note
 
 
 def test_fans_run_at_full_speed_for_a_minute_after_a_warm_step() -> None:
@@ -510,7 +510,7 @@ def test_unknown_power_is_a_gap_or_left_out() -> None:
 def swinging(
     pc: SimulatedPC, source: HeatSource, low: float, high: float, fan: str = "rear"
 ) -> None:
-    """While this fan is at 25 %, this source changes every 40 seconds."""
+    """While this fan is at 25%, this source changes every 40 seconds."""
 
     def power(which: HeatSource) -> float:
         if which == source and pc.percent[fan] == 25:
@@ -528,10 +528,10 @@ def test_a_step_with_a_changing_load_is_repeated_once() -> None:
     assert len(result.steps) == 7
     assert [one.percents["rear"] for one in result.steps if not one.steady] == [25]
     assert [text for text in messages(seen) if "again:" in text] == [
-        "CPU load, Exhaust at 25 % again: the load changed"
+        "CPU load, Exhaust at 25% again: the load changed"
     ]
     (note,) = result.notes
-    assert note.startswith("CPU load, Exhaust at 25 %: ")
+    assert note.startswith("CPU load, Exhaust at 25%: ")
 
 
 def test_a_steady_repeat_takes_the_place_of_the_first_try() -> None:
@@ -617,7 +617,7 @@ def test_progress_counts_the_steps() -> None:
     assert sorted({p.done for p in seen if p.stage == "step"}) == [1, 2, 3, 4, 5]
     assert seen[-1].done == 8
     told = messages(seen)
-    assert "CPU load, Exhaust at 25 %" in told
+    assert "CPU load, Exhaust at 25%" in told
     assert len(set(told)) == len(told)
 
 

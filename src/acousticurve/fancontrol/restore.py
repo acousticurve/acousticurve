@@ -103,8 +103,8 @@ def load_session(state_file: Path) -> Session | None:
     user, test = text(fields, "user_config"), text(fields, "test_config")
     if user is None or test is None:
         raise FanControlError(
-            "The last test did not end properly. Choose your own config in FanControl, "
-            f"then delete {state_file}."
+            "The last test did not end properly. Load your own config in "
+            f"FanControl, then delete {state_file}."
         )
     fans = [_tested_fan(entry) for entry in objects(fields.get("fans"))]
     return Session(Path(user), Path(test), tuple(fans))
@@ -129,7 +129,7 @@ def beat(state_file: Path) -> None:
         when_free(lambda: os.utime(state_file, ns=(now, now)))
     except FileNotFoundError:
         raise FanControlError(
-            "The test stopped, and the fans were given back to your own config."
+            "The test stopped and your fan settings were restored."
         ) from None
 
 
@@ -217,7 +217,7 @@ def give_back(
     with our_turn(
         lock_path(state_file),
         lambda: last_beat(state_file),
-        lambda: trouble.tell("another process gives them back"),
+        lambda: trouble.tell("another process restores them"),
     ):
         if _is_over(state_file, session, nobody_looks=nobody_looks):
             return
@@ -259,16 +259,17 @@ def _give_back(
     _load_own(rpc, state_file, session, _START_S, trouble, reload=reload)
     still = _standing(rpc, state_file, session, trouble) if slowed else _Still()
     if still.faulty and _can_start_again(rpc, session):
-        _logger.warning("%s: full speed once more", ", ".join(still.faulty))
+        _logger.warning("%s: full speed again", ", ".join(still.faulty))
         with suppress(FanControlError):
             rpc.load_config(session.test_config)
             switched_to(rpc, session.test_config)
         _load_own(rpc, state_file, session, _SECOND_START_S, trouble, reload=True)
         still = _standing(rpc, state_file, session, trouble)
     if still.faulty:
-        _logger.warning("%s: 0 rpm, although asked to turn", ", ".join(still.faulty))
+        names = ", ".join(still.faulty)
+        _logger.warning("%s: 0 RPM, although it should be spinning", names)
     if still.maybe_resting:
-        _logger.info("%s: 0 rpm, may be resting", ", ".join(still.maybe_resting))
+        _logger.info("%s: 0 RPM, may be normal", ", ".join(still.maybe_resting))
     if not (still.any and nobody_looks):
         _make_sure(rpc, state_file, session, trouble)
         forget(state_file, session, startup)
@@ -304,7 +305,7 @@ class _Once:
 
     def tell(self, what: object) -> None:
         if self._on_trouble is not None:
-            _logger.warning("The fans are not back yet: %s", what)
+            _logger.warning("The fan settings are not restored yet: %s", what)
             self._on_trouble()
             self._on_trouble = None
 
@@ -332,12 +333,10 @@ def _load_own(
             if testing or reload:
                 rpc.load_config(session.user_config)
                 done = switched_to(rpc, session.user_config)
-                now = (
-                    f"The user's own config {session.user_config.name} is loaded again"
-                )
+                now = f"The user's config {session.user_config.name} is loaded again"
             else:
                 done = True
-                now = "FanControl is not on the test's config"
+                now = "FanControl no longer uses the test config"
         except FanControlError as error:
             failure, done = error, False
         if done:
@@ -346,12 +345,11 @@ def _load_own(
         trouble.tell(failure or "no switch")
         sleep(1)
         run_at_full_speed(state_file, session)
-    _logger.warning(
-        "The user's own config could not be loaded: %s", failure or "no switch"
-    )
+    _logger.warning("The user's config could not be loaded: %s", failure or "no switch")
     raise FanControlError(
-        "Your fans are still on the test settings and may be standing still. Start "
-        f"FanControl now, or choose your config {session.user_config.name} there."
+        "Your fans are still using the test config and may be "
+        "stopped. Start FanControl now, or load your config "
+        f"{session.user_config.name} in FanControl."
     ) from failure
 
 

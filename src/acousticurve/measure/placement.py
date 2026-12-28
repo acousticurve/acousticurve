@@ -77,15 +77,16 @@ type Finding = Literal[
 _AIR = "Air is blowing on the microphone."
 _OUT_OF_AIR = "Move it to the side, out of the airflow."
 _STEADY_NOISE = (
-    "Something in the room is making a steady noise. It could be an air conditioner, "
-    "a heater or another PC."
+    "There is steady background noise in the room, such as an "
+    "air conditioner, a heater or another PC."
 )
 _PERHAPS_AIR = (
-    "There is a deep rumble while the fans run. It may be air on the microphone."
+    "There is a low rumble while the fans run. Air may be blowing on the microphone."
 )
 _AIR_UNKNOWN = (
-    "This microphone leaves out the lowest pitches, so the app cannot tell "
-    "whether air is blowing on it. Keep it out of the airflow."
+    "This microphone does not pick up very low frequencies, so "
+    "the app cannot tell whether air is blowing on it. Keep it "
+    "out of the airflow."
 )
 _VERDICTS: tuple[Verdict, ...] = ("not usable", "usable", "good")
 
@@ -154,8 +155,8 @@ def judge_place(
     if stands_out < USABLE_DB or airflow.reaches_fans:
         verdict = "not usable"
     _logger.info(
-        "Microphone's place: %s, fans %.1f dB above the room, %d tones, air %s "
-        "(%.1f dB, gusts %.1f dB), %s",
+        "Microphone position: %s, fans %.1f dB above background noise, "
+        "%d tones, airflow %s (%.1f dB, gusts %.1f dB), %s",
         verdict,
         stands_out,
         tones,
@@ -190,18 +191,16 @@ def describe(placement: Placement, kind: MicrophoneKind) -> list[str]:
     """What was found, for the user; the most important first."""
     texts = [_finding_text(f, placement, kind) for f in placement.findings]
     if placement.verdict == "good":
-        texts.insert(0, f"The fans {_stand_out(placement)}.")
+        texts.insert(0, f"The fans {_louder(placement)}.")
     return texts
 
 
 def last_check(placement: Placement) -> str:
     """For somebody who has moved the microphone since."""
-    by = f" by {placement.stands_out_db:.0f} dB" if placement.stands_out_db >= 1 else ""
-    stood = "stood" if by else "did not stand"
-    text = f"At the last check, the fans {stood} out from your room{by}."
+    text = f"At the last check, the fans {_louder(placement, 'were')}."
     if "noisy room" in placement.findings:
         return f"{text} {_STEADY_NOISE}"
-    return f"{text} Good is {GOOD_DB:.0f} dB or more."
+    return f"{text} Aim for {GOOD_DB:.0f} dB or more."
 
 
 def next_step(placement: Placement, kind: MicrophoneKind) -> str | None:
@@ -210,21 +209,21 @@ def next_step(placement: Placement, kind: MicrophoneKind) -> str | None:
         return None
     match placement.findings[0]:
         case "no sound":
-            return "Switch the microphone on, then check this place again."
+            return "Turn the microphone on, then check again."
         case "goes silent":
-            return "Switch that off or use another microphone, then check again."
+            return "Turn that off or use another microphone, then check again."
         case "air" | "perhaps air":
             return _OUT_OF_AIR
         case "too loud":
             return "Move it a little further away."
         case "fans ignored":
-            return "Look at these fans in FanControl."
+            return "Check these fans in FanControl."
         case "noisy room":
-            return "Switch off what you can, then check this place again."
+            return "Turn off what you can, then check again."
         case "uneven sound":
-            return "Keep quiet, leave the microphone alone and check this place again."
+            return "Stay quiet, leave the microphone alone, then check again."
         case "fades":
-            return "Switch that off, then check this place again."
+            return "Turn that off, then check again."
         case _:
             return closer_text(kind)
 
@@ -259,18 +258,18 @@ def _finding_text(finding: Finding, placement: Placement, kind: MicrophoneKind) 
         case "fans ignored":
             return ignored_text(placement.ignoring)
         case "noisy room":
-            return f"The fans {_stand_out(placement)}. {_STEADY_NOISE}"
+            return f"The fans {_louder(placement)}. {_STEADY_NOISE}"
         case "fans too quiet":
             return (
-                f"The fans {_stand_out(placement)}. Those that are quieter than the "
-                'others may come out as "Not clear".'
+                f"The fans {_louder(placement)}. Quieter fans may come out "
+                'as "Inconclusive".'
             )
         case "uneven sound":
-            return "Something made a sound that came and went while the app listened."
+            return "There was an intermittent noise during the recording."
         case "no tones":
             return (
-                "No single tone of the fans stands out. A fan without a speed signal "
-                'may come out as "Not clear".'
+                "No clear fan tone was found. Fans without an RPM reading "
+                'may come out as "Inconclusive".'
             )
         case "fades":
             return fades_text(kind)
@@ -280,10 +279,10 @@ def _finding_text(finding: Finding, placement: Placement, kind: MicrophoneKind) 
             return _AIR_UNKNOWN
 
 
-def _stand_out(placement: Placement) -> str:
+def _louder(placement: Placement, are: str = "are") -> str:
     if placement.stands_out_db < 1:
-        return "do not stand out from the room"
-    return f"stand out from the room by {placement.stands_out_db:.0f} dB"
+        return f"{are} no louder than the background noise"
+    return f"{are} {placement.stands_out_db:.0f} dB louder than the background noise"
 
 
 def _rank(placement: Placement) -> tuple[int, bool, float]:
@@ -459,8 +458,11 @@ def _live_text(advice: Advice, kind: MicrophoneKind) -> str:
         case "further away":
             return TOO_LOUD
         case "hold still":
-            return "The sound changes a lot. Hold the microphone still and keep quiet."
+            return (
+                "The sound level keeps changing. Hold the microphone still "
+                "and stay quiet."
+            )
         case "closer":
             return f"{closer_text(kind)} Point it at the case."
         case "stay":
-            return "The fans stand out here. Keep the microphone in this place."
+            return "This is a good spot. Leave the microphone here."

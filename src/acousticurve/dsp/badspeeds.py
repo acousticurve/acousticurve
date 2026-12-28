@@ -232,7 +232,7 @@ def _above_trend(
 ) -> Floats:
     """How far each level is above a straight line through the others.
 
-    Repeated medians keep the line in place even when a hum covers 40 % of the steps.
+    Repeated medians keep the line in place even when a hum covers 40% of the steps.
     """
     above = _residual(log_speed, level_db, measured)
     for _ in range(3):  # leave out what stands out, so that it cannot lift the line

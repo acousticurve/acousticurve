@@ -24,7 +24,7 @@ from acousticurve.measure.cooling_resume import open_steps
 
 LIMITS = {"cpu": 95.0, "gpu": 90.0, "ram": 80.0}
 PLAN = CoolingTestPlan(tuple(FANS), (("cpu",),), everyday_s=60)
-EXHAUST = "CPU load, Exhaust at 25 %"
+EXHAUST = "CPU load, Exhaust at 25%"
 
 
 def run(
@@ -97,7 +97,7 @@ def test_a_step_disturbed_twice_is_no_effect_of_the_fan(
     assert step.power_change == "disturbed" and step.power_w["cpu"] > 200
     (note,) = disturbed.notes
     assert note.startswith(EXHAUST) and "does not count" in note
-    # The step at 50 % still tells what the exhaust does.
+    # The step at 50% still tells what the exhaust does.
     for result in (calm, disturbed):
         model = CoolingModel(result.steps, result.left_out)
         assert model.effect("rear", "cpu", 50).degrees == pytest.approx(5, abs=0.3)
@@ -116,10 +116,10 @@ def test_a_disturbed_step_is_measured_when_the_test_goes_on(
 def test_a_fan_with_only_disturbed_steps_gets_no_curve() -> None:
     pc = SimulatedPC()
     watts = {
-        "CPU load, Exhaust at 25 %": 40,
-        "CPU load, Exhaust at 25 % again": 80,
-        "CPU load, Exhaust at 50 %": 40,
-        "CPU load, Exhaust at 50 % again": 80,
+        "CPU load, Exhaust at 25%": 40,
+        "CPU load, Exhaust at 25% again": 80,
+        "CPU load, Exhaust at 50%": 40,
+        "CPU load, Exhaust at 50% again": 80,
     }
     result = run(pc, program(pc, watts))
     sounds = profile(
@@ -146,7 +146,7 @@ def test_less_power_twice_and_a_warmer_part_is_the_fans_own_effect(
     assert at(result, "rear", 25).power_change == "own"
     assert effect(result, "rear") == pytest.approx(effect(calm, "rear"), abs=0.3)
     (note,) = result.notes
-    assert note.startswith(EXHAUST) and "18 % less power" in note
+    assert note.startswith(EXHAUST) and "18% less power" in note
     assert not open_steps(PLAN, result)
 
 
@@ -167,7 +167,7 @@ def test_a_program_during_the_first_step_does_not_spoil_the_others(
     calm: CoolingResult,
 ) -> None:
     pc = SimulatedPC()
-    full = "CPU load, all fans at 100 %"
+    full = "CPU load, all fans at 100%"
     result = run(pc, program(pc, {full: 60, f"{full} again": 0}))
     first, *slower, last = result.steps
     assert first.power_change == "disturbed" and last.power_change == "none"
@@ -179,8 +179,8 @@ def test_a_program_during_the_first_step_does_not_spoil_the_others(
 def test_a_program_until_the_middle_spoils_what_it_ran_through() -> None:
     pc = SimulatedPC()
     fans = [f"CPU load, {FANS[fan]}" for fan in ("floor", "rear")]
-    busy = {start: 60.0 for start in ("CPU load, all fans at 100 %", *fans)}
-    busy["CPU load, all fans at 100 % again"] = 0
+    busy = {start: 60.0 for start in ("CPU load, all fans at 100%", *fans)}
+    busy["CPU load, all fans at 100% again"] = 0
     order = replace(PLAN, fans=("floor", "rear", "front"))
     result = run(pc, program(pc, busy), plan=order)
     assert {fan: at(result, fan, 25).power_change for fan in FANS} == {
@@ -221,7 +221,7 @@ def test_a_few_watts_of_an_idle_card_do_not_count() -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "watts", "name"), [("cpu", 70, "processor"), ("gpu", 90, "graphics")]
+    ("source", "watts", "name"), [("cpu", 70, "CPU"), ("gpu", 90, "GPU")]
 )
 def test_a_busy_pc_is_named_before_the_load(
     source: HeatSource, watts: float, name: str
@@ -229,11 +229,13 @@ def test_a_busy_pc_is_named_before_the_load(
     pc = SimulatedPC(extra_w={source: watts})
     messages: list[tuple[str, tuple[str, ...]]] = []
     result = run(pc, lambda message: messages.append((message, pc.active)))
-    named = [active for message, active in messages if "Already busy" in message]
+    named = [active for message, active in messages if "Already under load" in message]
     assert named and not any(named)
-    assert any(name in message for message, _ in messages if "Already busy" in message)
+    assert any(
+        name in message for message, _ in messages if "Already under load" in message
+    )
     (note,) = result.notes
-    assert name in note and "busy before it started" in note
+    assert name in note and "under load before it started" in note
 
 
 def test_a_program_that_starts_after_everyday_use_is_named_sooner() -> None:
@@ -246,7 +248,7 @@ def test_a_program_that_starts_after_everyday_use_is_named_sooner() -> None:
             pc.extra_w = {"cpu": 35}
 
     run(pc, start)
-    assert any("Already busy" in message for message in messages)
+    assert any("Already under load" in message for message in messages)
 
 
 def test_a_program_closed_in_time_leaves_no_note() -> None:
@@ -255,10 +257,12 @@ def test_a_program_closed_in_time_leaves_no_note() -> None:
 
     def close(message: str) -> None:
         messages.append(message)
-        if "Already busy" in message:
+        if "Already under load" in message:
             pc.extra_w = {}
 
     result = run(pc, close)
     assert not result.notes
-    named = next(i for i, message in enumerate(messages) if "Already busy" in message)
+    named = next(
+        i for i, message in enumerate(messages) if "Already under load" in message
+    )
     assert "Letting the PC cool down" in messages[named:]

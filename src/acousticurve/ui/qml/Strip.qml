@@ -182,7 +182,7 @@ Item {
                 readonly property real percent: strip.bars[index]?.percent ?? 1
 
                 color: Theme.ink3
-                text: index === 0 ? `${percent} %` : `${percent}`
+                text: index === 0 ? `${percent}%` : `${percent}`
                 visible: percent % 20 === 0
                 wrapMode: Text.NoWrap
                 x: index === 0 ? 0 : strip.place(index) + (strip.cell - width) / 2

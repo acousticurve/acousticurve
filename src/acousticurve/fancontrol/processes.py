@@ -95,7 +95,7 @@ class _WindowsProcess:
 
 def _kernel32() -> ctypes.CDLL:
     if sys.platform != "win32":
-        raise OSError("This works only on Windows.")
+        raise OSError("This only works on Windows.")
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.restype = ctypes.c_void_p
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
@@ -113,7 +113,7 @@ def _start_time(kernel: ctypes.CDLL, handle: ctypes.c_void_p) -> int:
 
 def _last_error() -> OSError:
     if sys.platform != "win32":
-        return OSError("This works only on Windows.")
+        return OSError("This only works on Windows.")
     code = ctypes.get_last_error()
     if code == _NO_SUCH_ID:
         return ProcessLookupError("The process has ended.")

@@ -71,12 +71,12 @@ def _analysis() -> str:
     bad = analyse_fan("Test fan", None, steps, room, room).bad
     found = [(b.low_percent, b.high_percent) for b in bad]
     if found != [(_HUM_PERCENT, _HUM_PERCENT)]:
-        raise ValueError(f"expected a hum at {_HUM_PERCENT} %, found {found}")
-    return f"hum found at {_HUM_PERCENT} %"
+        raise ValueError(f"expected a hum at {_HUM_PERCENT}%, found {found}")
+    return f"hum found at {_HUM_PERCENT}%"
 
 
 def _fan(percent: int, rng: np.random.Generator) -> Recording:
-    """A nine-bladed fan with 1500 rpm at 100 %, louder than its trend at one speed."""
+    """A nine-bladed fan with 1500 rpm at 100%, louder than its trend at one speed."""
     loudness = (percent / 100) ** 2.5
     blade_hz = percent * 15 / 60 * 9
     tone = 3e-3 * 10 ** (_HUM_DB * (percent == _HUM_PERCENT) / 20)

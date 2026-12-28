@@ -37,7 +37,7 @@ def open_steps(plan: CoolingTestPlan, earlier: CoolingResult | None) -> OpenStep
 
 
 def slower_percents(plan: CoolingTestPlan) -> list[float]:
-    """At 100 % each fan's step would be the one with all fans at 100 % again."""
+    """At 100% each fan's step would be the one with all fans at 100% again."""
     return sorted({percent for percent in plan.percents if percent < FULL})
 
 
@@ -54,7 +54,7 @@ def what_changed(
     which sensors have a limit. The others were only measured, so those may change.
     """
     if set(earlier.plan.fans) != set(plan.fans):
-        return "Other fans are chosen now."
+        return "Different fans are selected now."
     for sensor in limited:
         if sensor not in earlier.names:
             return f"{names[sensor]} was not measured before."

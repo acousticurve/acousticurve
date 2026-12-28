@@ -18,7 +18,7 @@ Item {
         return place;
     }
 
-    Accessible.name: `Sound test, ${done} % done`
+    Accessible.name: `Sound test, ${done}% done`
     Accessible.role: Accessible.ProgressBar
     implicitHeight: Theme.px(16) + Theme.type(19)
 

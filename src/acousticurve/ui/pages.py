@@ -130,7 +130,7 @@ class FanRow:
     ticked: bool
     percent: float | None
     speed: str
-    """Such as "690 rpm" or "No signal"."""
+    """Such as "690 RPM" or "No RPM"."""
 
 
 @dataclass(frozen=True)
@@ -473,7 +473,7 @@ class Pages(Protocol):
     def colours(self) -> Colours: ...
 
     def rail(self) -> tuple[RailStep, ...]:
-        """The steps of the path that are built; Live sound and Settings are not."""
+        """The steps of the path that are built; Live spectrum and Settings are not."""
         ...
 
     def status(self) -> FansStatus: ...

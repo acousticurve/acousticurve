@@ -25,11 +25,11 @@ def test_sensors_of_one_kind_are_one_row_with_the_hottest() -> None:
     rows = heat_rows(sensors, now, fahrenheit=False)
     assert [(r.name, r.reading, r.group) for r in rows] == [
         ("CPU", "52 °C", ""),
-        ("Graphics card", "40 °C", ""),
-        ("Memory", "42 °C", ""),
+        ("GPU", "40 °C", ""),
+        ("RAM", "42 °C", ""),
         ("PCIe x16", "38 °C", "Others"),
     ]
-    assert rows[0].limit_text == "Fans at full speed from 85 °C"
+    assert rows[0].limit_text == "Fans at full speed at 85 °C"
     assert (rows[0].filled, rows[0].limit) == (0.52, 0.85)
     assert rows[0].full_names == f"{CPU.name}, {CPU_2.name}"
     assert not rows[0].warm
@@ -38,14 +38,14 @@ def test_sensors_of_one_kind_are_one_row_with_the_hottest() -> None:
 def test_rows_before_the_first_reading() -> None:
     (row,) = heat_rows([CPU], None, fahrenheit=True)
     assert (row.reading, row.filled) == ("no reading", 0)
-    assert row.limit_text == "Fans at full speed from 185 °F"
+    assert row.limit_text == "Fans at full speed at 185 °F"
     assert heat_text([CPU], None, fahrenheit=False) == ""
 
 
 def test_the_corner_shows_two_temperatures() -> None:
     now = at((CPU, 45.4), (CARD, 40), (RAM, 42))
     text = heat_text([RAM, CPU, CARD], now, fahrenheit=False)
-    assert text == "CPU 45 °C · Graphics 40 °C"
+    assert text == "CPU 45 °C · GPU 40 °C"
 
 
 def test_nothing_is_in_the_way_of_a_cool_pc() -> None:
@@ -57,11 +57,11 @@ def test_too_warm_follows_the_rule_of_the_test() -> None:
     now = at((CPU, 84), (CARD, 71))
     found = obstacle([CPU, CARD], now, False, 0)
     assert found is not None
-    assert found.short == "CPU too warm to test"
+    assert found.short == "CPU too hot to test"
     assert found.fact == "The CPU is at 84 °C."
-    assert found.text == "The test starts below 75 °C."
+    assert found.text == "The test can start below 75 °C."
     assert found.help == (
-        "Close games and other heavy programs, then wait a few minutes."
+        "Close games and other demanding programs, then wait a few minutes."
     )
     assert found.note == "You can start once the CPU is below 75 °C."
     assert heat_rows([CPU], now, fahrenheit=False)[0].warm
@@ -70,8 +70,10 @@ def test_too_warm_follows_the_rule_of_the_test() -> None:
 def test_after_ten_minutes_it_says_where_to_look() -> None:
     found = obstacle([CPU, CARD], at((CPU, 45), (CARD, 75)), True, 601)
     assert found is not None
-    assert found.fact == "The graphics card is at 167 °F."
-    assert found.help.endswith("Something keeps the PC busy. Task Manager shows what.")
+    assert found.fact == "The GPU is at 167 °F."
+    assert found.help.endswith(
+        "Something is keeping the PC under load. Check Task Manager."
+    )
 
 
 def test_a_card_that_sleeps_is_in_nobodys_way() -> None:
@@ -85,9 +87,9 @@ def test_a_test_needs_the_processors_temperature() -> None:
         found = obstacle(sensors, at((CARD, 40)), False, 0)
         assert found is not None and found.can_retry
         assert found.short == "No CPU temperature"
-        assert found.fact == "FanControl shows no CPU temperature."
-        assert "the source CPU is switched on" in found.text
-        assert found.note == "The test needs the CPU's temperature."
+        assert found.fact == "FanControl does not show a CPU temperature."
+        assert "make sure the CPU source is on" in found.text
+        assert found.note == "The test needs a CPU temperature."
     zero = obstacle([CPU], at((CPU, 0)), False, 0)
     assert zero is not None
-    assert zero.fact == "FanControl shows a CPU temperature that cannot be right."
+    assert zero.fact == "FanControl shows an invalid CPU temperature."

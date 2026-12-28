@@ -109,7 +109,7 @@ Panel {
                     anchors.leftMargin: Theme.px(12)
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: `${list.made.length} virtual input${list.made.length === 1 ? "" : "s"}`
+                    text: `${list.made.length} virtual microphone${list.made.length === 1 ? "" : "s"}`
                 }
             }
 

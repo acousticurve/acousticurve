@@ -207,7 +207,7 @@ class Bridge(QObject):
             action()
             self._refresh()
         except Exception as error:
-            _logger.exception("The window cannot go on")
+            _logger.exception("AcoustiCurve cannot continue")
             self.fail(error)
         else:
             if self._pages.can_close:

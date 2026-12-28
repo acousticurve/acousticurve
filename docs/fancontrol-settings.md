@@ -1,110 +1,111 @@
-# FanControl's settings and your test
+# FanControl settings that affect the test
 
-AcoustiCurve reads your fans and temperatures through FanControl. A fan that FanControl does not show cannot be tested, and
-a temperature that it does not show cannot be protected.
+AcoustiCurve reads your fans and temperatures through FanControl. If FanControl doesn't show a fan, it can't be tested.
+If it doesn't show a temperature, that part can't be protected from overheating.
 
-FanControl's standard settings work for most PCs. You only need this page if a fan is missing, or if AcoustiCurve sent you
-here. AcoustiCurve reads these settings and never changes them.
+FanControl's default settings work for most PCs. You only need this page if a fan is missing or if AcoustiCurve sent you
+here. AcoustiCurve reads these settings but never changes them.
 
-**The source CPU has to be on. Without it, no test starts**, because AcoustiCurve could not see whether your processor stays
-cool while the fans are slow. It is on unless somebody turned it off. All other sources are your choice.
+**The CPU source must be on. Without it, no test starts**, because AcoustiCurve couldn't monitor the CPU temperature
+while the fans run slowly. It is on by default. All other sources are optional.
 
-This page also mentions a cooling test and new curves. Both are still to come.
+This page also mentions a cooling test and new curves. Neither is available yet.
 
-## Where FanControl gets its fans and temperatures
+## Sources for fans and temperatures
 
-FanControl's settings have a list of sources. Each one can be turned on or off.
+FanControl's settings have a list of sources. You can turn each one on or off.
 
-| Source | What it shows | If it is off |
+| Source | What it provides | If it is off |
 | --- | --- | --- |
-| CPU | The processor's temperature and power | No test can start |
-| Motherboard, Controller, Embedded EC | The fans that are plugged into your motherboard or a fan controller | Those fans are missing |
-| GPU, NvAPI, ADLX | Your graphics card's temperature and fans | See the next section |
-| Memory | The temperature of your memory modules, if they have a sensor | The tests cannot watch your memory |
-| Storage | The temperature of your drives | The tests cannot watch your drives |
+| CPU | CPU temperature and power draw | No test can start |
+| Motherboard, Controller, Embedded EC | Fans connected to your motherboard or a fan controller | Those fans are missing |
+| GPU, NvAPI, ADLX | GPU temperature and fans | See the next section |
+| Memory | RAM temperature, if your modules have a sensor | The tests can't monitor your RAM |
+| Storage | Drive temperatures | The tests can't monitor your drives |
 
-After you change a source, check in FanControl that your fans and curves are still there. The same fan can have another name
-in another source, and a curve that used the old one then has to be set again.
+After you change a source, check in FanControl that your fans and curves are still there. The same fan can have a
+different name in another source, and a curve that used the old one has to be assigned again.
 
-## Graphics cards
+## GPUs
 
-FanControl can read a graphics card in more than one way. **GPU** works for most cards. **NvAPI** is NVIDIA's own way in, and
-**ADLX** is AMD's. One that works is enough.
+FanControl can read a GPU in several ways. **GPU** works for most cards, **NvAPI** is NVIDIA's own interface and
+**ADLX** is AMD's. You only need one that works.
 
-If all of them are off, you see this on the Fans page: "Your graphics card's fans are not shown, because FanControl does not
-read the card." You can still test all your other fans. The cooling test leaves out the graphics load, because nobody would
-see how warm the card gets. The new curves then do not look after the card either.
+If all of them are off, the Fans page shows: "Your GPU fans are not listed because FanControl is not set to read your
+GPU." You can still test all other fans. The cooling test will skip the GPU load, because the GPU temperature couldn't
+be monitored, and the new curves won't take the GPU into account.
 
 ### Why some people turn them off
 
-- On some PCs, the graphics driver answers slowly while the card is busy. FanControl waits for the answer, and until it
-  comes, every fan keeps the speed it had.
-- Some people let another program set the card's fans. Two programs that set the same fan get in each other's way.
-- On AMD cards, any fan speed that FanControl sets puts the overclocking settings in AMD's Adrenalin software back to their
-  defaults. Reading the temperature alone does not.
+- On some PCs, the GPU driver responds slowly while the GPU is under load. FanControl waits for the response, and until
+  then no fan changes speed.
+- Some people control the GPU fans with another program. Two programs that control the same fan interfere with each
+  other.
+- On AMD cards, setting any fan speed in FanControl resets the overclocking settings in AMD Adrenalin to their defaults.
+  Only reading the temperature doesn't do that.
 
-You can leave them off. The sound test works for all your other fans.
+You can leave them off. The sound test works for all other fans.
 
-### A card that shows no temperature
+### If the GPU shows no temperature
 
-Many laptops, and some PCs, switch the graphics card off while nothing needs it. It then shows no temperature. You can still
-start a test as long as the processor shows its temperature. If the card wakes up during the test and is too warm, the test
-ends and you get your fans back.
+Many laptops and some PCs turn the GPU off when it isn't needed. It then shows no temperature. You can still start a
+test as long as there is a CPU temperature. If the GPU wakes up during the test and is too hot, the test stops and your
+fan settings are restored.
 
-## 30 % and 0 % on graphics cards
+## 30% and 0% on GPUs
 
-Newer NVIDIA cards do not let another program run their fans slower than 30 %. AcoustiCurve leaves those speeds out of the
-test, and its curves never ask for them.
+Newer NVIDIA cards don't let other programs run their fans slower than 30%. AcoustiCurve skips those speeds in the test,
+and its curves never use them.
 
-A card can stop its fans completely, but only by itself. For that, FanControl has the setting **0% hardware curve override**.
-With it on, a curve that says 0 % gives the fans back to the card. The card stops them when it is cool enough, usually below
-35 to 45 °C, and when it uses little power. With two or more monitors, some cards use too much power for that, so their fans
-keep turning.
+A GPU can stop its fans completely, but only by itself. FanControl has a setting for this, **0% hardware curve
+override**. When it is on, a curve at 0% hands control of the fans back to the card. The card stops them when it is cool
+enough, usually below 35 to 45 °C, and uses little power. With two or more monitors, some cards use too much power for
+that, so their fans keep running.
 
-With the setting off, the fans of an NVIDIA card run at 30 % or faster whenever FanControl sets them.
+When the setting is off, the fans of an NVIDIA card never run slower than 30% while FanControl controls them.
 
-AcoustiCurve does not tick a graphics card's fans at first. In the sound test all ticked fans have to stop for a moment, and a card
-may keep its fans running or start them by itself. Their sound is then in the other recordings and can hide the hum of
-another fan. To test the card's fans, tick them, and leave out the others to save time.
+GPU fans aren't selected by default. In the sound test, all selected fans have to stop, but a GPU may keep its fans
+running or start them by itself. Their noise is then part of the other recordings and can mask another fan's hum. To
+test the GPU fans, select them and leave out the others to save time.
 
-If you make your own curve with 0 % in it, set both **Start %** and **Stop %** of that fan to 30. The fan then goes from 30 %
-to 0 % without trying the speeds in between. When the setting is on, AcoustiCurve does this for you in
-the config it makes.
+If you create your own curve that includes 0%, set both **Start %** and **Stop %** of that fan to 30. The fan then goes
+straight from 30% to 0%. When the setting is on, AcoustiCurve does this for you in the config it creates.
 
-Most AMD cards also have a slowest speed, usually 30 %. They too stop their fans only below a temperature of their own.
+Most AMD cards also have a minimum speed, usually 30%. They too only stop their fans below a certain temperature.
 
 ## Speed sensors
 
-A motherboard fan has a control, which sets its speed, and a speed sensor, which counts its turns. FanControl has to know
-which sensor belongs to which control. It calls this pairing.
+Each motherboard fan has a control, which sets its speed, and a speed sensor, which measures its RPM. FanControl has to
+know which sensor belongs to which control. This is called pairing.
 
-Without a pair, AcoustiCurve cannot see whether a fan turns or how fast. The sound test still works, but it waits longer
-after each change and cannot tell a stopped fan from a quiet one.
+If a fan isn't paired, AcoustiCurve can't check whether it is spinning or how fast. The sound test still works, but it
+waits longer after each change and can't tell a stopped fan from a quiet one.
 
-To pair a fan, open its card in FanControl and choose its speed sensor. If you do not know which one it is, change the fan's
-speed and see which number follows. A fan with only two wires has no speed signal, so there is nothing to pair.
+To pair a fan, open its card in FanControl and choose its speed sensor. If you don't know which one it is, change the
+fan's speed and see which RPM value changes. Fans with only two wires don't report RPM, so they can't be paired.
 
 ## Calibration
 
-FanControl can calibrate a paired fan. It runs the fan through its speeds and remembers at which percent it stops and starts
-again.
+FanControl can calibrate a paired fan. It runs the fan through its speeds and records the percentage at which it stops
+and starts again.
 
-AcoustiCurve uses this. If your fan stands still below 25 %, the sound test does not record it at 20 %. The results show that
+AcoustiCurve uses this. If your fan stops below 25%, the sound test doesn't record it at 20%, and the results show that
 speed as silent. Calibrate again after you replace a fan.
 
 ## How often drives are read
 
-FanControl reads drives once a minute unless you change that. The cooling test waits until it has seen new
-values, so a drive makes each step a little longer. If you set **Storage update interval** to more than a few minutes, many
-steps end before the drive has settled, and its results are less certain.
+FanControl reads drives once a minute by default. The cooling test waits for new readings, so drives make each step a
+little longer. If you set **Storage update interval** to more than a few minutes, many steps will end before the drive
+temperature has stabilised, and the drive results will be less reliable.
 
-## Settings that change what a curve asks for
+## Settings that change a curve's output
 
-Offset, minimum, maximum, step up and step down all change the speed that a fan gets from its curve. During a test,
-AcoustiCurve works on a copy of your config without them. The curves that it makes do not use an offset, minimum or maximum
-either, and you are told if one of your own was left out.
+Offset, minimum, maximum, step up and step down all change the speed that a curve sets. During a test, AcoustiCurve uses
+a copy of your config without them. The curves it creates don't use an offset, minimum or maximum either, and it tells
+you if one of yours was left out.
 
-## More from FanControl
+## More about FanControl
 
-- [FanControl's documentation](https://getfancontrol.com/docs/)
-- [Nvidia 30% and 0 RPM](https://github.com/Rem0o/FanControl.Releases/wiki/Nvidia-30%25-and-0-RPM), in FanControl's wiki
+- [FanControl documentation](https://getfancontrol.com/docs/)
+- [Nvidia 30% and 0 RPM](https://github.com/Rem0o/FanControl.Releases/wiki/Nvidia-30%25-and-0-RPM) in the FanControl
+  wiki

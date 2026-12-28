@@ -30,7 +30,7 @@ PageFrame {
     Title {
         id: title
 
-        text: "Which fans should be tested?"
+        text: "Which fans do you want to test?"
     }
 
     Gap {
@@ -38,7 +38,7 @@ PageFrame {
     }
 
     Lead {
-        text: "The ticked fans stand still for minutes at a time, while one after the other runs from slow to fast."
+        text: "The selected fans stop for minutes at a time while each one is tested from slow to fast."
     }
 
     Gap {
@@ -84,7 +84,7 @@ PageFrame {
             Words {
                 bottomPadding: Theme.px(16)
                 color: Theme.ink2
-                text: "No fans to show. FanControl lists the fans that it can control."
+                text: "No fans to show. FanControl lists the fans it can control."
                 topPadding: Theme.px(16)
                 visible: page.fans.fans.length + page.fans.maybe_pumps.length === 0
                 width: parent.width - 2 * Theme.px(16)
@@ -121,11 +121,11 @@ PageFrame {
                 Words {
                     color: Theme.humtext
                     strong: true
-                    text: "Could be pumps"
+                    text: "Possible pumps"
                 }
 
                 Small {
-                    text: "A pump has to keep running, so these are left out. Tick one only if you know it is a fan."
+                    text: "A pump must keep running, so these are not selected. Only select one if you are sure it is a fan."
                     width: parent.width
                 }
             }
@@ -176,7 +176,7 @@ PageFrame {
 
     HeatPanel {
         heat: page.fans.heat
-        title: "Protection against heat"
+        title: "Overheat protection"
         visible: page.fans.heat.length > 0
         width: parent.width
     }

@@ -60,7 +60,7 @@ def test_no_false_alarm_for_a_constant_tone() -> None:
 
 
 def rattle(*, repeated: bool) -> list[FixedTone]:
-    """A sweep in which 700 Hz sounds at 40 and 45 % only."""
+    """A sweep in which 700 Hz sounds at 40 and 45% only."""
     specs = sweep()
     repeats: list[Spectrum | None] = [None] * len(specs)
     for i in (6, 7):

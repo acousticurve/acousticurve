@@ -57,8 +57,7 @@ def test_graphics_sources_that_are_off(find: Find) -> None:
     off = without(with_sources(RYZEN, GPU=False), "/gpu")
     fans, temperature = find(off)
     assert fans.text == (
-        "Your graphics card's fans are not shown, because FanControl does not read the "
-        "card."
+        "Your GPU fans are not listed because FanControl is not set to read your GPU."
     )
     assert (fans.about, fans.cannot) == ("card-fans", "test")
     assert fans.settings == ("GPU", "NvAPI", "ADLX")
@@ -107,12 +106,12 @@ def test_fans_without_a_speed_sensor(find: Find) -> None:
     assert finding.fans == tuple(NO_SIGNAL.fans)
     assert "Fan #1" in finding.text and "Case" in finding.text
     # Neither sensor shows a turning fan, so pairing would not help.
-    assert "free speed sensors" not in finding.text
+    assert "unpaired speed sensors" not in finding.text
 
 
 def test_free_speed_sensors_are_worth_pairing(find: Find) -> None:
     finding = next(f for f in find(FRESH) if f.about == "speed-sensor")
-    assert "has free speed sensors" in finding.text
+    assert "has unpaired speed sensors" in finding.text
     # Those of the graphics card are of no use to a fan on the mainboard.
     blind, *others = [fan for fan in RYZEN.fans if fan.startswith("/lpc/")]
     own = blind.replace("/control/", "/fan/")
@@ -126,7 +125,7 @@ def test_free_speed_sensors_are_worth_pairing(find: Find) -> None:
     )
     finding = next(f for f in find(pc) if f.about == "speed-sensor")
     assert finding.fans == (blind,)
-    assert "free speed sensors" not in finding.text
+    assert "unpaired speed sensors" not in finding.text
 
 
 def test_an_nvidia_card_that_cannot_be_stopped(find: Find) -> None:

@@ -84,6 +84,6 @@ def run(over: Event) -> None:
         if time.perf_counter() - start < _MEASURED * _LONG_ENOUGH_S:
             rows *= 2
             if rows > _MOST_ROWS:
-                raise RuntimeError("The graphics card does not do the work.")
+                raise RuntimeError("The GPU load did not run.")
     for promise in waiting:
         promise.sync_wait()

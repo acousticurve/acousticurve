@@ -7,7 +7,7 @@ Column {
     id: panel
 
     required property var heat
-    property string title: "How warm your PC was"
+    property string title: "How hot your PC was"
     readonly property var groups: [...new Set(heat.map(part => part.group))]
 
     Gap {}

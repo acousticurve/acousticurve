@@ -47,8 +47,8 @@ def test_each_part_is_one_line_with_its_hottest_sensor() -> None:
         (0.0,),
         (
             PartHeat("CPU", 75, (45.0,)),
-            PartHeat("Graphics", 70, (40,)),
-            PartHeat("Memory", 60, (42,)),
+            PartHeat("GPU", 70, (40,)),
+            PartHeat("RAM", 60, (42,)),
         ),
     )
 
@@ -132,13 +132,13 @@ def test_the_moments_of_a_guard_are_kept() -> None:
 
 EARLIER = HeatHistory(
     (0, 1),
-    (PartHeat("CPU", 75, (45, 50)), PartHeat("Memory", 60, (40, 41))),
+    (PartHeat("CPU", 75, (45, 50)), PartHeat("RAM", 60, (40, 41))),
     (HeatPhase("full speed", 0, 2),),
     (1.5,),
 )
 LATER = HeatHistory(
     (0, 1),
-    (PartHeat("CPU", 70, (44, 43)), PartHeat("Graphics", 70, (38, 39))),
+    (PartHeat("CPU", 70, (44, 43)), PartHeat("GPU", 70, (38, 39))),
     (HeatPhase("fan", 0.5, 1, "Intake"),),
     (0.7,),
 )
@@ -149,8 +149,8 @@ def test_two_parts_of_a_test_follow_each_other_with_a_break() -> None:
         (0, 1, 2, 2, 3),
         (
             PartHeat("CPU", 70, (45, 50, None, 44, 43)),
-            PartHeat("Memory", 60, (40, 41, None, None, None)),
-            PartHeat("Graphics", 70, (None, None, None, 38, 39)),
+            PartHeat("RAM", 60, (40, 41, None, None, None)),
+            PartHeat("GPU", 70, (None, None, None, 38, 39)),
         ),
         (
             HeatPhase("full speed", 0, 2),

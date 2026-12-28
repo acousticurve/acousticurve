@@ -30,7 +30,7 @@ _LONGEST_NAME = 40
 """In the text, which nothing can shorten later."""
 
 _FINE = "No hum at any speed."
-_ONE_FAN_ONLY = "Loudness compares the speeds of one fan only."
+_ONE_FAN_ONLY = "Loudness is only comparable within one fan."
 
 type _Verdict = Literal["hums", "pulses", "fine", "unknown", "unfinished", "not-tested"]
 
@@ -46,7 +46,7 @@ _WITH: dict[MicrophoneKind, str] = {
 _DOES: dict[_Verdict, tuple[str, str]] = {
     "hums": ("hums", "hum"),
     "pulses": ("pulses", "pulse"),
-    "unknown": ("not clear", "not clear"),
+    "unknown": ("inconclusive", "inconclusive"),
     "fine": ("does not hum", "do not hum"),
     "unfinished": ("not finished", "not finished"),
     "not-tested": ("not tested", "not tested"),
@@ -105,10 +105,10 @@ def _found(profile: Profile) -> list[_Fan]:
             found.append(_Fan(fan.name, row.verdict, judge(fan), row))
         elif row.verdict == "unfinished" and begun is not None:
             last = begun.steps[-1].percent
-            measured = f"Measured only up to {last:g} %"
+            measured = f"Only measured up to {last:g}%"
             if begun.steps[0].percent != row.strip.bars[0].percent:
                 span = ranges_text([(begun.steps[0].percent, last)])
-                measured = f"Measured only at {span}"
+                measured = f"Only measured at {span}"
             found.append(_Fan(begun.name, row.verdict, None, row, measured))
         else:
             found.append(_Fan(waiting.pop(0), row.verdict, None, row))
@@ -135,8 +135,8 @@ def _headline_card(profile: Profile, fans: Sequence[_Fan], text: str) -> Card:
     lead = split_reason(judged.text)[0] if unclear else judged.text
     if judged.verdict == "fine":
         lead = _FINE
-    dashed = " Dashed: too quiet to hear in this room." if _dashed([first]) else ""
-    compares = "Loudness compares the speeds of this PC only, not one PC with another."
+    dashed = " Dashed: masked by background noise." if _dashed([first]) else ""
+    compares = "Loudness is only comparable within this PC, not with other PCs."
     return _card(
         profile,
         text,
@@ -163,7 +163,7 @@ def _rows_card(
         more=_counted(fans[len(shown) :]),
         key="Each bar is one fan speed. Taller is louder.",
         dashed=_dashed(shown),
-        compares="Loudness compares within this PC only.",
+        compares="Loudness is only comparable within this PC.",
     )
 
 
@@ -180,11 +180,11 @@ def _sound_card(
         # Its own text has levels in dB.
         sound=replace(sound, text=""),
         key=(
-            "Loudness by pitch, from low to high. Where the lines lie on each other, "
-            "the room covers the fans."
+            "Sound level by frequency, from low to high. Where the lines "
+            "overlap, background noise masks the fans."
         ),
         lines=(CardLine("unknown", names, were),),
-        compares="Do not compare it with another PC.",
+        compares="Not comparable with other PCs.",
     )
 
 
@@ -204,12 +204,12 @@ def _card(
     dashed: bool = False,
     compares: str,
 ) -> Card:
-    filtered = " that Windows may have filtered" if profile.mode == "shared" else ""
+    filtered = " (may be filtered by Windows)" if profile.mode == "shared" else ""
     if not profile.loudness_compares:
         compares = _ONE_FAN_ONLY
     note = f"Measured with {_microphone(profile)}{filtered}. {compares}"
     if dashed:
-        note = f"Dashed: too quiet to hear in this room. {note}"
+        note = f"Dashed: masked by background noise. {note}"
     if headline is not None:
         headline = replace(headline, where=_kept_together(headline.where))
     return Card(
@@ -240,7 +240,7 @@ def _summary(fans: Sequence[_Fan]) -> tuple[str, str]:
     else:
         common = _common_reason(fans)
         lead = f"{common[0].upper()}{common[1:]}." if common else ""
-        return f"Not clear if these {len(fans)} fans hum", lead
+        return f"Inconclusive for all {len(fans)} fans", lead
     does = _DOES[verdict][some > 1]
     title = f"{some} of {len(fans)} fans {does}"
     if some == len(fans):
@@ -248,20 +248,22 @@ def _summary(fans: Sequence[_Fan]) -> tuple[str, str]:
         if verdict == "fine":
             title = f"These {some} fans {does}"
     if verdict == "pulses":
-        return title, "Two fans at almost the same speed swell and fade together."
+        return title, (
+            "Two fans running at almost the same speed create a pulsing sound."
+        )
     if verdict == "fine":
         if some == len(fans):
             return title, _FINE
         rest = len(fans) - some
         others = "the other one" if rest == 1 else f"the other {rest}"
-        return title, f"For {others}, it is not clear."
+        return title, f"The result for {others} is inconclusive."
     stuck = [f for f in fans if f.judged is not None and not f.judged.avoidable]
     if not stuck:
-        return title, "Keep each of them away from its humming speeds."
+        return title, "Avoid the speeds at which they hum."
     if len(stuck) == some:
-        return title, "No speed avoids it."
+        return title, "No fan speed avoids it."
     who = "one of them" if len(stuck) == 1 else f"{len(stuck)} of them"
-    return title, f"For {who}, no speed avoids it."
+    return title, f"For {who}, no fan speed avoids it."
 
 
 def _lead_unfinished(profile: Profile, fans: Sequence[_Fan]) -> str:
@@ -274,7 +276,7 @@ def _lead_unfinished(profile: Profile, fans: Sequence[_Fan]) -> str:
         return reason
     tested = [f for f in fans if f.judged is not None]
     if not tested:
-        return f"None of {number_of(len(fans), 'fan')} tested to the end."
+        return f"None of {number_of(len(fans), 'fan')} was fully tested."
     text = f"{len(tested)} of {len(fans)} fans tested"
     clear = sum(f.verdict != "unknown" for f in tested)
     if clear == len(tested):
@@ -290,7 +292,7 @@ def _says(fan: _Fan, common: str) -> str:
         return fan.measured or "Not tested"
     reason = fan.judged.reason
     if reason and reason != common:
-        return f"Not clear: {reason}"
+        return f"Inconclusive: {reason}"
     return fan.judged.short
 
 
@@ -312,7 +314,7 @@ def _lines(fans: Sequence[_Fan]) -> tuple[CardLine, ...]:
         judged = some[0].judged
         if verdict == "unknown":
             names = f"{names}:"
-            text = f"not clear if {'it hums' if len(some) == 1 else 'they hum'}"
+            text = "inconclusive"
         elif verdict == "pulses" and len(some) == 1 and judged is not None:
             text = _lowered(judged.short)
         lines.append(CardLine(verdict, names, text))
@@ -358,7 +360,7 @@ def _text(profile: Profile, fans: Sequence[_Fan], *, finished: bool) -> str:
     """Short lines and no table, which Discord does not draw. It gives up the note about
     loudness first, then names, until it fits into a post."""
     measured = f"Measured with AcoustiCurve and {_microphone(profile)}."
-    compares = "Loudness compares the speeds of this PC only."
+    compares = "Loudness is only comparable within this PC."
     if not profile.loudness_compares:
         compares = _ONE_FAN_ONLY
     begin: list[str] = []
@@ -397,8 +399,7 @@ def _findings(fans: Sequence[_Fan], shown: int) -> list[str]:
             others.append(f"{_in_text(fan.name)} {_lowered(fan.judged.short)}.")
     unclear = [_in_text(f.name) for f in named if f.verdict == "unknown"]
     if unclear:
-        hum = "hums" if len(unclear) == 1 else "hum"
-        others.append(f"Not clear if {listed(unclear)} {hum}.")
+        others.append(f"Inconclusive: {listed(unclear)}.")
     fine = [_in_text(f.name) for f in named if f.verdict == "fine"]
     if fine:
         others.append(f"{listed(fine)} {_DOES['fine'][len(fine) > 1]}.")
@@ -473,5 +474,5 @@ def _lowered(text: str) -> str:
 
 
 def _kept_together(text: str) -> str:
-    """Such as "45 to 55 %", on one line."""
+    """Such as "45 to 55%", on one line."""
     return _TOGETHER.sub("\N{NO-BREAK SPACE}", text)

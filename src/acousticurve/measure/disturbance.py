@@ -17,7 +17,7 @@ _BUSY_PERCENT = 50.0
 """Worth telling before a test."""
 _ENOUGH_TO_TRIM = 4
 
-_NAMES = {"cpu": "CPU", "gpu": "graphics card"}
+_NAMES = {"cpu": "CPU", "gpu": "GPU"}
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,7 @@ def summarise(seen: Sequence[Readings], names: Mapping[str, str]) -> Surrounding
 
 
 def disturbance(now: Surroundings, before: Surroundings | None) -> str | None:
-    """What spoiled a recording, such as "The CPU got busier"; None if nothing did.
+    """What spoiled a recording, such as "CPU load went up"; None if nothing did.
 
     before: at the background that it is compared with.
     """
@@ -57,15 +57,15 @@ def disturbance(now: Surroundings, before: Surroundings | None) -> str | None:
     for name, rpm in now.fans.items():
         old = earlier.fans.get(name, rpm)
         if _moved(rpm.low, rpm.high) or _moved(old.typical, rpm.typical):
-            return f"{name} changed its speed"
+            return f"{name} changed speed"
     for source, percent in now.usage.items():
         old = earlier.usage.get(source, percent)
         if percent.typical - old.typical > _BUSIER_PERCENT:
-            return f"The {_NAMES[source]} got busier"
+            return f"{_NAMES[source]} load went up"
     for source, watts in now.power_w.items():
         old = earlier.power_w.get(source, watts)
         if watts.typical - old.typical > max(_MORE_POWER_W, _MORE_POWER * old.typical):
-            return f"The {_NAMES[source]} used more power"
+            return f"{_NAMES[source]} power draw went up"
     return None
 
 
@@ -85,9 +85,9 @@ def faster_fans(now: Surroundings, before: Surroundings) -> set[str]:
 
 
 def busy_with(usage: Mapping[str, float | None]) -> str:
-    """Such as "CPU at 98 %"; empty when the PC has little to do."""
+    """Such as "CPU at 98%"; empty when the PC has little to do."""
     return ", ".join(
-        f"{name} at {percent:.0f} %"
+        f"{name} at {percent:.0f}%"
         for source, name in _NAMES.items()
         if (percent := usage.get(source)) is not None and percent >= _BUSY_PERCENT
     )

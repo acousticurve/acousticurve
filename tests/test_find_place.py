@@ -140,8 +140,8 @@ def test_after_ten_minutes_the_fans_go_back(pc: PC) -> None:
 
     person = Person(pc, wait)
     text = outcome_of(pc, person)
-    assert text.startswith("The microphone heard almost no difference.")
-    assert text.endswith("The test waited 10 minutes for a better place.")
+    assert text.startswith("The microphone picked up almost no difference")
+    assert text.endswith("The test waited 10 minutes for a better microphone position.")
 
 
 def test_says_how_long_the_fans_will_run_like_this(pc: PC) -> None:
@@ -169,15 +169,13 @@ def test_what_the_last_check_found_is_said_as_such(pc: PC) -> None:
     pc.microphone.near = 0.06
     person = Person(pc, pc.cancelled.set)
     outcome_of(pc, person)
-    assert person.found.startswith(
-        "At the last check, the fans stood out from your room by "
-    )
-    assert person.found.endswith("Good is 15 dB or more.")
+    assert person.found.startswith("At the last check, the fans were ")
+    assert person.found.endswith("Aim for 15 dB or more.")
 
 
 def test_without_anybody_to_press_it_ends_as_before(pc: PC) -> None:
     ended = pc.failure()
-    assert str(ended).startswith("The microphone heard almost no difference.")
+    assert str(ended).startswith("The microphone picked up almost no difference")
     assert ended.by_microphone
     assert not any(p.stage == "place" for p in pc.progress)
     assert ended.result is not None
@@ -210,7 +208,7 @@ def test_after_the_guide_the_limit_counts_again(pc: PC) -> None:
 
     person = Person(pc, move)
     text = outcome_of(pc, person)
-    assert text.startswith("The test ended, because it took three times as long")
+    assert text.startswith("The test stopped because it took three times as long")
 
 
 def test_a_pc_that_cooled_down_in_the_guide_is_cooled_again_when_warm(pc: PC) -> None:

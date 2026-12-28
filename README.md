@@ -1,46 +1,49 @@
 # AcoustiCurve
 
-AcoustiCurve finds the speeds at which your PC's fans hum, and measures how loud each fan is at each speed.
+AcoustiCurve finds the fan speeds that make your PC hum, and measures how loud each fan is at every speed.
 
-It runs each fan from slow to fast, listens with a microphone you already have, such as a webcam or a headset, and
-tells you what it heard: "Rear exhaust hums at 45 to 55 %. Keep it at 40 % or below, or at 60 % or above, which is 5 dB
-louder. At full speed 18 dB above your room." Which speeds hum, and how loud a fan is, depends on the fan, the case and
-how the fan is mounted. That is why nobody can look it up, and why it has to be measured on your PC.
+It runs each fan from slow to fast and records it with a microphone you already have, such as a webcam or a headset.
+Then it tells you what it found: "Rear exhaust hums at 45 to 55%. Run it at 40% or below, or at 60% or above (5 dB
+louder). At full speed: 18 dB above background noise."
+
+Which speeds hum depends on the fan, the case and how the fan is mounted. You can't look it up, so it has to be measured
+on your PC.
 
 <!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
-**Status:** 0.0.1 is the first version. So far it has been tested with simulated fans and on a single real PC, so expect
-rough edges and stay at the PC while it tests. [Try the first version](docs/testing-0.0.1.md) takes you through it step by step.
+**Status:** 0.0.1 is the first version. So far it has been tested with simulated fans and on one real PC, so expect
+rough edges and stay at the PC during a test. [Try the first version](docs/testing-0.0.1.md) walks you through it.
 
 ## What you need
 
 - Windows 10 or 11, 64-bit.
-- [FanControl](https://github.com/Rem0o/FanControl.Releases), a current version in its .NET 10 edition. It has to be
-  running and already control your fans. AcoustiCurve moves the fans through it.
-- A microphone. A webcam or a headset with a cable will do. See [Choose and place a microphone](docs/microphone.md).
-- A quiet room, and a PC that is cool and has nothing to do.
+- A current version of [FanControl](https://github.com/Rem0o/FanControl.Releases) (.NET 10 edition). It must be running
+  and already controlling your fans. AcoustiCurve controls the fans through it.
+- A microphone. A webcam or a wired headset is fine. See [Choose and position a microphone](docs/microphone.md).
+- A quiet room and a cool, idle PC.
 
-You need no administrator rights.
+You don't need administrator rights.
 
-## Start
+## Get started
 
 1. Download `AcoustiCurve-<version>-win64.zip` from this repository's releases.
-2. Unzip it into a folder of your own, such as Documents.
+2. Unzip it into a folder you can write to, such as Documents.
 3. Start FanControl, then `AcoustiCurve.exe`.
 
-Windows may say that it protected your PC, because the program is not signed. Choose **More info**, then **Run
+Windows may show "Windows protected your PC" because the app is not code-signed. Choose **More info**, then **Run
 anyway**.
 
-The app then takes you through the microphone, the fans and the test, one question at a time. [Getting
+The app then guides you through choosing a microphone, selecting fans and running the test. [Getting
 started](docs/getting-started.md) describes each step.
 
 ## What happens in a test
 
-1. The fans you chose run at full speed for up to 2 minutes. This cools the PC and checks that the microphone hears them.
-2. They stop, to record your room without them.
-3. One after the other runs from 20 to 100 % in steps of 5 %, while the others you chose **stand still, for minutes at a
-   time**. In between, all of them run at full speed to cool the PC.
-4. Your own fan settings come back.
+1. The selected fans run at full speed for up to 2 minutes. This cools the PC and checks that the microphone picks them
+   up.
+2. The fans stop so the app can record the background noise.
+3. Each fan runs from 20 to 100% in steps of 5%, one at a time. The other selected fans **are stopped, for minutes at a
+   time**. When the PC needs cooling, all selected fans run at full speed again.
+4. Your own fan settings are restored.
 
 | Fans | Time |
 | --- | --- |
@@ -48,52 +51,51 @@ started](docs/getting-started.md) describes each step.
 | 4 | about 30 minutes |
 | 6 | about 40 minutes |
 
-It takes longer if there are noises in the room, since a spoiled recording is made again, and if the PC has to be cooled
-more often.
+It takes longer if recordings have to be repeated because of noise, or if the PC needs more cooling breaks.
 
-## How it keeps your PC safe
+## How it protects your PC
 
-- Your own FanControl config is never changed. The test uses a copy.
-- The test does not start while the PC is warm, or without a believable processor temperature. During the test,
-  FanControl itself speeds the fans up when a part gets too warm, even if AcoustiCurve has crashed.
-- You can stop at any time. When you stop, when the test ends and when the app closes, your own settings come back. If
-  the app crashes, a small second program brings them back. If Windows restarts, that happens after you sign in.
-- A water cooler's pump has to keep running, and AcoustiCurve can recognise one only by "pump" in its name. So no fan is
-  ticked before you have said if water cools your CPU. If it does, you tick the fans yourself.
+- Your FanControl config is never changed. The test uses a copy.
+- The test doesn't start if the PC is too hot or if there is no valid CPU temperature. During the test, FanControl
+  speeds the fans up if a part gets too hot, even if AcoustiCurve has crashed.
+- You can stop at any time. Your fan settings are restored when you stop, when the test ends and when you close the app.
+  If the app crashes, a small helper program restores them. If Windows restarts, they are restored after you sign in.
+- A water-cooling pump must keep running, and AcoustiCurve can only recognise one if "pump" is in its name. That's why
+  no fans are selected until you say whether your CPU is water-cooled. If it is, you select the fans yourself.
 
-[How your fans stay safe](docs/safety.md) says what happens in each case, and what to do after a power cut.
+[How your fans are protected](docs/safety.md) covers each case, including what to do after a power cut.
 
-Sound is never saved or sent. AcoustiCurve does not use the internet. To [show a result to
-others](docs/results.md#share-a-result), you copy or save a picture of it yourself.
+Audio is never saved or sent, and AcoustiCurve doesn't use the internet. To [share a
+result](docs/results.md#share-a-result), you copy or save a picture of it yourself.
 
-## What it cannot do
+## Limitations
 
-- It does not work without FanControl, or for fans that FanControl cannot control.
-- It cannot hear a fan that is quieter than your room. It says at which speeds that was so.
-- It does not measure true loudness in dB(A), but how far each fan is above your quiet room, at the microphone. Only with a
-  UMIK-1 and its calibration file does it add an [estimate in dB(A)](docs/microphone.md#measurement-microphones).
-- It cannot tell which of two fans on one connector hums, because they always change speed together.
-- It does not change your fan curves for you. For now it tells you the speeds, and you [set the curves in
-  FanControl](docs/results.md#keep-a-fan-away-from-a-hum).
+- It needs FanControl, and only works with fans that FanControl can control.
+- It can't measure a fan that is quieter than the background noise. The results show at which speeds that happened.
+- It doesn't measure absolute loudness in dB(A), only how far each fan is above the background noise at the microphone.
+  With a UMIK-1 and its calibration file, it also shows [estimated dB(A)](docs/microphone.md#measurement-microphones).
+- If two fans share a fan header, it can't tell which one hums, because they always change speed together.
+- It doesn't change your fan curves. It tells you which speeds to avoid, and you [edit the curves in
+  FanControl](docs/results.md#avoid-a-humming-speed).
 
-Planned: a second test that measures how much each fan cools, and fan curves made from both tests, saved as a new
+Planned: a second test that measures how much each fan cools, and fan curves based on both tests, saved as a new
 FanControl config.
 
-## More
+## Documentation
 
 | | |
 | --- | --- |
-| [Getting started](docs/getting-started.md) | From the download to the first result |
-| [Choose and place a microphone](docs/microphone.md) | Which one to use, where to put it, what goes wrong |
-| [Understand the results](docs/results.md) | Hums, pulses, and what to do about them |
-| [How your fans stay safe](docs/safety.md) | Stop, crash, power cut, and FanControl closing |
-| [Try the first version](docs/testing-0.0.1.md) | For testers: what to try, and what to send back |
-| [Problems and answers](docs/problems.md) | Messages the app shows, and what helps |
-| [How it works](docs/how-it-works.md) | How a hum is told from ordinary fan noise |
-| [Analyse recordings](docs/recordings.md) | The command line, for recordings you already have |
-| [Developing](docs/developing.md) | Set up, test and build it |
+| [Getting started](docs/getting-started.md) | From download to first result |
+| [Choose and position a microphone](docs/microphone.md) | Which one to use, where to put it, common problems |
+| [Understand the results](docs/results.md) | Hums, pulsing and how to fix them |
+| [How your fans are protected](docs/safety.md) | Stopping, crashes, power cuts and closing FanControl |
+| [Try the first version](docs/testing-0.0.1.md) | For testers: what to try and what to send back |
+| [Troubleshooting](docs/problems.md) | Messages in the app and how to fix them |
+| [How it works](docs/how-it-works.md) | How a hum is separated from normal fan noise |
+| [Analyse recordings](docs/recordings.md) | The command line tool for existing recordings |
+| [Developing](docs/developing.md) | Set up, test and build the project |
 
-AcoustiCurve is a separate project from FanControl and not made by its author.
+AcoustiCurve is an independent project and is not affiliated with FanControl or its author.
 
 ## Licence
 

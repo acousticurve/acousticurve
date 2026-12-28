@@ -38,10 +38,9 @@ class _Difference:
 def fan_loudness(profile: Profile, fan: FanResult) -> str:
     """At its fastest speed, and where the room hides it."""
     hidden = hidden_where(fan)
-    why = "your room hides it"
-    if not fan.alone:
-        why = "it cannot be told from the other sounds"
-    hides = f"{hidden[0].upper()}{hidden[1:]} {why}." if hidden else ""
+    others = "background noise" if fan.alone else "the other fans"
+    masked = f"it is masked by {others}."
+    hides = f"{hidden[0].upper()}{hidden[1:]}, {masked}" if hidden else ""
     return f"{at_the_fastest(profile, fan)} {hides}".strip()
 
 
@@ -52,22 +51,24 @@ def at_the_fastest(profile: Profile, fan: FanResult) -> str:
     fastest = steps[-1]
     where = _at(fastest.percent)
     if not fastest.steady:
-        return f"Something spoiled the recording {where}."
+        return f"The recording {where} was disturbed by noise."
     where = f"{where[0].upper()}{where[1:]}"
     known: list[str] = []
     if profile.loudness_compares:
         if profile.dba_offset_db is not None:
             level = fastest.level_db + profile.dba_offset_db
-            known.append(f"{level:.0f} dB(A), estimated")
+            known.append(f"{level:.0f} dB(A) (estimated)")
         if profile.room_db is not None:
             above = round(fastest.level_db - profile.room_db)
             louder = f"{above} dB above" if above > 0 else "no louder than"
-            known.append(f"{louder} {'your room' if fan.alone else 'the other sounds'}")
+            known.append(
+                f"{louder} {'background noise' if fan.alone else 'the other fans'}"
+            )
     if not known:
         slowest = steps[0]
         itself = compared(fastest, slowest, _at(slowest.percent))
-        return f"{where} {itself}." if itself else ""
-    return f"{where} {', and '.join(known)}."
+        return f"{where}: {itself}." if itself else ""
+    return f"{where}: {', '.join(known)}."
 
 
 def loudest_fan(profile: Profile) -> str:
@@ -88,12 +89,12 @@ def loudest_fan(profile: Profile) -> str:
     if found is None or found.alike:
         return ""
     whole = len(full) == len(profile.fans) and not profile.remaining
-    where = "At full speed"
+    where = "At full speed,"
     if not whole:
         where = f"Of the {len(full)} fans measured at full speed,"
     return (
-        f"{where} {name} is the loudest at the microphone, {found.size} louder than "
-        f"{other}."
+        f"{where} {name} is the loudest fan at the microphone, {found.size} louder "
+        f"than {other}."
     )
 
 
@@ -108,17 +109,15 @@ def slower_text(fan: FanResult, hums: Ranges) -> str:
         found = _difference(full, slower)
         if found is None or found.alike or found.db < 0:
             continue
-        what = f"at {percent:g} % {found.size}"
-        if not saved:
-            what = f"At {percent:g} % it is {found.size} quieter than at full speed"
-        saved.append(what)
+        quieter = "" if saved else " quieter"
+        saved.append(f"{found.size}{quieter} at {percent:g}%")
         if found.at_least:
             break
-    return f"{listed(saved)}." if saved else ""
+    return f"Compared with full speed, it is {listed(saved)}." if saved else ""
 
 
 def compared(step: StepResult, other: StepResult, name: str = "") -> str:
-    """Such as "7 dB louder than at 40 %". Empty where it is not known.
+    """Such as "7 dB louder than at 40%". Empty where it is not known.
 
     name: what to call the other.
     """
@@ -132,7 +131,7 @@ def compared(step: StepResult, other: StepResult, name: str = "") -> str:
 
 
 def hidden_where(fan: FanResult) -> str:
-    """Such as "up to 35 %". Empty if the room hides it nowhere. A hum was heard, also
+    """Such as "up to 35%". Empty if the room hides it nowhere. A hum was heard, also
     where the whole sound is no louder than the room."""
     steps = heard(fan)
     hums = [(b.low_percent, b.high_percent) for b in fan.bad]
@@ -144,7 +143,7 @@ def hidden_where(fan: FanResult) -> str:
         return "at every measured speed"
     (low, high), *others = hidden
     if low == steps[0].percent < high and not others:
-        return f"up to {high:g} %"
+        return f"up to {high:g}%"
     return f"at {ranges_text(hidden)}"
 
 
@@ -189,4 +188,4 @@ def _step(fan: FanResult, percent: float) -> StepResult | None:
 
 
 def _at(percent: float) -> str:
-    return "at full speed" if percent == _FULL else f"at {percent:g} %"
+    return "at full speed" if percent == _FULL else f"at {percent:g}%"

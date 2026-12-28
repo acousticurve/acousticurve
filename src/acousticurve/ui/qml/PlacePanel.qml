@@ -37,7 +37,7 @@ Panel {
         }
 
         Track {
-            Accessible.name: `How far the fans stand out from the room: ${Math.round(100 * filled)} %. Good from ${Math.round(100 * limit)} %.`
+            Accessible.name: `Fan noise compared with background noise: ${Math.round(100 * filled)}%. Good from ${Math.round(100 * limit)}%.`
             Accessible.role: Accessible.Indicator
             filled: panel.place?.share ?? 0
             height: Theme.px(10)
@@ -58,12 +58,12 @@ Panel {
                 id: far
 
                 Accessible.ignored: true
-                text: "Your room hides the fans"
+                text: "Background noise too loud"
             }
 
             Small {
                 Accessible.ignored: true
-                text: "Good from here"
+                text: "Good"
                 x: (panel.place?.good_from ?? 0) * parent.width
             }
         }
@@ -73,7 +73,7 @@ Panel {
         }
 
         Words {
-            text: panel.good ? "Now press Check this place. The fans stop, and your room is recorded for 10 seconds. If they stand out enough, the test goes on by itself." : "Start about 30 cm from the case, beside it, and point the microphone at it. Not behind the fans that blow air out, and not in front of those that draw it in."
+            text: panel.good ? "Press Check this position. The fans stop while the background noise is recorded for 10 seconds. If the fans are loud enough in comparison, the test continues automatically." : "Start about 30 cm to the side of the case and point the microphone at it. Keep it out of the airflow of the intake and exhaust fans."
             width: parent.width
         }
 
@@ -99,7 +99,7 @@ Panel {
             id: other
 
             color: Theme.ink2
-            text: "If you cannot move it, go on anyway. Quiet fans may then come out as \"Not clear\"."
+            text: "If you cannot move it, continue anyway. Quieter fans may then come out as \"Inconclusive\"."
             visible: !panel.good && (panel.place?.can_go_on ?? false)
             width: parent.width
         }
@@ -124,14 +124,14 @@ Panel {
             Push {
                 anchors.verticalCenter: parent.verticalCenter
                 look: "primary"
-                text: "Check this place"
+                text: "Check this position"
 
                 onClicked: panel.check()
             }
 
             Push {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Go on anyway"
+                text: "Continue anyway"
                 visible: other.visible
 
                 onClicked: panel.goOn()

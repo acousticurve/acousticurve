@@ -28,7 +28,7 @@ def estimate_seconds(
 
 
 def count_steps(missing: OpenSteps) -> int:
-    """With all fans at 100 %, which is measured before and after the others."""
+    """With all fans at 100%, which is measured before and after the others."""
     return sum(sum(map(len, fans.values())) + 2 for fans in missing.values())
 
 

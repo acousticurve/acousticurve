@@ -25,9 +25,9 @@ SOUNDS = profile(
     *(replace(sound(FRONT), identifier=fan, name=name) for fan, name in FANS.items())
 )
 EXHAUST_TOO_WARM = {"cpu": 73.0, "gpu": 90.0, "ram": 80.0}
-"""At 25 % and at 50 %, under the processor's load."""
+"""At 25% and at 50%, under the processor's load."""
 SLOWEST_TOO_WARM = {"cpu": 75.0, "gpu": 76.0, "ram": 80.0}
-"""The exhaust and the front intakes at 25 %, each under one load."""
+"""The exhaust and the front intakes at 25%, each under one load."""
 
 
 def measure(limits: Mapping[str, float], seconds: float | None = None) -> CoolingResult:
@@ -132,8 +132,8 @@ def test_a_fan_whose_slower_speeds_got_too_warm_keeps_its_curve() -> None:
     stays_cool(plan, EXHAUST_TOO_WARM)
     assert [fan.identifier for fan in plan.fans] == ["front", "floor"]
     (note,) = notes_on(plan, "rear")
-    assert "too warm" in note and "CPU load" in note
-    assert "stays on the curve it has now" in note
+    assert "too hot" in note and "CPU load" in note
+    assert "keeps its current curve" in note
 
 
 def test_a_speed_that_got_too_warm_is_too_slow() -> None:
@@ -145,18 +145,18 @@ def test_a_speed_that_got_too_warm_is_too_slow() -> None:
 
 
 def test_fans_finished_before_the_stop_get_curves() -> None:
-    result = measure_until("Graphics load, Floor intake at 25 %")
+    result = measure_until("GPU load, Floor intake at 25%")
     plan = build_plan(SOUNDS, result, {})
     stays_cool(plan, SLOWEST_TOO_WARM)
     assert [fan.identifier for fan in plan.fans] == ["front", "rear"]
     (note,) = notes_on(plan, "floor")
-    assert "not measured at enough speeds under the graphics load" in note
+    assert "not measured at enough speeds under the GPU load" in note
 
 
 @pytest.mark.parametrize("room", [18, 26])
 def test_a_test_that_went_on_in_another_room_temperature(room: float) -> None:
     limits = {"cpu": 80.0, "gpu": 84.0, "ram": 80.0}
-    earlier = measure_until("Graphics load, Front intakes at 50 %", limits)
+    earlier = measure_until("GPU load, Front intakes at 50%", limits)
     plan = build_plan(SOUNDS, go_on(earlier, room), {})
     assert [fan.identifier for fan in plan.fans] == ["front", "rear", "floor"]
     stays_cool(plan, limits, max(room, 22))
@@ -170,8 +170,8 @@ def test_a_test_that_went_on_in_another_room_temperature(room: float) -> None:
 
 
 def test_a_load_that_was_never_run_leaves_every_fan_as_it_is() -> None:
-    with pytest.raises(CurveError, match="go on with it"):
-        build_plan(SOUNDS, measure_until("Graphics load, all fans at 100 %"), {})
+    with pytest.raises(CurveError, match="continue it"):
+        build_plan(SOUNDS, measure_until("GPU load, all fans at 100%"), {})
 
 
 @pytest.mark.parametrize("limits", [EXHAUST_TOO_WARM, SLOWEST_TOO_WARM])

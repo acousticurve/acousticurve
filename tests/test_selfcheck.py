@@ -31,7 +31,7 @@ def test_ends_with_ok(capsys: pytest.CaptureFixture[str]) -> None:
     lines = capsys.readouterr().out.splitlines()
     assert lines[-1] == "OK"
     assert "sounddevice" not in "".join(lines)
-    assert any("hum found at 60 %" in line for line in lines)
+    assert any("hum found at 60%" in line for line in lines)
 
 
 @pytest.mark.usefixtures("windows")

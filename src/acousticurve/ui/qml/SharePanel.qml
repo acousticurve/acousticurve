@@ -31,8 +31,8 @@ Rectangle {
         if (!card.grabToImage(result => use(result.image), Qt.size(side, side)))
             say({
                 "mark": "problem",
-                "fact": "The picture could not be drawn.",
-                "text": "Copy as text works all the same."
+                "fact": "The picture could not be created.",
+                "text": "You can still use Copy as text."
             });
     }
 
@@ -154,7 +154,7 @@ Rectangle {
                             id: promise
 
                             color: Theme.ink2
-                            text: "AcoustiCurve sends nothing by itself."
+                            text: "AcoustiCurve never sends anything itself."
                             width: parent.width
                         }
 
@@ -165,7 +165,7 @@ Rectangle {
                         TickRow {
                             id: names
 
-                            Accessible.description: "Without them, the picture and the text say Fan 1, Fan 2."
+                            Accessible.description: "When off, fans are called Fan 1, Fan 2 and so on."
                             text: "Show fan names"
                             ticked: veil.named
                             width: parent.width + Theme.px(16)
@@ -192,14 +192,14 @@ Rectangle {
 
                             Words {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Colours of the picture"
+                                text: "Picture theme"
                                 width: parent.width - colours.width - Theme.px(12)
                             }
 
                             Choice {
                                 id: colours
 
-                                Accessible.name: "Colours of the picture"
+                                Accessible.name: "Picture theme"
                                 anchors.right: parent.right
                                 options: [
                                     {
@@ -299,13 +299,13 @@ Rectangle {
 
                         Words {
                             strong: true
-                            text: "For somebody who helps you"
+                            text: "For someone helping you"
                             width: parent.width
                         }
 
                         Words {
                             color: Theme.ink2
-                            text: "One zip file with the measurements and the logs."
+                            text: "One zip file with the measurements and logs."
                             width: parent.width
                         }
 

@@ -32,15 +32,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         return real.open_window()
     parser = argparse.ArgumentParser(
         prog="acousticurve",
-        description="Finds the quiet speeds of your PC's fans with a microphone.",
+        description=("Finds the fan speeds that hum in your PC, using a microphone."),
     )
     commands = parser.add_subparsers(dest="command", required=True)
     analyse = commands.add_parser(
         "analyse", help="analyse recordings of fans at known speeds"
     )
-    analyse.add_argument("csv", type=Path, help="says what each recording is")
     analyse.add_argument(
-        "--out", type=Path, required=True, help="the profile to write (JSON)"
+        "csv", type=Path, help="CSV file that describes each recording"
+    )
+    analyse.add_argument(
+        "--out", type=Path, required=True, help="JSON file to write the results to"
     )
     commands.add_parser("self-check", help="check that this copy of the app works")
     arguments = parser.parse_args(given)
@@ -81,22 +83,22 @@ def describe(fan: FanResult) -> str:
     lines = [f"{fan.name}: {found}"]
     lines += [f"  {note}" for note in fan.notes]
     lines += [
-        f"  Unconfirmed tone at {tone.freq_hz:.0f} Hz; it may be the room"
+        (f"  Unconfirmed tone at {tone.freq_hz:.0f} Hz; it may be background noise")
         for tone in fan.fixed
         if not tone.confirmed
     ]
     lines += [
-        f"  Tone at {tone.freq_hz:.0f} Hz at most speeds, so no speed avoids it"
+        (f"  Tone at {tone.freq_hz:.0f} Hz at most speeds, so no fan speed avoids it")
         for tone in fan.unavoidable
     ]
     pulsing = [s.percent for s in fan.steps if s.pulses]
     if pulsing:
         speeds = ", ".join(f"{p:g}" for p in pulsing)
-        lines.append(f"  Two fans pulse against each other at {speeds} %")
+        lines.append(f"  Two fans cause a pulsing sound at {speeds}%")
     return "\n".join(lines)
 
 
 def _range(bad: BadRange) -> str:
     if bad.low_percent == bad.high_percent:
-        return f"{bad.low_percent:g} %"
-    return f"{bad.low_percent:g}-{bad.high_percent:g} %"
+        return f"{bad.low_percent:g}%"
+    return f"{bad.low_percent:g}-{bad.high_percent:g}%"

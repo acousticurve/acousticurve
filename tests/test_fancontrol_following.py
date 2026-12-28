@@ -238,24 +238,22 @@ OWN_CURVE = "in FanControl, then try again."
 def test_no_test_if_the_speed_of_a_follower_is_unknown(
     tmp_path: Path, shown: float | None
 ) -> None:
-    """0 % is no speed of a pump that turns."""
+    """0% is no speed of a pump that turns."""
     pump = on(f"Sync {FRONT}", PUMP, "AIO pump")
     pc = PC(tmp_path, config_with([pump, on("Quiet", FRONT, "Front")], [sync(FRONT)]))
     pc.fake.gets = lambda fan, percent: shown if fan == PUMP else percent
     text = refusal(pc, FRONT)
     assert text.startswith("AIO pump follows Front, and FanControl does not show")
-    assert text.endswith(f"Give AIO pump a curve of its own {OWN_CURVE}")
-    assert "Tick" not in text, "nobody should tick a pump"
+    assert text.endswith(f"Give AIO pump its own curve {OWN_CURVE}")
+    assert "Select" not in text, "nobody should select a pump"
 
 
 def test_no_test_if_a_follower_cannot_be_held(tmp_path: Path) -> None:
     turns = {**mix("Turns", 0, f"Sync {FRONT}"), "CommandMode": 1}
     controls = [on("Turns", EXHAUST, "Exhaust"), on("Quiet", FRONT, "Front")]
     text = refusal(PC(tmp_path, config_with(controls, [sync(FRONT), turns])), FRONT)
-    assert text.startswith(
-        "Exhaust follows Front, and its curve gives turns per minute"
-    )
-    assert text.endswith(f"Tick Exhaust too, or give it a curve of its own {OWN_CURVE}")
+    assert text.startswith("Exhaust follows Front, and its curve is set in RPM")
+    assert text.endswith(f"Select Exhaust too, or give it its own curve {OWN_CURVE}")
 
 
 NEW_KIND: Entry = {"Name": "New", "CommandMode": 0, "Follows": {"Id": FRONT}}
@@ -285,9 +283,9 @@ def test_no_test_if_nobody_knows_what_a_fan_follows(
     pc = PC(tmp_path, config_with(controls, curves, customs))
     pc.fake.add(Sensor("/hub/fan/1", "Rpm", "Fan 1", "Some Hub", 900.0))
     text = refusal(pc, FRONT)
-    assert text.startswith("It is not certain that Exhaust keeps running")
-    assert "does not know what" in text
-    assert text.endswith(f"Tick Exhaust too, or give it a curve of its own {OWN_CURVE}")
+    assert text.startswith("Exhaust might stop during the test")
+    assert "does not support" in text
+    assert text.endswith(f"Select Exhaust too, or give it its own curve {OWN_CURVE}")
     pc.link.begin([FRONT, EXHAUST], 100, hold_others=True)
     assert pc.speed(EXHAUST) == 100, "with both ticked it does not matter"
 

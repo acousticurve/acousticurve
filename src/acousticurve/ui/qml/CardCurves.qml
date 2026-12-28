@@ -79,7 +79,7 @@ Item {
 
         CardWords {
             color: curves.colours.ink
-            text: "The room, with them off"
+            text: "Background noise"
             wrapMode: Text.NoWrap
         }
     }

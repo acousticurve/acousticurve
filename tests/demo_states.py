@@ -111,6 +111,6 @@ def _with_many(state: str, folder: Path, turn: Callable[[], object]) -> Session:
     if state == "many-running":
         pc.pace = 0
         session.start_test()
-        until(session, lambda: session.test_page().title.startswith("Listening"), turn)
+        until(session, lambda: session.test_page().title.startswith("Measuring"), turn)
         pc.pace = 1
     return session

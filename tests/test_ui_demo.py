@@ -62,8 +62,8 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         page = session.results_page()
         assert page.next is None and page.sound is not None
         assert [r.title for r in page.rows] == [
-            "Rear exhaust hums at 45 to 55 %",
-            "Front intake pulses from 50 % up",
+            "Rear exhaust hums at 45 to 55%",
+            "Front intake pulses at 50% and above",
             "CPU cooler does not hum",
         ]
         until(session, lambda: session.results_page().saved_file is not None, 10)
@@ -149,7 +149,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "start": (lambda s: s.start_page().next.enabled, True),
     "no-fancontrol": (lambda s: s.start_page().needs[0].button, "try-again"),
     "old-fancontrol": (lambda s: s.start_page().needs[0].button, "get-fancontrol"),
-    "too-warm": (lambda s: s.status().too_warm, "CPU too warm to test"),
+    "too-warm": (lambda s: s.status().too_warm, "CPU too hot to test"),
     "no-cpu": (lambda s: s.start_page().needs[2].button, "try-again"),
     "microphone": (lambda s: s.microphone_page().message.mark, "good"),
     "microphone-off": (lambda s: s.microphone_page().next.enabled, False),
@@ -168,7 +168,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "unplugged": (lambda s: s.microphone_page().can_retry, True),
     "fans": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("ask", "Answer the question about your CPU first."),
+        ("ask", "Answer the question about your CPU cooler first."),
     ),
     "fans-air": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
@@ -176,16 +176,16 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "fans-water": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("yes", "Tick at least one fan that is not the pump."),
+        ("yes", "Select at least one fan that is not the pump."),
     ),
     "fans-warm": (lambda s: s.fans_page().warning is not None, True),
     "fans-none": (lambda s: s.fans_page().next.enabled, False),
     "ordinary-fans": (
         lambda s: [(f.name, f.ticked, f.speed) for f in s.fans_page().fans],
         [
-            ("Fan #1", False, "684 rpm"),
-            ("Fan #2", False, "630 rpm"),
-            ("Fan #3", False, "No signal"),
+            ("Fan #1", False, "684 RPM"),
+            ("Fan #2", False, "630 RPM"),
+            ("Fan #3", False, "No RPM"),
         ],
     ),
     "laptop": (lambda s: s.start_page().needs[0].message.mark, "problem"),
@@ -196,16 +196,16 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "before-busy": (
         lambda s: getattr(s.test_page().warning, "fact", ""),
-        "The PC is busy: CPU at 98 %.",
+        "The PC is under load: CPU at 98%.",
     ),
-    "room": (lambda s: s.test_page().title, "The tested fans are off"),
+    "room": (lambda s: s.test_page().title, "Selected fans stopped"),
     "place": (
         lambda s: (
             s.test_page().title,
             "closer" in getattr(s.test_page().place, "advice", ""),
             getattr(s.test_page().place, "can_go_on", None),
         ),
-        ("Place the microphone", True, True),
+        ("Position the microphone", True, True),
     ),
     "place-good": (lambda s: getattr(s.test_page().place, "good", None), True),
     "running": (
@@ -214,7 +214,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             s.test_page().fans[1].message.text,
             s.testing,
         ),
-        ("No hum at any speed", "Now at 50 %, 750 rpm", True),
+        ("No hum at any speed", "Now at 50%, 750 RPM", True),
     ),
     "stopping": (lambda s: s.test_page().title, "Stopping"),
     "stopped": (
@@ -231,7 +231,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "stopped-early": (
         lambda s: (s.results_page().title, s.results_page().text, next_of(s)),
-        ("You stopped the test", "Nothing was measured yet.", "Start again"),
+        ("You stopped the test", "Nothing was measured.", "Start again"),
     ),
     "ended": (
         lambda s: (
@@ -240,9 +240,9 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             [(h.name, h.warm) for h in s.results_page().heat],
         ),
         (
-            "The test ended: the CPU got too warm",
+            "The test stopped: the CPU got too hot",
             ["fine", "unfinished", "not-tested", "not-tested"],
-            [("CPU", True), ("Graphics card", False), ("Memory", False)],
+            [("CPU", True), ("GPU", False), ("RAM", False)],
         ),
     ),
     "ended-microphone": (
@@ -253,7 +253,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             s.results_page().sound is not None,
         ),
         (
-            "The test ended: the microphone heard almost no difference",
+            "The test stopped: the microphone picked up almost no difference",
             "Go to the Microphone page",
             "Start again",
             True,
@@ -267,20 +267,23 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "calibrated": (
         lambda s: s.results_page().rows[2].loudness,
         (
-            "At full speed 48 dB(A), estimated, and 26 dB above your room. Up to 30 % "
-            "your room hides it."
+            "At full speed: 48 dB(A) (estimated), 26 dB above background noise. Up to "
+            "30%, it is masked by background noise."
         ),
     ),
     "no-hum": (
         lambda s: s.results_page().loudest,
         (
-            "At full speed Front intake is the loudest at the microphone, 4 dB louder "
-            "than CPU cooler."
+            "At full speed, Front intake is the loudest fan at the microphone, 4 dB "
+            "louder than CPU cooler."
         ),
     ),
     "unfinished": (lambda s: next_of(s), "Test the 2 remaining fans"),
-    "fan-hums": (lambda s: s.fan_page().title, "Rear exhaust hums at 45 to 55 %"),
-    "fan-pulses": (lambda s: s.fan_page().title, "Front intake pulses from 40 % up"),
+    "fan-hums": (lambda s: s.fan_page().title, "Rear exhaust hums at 45 to 55%"),
+    "fan-pulses": (
+        lambda s: s.fan_page().title,
+        "Front intake pulses at 40% and above",
+    ),
     "fan-fine": (lambda s: s.fan_page().title, "CPU cooler does not hum"),
     "live": (lambda s: len(s.live_page().freqs) > 100, True),
     "live-off": (lambda s: s.live_page().state, "off"),
@@ -288,7 +291,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "share": (lambda s: shared(s)[1], ["pulses", "fine"]),
     "share-several": (lambda s: shared(s)[0], "2 of 5 fans hum"),
     "share-no-hum": (lambda s: shared(s)[0], "These 4 fans do not hum"),
-    "share-not-clear": (lambda s: shared(s)[0], "Not clear if these 4 fans hum"),
+    "share-not-clear": (lambda s: shared(s)[0], "Inconclusive for all 4 fans"),
     "share-unfinished": (lambda s: shared(s)[0], "Test not finished"),
     "share-ended": (lambda s: shared(s)[1], ["unknown"]),
     "report": (lambda s: len(s.report_panel().parts), 3),

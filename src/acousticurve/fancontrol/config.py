@@ -12,8 +12,8 @@ def read_config(path: Path) -> dict[str, object]:
         config = as_object(json.loads(path.read_text(encoding="utf-8-sig")))
     except FileNotFoundError as error:
         raise FanControlError(
-            "FanControl has not saved its settings yet. Save them once in FanControl, "
-            "then try again."
+            "FanControl has not saved its settings yet. Save them in "
+            "FanControl, then try again."
         ) from error
     except (OSError, ValueError) as error:
         raise FanControlError(

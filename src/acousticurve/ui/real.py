@@ -55,7 +55,7 @@ def open_window() -> int:
             return show_pages(session, folder)
         except Exception:
             _logger.exception("The window stopped")
-            text = f"AcoustiCurve stopped. The reason is in {folder}."
+            text = f"AcoustiCurve stopped unexpectedly. The logs in {folder} show why."
             if (left := session.fans_left) is not None:
                 text = f"{left.fact} {left.text}\n\n{text}"
             _show_error(text)

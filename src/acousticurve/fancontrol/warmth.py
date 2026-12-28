@@ -10,9 +10,9 @@ from .model import Temperature
 from .options import DRIVE
 
 NO_CPU_HELP = (
-    "The test slows your fans, so it has to see that the CPU stays cool. In "
-    "FanControl's settings, check that the source CPU is switched on, and restart "
-    "FanControl."
+    "The test slows your fans down, so it needs to monitor the "
+    "CPU temperature. In FanControl's settings, make sure the "
+    "CPU source is on, then restart FanControl."
 )
 
 
@@ -21,7 +21,7 @@ class Part:
     name: str
     short: str
     in_text: str
-    """Within a sentence, such as "the graphics card"."""
+    """Within a sentence, such as "the drive"."""
     known: bool = True
     source: Literal["cpu", "gpu"] | None = None
     """What a load can warm."""
@@ -30,14 +30,14 @@ class Part:
 _PARTS = (
     (
         r"gpu|nvapi|adlx",
-        Part("Graphics card", "Graphics", "the graphics card", source="gpu"),
+        Part("GPU", "GPU", "the GPU", source="gpu"),
     ),
     # Not a file, which shows what some program once wrote into it.
     (r"^(?!File/).*cpu", Part("CPU", "CPU", "the CPU", source="cpu")),
-    (r"memory|dimm", Part("Memory", "Memory", "the memory")),
+    (r"memory|dimm", Part("RAM", "RAM", "the RAM")),
     (f"^{DRIVE.pattern}", Part("Drive", "Drive", "the drive")),
 )
-_ORDER = ("CPU", "Graphics card", "Memory", "Drive")
+_ORDER = ("CPU", "GPU", "RAM", "Drive")
 
 
 def part_of(temperature: Temperature) -> Part:
@@ -82,16 +82,17 @@ def why_unprotected(
     """
     shown = [values.get(identifier) for identifier in processors(temperatures)]
     if not shown or None in shown:
-        return "FanControl shows no CPU temperature."
+        return "FanControl does not show a CPU temperature."
     if not all(is_believable(value) for value in shown):
-        return "FanControl shows a CPU temperature that cannot be right."
+        return "FanControl shows an invalid CPU temperature."
     return None
 
 
 def ended_by_heat(temperature: Temperature) -> str:
     return (
-        f"The test ended, because {part_of(temperature).in_text} got too warm. "
-        "Close heavy programs, let the PC cool down and start again."
+        f"The test stopped because {part_of(temperature).in_text} got "
+        "too hot. Close demanding programs, let the PC cool down and "
+        "start again."
     )
 
 

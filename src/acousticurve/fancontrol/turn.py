@@ -72,7 +72,7 @@ def _wait_for(
         passed_s = min(now - looked, _LONGEST_LOOK_S)
         silent_s = silent_s + passed_s if sign == seen else 0.0
         if silent_s >= _SILENT_S:
-            _logger.warning("Another process hangs while it gives the fans back")
+            _logger.warning("Another process is stuck while restoring the fan settings")
             return False
         seen, looked = sign, now
     return True

@@ -67,7 +67,7 @@ Rectangle {
 
             Words {
                 strong: true
-                text: "What is in it"
+                text: "What it contains"
                 visible: veil.report.parts.length > 0
                 width: parent.width
             }

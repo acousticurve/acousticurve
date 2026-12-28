@@ -12,7 +12,13 @@ from ..analysis import FanResult, StepResult, speeds_measured, turning
 from ..dsp.badspeeds import FixedTone
 from ..dsp.thresholds import Thresholds
 from ..fancontrol.model import Readings, Temperature, UnusedHeader
-from ..measure.miccheck import FADES, LEAST_RISE_DB, TOO_LOUD
+from ..measure.miccheck import (
+    FADES,
+    FADES_0_0_1,
+    LEAST_RISE_DB,
+    TOO_LOUD,
+    TOO_LOUD_0_0_1,
+)
 from ..measure.model import STOPPED, SoundTestPlan, SoundTestResult
 from ..profile.store import Profile
 from .heat import heat_rows
@@ -54,7 +60,7 @@ type Verdict = Literal["hums", "pulses", "fine", "unknown"]
 LEAST_TOP_DB = 24.0
 """The scale of the bars reaches at least this far above the room."""
 _LEAST_PULSING = 2
-_TOO_FEW = "Too few speeds to tell"
+_TOO_FEW = "Not enough data"
 _ORDER: tuple[Verdict, ...] = ("hums", "pulses", "unknown", "fine")
 _LINKS: dict[Verdict, str] = {
     "hums": "How to avoid it",
@@ -62,20 +68,21 @@ _LINKS: dict[Verdict, str] = {
     "unknown": "Details",
     "fine": "Details",
 }
-BACK = "Your fans are back on your own settings."
-_ENDED = "The test ended"
+BACK = "Your fan settings are restored."
+_ENDED = "The test stopped"
 _LONGEST_TITLE = 63
 """As much as a notification of Windows shows."""
-_SWELLS = "Two fans at almost the same speed swell and fade together."
+_SWELLS = "Two fans running at almost the same speed create a pulsing sound."
 _FILTERED = (
-    "Windows may have filtered this microphone, so a steady hum and the loudness can "
-    "read too low."
+    "Windows may be filtering this microphone, so loudness and "
+    "steady hums may measure too low."
 )
 _VIRTUAL = (
-    "Another program makes the sound of this microphone and may remove steady noise "
-    "from it, so a hum and the loudness can read too low."
+    "This is a virtual microphone, created by another program "
+    "that may remove steady noise. Loudness and hums may measure "
+    "too low."
 )
-_MOVED = "The microphone or the room changed between the parts of the test."
+_MOVED = "The microphone or the background noise changed between the parts of the test."
 
 
 @dataclass(frozen=True)
@@ -102,7 +109,7 @@ def judge(fan: FanResult) -> Judgement:
     if hums or fan.unavoidable:
         tones = [t for t in fan.unavoidable if t.freq_hz]
         everywhere = bool(hums) or any(len(t.steps) == len(speeds) for t in tones)
-        text = "No speed avoids it."
+        text = "No fan speed avoids it."
         if tones:
             text += f" The tone is at {tones[0].freq_hz:,.0f} Hz."
         where = f"hums at {'every speed' if everywhere else 'most speeds'}"
@@ -114,33 +121,41 @@ def judge(fan: FanResult) -> Judgement:
     th = Thresholds()
     least, speeds_run = th.min_trend_steps, speeds_measured(fan.steps, th)
     if speeds_run < least:
-        text = f"It takes {least} speeds, and only {speeds_run} could be measured."
+        text = (
+            f"At least {least} speeds are needed, but only {speeds_run} "
+            "could be measured."
+        )
         if len(turning(fan.steps)) >= least:
             text = (
-                f"It takes {least} different speeds, and FanControl got only "
-                f"{speeds_run} out of this fan."
+                f"At least {least} different speeds are needed, but "
+                f"FanControl could only set {speeds_run} on this fan."
             )
-        title = f"{_TOO_FEW} if {fan.name} hums"
+        title = f"{fan.name}: not enough data"
         return Judgement("unknown", title, text, _TOO_FEW, [])
     if not fan.followed:
-        reason = "it shows no speed"
+        reason = "no RPM reading"
         text = (
-            "FanControl shows no speed for this fan, and its sound does not tell. "
-            "Pair its speed sensor in FanControl if it has one, then test it again."
+            "This fan has no RPM reading, and its speed could not be "
+            "worked out from the sound. If it has a speed sensor, pair "
+            "it in FanControl, then test again."
         )
         if any(s.rpm for s in fan.steps):
             reason = "a faint tone at some speeds"
-            text = "A faint tone at some speeds may be a hum or its usual sound."
+            text = (
+                "There is a faint tone at some speeds. It may be a hum or "
+                "the fan's normal sound."
+            )
     elif _mostly_hidden(fan):
-        reason = "the room was louder at most speeds"
+        reason = "too much background noise"
         text = (
-            "The room was louder than this fan at most speeds, so a hum can be missed."
+            "Background noise was louder than this fan at most speeds, "
+            "so a hum may have been missed."
         )
     else:
-        title, text = f"{fan.name} does not hum", "No speed hums."
+        title, text = f"{fan.name} does not hum", "No hum found."
         return Judgement("fine", title, text, "No hum at any speed", [])
-    title = f"Not clear if {fan.name} hums"
-    return Judgement("unknown", title, text, "Not clear if it hums", [], reason=reason)
+    title = f"{fan.name}: inconclusive"
+    return Judgement("unknown", title, text, "Inconclusive", [], reason=reason)
 
 
 def _mostly_hidden(fan: FanResult) -> bool:
@@ -193,7 +208,7 @@ def results_page(
             -1,
             "not-tested",
             f"{fan.name} was not tested",
-            "The test ended before its turn.",
+            "The test stopped before this fan was tested.",
             "",
             Strip(
                 tuple(Bar(p, 0.0, "waiting") for p in percents),
@@ -213,8 +228,8 @@ def results_page(
             Message(
                 "problem",
                 _MOVED,
-                "So loudness does not compare between their fans. "
-                "Humming speeds still hold.",
+                "Loudness is not comparable between fans from different "
+                "parts. The humming speeds are still valid.",
             )
         )
     title, text = _answer(profile, judged)
@@ -249,8 +264,8 @@ def _about_microphone(profile: Profile) -> list[Message]:
 def _misheard(profile: Profile) -> list[Message]:
     """What the test found out about the microphone. The page of each fan has it too."""
     notes = dict.fromkeys(note for fan in profile.fans for note in fan.notes)
-    found = [note for note in notes if note.startswith(FADES)]
-    if TOO_LOUD in notes:
+    found = [note for note in notes if note.startswith((FADES, FADES_0_0_1))]
+    if TOO_LOUD in notes or TOO_LOUD_0_0_1 in notes:
         found.append(f"{TOO_LOUD} They may be louder than shown.")
     return [Message("problem", "", text) for text in found]
 
@@ -264,7 +279,7 @@ def _advice(fan: FanResult, judged: Judgement) -> str:
 
 
 def _cost(fan: FanResult, hums: Ranges) -> str:
-    """Such as ", which is 7 dB louder"."""
+    """Such as " (7 dB louder)"."""
     at = {s.percent: s for s in fan.steps}
     good = _good(hums, list(at))
     found = ""
@@ -272,7 +287,7 @@ def _cost(fan: FanResult, hums: Ranges) -> str:
         found = compared(at[good[1][0]], at[good[0][1]])
     elif len(good) == 1 and good[0][0] == fan.steps[0].percent and 100 in at:
         found = compared(at[good[0][1]], at[100], "at full speed")
-    return f", which is {found}" if found else ""
+    return f" ({found})" if found else ""
 
 
 def ended_title(why: str) -> str:
@@ -280,7 +295,7 @@ def ended_title(why: str) -> str:
     if why == STOPPED:
         return STOPPED.rstrip(".")
     reason = split_reason(why)[0].rstrip(".")
-    for start in ("The test ended, because ", "The test stopped, because "):
+    for start in ("The test stopped because ", "The test ended, because "):
         if reason.startswith(start):
             reason = reason.removeprefix(start)
             break
@@ -299,10 +314,10 @@ def back_text(unseen: Sequence[str]) -> str:
     nothing tells whether they turn."""
     if not unseen:
         return BACK
-    turn = "it turns" if len(unseen) == 1 else "they turn"
+    spin = "it is spinning" if len(unseen) == 1 else "they are spinning"
     return (
-        f"Your own settings are back. FanControl shows no speed for {listed(unseen)}, "
-        f"so look if {turn}."
+        "Your fan settings are restored. FanControl shows no RPM for "
+        f"{listed(unseen)}, so check that {spin}."
     )
 
 
@@ -340,11 +355,11 @@ def sound_curves(result: SoundTestResult) -> SoundCurves | None:
     # Of the figures shown, so that people can check it.
     difference = round(round(loud, 1) - round(quiet, 1), 1) + 0.0
     text = (
-        f"With the fans off: {quiet:.1f} dB. At full speed: {loud:.1f} dB. "
-        f"The difference is {difference:.1f} dB."
+        f"Fans stopped: {quiet:.1f} dB. Fans at full speed: "
+        f"{loud:.1f} dB. Difference: {difference:.1f} dB."
     )
     if loud - quiet < LEAST_RISE_DB:
-        text += f" The test needs at least {LEAST_RISE_DB:g} dB."
+        text += f" The test needs a difference of at least {LEAST_RISE_DB:g} dB."
     return SoundCurves(
         tuple(freqs.tolist()),
         tuple(now.tolist()),
@@ -367,8 +382,8 @@ def _begun(
     return ResultRow(
         -1,
         "unfinished",
-        f"{fan.name} is not finished",
-        f"Measured at {measured}. It takes all speeds to tell if it hums.",
+        f"{fan.name} was not finished",
+        (f"Measured at {measured}. All speeds are needed to check for a hum."),
         "",
         strip,
     )
@@ -377,28 +392,28 @@ def _begun(
 def _answer(profile: Profile, judged: Sequence[Judgement]) -> tuple[str, str]:
     clear = [j for j in judged if j.verdict != "unknown"]
     if not clear and all(j.short == _TOO_FEW for j in judged):
-        return f"{_TOO_FEW} if your fans hum", "Run the sound test again."
+        return "Not enough data to check for hums", "Run the sound test again."
     if not clear:
-        return "It is not clear if your fans hum", "Each fan has its own page."
+        return "The results are inconclusive", "Open each fan's page for details."
     humming = [i for i, j in enumerate(judged) if j.verdict == "hums"]
     pulsing = sum(j.verdict == "pulses" for j in judged)
     whole = len(clear) == len(judged) and not profile.remaining
     title = _title(len(clear), len(humming), pulsing, whole=whole)
     if not humming:
         these = "this fan" if len(clear) == 1 else "these fans"
-        fine = f"There is no hum to avoid{'' if whole else f' with {these}'}."
+        fine = f"No speeds to avoid{'' if whole else f' with {these}'}."
         return title, _SWELLS if pulsing else fine
     if not all(judged[i].avoidable for i in humming):
-        return title, "Each fan has its own page with what you can do."
+        return title, "Open each fan's page to see what you can do."
     if len(humming) == 1:
         name, where = profile.fans[humming[0]].name, judged[humming[0]].hums
         return (
             title,
-            f"Keep {name} away from {ranges_text(where)} to avoid the hum.",
+            f"Avoid running {name} at {ranges_text(where)}.",
         )
     return (
         title,
-        "Keep each of them away from its humming speeds.",
+        "Avoid the humming speeds listed for each fan.",
     )
 
 
@@ -443,10 +458,10 @@ def fan_page(profile: Profile, index: int, unused: Sequence[UnusedHeader]) -> Fa
     # Which part of the test the microphone or the room changed in is not known.
     offset_db = profile.dba_offset_db if profile.loudness_compares else None
     if not profile.loudness_compares:
-        text = "So the levels above the room can be wrong for this fan."
+        text = "The levels above background noise may be wrong for this fan."
         notes.append(Message("problem", _MOVED, text))
     room = ["0.0", ""] if offset_db is None else ["0.0", "", ""]
-    header = ["Speed", "Turns per minute", "dB above the room", "Hums"]
+    header = ["Speed", "RPM", "dB above background noise", "Hums"]
     if offset_db is not None:
         header.append("dB(A), estimated")
     slower = slower_text(fan, judged.hums if judged.avoidable else [])
@@ -467,7 +482,7 @@ def fan_page(profile: Profile, index: int, unused: Sequence[UnusedHeader]) -> Fa
         tuple(notes),
         tuple(header),
         (
-            *((f"{p:g} %", "0", *room) for p in fan.silent),
+            *((f"{p:g}%", "0", *room) for p in fan.silent),
             *(_table_row(s, room_db, judged.hums, offset_db) for s in steps),
         ),
         f"{at_the_fastest(profile, fan)} {slower}".strip(),
@@ -480,7 +495,7 @@ def fan_strip(
     """percents: every speed of the test, also those this fan did not run at."""
     judged = judge(fan)
     bars = _bars(fan, judged.hums, room_db, percents, top_db)
-    speeds = f"{percents[0]:g} to {percents[-1]:g} %" if percents else "0 %"
+    speeds = f"{percents[0]:g} to {percents[-1]:g}%" if percents else "0%"
     return Strip(bars, f"{fan.name}, loudness from {speeds} speed. {judged.title}.")
 
 
@@ -556,20 +571,20 @@ def _keep(hums: Ranges, speeds: Sequence[float], cost: str = "") -> str:
     places: list[str] = []
     for low, high in _good(hums, speeds):
         if low == speeds[0]:
-            places.append(f"at {high:g} % or below")
+            places.append(f"at {high:g}% or below")
         elif high == speeds[-1]:
-            places.append(f"at {low:g} %" + " or above" * (low < 100))
+            places.append(f"at {low:g}%" + " or above" * (low < 100))
         else:
             places.append(f"at {ranges_text([(low, high)])}")
     if len(places) < 2:
-        return f"Keep it {''.join(places)}{cost}."
-    return f"Keep it {', '.join(places[:-1])}, or {places[-1]}{cost}."
+        return f"Run it {''.join(places)}{cost}."
+    return f"Run it {', '.join(places[:-1])}, or {places[-1]}{cost}."
 
 
 def _pulsing(steps: Sequence[StepResult]) -> str:
     found = runs([(s.percent, bool(s.pulses)) for s in steps])
     if len(found) == 1 and found[0][1] == steps[-1].percent:
-        return f"pulses from {found[0][0]:g} % up"
+        return f"pulses at {found[0][0]:g}% and above"
     return f"pulses at {ranges_text(found)}"
 
 
@@ -603,9 +618,9 @@ def _actions(
     if actions:
         return actions
     quieter = (
-        " To make this fan quieter, let it run slower, and watch the temperatures."
+        " To make this fan quieter, run it slower and keep an eye on the temperatures."
     )
-    return [f"There is no hum to avoid.{quieter if slower else ''}"]
+    return [f"No speeds to avoid.{quieter if slower else ''}"]
 
 
 def _avoid(fan: FanResult, hums: Ranges) -> list[str]:
@@ -614,35 +629,38 @@ def _avoid(fan: FanResult, hums: Ranges) -> list[str]:
 
     def costs(percent: float, other: float, name: str) -> str:
         found = compared(at[percent], at[other], name) if other in at else ""
-        return f" At {percent:g} % it is {found}." if found else ""
+        return f" At {percent:g}% it is {found}." if found else ""
 
-    actions = [f"Open FanControl and choose the curve of {fan.name}."]
+    actions = [f"In FanControl, open the curve assigned to {fan.name}."]
     for low, high in hums:
         below = max((p for p in speeds if p < low), default=None)
         above = min((p for p in speeds if p > high), default=None)
         if below is None:
             actions.append(
-                f"Let the curve start at {above:g} %, so the fan never runs slower."
+                f"Start the curve at {above:g}% so the fan never runs slower than that."
             )
         elif above is None:
             actions.append(
-                f"Keep the curve at {below:g} % or below, and let it go to 100 % only "
+                f"Keep the curve at {below:g}% or below, and only go to 100% "
                 f"when the PC gets hot.{costs(below, 100, 'at full speed')}"
             )
         else:
             actions.append(
-                f"Put a point at {below:g} % and the next one at {above:g} %, one "
-                "degree apart, so the fan jumps over the hum."
-                f"{costs(above, below, f'at {below:g} %')}"
+                f"Add a point at {below:g}% and another at {above:g}%, one "
+                "degree apart, so the fan skips the humming "
+                f"speeds.{costs(above, below, f'at {below:g}%')}"
             )
-    return [*actions, "Save, then listen while the PC warms up."]
+    return [*actions, "Save the curve, then listen while the PC warms up."]
 
 
 def _quieten() -> list[str]:
     return [
-        "Listen close to the fan, to be sure that the tone comes from it.",
-        "Tighten its screws, or put rubber mounts between the fan and the case.",
-        "Run the sound test again. If the tone is still there, only another fan helps.",
+        ("Listen close to the fan to make sure the noise comes from it."),
+        ("Tighten its screws, or fit rubber mounts between the fan and the case."),
+        (
+            "Run the sound test again. If the hum is still there, "
+            "replacing the fan is probably the only fix."
+        ),
     ]
 
 
@@ -651,8 +669,9 @@ def _separate(unused: Sequence[UnusedHeader]) -> list[str]:
     if not unused:
         return [
             (
-                "Give one of its two fans a header of its own, if your motherboard "
-                "has a free one. Then you can run them at different speeds."
+                "Connect the two fans to separate headers if your "
+                "motherboard has a free one. Then you can run them at "
+                "different speeds."
             ),
             again,
         ]
@@ -660,12 +679,12 @@ def _separate(unused: Sequence[UnusedHeader]) -> list[str]:
     looks = "looks" if len(unused) == 1 else "look"
     return [
         (
-            f"Move one of its two fans to {names}, which {looks} unused. "
+            f"Move one of the two fans to {names}, which {looks} unused. "
             "Then you can run them at different speeds."
         ),
         (
-            "Check first that nothing is plugged in there, and that your motherboard "
-            "manual allows a fan on it."
+            "First check that nothing is plugged into that header, and "
+            "that your motherboard's manual allows a fan on it."
         ),
         again,
     ]
@@ -678,37 +697,40 @@ def _notes(fan: FanResult, judged: Judgement) -> list[Message]:
         percent, freq_hz, excess_db = loudest
         notes.append(
             _note(
-                f"The hum is a tone at {freq_hz:,.0f} Hz at {percent:g} %.",
-                f"It is {excess_db:.0f} dB louder than the sounds around it.",
+                f"The hum is a {freq_hz:,.0f} Hz tone at {percent:g}% speed.",
+                (f"It is {excess_db:.0f} dB louder than the surrounding frequencies."),
             )
         )
     for tone in fan.fixed:
         if not tone.confirmed:
-            where = listed([f"{percents[i]:g} %" for i in tone.steps])
+            where = listed([f"{percents[i]:g}%" for i in tone.steps])
             notes.append(
                 _note(
-                    f"A tone at {tone.freq_hz:,.0f} Hz was heard once, at {where}.",
-                    "It may be something else in the room, so it does not count.",
+                    (
+                        f"A {tone.freq_hz:,.0f} Hz tone was detected only once, at "
+                        f"{where}."
+                    ),
+                    "It may be background noise, so it is not counted as a hum.",
                 )
             )
     if judged.avoidable:
         notes += [
             _note(
-                f"A tone at {t.freq_hz:,.0f} Hz is there at most speeds.",
-                "No speed avoids it.",
+                f"There is a {t.freq_hz:,.0f} Hz tone at most speeds.",
+                "No fan speed avoids it.",
             )
             for t in fan.unavoidable
         ]
     pulsing = [s.percent for s in fan.steps if s.pulses]
     if pulsing and judged.verdict != "pulses":
         where = ranges_text(runs([(s.percent, bool(s.pulses)) for s in fan.steps]))
-        notes.append(_note(f"At {where}, the sound swells and fades.", ""))
+        notes.append(_note(f"The sound pulses at {where}.", ""))
     if hidden := hidden_where(fan):
         notes.append(
             _note(
-                f"The room hides this fan {hidden}.",
-                "It is at most as loud as shown there, so a very quiet hum could be "
-                "missed.",
+                f"Background noise masks this fan {hidden}.",
+                "Its real loudness there is lower than or equal to the level "
+                "shown, and a quiet hum may have been missed.",
             )
         )
     return notes + [_note("", f"{note.rstrip('.')}.") for note in fan.notes]
@@ -737,7 +759,7 @@ def _table_row(
 ) -> tuple[str, ...]:
     most = "at most " if step.at_background else ""
     row = [
-        f"{step.percent:g} %",
+        f"{step.percent:g}%",
         "" if step.rpm is None else f"{step.rpm:,.0f}",
         f"{most}{_above(step, room_db):.1f}",
         "Yes" if within(step.percent, hums) else "",

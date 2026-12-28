@@ -59,8 +59,8 @@ def export_config(
     where = section_name(config)
     if where is None:
         raise CurveError(
-            "This does not look like a FanControl config. "
-            "Please choose the one FanControl uses now."
+            "This does not look like a FanControl config. Choose the one "
+            "FanControl is using now."
         )
     section = section_of(config)
     _check_names(plan, names_now)
@@ -113,7 +113,7 @@ def _neutral(config: Mapping[str, object], fan: str) -> dict[str, int]:
     values = {key: value for key, (value, _) in _NEUTRAL.items()}
     if is_nvidia(fan) and can_be_zero(config, fan):
         # Between two points of a curve, FanControl would ask for the speeds that the
-        # card refuses. With these it goes straight from 30 to 0 %.
+        # card refuses. With these it goes straight from 30 to 0%.
         values |= dict.fromkeys(("SelectedStart", "SelectedStop"), int(NVIDIA_SLOWEST))
     return values
 
@@ -123,7 +123,7 @@ def _reset_note(
 ) -> str:
     """Empty if the new curve changes none of these settings."""
     reset = [
-        f"{words} {value:g} %"
+        f"{words} {value:g}%"
         for key, (_, words) in _NEUTRAL.items()
         if isinstance(value := control.get(key), int | float) and value != neutral[key]
     ]
@@ -134,8 +134,8 @@ def _reset_note(
     *others, last = reset
     listed = f"{', '.join(others)} and {last}" if others else last
     return (
-        f"{fan}: the new config does without {listed}, because the new curve was "
-        "worked out without that."
+        f"{fan}: the new config leaves out {listed}, because the new "
+        "curve was calculated without it."
     )
 
 
@@ -157,8 +157,9 @@ def _check_names(plan: CurvePlan, names_now: Mapping[str, str]) -> None:
             continue
         found = "can no longer find it" if now is None else f'now calls it "{now}"'
         raise CurveError(
-            f'We measured "{measured}", but FanControl {found}. This can happen after '
-            "an update of FanControl. Please run the cooling test again."
+            f'"{measured}" was measured, but FanControl {found}. This can '
+            "happen after a FanControl update. Run the cooling test "
+            "again."
         )
 
 
@@ -168,7 +169,7 @@ def _check_fans(plan: CurvePlan, section: Mapping[str, object]) -> None:
     if missing:
         raise CurveError(
             f"This FanControl config has no {' and no '.join(missing)}. "
-            "Please choose the config you used for the tests."
+            "Choose the config you used for the tests."
         )
 
 
@@ -181,14 +182,15 @@ def _check_cards(plan: CurvePlan, config: Mapping[str, object]) -> None:
         slow = [p for p in _percents(curves, fan.curve) if p < NVIDIA_SLOWEST]
         if any(slow):
             raise CurveError(
-                f"{fan.name} is on an NVIDIA card, which does not run its fans slower "
-                f"than {NVIDIA_SLOWEST:g} %. Please make the curves again."
+                f"{fan.name} is on an NVIDIA card, whose fans cannot run "
+                f"slower than {NVIDIA_SLOWEST:g}%. Create the curves again."
             )
         if slow and not can_be_zero(config, fan.identifier):
             raise CurveError(
-                f"The new curve stops {fan.name} at times. For an NVIDIA card, "
-                'FanControl only does that with its setting "0% hardware curve '
-                'override". Please turn it on, or make the curves again.'
+                f"The new curve sometimes stops {fan.name}. On an NVIDIA "
+                "card, this only works if FanControl's \"0% hardware curve "
+                'override" setting is on. Turn it on, or create the curves '
+                "again."
             )
 
 
@@ -212,8 +214,8 @@ def _check_sources(
     for source in sources:
         if source not in plan.names and source not in new and source not in existing:
             raise CurveError(
-                f'The sensor "{source.partition("/")[2]}" is no longer in your '
-                "FanControl config. Please make the curves again."
+                f'The sensor "{source.partition("/")[2]}" is no longer in '
+                "your FanControl config. Create the curves again."
             )
 
 

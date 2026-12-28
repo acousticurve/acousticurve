@@ -29,7 +29,7 @@ _FIXED = ("Limit", "Warning", "Critical", "Distance")
 
 
 type CardFans = Literal["obeys", "held", "stops", "restless"]
-"""What a graphics card does with its fans at 0 %. It holds them at 30 %; or it has them
+"""What a graphics card does with its fans at 0%. It holds them at 30%; or it has them
 back and they stop; or it has them back, and starts and stops them by itself. One that
 obeys shows what FanControl asks for, at any percent."""
 

@@ -1,129 +1,136 @@
 # How it works
 
-For the curious. You need none of this to use the app.
+This page is background reading. You don't need it to use the app.
 
 ## Why fans hum
 
-A fan's blades push past the air many times a second, and that makes a tone. A fan with 9 blades at 1200 turns per
-minute makes one at 180 Hz: 1200 / 60 × 9. The tone rises with the speed and gets louder as the fan does, along with
-the rush of air.
+A fan's blades push through the air many times a second, which creates a tone. A fan with 9 blades at 1200 RPM produces
+a 180 Hz tone: 1200 / 60 × 9. The frequency rises with the fan speed, and both the tone and the airflow noise get
+louder.
 
-At some speeds the tone can meet something that likes to vibrate at the same pitch, such as a side panel, a grille or
-the fan's frame. Then it gets much louder at that speed than a little below or above it. This is the hum that
-AcoustiCurve looks for.
+At some speeds, the tone matches the resonant frequency of something nearby, such as a side panel, a grille or the fan's
+own frame. That part starts to vibrate, and the tone becomes much louder than at slightly lower or higher speeds. This
+resonance is the hum that AcoustiCurve looks for.
 
-## Moving the fans
+## Controlling the fans
 
-AcoustiCurve does not control fans itself. FanControl accepts requests from other programs on the same PC. The app
-asks it for its sensors and their values, for the config in use, and to load another one.
+AcoustiCurve doesn't control the fans directly. FanControl accepts requests from other programs on the same PC. The app
+uses this to read the sensors and the current config, and to load another config.
 
-For a test it copies your config and changes the copy so that each tested fan takes its speed from a small file.
-FanControl reads the file, and the app writes the next speed into it. The same copy has the guards against heat, so
-FanControl applies them without the app. The fans you did not tick keep your curves in it, and get a slowest speed: a
-fan that follows the temperature would otherwise change its sound during the recordings. A fan or pump that follows a
-ticked fan in FanControl gets one too, or it would stop with that fan. It still speeds up with it, so its sound is in
-that fan's result, and the result says so. [How your fans stay safe](safety.md) has the details.
+For a test, it copies your config and changes the copy so that each tested fan gets its speed from a small file. The app
+writes the next speed to that file, and FanControl reads it. The copy also contains the overheat protection, so
+FanControl applies it without the app.
 
-FanControl's own files are neither changed nor included in AcoustiCurve. The app loads the parts it needs from your
+Fans you didn't select keep your curves, but with a minimum speed. Otherwise a fan that follows a temperature would
+change speed during the recordings. A fan or pump that follows a selected fan in FanControl also gets a minimum speed,
+because it would otherwise stop with that fan. It still speeds up with it, so its noise is part of that fan's result,
+and the results mention it. See [How your fans are protected](safety.md) for details.
+
+FanControl's own files are not modified or included in AcoustiCurve. The app loads the libraries it needs from your
 installation.
 
 ## Recording
 
-A fan can turn at speeds at which it does not start. Your own curve reaches those from above, so a fan that stands still
-runs at full speed until it turns, for at least 3 seconds, before a slow speed is measured. Without a speed signal, that happens at every speed
-below 60 %.
+Many fans can run at speeds that are too low to start them. Your own curve normally reaches those speeds from above, so
+a stopped fan first runs at full speed until it spins, for at least 3 seconds, before a low speed is measured. If there
+is no RPM reading, this happens at every speed below 60%.
 
-At each speed the app waits until the fan's speed is steady, then records for 8 seconds. It cuts these into pieces of
-a tenth of a second and takes the middle value of their loudness, so a click does not count. If the pieces differ too
-much, something else was heard, and the speed is recorded again.
+At each speed, the app waits until the RPM is stable, then records for 8 seconds. It splits the recording into segments
+of a tenth of a second and uses their median loudness, so a click has no effect. If the segments differ too much, there
+was another noise, and the recording is repeated.
 
-Loudness is weighted by pitch in the way the ear hears it. This is the A in dB(A).
+Loudness is A-weighted, which means frequencies are weighted the way human hearing perceives them. That is the A in
+dB(A).
 
-Two recordings tell a fan's sound from everything else:
+Two extra recordings separate a fan's sound from everything else:
 
-- **the room**, with all tested fans stopped;
-- **the background**, with that fan stopped and everything else as it is while the fan is measured.
+- **Room noise**, with all selected fans stopped.
+- **Background noise**, with that fan stopped and everything else the same as while the fan is measured.
 
-The other tested fans stand still while one is measured, so that they do not hide a quiet one. For the first fan the
-room is the background too. A new background is recorded for each further fan, each time the PC was cooled in between,
+The other selected fans are stopped while one is measured, so they don't mask a quiet one. For the first fan, the room
+noise is also the background noise. The background noise is recorded again for each further fan, after every cooldown,
 and when something else in the PC changed.
 
-On a PC that gets warm too quickly for that, the other tested fans run at 25 % instead. A graphics card that does not let
-its fans stop holds them at that speed as well, or at the slowest that it allows. If 25 % does not help either, the test
-ends and keeps the fans that are finished.
+If the PC heats up too quickly for that, the other selected fans run at 25% instead. If a GPU doesn't let its fans stop,
+they also run at 25%, or at the lowest speed the card allows. If 25% isn't enough cooling, the test stops and keeps the
+results of finished fans.
 
-The background is taken away from each of the fan's recordings. Where the fan is less than 3 dB above it, the result
-says "at most", because the fan can no longer be told apart.
+The background noise is subtracted from each recording of the fan. If the fan is less than 3 dB above it, the result
+says "at most", because the fan can't be measured separately any more.
 
-What is left is the fan's own loudness at the microphone. Results gives it at full speed as a distance from the room, and
-compares speeds and fans by it. Differences below 3 dB count as none: the app allows the same fans that much between two
-recordings with nothing moved.
+What remains is the fan's own loudness at the microphone. The results show it at full speed relative to the room noise,
+and use it to compare speeds and fans. Differences below 3 dB are ignored, because two recordings of the same fan can
+differ by that much.
 
-## Finding the fan's own tones
+## Finding the fan's tones
 
-A tone is a narrow peak, at least 8 dB above the sound around it. Any room has some: a power supply, a screen, the
-microphone's own electronics. Counting peaks would call every fan bad.
+A tone is a narrow peak in the frequency spectrum, at least 8 dB above the frequencies around it. Every room has some,
+from power supplies, monitors or the microphone's own electronics. If the app counted every peak, every fan would look
+bad.
 
-So the app looks for tones that move with the fan. If the speed rises by a tenth, a tone made by the fan rises by a
-tenth too. A tone that does so over several speeds belongs to the fan. Tones that stay where they are at most speeds do
-not.
+Instead, it looks for tones that change with the fan. If the fan speed rises by 10%, a tone made by the fan also rises
+by 10%. A tone that does this over several speeds belongs to the fan. Tones that stay at the same frequency at most
+speeds don't.
 
-If the fan reports no speed, the app follows its tones from one step to the next by their pitch alone. They have to rise
-smoothly, but may stay level where the fan does. A second fan on the same connector is followed in the same way, since
-it can turn differently from the one that reports its speed.
+If the fan has no RPM reading, the app tracks its tones from one step to the next by frequency alone. They have to rise
+smoothly, but may stay the same where the fan's speed does. A second fan on the same header is tracked in the same way,
+because it can run at a different speed from the one that reports its RPM.
 
-Many fans do not get faster with every step. Some turn no slower below 30 %, others no faster above 80 %. Steps at the
-same speed count as one.
+Many fans don't get faster with every step. Some run at the same speed below 30%, others above 80%. Steps at the same
+speed count as one.
 
-## Telling a hum from ordinary noise
+## Telling a hum from normal noise
 
-Every fan has tones, and they get louder with speed. That alone is not a fault. For each tone the app draws the trend:
-how loud it normally is at each speed. A speed hums if a tone is at least 6 dB above its trend there and at least 8 dB
-above the sound around it. Neighbouring speeds that hum become one range.
+Every fan has tones, and they get louder with speed. That alone isn't a problem. For each tone, the app calculates how
+loud it normally is at each speed (the trend). A speed hums if a tone is at least 6 dB above its trend and at least 8 dB
+above the frequencies around it. Neighbouring speeds that hum are combined into one range.
 
-A rattle keeps its pitch and comes at a few speeds only. It could also be something in the room, so the app records
-those speeds again. It counts only if it is there both times.
+A rattle stays at the same frequency and only appears at a few speeds. It could also be background noise, so the app
+records those speeds again. It only counts if it appears both times.
 
-## When it is not clear
+## When a result is inconclusive
 
-The app gives no answer rather than a guess. It says that it is not clear whether a fan hums if:
+The app doesn't guess. A result is inconclusive if:
 
-- the room was louder than the fan at most speeds;
-- the fan reports no speed, and its tones cannot be followed;
-- a tone was heard twice, but may as well be the fan's usual sound.
+- background noise was louder than the fan at most speeds;
+- the fan has no RPM reading and its tones can't be tracked;
+- a tone was detected twice but may be the fan's normal sound.
 
-If the fan ran at fewer than five different speeds, the app says that there were too few to tell.
+If the fan ran at fewer than five different speeds, the result is "not enough data".
 
-## How this is checked
+## How it was tested
 
-With simulated fans, a few recordings, and full tests on one real PC with four fans. There, both of two tests found the
-same hum of the loudest fan, and the one in the quieter room found more. The simulated fans come in 16 kinds: some keep
-one speed over part of the range, some rise faster or slower than the percent, some start late, and some are two fans on
-one connector. Each is tried with and without a reported speed. With simulated fans, a hum of 15 dB at one speed is found
-every time, and none is found where there is none.
+It was tested with simulated fans, a few recordings, and full tests on one real PC with four fans. On that PC, two tests
+both found the same hum in the loudest fan, and the test with less background noise found more hums.
 
-Real fans and rooms are less tidy. Doubt a hum that you cannot hear yourself. The limits may still change.
+The simulated fans come in 16 variants. Some run at the same speed over part of the range, some speed up faster or
+slower than the percentage, some start late, and some are two fans on one header. Each is tested with and without an RPM
+reading. With simulated fans, a 15 dB hum at a single speed is always found, and no hum is reported where there is none.
+
+Real fans and rooms are less predictable. Be sceptical of a hum you can't hear yourself. The thresholds may still
+change.
 
 ## Pulsing
 
-Two fans at nearly the same speed make two tones so close together that they are heard as one, which swells and fades.
-The app follows the loudness of each tone through the recording. At least four regular swells count as pulsing.
+Two fans at almost the same speed produce two tones that are so close together that you hear them as one, which gets
+louder and quieter in a regular rhythm. This is called beating. The app tracks the loudness of each tone during the
+recording. At least four regular cycles count as pulsing.
 
 ## What is saved
 
-For each fan: the speeds, their loudness, the tones and the ranges that hum. Beside that, for each speed, the average
-loudness at each pitch, so that a result can be worked out again if the rules get better. The recordings themselves
-are not kept.
+For each fan, the app saves the speeds, their loudness, the tones and the ranges that hum. For each speed, it also saves
+the average frequency spectrum, so results can be recalculated if the method improves. The recordings themselves aren't
+kept.
 
-Also the temperatures during the test, at most one a second and about 600 of them, the times at which the fans ran at full
-speed, stood still or were listened to, and those at which a guard sped them up.
+It also saves the temperatures during the test (at most one reading per second and about 600 in total), when the fans
+were at full speed, stopped or being measured, and when overheat protection sped them up.
 
-Two logs, one of the app and one of its safety helper, note the versions, your fans, the stages of each test, the
-temperatures at each speed, how it ended,
-and the warnings in the window. [Report a problem](problems.md#report-a-problem) says which names they leave out. All of
-this is in the `data` folder beside the program.
+Two logs, one for the app and one for the safety helper, contain version information, your fans, the stages of each
+test, the temperature at each speed, how the test ended and the warnings that were shown. [Report a
+problem](problems.md#report-a-problem) explains which names are removed. Everything is stored in the `data` folder next
+to the program.
 
-## Where to read more
+## Further reading
 
-The [design](superpowers/specs/2026-12-28-acousticurve-design.md) has the reasons, the measurements and what was tried
-and dropped.
+The [design document](superpowers/specs/2026-12-28-acousticurve-design.md) has the reasoning, the measurements and the
+approaches that were rejected.

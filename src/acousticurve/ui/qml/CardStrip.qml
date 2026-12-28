@@ -156,7 +156,7 @@ Item {
             readonly property bool last: index === strip.count - 1
 
             color: strip.colours.ink2
-            text: first ? `${percent}\u00a0%` : `${percent}`
+            text: first ? `${percent}%` : `${percent}`
             visible: strip.wide ? percent % 20 === 0 : percent % 40 === 20
             wrapMode: Text.NoWrap
             x: Math.round(first ? 0 : last ? strip.width - width : (strip.start(index) + strip.end(index) - width) / 2)

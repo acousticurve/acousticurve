@@ -21,7 +21,8 @@ def data_folder() -> Path:
         probe.unlink()
     except OSError as error:
         raise DataFolderError(
-            f"AcoustiCurve cannot save its files in {folder}. "
-            "Move the AcoustiCurve folder to a place of your own, such as Documents."
+            f"AcoustiCurve cannot save files in {folder}. Move the "
+            "AcoustiCurve folder somewhere you can write to, such as "
+            "Documents."
         ) from error
     return folder

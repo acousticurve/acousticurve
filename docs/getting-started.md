@@ -1,97 +1,99 @@
 # Getting started
 
-Plan about half an hour for four fans. Most of it is waiting.
+Allow about half an hour for four fans. Most of that is waiting.
 
-## Before you begin
+## Before you start
 
-1. **Install FanControl** if you do not have it, from [its own page](https://github.com/Rem0o/FanControl.Releases).
-   Take the .NET 10 edition; AcoustiCurve cannot use the .NET Framework one.
-2. **Set FanControl up.** It should list your fans and control them. Give the fans names you recognise, since
+1. **Install FanControl** if you don't have it, from [its GitHub page](https://github.com/Rem0o/FanControl.Releases).
+   Choose the .NET 10 edition. AcoustiCurve doesn't support the .NET Framework edition.
+2. **Set up FanControl.** It should list your fans and control them. Give the fans names you recognise, because
    AcoustiCurve shows the same names.
-3. **Save your config in FanControl.** Changes you have not saved are lost when a test starts.
-4. **Let the PC cool down.** Close games and other programs that keep it busy.
+3. **Save your config in FanControl.** Unsaved changes are lost when a test starts.
+4. **Let the PC cool down.** Close games and other demanding programs.
 
 ## Unzip and start
 
-Unzip AcoustiCurve into a folder of your own, such as Documents. It cannot run from a folder where it may not save
-files, such as Program Files. Start FanControl, then `AcoustiCurve.exe`.
+Unzip AcoustiCurve into a folder you can write to, such as Documents. It won't run from a protected folder such as
+Program Files. Start FanControl, then `AcoustiCurve.exe`.
 
-Windows may say that it protected your PC, because the program is not signed. Choose **More info**, then **Run
+Windows may show "Windows protected your PC" because the app is not code-signed. Choose **More info**, then **Run
 anyway**.
 
 <!-- Screenshot: Start page, everything found. -->
 
-The first page shows what the app needs and whether it is there: FanControl, a microphone and a cool PC. The lower
-left corner shows on every page whether your fans are on your own settings.
+The Start page shows whether everything is ready: FanControl, a microphone and a cool PC. The bottom left corner of
+every page shows whether your fans are using your own settings.
 
 ## Choose the microphone
 
-Pick the microphone and say what it is. The app then says where to put it. Press **Start listening** and tap the desk.
-The bar should jump. While AcoustiCurve listens, other programs may lose the microphone.
+Pick your microphone and its type. The app then suggests where to put it. Press **Start listening** and tap the desk.
+The level bar should jump. Other programs may not be able to use the microphone while AcoustiCurve is listening.
 
-<!-- Screenshot: Microphone page, listening, "It hears you". -->
+<!-- Screenshot: Microphone page, listening, "The microphone works". -->
 
-More in [Choose and place a microphone](microphone.md).
+See [Choose and position a microphone](microphone.md) for more.
 
-## Choose the fans
+## Select the fans
 
-**Is your CPU cooled with water?** The page asks this because a water cooler's pump has to keep running, and it can be
-connected under any name. No fan is ticked before you answer.
+**Is your CPU water-cooled?** The page asks this because a water-cooling pump must keep running, and it can be connected
+to any fan header under any name. No fans are selected until you answer.
 
-- **With air**, most fans are ticked. Anything with "pump" in its name is not, and neither are a graphics card's fans
-  ([why](fancontrol-settings.md)).
-- **With water**, no fan is ticked. Find out which connector the pump is on, and tick only fans that you are sure of. A
-  pump often turns faster than 2,000 rpm and hardly changes its speed, but that is no proof.
+- **Air-cooled:** most fans are selected for you. Anything with "pump" in its name is left out, and so are GPU fans
+  ([why](fancontrol-settings.md#gpus)).
+- **Water-cooled:** nothing is selected. Find out which header the pump is connected to, and only select fans you are
+  sure about. Pumps often run above 2,000 RPM at an almost constant speed, but that isn't proof.
 
-<!-- Screenshot: Fans page, four fans ticked, one possible pump. -->
+<!-- Screenshot: Fans page, four fans selected, one possible pump. -->
 
-Most names stand for one connector on the mainboard. If a splitter or a hub joins several fans there, they are tested
-together.
+Most names stand for one fan header on the motherboard. If a splitter or hub connects several fans to it, they are
+tested together.
 
-**The ticked fans stand still for minutes at a time.** Untick a fan if you do not want it to stop. Fans you leave out
-keep running during the test, so they can be heard in it. For the clearest result, test all the case fans together.
+**The selected fans stop for minutes at a time.** Deselect any fan that must not stop. Fans you leave out keep running
+and add to the background noise. For the clearest result, test all case fans together.
 
 ## Run the sound test
 
-Press **Start the sound test**, then keep quiet and leave the PC alone. After a short countdown:
+Press **Start the sound test**, then stay quiet and leave the PC alone. After a short countdown:
 
-1. The ticked fans run at full speed for up to 2 minutes. This cools the PC, and the microphone listens.
-2. They all stop, and your room is recorded for 10 seconds. If the fans hardly stand out from it, the test helps you
-   to find a [better place for the microphone](microphone.md#what-the-test-checks), and waits up to 10 minutes for you.
-3. One fan after the other runs from 20 to 100 % in steps of 5 %. The other ticked fans stand still meanwhile.
-4. Speeds with an unclear tone are recorded once more, to make sure.
-5. Whenever the PC gets warm, and after 5 minutes at the latest, all ticked fans run at full speed for up to 2 minutes
-   to cool it. Then the test goes on where it was.
-6. The ticked fans run at full speed for a moment, so that all of them start. Then your own settings come back.
+1. The selected fans run at full speed for up to 2 minutes. This cools the PC and checks the microphone.
+2. They all stop, and the background noise is recorded for 10 seconds. If the fans are barely louder than that, the app
+   helps you find a [better microphone position](microphone.md#what-the-test-checks). It waits up to 10 minutes for you.
+3. Each fan runs from 20 to 100% in steps of 5%, one at a time. The other selected fans are stopped.
+4. Speeds with an unclear tone are recorded a second time.
+5. When the PC gets hot, and at least every 5 minutes, all selected fans run at full speed for up to 2 minutes to cool
+   it down. Then the test continues where it left off.
+6. The selected fans run at full speed briefly to make sure they all start. Then your own settings are restored.
 
-<!-- Screenshot: Sound test page while it runs, third fan at 50 %. -->
+<!-- Screenshot: Sound test page while it runs, third fan at 50%. -->
 
-A cough or a passing car does no harm. The app notices the noise and records that speed again, up to three times in
-all.
+A cough or a passing car is not a problem. The app detects the noise and repeats that recording, up to three attempts in
+total.
 
-**Stop the test** ends it and gives your fans back. Fans that were finished are kept, and you can test the remaining ones
-later.
+**Stop the test** ends it and restores your fan settings. Results of finished fans are kept, and you can test the
+remaining fans later.
 
-However a test ends, Results opens with what was measured so far. If it ended early, the page says why, what to do next,
-and that your fans are back, or that they are not. A fan that was not finished gets no verdict and is tested again from
-its start.
+The Results page always opens at the end, even if the test stopped early. In that case it shows the reason, what to do
+next and whether your fan settings were restored. A fan that wasn't finished gets no result and has to be tested again
+from the beginning.
 
 ## Read the result
 
-The title of the results page is the answer, such as "One of your 4 fans hums". Below it stands which fan is the loudest,
-if one stands out. Each fan has a row with the speeds to avoid and how loud it is. [Understand the results](results.md) explains the rest and how to keep a fan away from a hum.
+The title sums up the result, such as "One of your 4 fans hums". Below it you see which fan is the loudest, if there is
+a clear difference. Each fan then has a row with the speeds to avoid and how loud it is. [Understand the
+results](results.md) explains the details and how to avoid a humming speed.
 
-Saved results are files in the `data` folder beside the program.
+Results are saved in the `data` folder next to the program.
 
 ## Test again
 
-Run the test again after you change a fan, move one, or change how it is mounted. The speeds that hum can change with
-any of these.
+Run the test again after you replace a fan, move it or change how it is mounted. Any of these can change which speeds
+hum.
 
-## Remove AcoustiCurve
+## Uninstall
 
-Make sure no test is running and your fans are on your own settings. Then delete the AcoustiCurve folder. All its files are
-in there.
+Make sure no test is running and your fans are using your own settings. Then delete the AcoustiCurve folder. It contains
+all of the app's files.
 
-During a test there is also an entry in Windows' sign-in list, which goes when your fans are back. [How your fans stay
-safe](safety.md#the-entry-in-windows-sign-in-list) says how to remove it if a test ended badly.
+During a test, Windows also has a startup entry that restores your fans after a restart. It is removed when your fan
+settings are restored. If a test ended badly and the entry is still there, see [how to remove
+it](safety.md#the-windows-startup-entry).

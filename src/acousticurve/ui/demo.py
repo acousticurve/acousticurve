@@ -258,7 +258,7 @@ class _DemoLink:
             usual | {_CPU.identifier: cpu_c},
             {"cpu": 38.0, "gpu": 21.0},
             {"cpu": self._pc.cpu_percent, "gpu": 2.0},
-            {"Graphics card fan": 0.0},
+            {"GPU fan": 0.0},
         )
 
     def begin(
@@ -278,8 +278,8 @@ class _DemoLink:
     def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         if not self._pc.gives_back:
             raise FanControlError(
-                "Your fans are still on the test settings and may be standing still. "
-                "Start FanControl now, or choose your config Quiet.json there."
+                "Your fans are still using the test config and may be stopped. "
+                "Start FanControl now, or load your config Quiet.json in FanControl."
             )
         self._pc.taken = {}
 
@@ -757,11 +757,11 @@ class DemoSession(Session):
             yield lambda: not self.testing
             return
         if state == "room":
-            yield lambda: self.test_page().title == "The tested fans are off"
+            yield lambda: self.test_page().title == "Selected fans stopped"
             self._pc.pace = 1
             return
         if state == "ended":
-            yield lambda: self.test_page().title == "Listening to Rear exhaust at 50 %"
+            yield lambda: self.test_page().title == "Measuring Rear exhaust at 50%"
             self._pc.cpu_c = 84
             yield lambda: not self.testing
             self._pc.cpu_c = 45
@@ -784,7 +784,7 @@ class DemoSession(Session):
 
             yield arrived
             return
-        yield lambda: self.test_page().title == "Listening to Rear exhaust at 50 %"
+        yield lambda: self.test_page().title == "Measuring Rear exhaust at 50%"
         self._pc.pace = 1
         if state == "not-back":
             self._pc.gives_back = False

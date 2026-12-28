@@ -87,7 +87,7 @@ def test_loud_fan_is_not_at_background() -> None:
 
 def test_few_steps_are_not_judged() -> None:
     result = analyse({50: {1: 15}}, percents=[25, 50, 75, 100])
-    assert result.bad == [] and result.notes == ["Too few speeds to judge hums"]
+    assert result.bad == [] and result.notes == ["Not enough speeds to look for hums"]
 
 
 def test_tone_at_every_speed_is_reported_but_not_bad() -> None:
@@ -102,13 +102,13 @@ def test_unsteady_step_is_noted() -> None:
     steps = [Step(50, 750, record(x, RATE))]
     result = analyse_fan("Fan", None, steps, ROOM, ROOM)
     assert not result.steps[0].steady
-    assert "The recording at 50 % was unsteady" in result.notes
+    assert "The recording at 50% was unsteady" in result.notes
 
 
 def test_silent_step_is_noted() -> None:
     steps = [Step(50, 750, record(np.zeros(8 * RATE), RATE))]
     result = analyse_fan("Fan", None, steps, ROOM, ROOM)
-    assert "No signal at 50 %: was the microphone muted?" in result.notes
+    assert "No signal at 50%. Was the microphone muted?" in result.notes
 
 
 def test_pulsing_fans_are_steady_and_reported() -> None:
@@ -190,7 +190,7 @@ def test_a_rattle_is_told_from_the_fans_own_tone_without_a_speed_signal() -> Non
 
 
 def test_a_tone_where_the_fans_speed_is_unknown_leaves_it_unclear() -> None:
-    """Below 60 % nothing follows its speed, and at 40 % something is heard twice."""
+    """Below 60% nothing follows its speed, and at 40% something is heard twice."""
     steps: list[Step] = []
     for i, p in enumerate(PERCENTS.tolist()):
         if p >= 60:
@@ -222,5 +222,5 @@ def test_unsteady_background_is_never_chosen() -> None:
     )
     chosen = choose_background([loudest, quiet_but_unsteady, louder], TH)
     assert chosen is louder
-    with pytest.raises(ValueError, match="no steady background recording"):
+    with pytest.raises(ValueError, match="no steady recording of the background noise"):
         choose_background([quiet_but_unsteady], TH)

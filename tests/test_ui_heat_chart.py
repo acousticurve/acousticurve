@@ -21,9 +21,9 @@ HISTORY = HeatHistory(
     ),
 )
 KEY = (
-    HeatKey("full speed", "All ticked fans at full speed"),
-    HeatKey("off", "Ticked fans off"),
-    HeatKey("fan", "With a name: that fan is listened to"),
+    HeatKey("full speed", "Selected fans at full speed"),
+    HeatKey("off", "Selected fans stopped"),
+    HeatKey("fan", "Fan name: the fan being measured"),
 )
 
 
@@ -41,10 +41,10 @@ def test_one_line_for_each_part_that_was_read() -> None:
 def test_a_band_for_each_phase() -> None:
     chart = heat_chart(HISTORY, fahrenheit=False)
     assert chart.bands == (
-        HeatBand("full speed", 5 / 60, 1, "All ticked fans at full speed"),
-        HeatBand("off", 1, 1.5, "Ticked fans off"),
+        HeatBand("full speed", 5 / 60, 1, "Selected fans at full speed"),
+        HeatBand("off", 1, 1.5, "Selected fans stopped"),
         HeatBand("fan", 1.5, 3.5, "Exhaust"),
-        HeatBand("full speed", 3.5, 4, "All ticked fans at full speed"),
+        HeatBand("full speed", 3.5, 4, "Selected fans at full speed"),
     )
     assert (chart.key, chart.present) == (KEY, "")
 
@@ -60,7 +60,7 @@ def test_in_fahrenheit() -> None:
 
 def test_while_it_runs_the_present_phase_is_named_and_there_is_room_to_grow() -> None:
     chart = heat_chart(HISTORY, fahrenheit=False, live=True, going=True)
-    assert chart.present == "All ticked fans at full speed"
+    assert chart.present == "Selected fans at full speed"
     assert (chart.until, chart.times) == (5, (0, 1, 2, 3, 4, 5))
     listening = replace(HISTORY, phases=HISTORY.phases[:3])
     assert (
@@ -97,10 +97,10 @@ def test_what_does_not_always_happen_is_in_the_key_when_it_did() -> None:
     assert chart.guards == (1.5,)
     assert chart.key == (
         KEY[0],
-        HeatKey("off", "Ticked fans off or slow"),
+        HeatKey("off", "Selected fans stopped or slow"),
         KEY[2],
-        HeatKey("guard", "Too warm: a guard sped the fans up"),
-        HeatKey("break", "The test went on later"),
+        HeatKey("guard", "Too hot: fans sped up"),
+        HeatKey("break", "Test resumed later"),
     )
 
 
@@ -120,11 +120,10 @@ def test_without_the_processor_nothing_says_where_its_guard_starts() -> None:
 
 def test_a_screen_reader_says_the_phase_and_the_readings() -> None:
     assert spoken_now(HISTORY, fahrenheit=False) == (
-        "Temperatures. Now: all ticked fans at full speed. CPU 52 °C, "
-        "Memory no reading."
+        "Temperatures. Now: selected fans at full speed. CPU 52 °C, Memory no reading."
     )
     listening = replace(HISTORY, phases=HISTORY.phases[:3])
-    assert "Now: listening to Exhaust. CPU" in spoken_now(listening, fahrenheit=False)
+    assert "Now: measuring Exhaust. CPU" in spoken_now(listening, fahrenheit=False)
     before = replace(HISTORY, phases=())
     assert spoken_now(before, fahrenheit=False).startswith("Temperatures. CPU 52 °C")
 
@@ -138,5 +137,5 @@ def test_a_screen_reader_says_what_the_whole_chart_shows() -> None:
     assert spoken_whole(steady, fahrenheit=False).endswith("shows Drive at 47 °C.")
     guarded = replace(HISTORY, guards_s=(90, 100))
     assert spoken_whole(guarded, fahrenheit=False).endswith(
-        "A guard sped the fans up 2 times, because a part got too warm."
+        "The fans were sped up 2 times because a part got too hot."
     )

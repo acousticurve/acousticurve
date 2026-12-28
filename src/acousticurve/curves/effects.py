@@ -183,7 +183,7 @@ class CoolingModel:
         """One value for each fan at each measured speed, that together fit best.
 
         And one for each part of the test, so that its steps are compared with its own
-        100 % steps. The estimates are for the warmest part.
+        100% steps. The estimates are for the warmest part.
         """
         measured = np.array([s.temperatures[sensor] for s in steps], dtype=np.float64)
         weights = np.sqrt([_weight(s) for s in steps])

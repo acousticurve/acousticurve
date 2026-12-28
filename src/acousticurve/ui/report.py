@@ -11,10 +11,8 @@ from .state import day_name
 from .worker import Worker
 
 _CLOSED = ReportPanel("closed")
-_LOGS = (
-    "The logs: versions, temperatures, what each test did, and the warnings you saw."
-)
-_NAMES = "The names of your fans, your microphone and your FanControl config."
+_LOGS = "Logs: versions, temperatures, what happened in each test, and any warnings."
+_NAMES = "The names of your fans, microphone and FanControl config."
 
 _logger = logging.getLogger(__name__)
 
@@ -33,18 +31,24 @@ class Report:
     def open(self, results: ResultsPage, *, seen: bool, warmth: bool) -> None:
         """seen: the result is on the page behind the panel. warmth: it has the
         temperatures."""
-        what = ["what was measured at each speed", "the average loudness at each pitch"]
+        what = [
+            "the measurements at each speed",
+            "the average frequency spectrum of each recording",
+        ]
         if warmth:
             what.append("the temperatures during the test")
-        name = "The result you see here" if seen else "Your latest result"
+        name = "The result you are viewing" if seen else "Your latest result"
         result = f"{name}: {', '.join(what[:-1])}, and {what[-1]}."
         self._place = None
         self.panel = ReportPanel(
             "open",
             "Save a report",
-            "One zip file for whoever helps you. AcoustiCurve sends nothing by itself.",
+            (
+                "Creates one zip file for whoever is helping you. "
+                "AcoustiCurve never sends anything itself."
+            ),
             (*([] if results.saved_file is None else [result]), _LOGS, _NAMES),
-            "There is no sound in it.",
+            "It contains no audio.",
             f"AcoustiCurve report {day_name(self._today())}.zip",
         )
 
@@ -76,7 +80,7 @@ class Report:
                 self.panel = ReportPanel(
                     "failed",
                     "The report was not saved",
-                    f"It could not be written in {where}. Choose another folder.",
+                    f"Could not write to {where}. Choose another folder.",
                     name=place.name,
                 )
 

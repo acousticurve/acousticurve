@@ -21,26 +21,29 @@ _SHOWN_NAMES = 2
 
 _PLUG_IN = "Plug in a webcam or a headset, then press Refresh."
 _ONLY_VIRTUAL = (
-    "There are only virtual inputs, which other programs make. They can remove the "
-    f"hum you are looking for. {_PLUG_IN}"
+    "Only virtual microphones were found, which are created by "
+    "other programs. They can filter out the hum you are looking "
+    f"for. {_PLUG_IN}"
 )
 _VIRTUAL = (
-    "Another program makes this sound and may remove the hum from it. "
-    "Choose a real microphone if you can."
+    "This is a virtual microphone, created by another program. "
+    "It may filter out the hum. Choose a real microphone if you "
+    "can."
 )
 _OFF = (
-    "Start listening, then tap the desk. Meanwhile, other programs may lose the "
-    "microphone."
+    "Start listening, then tap the desk. Other programs may not "
+    "be able to use the microphone while AcoustiCurve is "
+    "listening."
 )
-_TAP = "Tap the desk. The bar should jump."
-_HEARS = "It hears you. The bar jumped when you tapped the desk."
+_TAP = "Tap the desk. The level bar should jump."
+_HEARS = "The microphone works. The level jumped when you tapped the desk."
 _SHARED = (
-    "It hears you. Windows may be filtering this microphone, so a steady hum can read "
-    "too low."
+    "The microphone works, but Windows may be filtering it, so a "
+    "steady hum may measure too low."
 )
 _SILENT = "No signal. Is the microphone muted?"
-_CLIPPED = "Too loud: lower the microphone's input level."
-_HAS_TO_HEAR = "The microphone has to hear something first."
+_CLIPPED = "Too loud. Lower the microphone's input volume."
+_HAS_TO_HEAR = "Waiting for a signal from the microphone."
 
 type MicrophoneState = Literal["off", "busy", "on"]
 
@@ -156,7 +159,7 @@ class Microphones:
         try:
             error = self.running.error
         except Exception:
-            _logger.exception("the microphone cannot be asked")
+            _logger.exception("the microphone status could not be read")
             error = f"{short_name(self.running.name)} stopped. Was it unplugged?"
         if error is not None:
             if error != self._error:
@@ -231,7 +234,7 @@ class Microphones:
             else level_fraction(meter.highest_db),
             self._calibration_name,
             self.volume_confirmed,
-            Next("Choose the fans", note, self.hears),
+            Next("Select the fans", note, self.hears),
         )
 
     def need(self) -> Need:

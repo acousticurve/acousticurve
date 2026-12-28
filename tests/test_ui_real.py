@@ -149,8 +149,8 @@ def test_a_fault_in_the_window_does_not_hide_that_the_fans_are_not_back(
     monkeypatch.setattr(sys, "platform", "linux")
     assert open_window() == 1
     shown = capsys.readouterr().err
-    assert "Your fans are still on the test settings" in shown
-    assert "choose your config" in shown and "AcoustiCurve stopped" in shown
+    assert "Your fans are still using the test config" in shown
+    assert "load your config" in shown and "AcoustiCurve stopped" in shown
 
 
 def test_the_log_says_what_people_saw(
@@ -190,13 +190,13 @@ def test_the_log_says_what_people_saw(
         f"AcoustiCurve {version('acousticurve')} on {platform.platform()}",
         "Fan: CPU cooler, ticked",
         "Fan: AIO pump, could be a pump",
-        "Fan: Chassis Fan 4, no speed signal, could be a pump",
+        "Fan: Chassis Fan 4, no RPM reading, could be a pump",
         "Temperature: CPU package 45 °C, limit 85 °C",
         "Microphone: HD Webcam, webcam, exclusive, 48000 Hz",
         "Sound test of CPU cooler, Rear exhaust and Front intake, webcam",
         "Checking your microphone",
-        "The sound test ended: The test ended, because the CPU got too warm.",
-        "Shown: Your fans are back on your own settings. Close heavy programs",
+        "The sound test ended: The test stopped because the CPU got too hot.",
+        "Shown: Your fan settings are restored. Close demanding programs",
     ):
         assert text in log, log
     assert str(tmp_path) not in log

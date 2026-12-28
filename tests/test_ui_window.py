@@ -178,7 +178,7 @@ def test_from_start_to_a_stopped_test_with_the_keyboard_alone(opened: Open) -> N
     if session.microphone_page().state == "off":
         press("Start listening")
     window.until(lambda: session.microphone_page().next.enabled)
-    press("Choose the fans")
+    press("Select the fans")
     window.tab_to("Rear exhaust")
     window.press(Qt.Key.Key_Space)
     assert [f.ticked for f in session.fans_page().fans] == [True, False, True, True]
@@ -199,7 +199,9 @@ def test_a_test_that_heard_nothing_leads_to_the_microphone(opened: Open) -> None
     names = window.names()
     assert message.text in names
     assert page.sound is not None and page.sound.text in names
-    assert "The room and the fans at full speed, by pitch" in " ".join(names)
+    assert "Background noise and the fans at full speed, by frequency" in " ".join(
+        names
+    )
     window.tab_to("Start again")
     window.click("Go to the Microphone page")
     assert window.session.page == "microphone"
@@ -220,8 +222,8 @@ def test_what_matters_most_comes_first(
     window = opened(state)
     row = window.session.results_page().rows[0]
     parts = {
-        "How warm your PC was": "warm",
-        "What the microphone heard": "heard",
+        "How hot your PC was": "warm",
+        "Frequency spectrum": "heard",
         row.title: "fans",
     }
     places = {
@@ -262,7 +264,7 @@ def chart_of(window: Opened) -> QQuickItem:
     return next(i for i in window.items() if spoken(i).startswith("Temperatures"))
 
 
-@pytest.mark.parametrize("title", ["Cooling your PC", "Listening to Rear exhaust"])
+@pytest.mark.parametrize("title", ["Cooling your PC", "Measuring Rear exhaust"])
 def test_the_chart_and_four_fans_fit_without_scrolling(
     opened: Open, title: str
 ) -> None:
@@ -281,7 +283,7 @@ def test_the_chart_and_four_fans_fit_without_scrolling(
     for item in (chart, *(window.find(strip) for strip in strips)):
         assert item.mapRectToScene(item.boundingRect()).bottom() <= bottom
     drawn = {i.property("text") for i in window.items()}
-    assert {"CPU", "Ticked fans off", "Fans speed up from here"} <= drawn
+    assert {"CPU", "Selected fans stopped", "Fans speed up above this"} <= drawn
 
 
 def test_the_chart_of_a_finished_test_is_on_results(opened: Open) -> None:
@@ -296,7 +298,7 @@ def test_the_chart_of_a_finished_test_is_on_results(opened: Open) -> None:
 def test_the_rail_leads_back_to_a_running_test(opened: Open) -> None:
     window = opened("running")
     assert "Sound test, running, open now" in window.names()
-    window.click("Live sound")
+    window.click("Live spectrum")
     assert window.session.page == "live"
     window.click("Sound test, running")
     assert window.session.page == "test"
@@ -305,7 +307,7 @@ def test_the_rail_leads_back_to_a_running_test(opened: Open) -> None:
 
 @pytest.mark.parametrize(
     ("state", "button"),
-    [("place", "Go on anyway"), ("place-good", "Check this place")],
+    [("place", "Continue anyway"), ("place-good", "Check this position")],
 )
 def test_a_place_can_be_chosen_with_the_keyboard(
     opened: Open, state: str, button: str
@@ -314,12 +316,12 @@ def test_a_place_can_be_chosen_with_the_keyboard(
     window.refresh()
     place = window.session.test_page().place
     assert place is not None and place.advice in window.names()
-    assert ("Go on anyway" in window.names()) == (state == "place")
+    assert ("Continue anyway" in window.names()) == (state == "place")
     window.tab_to(button)
     window.press(Qt.Key.Key_Return)
     window.until(lambda: window.session.test_page().place is None)
-    assert window.session.test_page().title == "Checking this place"
-    assert window.focused() == "Checking this place", "not on Stop"
+    assert window.session.test_page().title == "Checking this position"
+    assert window.focused() == "Checking this position", "not on Stop"
 
 
 def test_a_stray_key_after_starting_a_test_does_not_stop_it(opened: Open) -> None:
@@ -335,14 +337,14 @@ def test_a_stray_key_after_starting_a_test_does_not_stop_it(opened: Open) -> Non
 def test_a_new_page_begins_at_its_title(opened: Open) -> None:
     window = opened("start")
     window.click("Set up the microphone")
-    assert window.focused() == "Which microphone will listen?"
+    assert window.focused() == "Which microphone do you want to use?"
     window.press(Qt.Key.Key_Tab)
     assert window.focused() == "HD Webcam"
 
 
 def test_the_keyboard_can_scroll_a_long_page(opened: Open) -> None:
     window = opened("fan-hums")
-    title = window.find("Rear exhaust hums at 45 to 55 %")
+    title = window.find("Rear exhaust hums at 45 to 55%")
     top = title.mapToScene(QPointF()).y()
     window.press(Qt.Key.Key_PageDown)
     assert title.mapToScene(QPointF()).y() < top
@@ -387,7 +389,7 @@ def test_the_window_is_drawn_until_the_fans_are_back(opened: Open) -> None:
     wait(30)
     assert window.view.isVisible()
     assert (
-        "Giving your fans back. The window closes in about 15 seconds."
+        "Restoring your fan settings. The window closes in about 15 seconds."
         in window.names()
     )
     assert ends == []
@@ -402,8 +404,11 @@ def test_the_window_stays_open_when_the_fans_do_not_come_back(opened: Open) -> N
     window.refresh()
     left = window.session.fans_left
     assert left is not None
-    assert f"Your fans are not back yet. {left.fact} {left.text}" in window.names()
-    assert "Giving your fans back" not in window.names()
+    assert (
+        f"Your fan settings are not restored yet. {left.fact} {left.text}"
+        in window.names()
+    )
+    assert "Restoring your fan settings" not in window.names()
     assert window.focused() == "Close AcoustiCurve"
     assert window.view.isVisible() and ends == []
     window.press(Qt.Key.Key_Return)
@@ -431,9 +436,9 @@ def test_what_is_left_of_a_stopped_test_is_the_main_button(opened: Open) -> None
 
 def test_a_row_shows_its_fan(opened: Open) -> None:
     window = opened("results")
-    window.click("How to avoid it: Rear exhaust hums at 45 to 55 %")
+    window.click("How to avoid it: Rear exhaust hums at 45 to 55%")
     assert window.session.page == "fan"
-    assert window.focused() == "Rear exhaust hums at 45 to 55 %"
+    assert window.focused() == "Rear exhaust hums at 45 to 55%"
 
 
 def test_loudness_is_on_results_and_on_the_page_of_a_fan(opened: Open) -> None:
@@ -443,7 +448,7 @@ def test_loudness_is_on_results_and_on_the_page_of_a_fan(opened: Open) -> None:
     assert page.loudest and page.loudest in window.names()
     said = " ".join(window.names())
     assert all(f"{r.text} {r.loudness}" in said for r in page.rows)
-    window.click("How to avoid it: Rear exhaust hums at 45 to 55 %")
+    window.click("How to avoid it: Rear exhaust hums at 45 to 55%")
     window.refresh()
     assert window.session.fan_page().loudness in window.names()
 
@@ -514,12 +519,12 @@ def test_a_result_is_shared_with_the_keyboard_alone(
         "Save a report",
         "Close",
         "Show fan names",
-        "Colours of the picture",
+        "Picture theme",
         "Copy picture",
     ], "and never the page behind it"
     window.press(Qt.Key.Key_Return)
     wait(200)
-    assert "Copied. Paste it into Discord, Reddit or a mail." in window.names()
+    assert "Copied. Paste it into Discord, Reddit or an email." in window.names()
     image = application.clipboard().image()
     assert (image.width(), image.height()) == (1080, 1080)
     assert not image.hasAlphaChannel()
@@ -571,7 +576,7 @@ def test_the_picture_begins_with_the_colours_of_the_window(
         assert copied() == canvas
         window.click("Close")
     window.click("Share")
-    window.tab_to("Colours of the picture")
+    window.tab_to("Picture theme")
     window.press(Qt.Key.Key_Up)
     assert copied() == "#12181a"
     assert window.bridge.shown.value("dark") is False
@@ -602,7 +607,7 @@ def test_the_picture_is_saved_where_people_say(
     wait(300)
     names = window.names()
     if not there:
-        said = "It was not saved. It could not be written in Pictures."
+        said = "It was not saved. Could not write to Pictures."
         assert any(name.startswith(said) for name in names)
         assert "Open folder" not in names
         return
@@ -829,7 +834,7 @@ def test_the_window_fits_a_small_screen(
 def test_it_works_in_a_folder_with_any_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    folder = tmp_path / "Zwölf Lüfter 风扇 #1, 100 %20" / "qml"
+    folder = tmp_path / "Zwölf Lüfter 风扇 #1, 100%20" / "qml"
     shutil.copytree(window_module._QML, folder)
     monkeypatch.setattr(window_module, "_QML", folder)
     assert "files ready" in check_qml()

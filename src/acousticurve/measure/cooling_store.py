@@ -12,6 +12,7 @@ import numpy as np
 from ..profile.json_object import JsonObject
 from .cooling_model import (
     ENDED_EARLY,
+    ENDED_EARLY_0_0_1,
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
@@ -184,7 +185,7 @@ def _plan_of_version_1(
     """It does not tell what was still to come."""
     fans = dict.fromkeys(fan for step in steps for fan in step.percents)
     loads = dict.fromkeys(step.loads for step in steps)
-    if any(note.startswith(ENDED_EARLY) for note in notes):
+    if any(note.startswith((ENDED_EARLY, ENDED_EARLY_0_0_1)) for note in notes):
         loads |= dict.fromkeys(CoolingTestPlan.loads)
     return CoolingTestPlan(tuple(fans), tuple(loads))
 

@@ -28,9 +28,9 @@ def moving(low: float, high: float) -> Surroundings:
     ("now", "what"),
     [
         (steady(920), None),
-        (steady(1000), "Card fan changed its speed"),
-        (steady(0), "Card fan changed its speed"),
-        (moving(900, 1000), "Card fan changed its speed"),
+        (steady(1000), "Card fan changed speed"),
+        (steady(0), "Card fan changed speed"),
+        (moving(900, 1000), "Card fan changed speed"),
         (moving(900, 925), None),
     ],
 )
@@ -41,24 +41,24 @@ def test_a_fan_that_moves_spoils_a_recording(
 
 
 def test_small_changes_of_slow_and_fast_fans_do_not_matter() -> None:
-    assert disturbance(steady(330), steady(300)) is None, "30 rpm are 10 %"
-    assert disturbance(steady(3100), steady(3000)) is None, "100 rpm are 3 %"
+    assert disturbance(steady(330), steady(300)) is None, "30 rpm are 10%"
+    assert disturbance(steady(3100), steady(3000)) is None, "100 rpm are 3%"
 
 
 def test_without_a_background_only_movement_counts() -> None:
     assert disturbance(steady(900, cpu=100), None) is None
-    assert disturbance(moving(900, 1000), None) == "Card fan changed its speed"
+    assert disturbance(moving(900, 1000), None) == "Card fan changed speed"
 
 
 @pytest.mark.parametrize(
     ("now", "what"),
     [
         (steady(cpu=30), None),
-        (steady(cpu=60), "The CPU got busier"),
-        (steady(gpu=60), "The graphics card got busier"),
+        (steady(cpu=60), "CPU load went up"),
+        (steady(gpu=60), "GPU load went up"),
         (steady(gpu_w=60), None),
-        (steady(gpu_w=120), "The graphics card used more power"),
-        (steady(cpu_w=90), "The CPU used more power"),
+        (steady(gpu_w=120), "GPU power draw went up"),
+        (steady(cpu_w=90), "CPU power draw went up"),
     ],
 )
 def test_a_busier_pc_spoils_a_recording(now: Surroundings, what: str | None) -> None:
@@ -100,9 +100,9 @@ def test_leaves_out_the_fan_being_swept_and_what_has_no_value() -> None:
 @pytest.mark.parametrize(
     ("usage", "text"),
     [
-        ({"cpu": 98.4, "gpu": 3.0}, "CPU at 98 %"),
-        ({"cpu": 20.0, "gpu": 90.0}, "graphics card at 90 %"),
-        ({"cpu": 80.0, "gpu": 90.0}, "CPU at 80 %, graphics card at 90 %"),
+        ({"cpu": 98.4, "gpu": 3.0}, "CPU at 98%"),
+        ({"cpu": 20.0, "gpu": 90.0}, "GPU at 90%"),
+        ({"cpu": 80.0, "gpu": 90.0}, "CPU at 80%, GPU at 90%"),
         ({"cpu": 20.0, "gpu": None}, ""),
         ({}, ""),
     ],

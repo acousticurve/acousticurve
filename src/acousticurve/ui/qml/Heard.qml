@@ -9,7 +9,7 @@ Column {
     Gap {}
 
     Heading {
-        text: "What the microphone heard"
+        text: "Frequency spectrum"
     }
 
     Gap {
@@ -28,7 +28,7 @@ Column {
 
     SoundChart {
         canClear: false
-        first: "Ticked fans at full speed"
+        first: "Selected fans at full speed"
         live: heard.sound ?? ({
                 "freqs": [],
                 "now_db": [],
@@ -37,8 +37,8 @@ Column {
                 "limits": [-100, 0],
                 "tones": []
             })
-        name: `The room and the fans at full speed, by pitch. ${heard.sound?.text ?? ""}`
-        second: "Your room, with them off"
+        name: `Background noise and the fans at full speed, by frequency. ${heard.sound?.text ?? ""}`
+        second: "Background noise, fans stopped"
         width: parent.width
     }
 }

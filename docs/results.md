@@ -1,155 +1,158 @@
 # Understand the results
 
-## The picture
+## The charts
 
-Each fan has a strip of bars, one for each speed from 20 to 100 %. A taller bar is louder.
+Each fan has a bar chart with one bar per speed, from 20 to 100%. Taller bars are louder.
 
 | Bar | Meaning |
 | --- | --- |
-| Teal | Measured. No hum at this speed. |
+| Teal | Measured, no hum at this speed. |
 | Amber with stripes | The fan hums at this speed. |
-| Dashed | Your room is louder than the fan here. The fan is at most this loud. |
+| Dashed | Masked by background noise. The fan is no louder than this. |
 
 <!-- Screenshot: Results page, a fan that hums above two that do not. -->
 
-**What the microphone heard** shows two lines by pitch: the ticked fans at full speed, and your room with them off. The
-wider the gap, the better the microphone hears your fans. Where the lines lie on each other, the room covers them. The
-numbers are levels as the microphone gives them, below its loudest, so they are negative.
+**Frequency spectrum** compares the selected fans at full speed with the background noise when they are stopped. The
+bigger the gap between the two lines, the better the microphone picks up your fans. Where the lines overlap, background
+noise masks the fans. Levels are relative to the loudest signal the microphone can record, so they are negative.
 
-**Temperatures during the test** shows how warm the parts of your PC were, with one line for each: the processor, the
-graphics card, the memory and the drives, as far as FanControl shows them. Where a part has several sensors, it is the
-hottest one. The bands behind the lines say what the ticked fans did: all at full speed, all off, or one of them listened
-to, with its name. Above the dashed line, the guard on the processor speeds the fans up, and a warning sign marks the
-moment if a guard did. A line can fall while the fans are off, because what the PC does changes too. The same chart grows
-on the Sound test page during a test. Older results have none.
+**Temperatures during the test** has one line each for the CPU, GPU, RAM and drives, if FanControl shows them. If a part
+has several sensors, the hottest one is shown. The shaded areas show what the selected fans were doing: all at full
+speed, all stopped, or one of them being measured (with its name). Above the dashed line, overheat protection for the
+CPU speeds the fans up. A warning icon marks the moments when that happened. Temperatures can also drop while the fans
+are stopped, because the load on the PC changes. The same chart is shown live on the Sound test page. Older results
+don't have it.
 
 ## How loud each fan is
 
-Loudness is shown in dB above your quiet room: 0 is as loud as the room with the tested fans off. The numbers compare
-speeds and fans measured in one test. They do not compare with a sound level meter, or with a test in another room or
+Loudness is shown in dB above background noise: 0 is as loud as the room with the tested fans stopped. Use it to compare
+speeds and fans within one test. You can't compare it with a sound level meter, or with a test made in another room or
 with another microphone.
 
-**"At full speed 18 dB above your room. Up to 35 % your room hides it."** Each fan's row says this below its answer about
-the hum. Where the room hides a fan, the app knows only how loud it is at most, so there is no number.
+**"At full speed: 18 dB above background noise. Up to 35%, it is masked by background noise."** Each fan has a line like
+this. Where background noise masks a fan, the app only knows the maximum level, so there is no exact number.
 
-**"38 dB(A), estimated"** comes first if you use a UMIK-1 with its calibration file and confirmed its volume. See
-[Measurement microphones](microphone.md#measurement-microphones).
+**"38 dB(A) (estimated)"** is added if you use a UMIK-1 with its calibration file and have confirmed its input volume.
+See [Measurement microphones](microphone.md#measurement-microphones).
 
-**"At full speed Front intake is the loudest at the microphone, 4 dB louder than CPU cooler."** A fan nearer to the
-microphone sounds louder there, so this may differ where you sit. The app names a loudest fan only if it is at least 3 dB
-louder than the next one. The same fan can differ by almost as much between two recordings.
+**"At full speed, Front intake is the loudest fan at the microphone, 4 dB louder than CPU cooler."** A fan closer to the
+microphone measures louder, so this may be different where you sit. This line only appears if the difference is at least
+3 dB, because two recordings of the same fan can differ by almost that much.
 
-**What slowing down saves** is on the page of each fan: "At 80 % it is 4 dB quieter than at full speed, at 60 % 8 dB and at
-40 % 12 dB." "At least" means that the room hides the slower speed.
+**How much quieter a fan is at lower speeds** is on its own page: "Compared with full speed, it is 4 dB quieter at 80%,
+8 dB at 60% and 12 dB at 40%." "At least" means that background noise masks the fan at the lower speed.
 
-**What a hum costs to avoid** is in the advice: "Keep it at 40 % or below, or at 60 % or above, which is 5 dB louder."
-Differences below 3 dB are called "about as loud".
+**The effect of avoiding a hum** is part of the advice: "Run it at 40% or below, or at 60% or above (5 dB louder)."
+Differences below 3 dB are shown as "about as loud".
 
-If the microphone or the room changed between two parts of a test, the rows compare fans neither with each other nor with
-the room, but each fan only with its own slowest speed.
-Older results that have no recording of the room do the same. If the microphone may have removed steady noise, a warning on
-the page says so, and the fans may be louder than shown.
+If the microphone or the background noise changed between two parts of a test, fans aren't compared with each other or
+with the background noise. Each fan is then only compared with its own slowest speed. The same applies to older results
+without a background noise recording. If the microphone may have filtered out steady noise, a warning tells you, and the
+fans may be louder than shown.
 
-## A test that did not finish
+## If the test didn't finish
 
-Results opens then too, with the reason and the next step. Finished fans have their verdict. The one that was being
-tested shows the speeds it got to, but no verdict, since that takes all of them. If the heat ended the test, the page
-also shows how warm each part was, and its limit.
+The Results page still opens, with the reason and the next step. Finished fans have a full result. The fan that was
+being tested shows the speeds measured so far but no conclusion, because that needs all speeds. If the test stopped
+because of heat, the page also shows the temperature and limit of each part.
 
-## What the app can say
+## What the results mean
 
-**"Rear exhaust hums at 45 to 55 %."** One tone is much louder at these speeds than at those around them. Avoid them.
+**"Rear exhaust hums at 45 to 55%."** One tone is much louder at these speeds than at the speeds around them. Avoid
+them.
 
-**"Rear exhaust hums at every speed."** The tone is there at most speeds, so no curve avoids it. See
-[below](#it-hums-at-most-speeds).
+**"Rear exhaust hums at every speed."** The tone is there at all or most speeds, so changing the fan curve won't remove
+it. See [below](#a-hum-at-most-speeds).
 
-**"Front intake pulses from 40 % up."** Two fans turn at almost the same speed, and their sounds swell and fade
-together. See [below](#it-pulses).
+**"Front intake pulses at 40% and above."** Two fans are running at almost the same speed, which makes the sound get
+louder and quieter in a regular rhythm. See [below](#a-pulsing-sound).
 
-**"CPU cooler does not hum."** No speed has to be avoided because of a hum. A slower speed may still be quieter; its page
-says by how much.
+**"CPU cooler does not hum."** There is no humming speed to avoid. A lower speed may still be quieter. The fan's page
+shows by how much.
 
-**"Too few speeds to tell if Top exhaust hums."** At least five different speeds are needed. The fan stood still at many
-of them, some had to be left out, or it hardly changed its speed.
+**"Top exhaust: not enough data."** At least five different speeds are needed. The fan was stopped at many of them, some
+were skipped, or its speed hardly changed.
 
-**"Not clear if Side fan hums."** The app heard too little to be sure, and does not guess. The fan's page says why:
+**"Side fan: inconclusive."** The recordings weren't clear enough to be sure. The fan's page shows why:
 
-- The room was louder than the fan at most speeds. This is common in a PC with many fans, since the others keep turning.
-  Test when it is quieter, or move the microphone closer.
-- The fan reports no speed, and its sound does not tell. Pair its speed sensor in FanControl if it has one.
-- A faint tone may be a hum or the fan's usual sound.
+- Background noise was louder than the fan at most speeds. This is common in a PC with many fans, because the fans that
+  aren't selected keep running. Test when it is quieter, or move the microphone closer.
+- The fan has no RPM reading, and its speed couldn't be worked out from the sound. If it has a speed sensor, pair it in
+  FanControl.
+- There is a faint tone that may be a hum or the fan's normal sound.
 
-The line at the top of the page counts only fans with a clear result.
+The title of the page only counts fans with a clear result.
 
-**A tone "was heard once".** It was at a few speeds only and was not heard again at all of them in a second recording.
-It may be something else in the room, so it does not count.
+**"A 210 Hz tone was detected only once."** It appeared at a few speeds but not again in all repeat recordings. It may
+be background noise, so it isn't counted as a hum.
 
-## Keep a fan away from a hum
+## Avoid a humming speed
 
-Say a fan hums at 45 to 55 %. It should run at 40 % or below, or at 60 % or above, and pass through the range quickly.
+Say a fan hums at 45 to 55%. It should run at 40% or below, or at 60% or above, and pass through the range quickly.
 There are two ways to do that in FanControl.
 
 **Change the curve.** This works with a Graph curve.
 
-1. Open the curve that drives the fan and press **Edit**.
-2. Keep it flat at 40 % up to the temperature at which the fan has to speed up.
-3. Add a point one degree further on, at 60 %. The curve now jumps over the hum.
-4. Continue from there to 100 % as before.
+1. Open the curve that controls the fan and press **Edit**.
+2. Keep it flat at 40% up to the temperature at which the fan has to speed up.
+3. Add a point one degree higher, at 60%. The curve now skips the humming range.
+4. Continue from there to 100% as before.
 
-A fan that hops back and forth between 40 and 60 % is more annoying than a hum. Set the curve's **Hysteresis** to a
-few degrees, so that a small change in temperature does not move the fan.
+A fan that keeps switching between 40 and 60% is more annoying than a hum. Set the curve's **Hysteresis** to a few
+degrees so that small temperature changes don't affect the fan.
 
-**Mark points to avoid.** FanControl can also skip speeds itself. It calls them avoid points, and they are part of a
-fan's calibration. [FanControl's page](https://github.com/Rem0o/FanControl.Releases) shows them. AcoustiCurve tests
-these speeds all the same, so you can check whether your avoid points still fit.
+**Use avoid points.** FanControl can also skip speeds itself. It calls them avoid points, and they are part of a fan's
+calibration. See [FanControl's page](https://github.com/Rem0o/FanControl.Releases). AcoustiCurve still tests these
+speeds, so you can check whether your avoid points are still right.
 
-Several curves can drive one fan. If a Mix curve takes the highest of them, change each one. If it takes the average,
-the result can land in the hum even when no curve does; avoid points are the better way then.
+If several curves control one fan through a Mix curve that uses the highest value, change each of them. If the Mix curve
+uses the average, the result can end up in the humming range even if none of the curves does. Avoid points are the
+better option in that case.
 
-Afterwards, use the PC as you always do and look at the temperatures. If you chose the slower side of the hum, parts
-may get warmer. Choose the faster side if they get too warm. The advice says how much louder that side is.
+Afterwards, use the PC as usual and keep an eye on the temperatures. If you chose the speeds below the hum, parts may
+get hotter. If they get too hot, use the speeds above it. The advice shows how much louder those are.
 
-## It hums at most speeds
+## A hum at most speeds
 
-No speed avoids this hum. A slower fan is usually still quieter. The app cannot see the cause. It is worth checking
-whether the fan is firmly mounted, whether something touches it, and whether the noise stays when you hold the panel
-next to it.
+Changing the speed doesn't remove this hum, although a slower fan is usually still quieter. The app can't tell you the
+cause. Check whether the fan is mounted firmly, whether something is touching it, and whether the noise stops when you
+hold the panel next to it.
 
-Be careful around fans that turn, and switch the PC off before you reach into it.
+Keep your fingers away from spinning fans, and switch the PC off before you reach inside.
 
-## It pulses
+## A pulsing sound
 
-Two fans at almost the same speed sound like one tone that swells and fades. It stops when their speeds differ more.
+Two fans running at almost the same speed can sound like a single tone that gets louder and quieter in a regular rhythm
+(beating). It stops when their speeds are further apart.
 
-- If both are on one connector, through a splitter or a hub, they always get the same command. Move one of them to a
-  free connector and give it another speed. The app names connectors that look unused. Check that nothing is plugged
-  in there, and that your mainboard's manual allows the fan on it.
-- If they are on two connectors, set one a little faster than the other.
+- If both are connected to the same header through a splitter or hub, they always get the same speed setting. Move one
+  of them to a free header and set a different speed. The app lists headers that look unused. Check that nothing is
+  plugged in there, and that your motherboard's manual allows a fan on it.
+- If they are on two headers, run one a little faster than the other.
 
 ## Share a result
 
-**Share** on the Results page shows a picture of the result, also of a test that did not finish. **Copy picture** puts it on
-the clipboard, to paste into a chat, a post or a mail. **Save picture** makes a PNG file. **Copy as text** gives a few lines
-that say the same. The app sends nothing by itself.
+**Share** on the Results page shows a picture of the result, even if the test didn't finish. **Copy picture** copies it
+to the clipboard so you can paste it into a chat, a post or an email. **Save picture** saves a PNG file. **Copy as
+text** gives you a few lines with the same information. The app never sends anything itself.
 
 | | |
 | --- | --- |
-| It shows | Which speeds hum or pulse and what to use instead, the bars, the names of your fans, the kind of microphone |
-| It leaves out | The microphone's name, the date, temperatures, anything about you or your PC, and any loudness in dB |
+| Included | Which speeds hum or pulse and what to use instead, the bar charts, the names of your fans, the type of microphone |
+| Not included | The microphone's name, the date, temperatures, any loudness in dB, or anything else about you or your PC |
 
-- Take the tick from **Show fan names** if the names should stay with you. The fans are then called Fan 1, Fan 2 and so on.
-- With more than four fans, those with a problem come first, and the others are counted.
-- There is no figure in dB because it would mean nothing on another PC. The bars compare only what this one test measured.
-- The file has no hidden notes in it.
+- Turn off **Show fan names** to hide the names. The fans are then called Fan 1, Fan 2 and so on.
+- With more than four fans, the ones with a problem are listed first and the others are counted.
+- There are no dB values, because they can't be compared with another PC. The bars are only comparable within one test.
+- The picture file contains no hidden metadata.
 
-**Save a report** in the same place is for somebody who helps you. It has far more in it, such as names and logs. See
-[Report a problem](problems.md#report-a-problem).
+**Save a report** is meant for someone who is helping you. It contains much more, including names and logs. See [Report
+a problem](problems.md#report-a-problem).
 
-## Before you trust a result
+## How reliable is a result?
 
-- **No hum found** means that this microphone, in this room, heard none. Where the room is louder than the fan, a quiet
-  hum can be missed. If that is so at most speeds, the app says that it is not clear.
-- If something seems wrong, test that fan again. A real hum comes back at the same speeds.
-- The rule that decides what is a hum is new and has only been checked on simulated fans and the fans of one real PC.
-  Trust your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong. **Share**, then **Save a
-  report**, makes one zip file with the result and the logs, for somebody who helps you.
+- **No hum found** means that this microphone didn't pick one up in this room. Where background noise is louder than the
+  fan, a quiet hum can be missed. If that is the case at most speeds, the result is shown as inconclusive.
+- If a result seems wrong, test that fan again. A real hum shows up at the same speeds.
+- The method for detecting hums is new and has only been checked with simulated fans and the fans of one real PC. Trust
+  your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong.

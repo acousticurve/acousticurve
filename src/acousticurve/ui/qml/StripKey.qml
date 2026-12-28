@@ -17,7 +17,7 @@ Flow {
         Small {
             id: loud
 
-            text: "Loudness: taller is louder"
+            text: "Taller bars are louder"
         }
     }
 
@@ -51,7 +51,7 @@ Flow {
         Small {
             id: quiet
 
-            text: "Too quiet to hear in your room"
+            text: "Masked by background noise"
         }
     }
 }

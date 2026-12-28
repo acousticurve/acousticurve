@@ -84,7 +84,9 @@ def test_unplugging_ends_a_recording(sd: FakeSoundDevice) -> None:
     recorder = Recorder(MIC)
     recorder.start()
     threading.Timer(0.05, sd.streams[0].unplug).start()
-    with pytest.raises(MicrophoneError, match="Desk Mic stopped. Was it unplugged"):
+    with pytest.raises(
+        MicrophoneError, match="Desk Mic stopped working. Was it unplugged"
+    ):
         recorder.record(1)
 
 
@@ -92,10 +94,10 @@ def test_stopping_ends_a_recording(sd: FakeSoundDevice) -> None:
     recorder = Recorder(MIC)
     recorder.start()
     threading.Timer(0.05, recorder.stop).start()
-    with pytest.raises(MicrophoneError, match="Desk Mic is switched off"):
+    with pytest.raises(MicrophoneError, match="Desk Mic is turned off"):
         recorder.record(1)
 
 
 def test_cannot_record_before_the_start() -> None:
-    with pytest.raises(MicrophoneError, match="Desk Mic is switched off"):
+    with pytest.raises(MicrophoneError, match="Desk Mic is turned off"):
         Recorder(MIC).record(1)

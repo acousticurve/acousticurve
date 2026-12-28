@@ -74,13 +74,13 @@ def test_every_answer_has_one_line_of_advice() -> None:
         "Headset",
         "Bluetooth headset",
         "Built into the laptop or monitor",
-        "Microphone on the desk",
+        "Desk microphone",
         "Measurement microphone",
         "Not sure",
     ]
     assert all(k.advice and "\n" not in k.advice for k in KINDS)
     assert advice("headset") == (
-        "Take it off and lay it next to the PC, microphone towards the case."
+        "Take it off and put it next to the PC, with the microphone facing the case."
     )
     assert advice(None) == advice("unknown")
 
@@ -112,10 +112,10 @@ def test_names_the_headers_that_look_unused() -> None:
     headers = [UnusedHeader(str(i), f"System Fan #{i}") for i in (2, 3)]
     assert unused_text([]) == ""
     assert unused_text(headers[:1]) == (
-        "Not listed, because it looks unused: System Fan #2."
+        "Not listed because it looks unused: System Fan #2."
     )
     assert unused_text(headers) == (
-        "Not listed, because they look unused: System Fan #2 and System Fan #3."
+        "Not listed because they look unused: System Fan #2 and System Fan #3."
     )
 
 
@@ -124,7 +124,7 @@ def test_lists_of_words() -> None:
     assert listed(["A"]) == "A"
     assert listed(["A", "B", "C"]) == "A, B and C"
     assert listed(["A", "B", "C"], "or") == "A, B or C"
-    assert ranges_text([(45, 55), (80, 80)]) == "45 to 55 % and 80 %"
+    assert ranges_text([(45, 55), (80, 80)]) == "45 to 55% and 80%"
     assert [count_text(n) for n in (0, 1, 4, 14)] == ["None", "One", "Four", "14"]
 
 

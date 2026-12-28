@@ -36,7 +36,7 @@ def test_a_graphics_temperature_that_stands_still() -> None:
 
     pc.on_read = watch
     error = stopped(pc)
-    assert "Graphics card" in str(error) and "did not get warmer" in str(error)
+    assert "Graphics card" in str(error) and "did not heat up" in str(error)
     assert started[-1] - started[0] == pytest.approx(120, abs=2)
     assert error.result is not None
     assert {step.loads for step in error.result.steps} == {("cpu",)}
@@ -45,7 +45,7 @@ def test_a_graphics_temperature_that_stands_still() -> None:
 def test_a_processor_temperature_that_belongs_to_something_else() -> None:
     board = Part("Processor", {}, {"cpu": 2}, {})
     error = stopped(SimulatedPC(parts={**PARTS, "cpu": board}))
-    assert "Processor did not get warmer" in str(error)
+    assert "Processor did not heat up" in str(error)
 
 
 def test_every_later_load_is_checked_too() -> None:
@@ -104,11 +104,10 @@ def test_a_part_that_shows_no_temperature_is_not_loaded() -> None:
     assert result.plan.loads == (("cpu", "ram"),)
     (note,) = result.notes
     assert note == (
-        "The graphics load was left out, because FanControl shows no temperature of "
-        "your graphics card."
+        "The GPU load was skipped because FanControl shows no temperature of your GPU."
     )
     error = stopped(SimulatedPC(missing={"cpu", "gpu"}))
-    assert "processor" in str(error) and "graphics card" in str(error)
+    assert "CPU" in str(error) and "GPU" in str(error)
 
 
 def around(

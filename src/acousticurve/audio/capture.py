@@ -76,7 +76,7 @@ class LiveInput:
         with suppress(sd.PortAudioError):
             if self._stream.active and silent_for <= _LONGEST_GAP_S:
                 return None
-        return f"{self.device.name} stopped. Was it unplugged?"
+        return f"{self.device.name} stopped working. Was it unplugged?"
 
     def _open(self, mode: Mode, rate: int, channels: int) -> bool:
         import sounddevice as sd

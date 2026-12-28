@@ -52,7 +52,7 @@ RESULT = CoolingResult(
         LeftOutStep(("gpu",), "/control/2", 20.0, "too-warm", "/gpu/0"),
         LeftOutStep(("cpu", "ram"), "/control/1", 50.0, "no-change"),
     ],
-    notes=["Exhaust at 25 %: left out"],
+    notes=["Exhaust at 25%: left out"],
 )
 
 

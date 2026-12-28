@@ -35,20 +35,20 @@ Rectangle {
             x: Theme.px(32) // below the words, not below their mark
 
             Push {
-                text: "No, with air"
+                text: "No, air-cooled"
 
                 onClicked: question.answered("no")
             }
 
             Push {
-                text: "Yes, with water"
+                text: "Yes, water-cooled"
 
                 onClicked: question.answered("yes")
             }
         }
 
         LinkButton {
-            text: "Change the answer"
+            text: "Change answer"
             visible: question.water === "yes" || question.water === "no"
 
             onClicked: question.answered("ask")

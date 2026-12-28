@@ -171,11 +171,11 @@ def test_the_notes_say_what_was_reset() -> None:
     (note,) = notes
     assert note.startswith("Front intakes: ")
     for words in (
-        "offset of -10 %",
-        "minimum of 30 %",
-        "maximum of 60 %",
-        "start at 35 %",
-        "stop below 25 %",
+        "offset of -10%",
+        "minimum of 30%",
+        "maximum of 60%",
+        "start at 35%",
+        "stop below 25%",
         "speeds to skip",
     ):
         assert words in note
@@ -344,7 +344,7 @@ def for_a_card(lowest: float, *, override: bool) -> tuple[CurvePlan, dict[str, o
 def test_a_graphics_card_gets_no_speed_it_cannot_run(
     lowest: float, override: bool
 ) -> None:
-    with pytest.raises(CurveError, match=r"Front intakes.*30 %"):
+    with pytest.raises(CurveError, match=r"Front intakes.*30%"):
         new_config(*for_a_card(lowest, override=override), NAMES)
 
 
@@ -353,7 +353,7 @@ def test_zero_percent_on_a_card_needs_fancontrols_setting() -> None:
         new_config(*for_a_card(0, override=False), NAMES)
     exported = new_config(*for_a_card(0, override=True), NAMES)
     front = by_name(exported, "Controls", "Front")
-    # Between 0 and 30 % FanControl then goes straight to 0.
+    # Between 0 and 30% FanControl then goes straight to 0.
     assert (front["SelectedStart"], front["SelectedStop"]) == (30, 30)
     export = export_config(*for_a_card(0, override=True), NAMES)
     assert not any("stop below" in note for note in export.notes)

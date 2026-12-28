@@ -1,18 +1,18 @@
 # Analyse recordings
 
-The command line looks for hums in recordings you already have. It needs no FanControl and moves no fan.
+The command line tool looks for hums in recordings you already have. It doesn't need FanControl and doesn't control any
+fans.
 
 ## Record
 
-Record a fan at a series of speeds, at least 2 seconds each. 8 seconds are better. Also record once with every fan
-off. Save the recordings as WAV files, all with the same sample rate, and leave the microphone where it is until you
-are done.
+Record a fan at a series of speeds, at least 2 seconds each, ideally 8. Also make one recording with all fans stopped.
+Save the recordings as WAV files with the same sample rate, and don't move the microphone until you are finished.
 
-At least five speeds are needed. Steps of 5 % are best, because a hum can be narrow.
+You need at least five speeds. Steps of 5% work best, because a hum can cover a narrow range.
 
 ## Describe
 
-Write a CSV file beside the recordings that says what each one is:
+Create a CSV file next to the recordings that describes each one:
 
 | fan | role | percent | rpm | wav |
 | --- | --- | --- | --- | --- |
@@ -21,32 +21,32 @@ Write a CSV file beside the recordings that says what each one is:
 | Exhaust | step | 50 | 750 | exhaust-50.wav |
 | Exhaust | repeat | 50 | 750 | exhaust-50-again.wav |
 
-- **room**: every fan off. There has to be at least one. With several, the quietest steady one is used.
-- **reference**: only the other fans running. Without one, the room is used.
+- **room**: all fans stopped. At least one is required. If there are several, the quietest steady one is used.
+- **reference**: only the other fans running. If there is none, the room recording is used.
 - **step**: the fan at one speed.
-- **repeat**: the same speed again. A rattle counts only if it is heard twice.
-- **rpm** may be empty if the fan does not report its speed.
+- **repeat**: the same speed again. A rattle only counts if it is detected twice.
+- **rpm** can be left empty if the fan doesn't report its RPM.
 
-One file can describe several fans.
+One file can cover several fans.
 
 ## Analyse
 
-In a terminal, in the folder of AcoustiCurve:
+In a terminal, in the AcoustiCurve folder:
 
 ```powershell
 .\acousticurve-cli analyse sweep.csv --out result.json
 ```
 
-From the source code, use `uv run acousticurve analyse` instead. The answer looks like this:
+If you run it from the source code, use `uv run acousticurve analyse` instead. The output looks like this:
 
 ```text
-Exhaust: hums at 45-55 %
+Exhaust: hums at 45-55%
 ```
 
-`result.json` has all values, and `result.spectra.npz` beside it the average loudness at each pitch. Your recordings
-are not copied.
+`result.json` contains all values, and `result.spectra.npz` next to it contains the average frequency spectra. Your
+recordings aren't copied.
 
-If something is wrong with the CSV file or a recording, the message names the row.
+If there is a problem with the CSV file or a recording, the error message shows the row.
 
 ## Check your copy of the app
 
@@ -54,5 +54,5 @@ If something is wrong with the CSV file or a recording, the message names the ro
 .\acousticurve-cli self-check
 ```
 
-This loads the libraries the program needs, lists the microphones and analyses a made-up fan. If all is well, the last
+This loads the required libraries, lists your microphones and analyses a simulated fan. If everything works, the last
 line is `OK`.

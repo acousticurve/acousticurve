@@ -11,7 +11,7 @@ PageFrame {
     readonly property var start: shown.start
     // Made up, to explain the picture of a fan.
     readonly property var example: ({
-            "spoken": "Example of a fan's loudness from 20 to 100 % speed. It hums at 45 to 55 %.",
+            "spoken": "Example of a fan's loudness from 20 to 100% speed. It hums at 45 to 55%.",
             "bars": [0.041, 0.055, 0.086, 0.127, 0.191, 0.573, 0.7, 0.595, 0.405, 0.464, 0.527, 0.586, 0.641, 0.695, 0.745, 0.795, 0.841].map((height, i) => ({
                         "percent": 20 + 5 * i,
                         "height": height,
@@ -47,11 +47,11 @@ PageFrame {
             Title {
                 id: title
 
-                text: "Find the speeds that hum, and how loud each fan is"
+                text: "Find out which fan speeds hum, and how loud each fan is"
             }
 
             Lead {
-                text: "AcoustiCurve runs each fan from slow to fast and listens with your microphone. It tells you which speeds hum, and how loud the fan is at each speed."
+                text: "AcoustiCurve runs each fan from slow to fast and records it with your microphone. It shows you which speeds hum and how loud the fan is at each speed."
             }
         }
 
@@ -71,7 +71,7 @@ PageFrame {
             }
 
             Small {
-                text: "Example: taller is louder. This fan hums at 45 to 55 %."
+                text: "Example: taller bars are louder. This fan hums at 45 to 55%."
                 width: parent.width
             }
         }
@@ -130,21 +130,21 @@ PageFrame {
         Promise {
             sign: "own"
             text: "AcoustiCurve never changes your FanControl config."
-            title: "Your settings stay yours"
+            title: "Your settings are safe"
             width: promises.cell
         }
 
         Promise {
             sign: "stop"
-            text: "Your fans are back on your own settings within seconds."
+            text: "Your fan settings are restored within seconds."
             title: "Stop at any time"
             width: promises.cell
         }
 
         Promise {
             sign: "heat"
-            text: "If a part gets warm, the fans speed up by themselves."
-            title: "Heat comes first"
+            text: "If a part gets too hot, the fans speed up automatically."
+            title: "Overheat protection"
             width: promises.cell
         }
     }

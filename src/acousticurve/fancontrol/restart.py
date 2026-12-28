@@ -56,13 +56,13 @@ def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> i
         sleep(_SIGN_IN_S)
         if session is None:
             if load_session(state_file) is None:
-                _logger.info("After the sign-in: no test was interrupted")
+                _logger.info("After sign-in: no test was interrupted")
                 startup.remove()
             return 0
     except (FanControlError, OSError) as error:
-        _logger.warning("After the sign-in: %s", error)
+        _logger.warning("After sign-in: %s", error)
         return 1
-    _logger.info("After the sign-in: a test was interrupted")
+    _logger.info("After sign-in: a test was interrupted")
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
         try:
@@ -78,7 +78,7 @@ def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> i
         except FanControlError:
             pass
         sleep(5)
-    _logger.warning("FanControl did not answer; the next sign-in tries again")
+    _logger.warning("FanControl did not respond; trying again at the next sign-in")
     return 1
 
 

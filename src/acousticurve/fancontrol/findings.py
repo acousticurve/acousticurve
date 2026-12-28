@@ -55,8 +55,8 @@ def _card(
             Finding(
                 "card-fans",
                 "test",
-                "Your graphics card's fans are not shown, because FanControl does not "
-                "read the card.",
+                "Your GPU fans are not listed because FanControl is not set "
+                "to read your GPU.",
                 names,
             )
         )
@@ -65,8 +65,8 @@ def _card(
             Finding(
                 "card-temperature",
                 "protect",
-                "The tests cannot watch your graphics card's temperature, because "
-                "FanControl does not read the card.",
+                "The tests cannot monitor your GPU temperature because "
+                "FanControl is not set to read your GPU.",
                 names,
             )
         )
@@ -85,7 +85,7 @@ def _board(config: Mapping[str, object]) -> list[Finding]:
         Finding(
             "board-fans",
             "test",
-            "If a fan is missing here: some sources of fans are turned off in "
+            "Missing a fan? Some fan sources are turned off in "
             f"FanControl's settings ({', '.join(off)}).",
             off,
         )
@@ -105,8 +105,8 @@ def _temperatures(
             Finding(
                 "processor",
                 "test",
-                "No test can start, because FanControl does not read your processor's "
-                "temperature.",
+                "Tests cannot start because FanControl is not set to read "
+                "your CPU temperature.",
                 ("CPU",),
             )
         )
@@ -117,8 +117,8 @@ def _temperatures(
             Finding(
                 "memory",
                 "protect",
-                "The memory's temperature is not measured, because FanControl does not "
-                "read it.",
+                "RAM temperature is not monitored because FanControl is not "
+                "set to read it.",
                 ("Memory",),
             )
         )
@@ -128,8 +128,8 @@ def _temperatures(
             Finding(
                 "drives",
                 "protect",
-                "The temperature of your drives is not measured, because FanControl "
-                "does not read them.",
+                "Drive temperatures are not monitored because FanControl is "
+                "not set to read them.",
                 ("Storage",),
             )
         )
@@ -138,8 +138,9 @@ def _temperatures(
             Finding(
                 "drives",
                 "judge",
-                f"FanControl reads your drives only every {_spoken(every_s)}. The "
-                "cooling test then takes longer, and may not tell how warm they get.",
+                f"FanControl only reads your drives every {_spoken(every_s)}. "
+                "This makes the cooling test slower, and drive temperatures "
+                "may be inaccurate.",
                 ("StorageUpdateInterval",),
             )
         )
@@ -166,12 +167,13 @@ def _speed_sensors(
         for s in sensors
     )
     names = ", ".join(fan.name for fan in blind)
-    advice = " FanControl has free speed sensors that you can pair with them."
+    advice = " FanControl has unpaired speed sensors that may belong to them."
     return Finding(
         "speed-sensor",
         "judge",
-        "The tests cannot see whether these fans turn, because no speed sensor is "
-        f"paired with them in FanControl: {names}.{advice if free else ''}",
+        "The tests cannot check whether these fans are spinning "
+        "because they are not paired with a speed sensor in "
+        f"FanControl: {names}.{advice if free else ''}",
         ("PairedFanSensor",),
         tuple(fan.identifier for fan in blind),
     )
@@ -186,8 +188,9 @@ def _card_that_cannot_stop(
     return Finding(
         "card-stop",
         "judge",
-        'FanControl cannot stop these fans while its setting "0% hardware curve '
-        f'override" is off: {", ".join(fan.name for fan in held)}.',
+        'FanControl cannot stop these fans while its "0% hardware '
+        'curve override" setting is off: '
+        f"{', '.join(fan.name for fan in held)}.",
         ("ZeroRPMOverride",),
         tuple(fan.identifier for fan in held),
     )

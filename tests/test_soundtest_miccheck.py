@@ -73,7 +73,7 @@ def test_a_room_that_gets_quieter_is_no_fault_of_the_microphone() -> None:
 @pytest.mark.parametrize("depth_db", [6, 20])
 def test_noise_removal_is_noticed(depth_db: float) -> None:
     assert faults(remove_noise(ROOM, depth_db), remove_noise(FULL, depth_db)).fades
-    assert "maker's app" in fades_text("webcam")
+    assert "microphone's software" in fades_text("webcam")
 
 
 def test_slow_automatic_gain_is_noticed() -> None:
@@ -83,7 +83,7 @@ def test_slow_automatic_gain_is_noticed() -> None:
 def test_after_fast_automatic_gain_the_fans_do_not_stand_out() -> None:
     room, full = (level_volume(x, target=1e-2, seconds=0.2) for x in (ROOM, FULL))
     assert not judge_place(room, full, RATE).can_go_on
-    assert "automatic volume" in hardly_heard_text("webcam")
+    assert "automatic gain" in hardly_heard_text("webcam")
 
 
 def test_a_cough_is_not_taken_for_fading() -> None:
@@ -98,7 +98,7 @@ def test_narrow_bandwidth_is_noticed(rate: int, khz: int) -> None:
     assert cutoff_hz is not None
     text = cutoff_text(cutoff_hz, "bluetooth")
     assert f"above about {khz} kHz" in text
-    assert "webcam" in text and "cable" in text
+    assert "webcam" in text and "wired" in text
 
 
 def test_low_sample_rate_is_narrow_too() -> None:
@@ -119,8 +119,8 @@ def test_clipping_all_the_time_hides_the_fans() -> None:
 def test_headset_is_to_lie_near_the_pc() -> None:
     for kind in ("headset", "bluetooth"):
         text = hardly_heard_text(kind)
-        assert "next to the PC" in text and "wear" in text
-    assert "wear" not in hardly_heard_text("webcam")
+        assert "next to the PC" in text and "Take the headset off" in text
+    assert "Take the headset off" not in hardly_heard_text("webcam")
 
 
 def test_measurement_microphone_has_no_makers_app() -> None:

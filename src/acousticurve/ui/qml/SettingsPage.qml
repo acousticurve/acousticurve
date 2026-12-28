@@ -8,7 +8,7 @@ PageFrame {
     required property var desktop
     readonly property var microphone: shown.microphone
 
-    note: "Changes are saved at once."
+    note: "Changes are saved automatically."
     opening: title
 
     Title {
@@ -38,7 +38,7 @@ PageFrame {
 
             SettingRow {
                 first: true
-                help: "Celsius, Fahrenheit, or whatever FanControl uses."
+                help: "Celsius, Fahrenheit, or the same as FanControl."
                 name: "Temperatures"
                 width: parent.width
 
@@ -66,7 +66,7 @@ PageFrame {
             }
 
             SettingRow {
-                help: "Light, dark, or whatever Windows uses."
+                help: "Light, dark, or the same as Windows."
                 name: "Colours"
                 width: parent.width
 
@@ -116,7 +116,7 @@ PageFrame {
 
             SettingRow {
                 first: true
-                help: `${page.microphone.calibration ?? "None"}. It comes with the microphone, and makes its levels right at every pitch.`
+                help: `${page.microphone.calibration ?? "None"}. This file comes with the microphone and corrects its levels at every frequency.`
                 name: "Calibration file"
                 width: parent.width
 
@@ -138,7 +138,7 @@ PageFrame {
                 Accessible.description: volume.text
                 boxAtEnd: true
                 inner: about.height + 2 * Theme.px(14)
-                text: "The input volume is at 100 % in Windows"
+                text: "The input volume in Windows is set to 100%"
                 ticked: page.microphone.volume_confirmed
                 width: parent.width
 
@@ -153,7 +153,7 @@ PageFrame {
 
                     Words {
                         strong: true
-                        text: "The input volume is at 100 % in Windows"
+                        text: "The input volume in Windows is set to 100%"
                         width: parent.width
                     }
 
@@ -161,7 +161,7 @@ PageFrame {
                         id: volume
 
                         color: Theme.ink2
-                        text: "Only then can levels be shown as estimated dB(A)."
+                        text: "Needed to show estimated dB(A) levels."
                         width: parent.width
                     }
                 }
@@ -190,7 +190,7 @@ PageFrame {
 
             SettingRow {
                 first: true
-                help: "In the folder of AcoustiCurve. Delete that folder and nothing is left behind."
+                help: "Stored in the AcoustiCurve folder. Deleting that folder removes everything."
                 name: "Results and settings"
                 width: parent.width
 
@@ -202,7 +202,7 @@ PageFrame {
             }
 
             SettingRow {
-                help: "One zip file for whoever helps you: the logs, and your latest result if there is one."
+                help: "Creates one zip file for whoever is helping you, with the logs and your latest result, if there is one."
                 name: "Something went wrong?"
                 width: parent.width
 
@@ -214,7 +214,7 @@ PageFrame {
             }
 
             SettingRow {
-                help: "Free software under the GNU GPL. The window is drawn by Qt, under the GNU LGPL. Sound is never saved or sent."
+                help: "Free software under the GNU GPL. The interface uses Qt, under the GNU LGPL. Audio is never saved or sent."
                 name: `AcoustiCurve ${page.shown.version}`
                 width: parent.width
 

@@ -23,6 +23,7 @@ from .cooling_heat import (
 )
 from .cooling_model import (
     ENDED_EARLY,
+    ENDED_EARLY_0_0_1,
     MATTERS_C,
     CoolingResult,
     CoolingStep,
@@ -78,7 +79,7 @@ class CoolingTestError(Exception):
 class CoolingProgress:
     stage: CoolingStage
     message: str
-    """For the user, such as "CPU load, Exhaust at 50 %"."""
+    """For the user, such as "CPU load, Exhaust at 50%"."""
     done: int
     total: int
     """Steps, also those from before a stop and those left out. Everyday use and cooling
@@ -190,7 +191,9 @@ class CoolingTest:
                 afterwards.callback(self._meter.stop)
                 afterwards.callback(self._link.end)
                 afterwards.callback(self._loads.stop)
-                afterwards.callback(self._tell, "restoring", "Restoring your fans")
+                afterwards.callback(
+                    self._tell, "restoring", "Restoring your fan settings"
+                )
                 self._measure()
         except (_StoppedError, FanControlError) as error:
             raise self._ended_early(str(error)) from error
@@ -222,10 +225,10 @@ class CoolingTest:
         self._link.begin(self._plan.fans, FULL, {**self._given_limits, **self._limits})
         if not self._link.restart_covered:
             raise _StoppedError(
-                "If the PC restarted during this long test, your fans might stay slow, "
-                "so the test did not start. This can happen when the folder of "
-                "AcoustiCurve has a long path. Please move it to a shorter one, such "
-                "as C:\\AcoustiCurve, and try again."
+                "If the PC restarted during this long test, your fans might "
+                "stay slow, so the test did not start. This can happen when "
+                "the path of the AcoustiCurve folder is too long. Move it to "
+                "a shorter one, such as C:\\AcoustiCurve, and try again."
             )
 
     def _result(self) -> CoolingResult:
@@ -259,9 +262,11 @@ class CoolingTest:
     def _prepare(self) -> None:
         fans = {fan.identifier: fan.name for fan in self._link.fans()}
         if not self._plan.fans:
-            raise _StoppedError("Choose at least one fan to test.")
+            raise _StoppedError("Select at least one fan to test.")
         if any(fan not in fans for fan in self._plan.fans):
-            raise _StoppedError("FanControl no longer shows one of the fans you chose.")
+            raise _StoppedError(
+                "FanControl no longer shows one of the fans you selected."
+            )
         self._fans = {fan: fans[fan] for fan in self._plan.fans}
 
         readings = self._link.read()
@@ -303,7 +308,7 @@ class CoolingTest:
         can = self._loads.available()
         chosen = [load for load in can if any(load in s for s in self._plan.loads)]
         if not chosen:
-            raise _StoppedError("This PC can run none of the chosen loads.")
+            raise _StoppedError("This PC cannot run any of the selected loads.")
         known = self._heated_by.values()
         unknown = [load for load in chosen if _heats(load) not in known]
         parts = " or ".join(
@@ -313,7 +318,7 @@ class CoolingTest:
         if len(unknown) == len(chosen):
             raise _StoppedError(f"{no_value}, so no load can run safely.")
         if unknown:
-            self._note(f"The {load_name(unknown)} was left out, because {no_value}.")
+            self._note(f"The {load_name(unknown)} was skipped because {no_value}.")
         safe = [load for load in chosen if load not in unknown]
         possible = [
             tuple(load for load in loads if load in safe) for loads in self._plan.loads
@@ -326,8 +331,8 @@ class CoolingTest:
         )
         if changed is not None:
             raise _StoppedError(
-                f"The test cannot go on from where it stopped. {changed} Please start "
-                "a new cooling test."
+                f"The test cannot continue from where it stopped. {changed} "
+                "Start a new cooling test."
             )
         self._names = {
             sensor: name
@@ -344,7 +349,7 @@ class CoolingTest:
         self._notes = [
             note
             for note in earlier.notes
-            if note not in old and not note.startswith(ENDED_EARLY)
+            if note not in old and not note.startswith((ENDED_EARLY, ENDED_EARLY_0_0_1))
         ]
 
     def _record_everyday(self) -> TemperatureLog:
@@ -363,7 +368,7 @@ class CoolingTest:
     ) -> None:
         name = load_name(loads)
         name = name[0].upper() + name[1:]
-        full = f"{name}, all fans at 100 %"
+        full = f"{name}, all fans at 100%"
         self._cool_down(name, loads)
         rise = self._new_recording()
         self._tell("load-rise", full, loads)
@@ -394,8 +399,8 @@ class CoolingTest:
         if last.power_change == "own":
             self._compare_with_last(first, last)
             self._note(
-                f"{name}: the PC used more or less power at the start than at the end, "
-                "so its steps were compared with the end."
+                f"{name}: the power draw was different at the start and the "
+                "end, so its steps were compared with the end."
             )
         elif last.power_change == "none":
             self._note_drift(name, first, last)
@@ -412,7 +417,7 @@ class CoolingTest:
         full: CoolingStep,
     ) -> CoolingStep | None:
         """None if it was left out for heat."""
-        message = f"{name}, {self._fans[fan]} at {percent:.0f} %"
+        message = f"{name}, {self._fans[fan]} at {percent:.0f}%"
         self._tell("step", message, loads, fan, percent)
         self._set_fans({fan: percent})
         try:
@@ -463,7 +468,7 @@ class CoolingTest:
             step = self._steps[-1]
         if not step.steady and step.power_change == "none":
             self._notes.append(
-                f"{name}: the load kept changing, so this step is less certain."
+                f"{name}: the load kept changing, so this step is less reliable."
             )
         self._time.step_finished()
         return step
@@ -480,7 +485,7 @@ class CoolingTest:
         return self._steps[-1]
 
     def _compare_with_last(self, first: CoolingStep, last: CoolingStep) -> None:
-        """The steps so far were compared with a 100 % step that was disturbed."""
+        """The steps so far were compared with a 100% step that was disturbed."""
         self._steps = compare_with_last(self._steps, first, last)
         doubtful = {
             (step.loads, step.fan)
@@ -502,7 +507,7 @@ class CoolingTest:
         recording = self._new_recording()
         busy = ""
         while recording.step_length < COOL_DOWN_S and (busy or not recording.settled()):
-            said = f". Already busy: {busy}. Please close heavy programs"
+            said = f". Already under load: {busy}. Close demanding programs"
             self._tell("cool-down", cooling + (said if busy else ""), loads)
             self._read_into(recording)
             self._check_limits()
@@ -511,8 +516,8 @@ class CoolingTest:
                 busy = " and ".join(SOURCE_NAMES[source] for source in sources)
         if busy:
             self._notes.append(
-                f"{name}: other programs kept the {busy} busy before it started, so "
-                "the results are less certain."
+                f"{name}: other programs kept the {busy} under load before it "
+                "started, so the results are less reliable."
             )
 
     def _start(self, loads: Sequence[Load], steps: int) -> None:
@@ -521,9 +526,7 @@ class CoolingTest:
         try:
             self._loads.start(loads, longest * (steps + 1))
         except OSError as error:
-            raise _StoppedError(
-                "The load that warms the PC could not start."
-            ) from error
+            raise _StoppedError("The heat load could not start.") from error
         self._loaded = True
         self._time.load_started()
 
@@ -536,10 +539,10 @@ class CoolingTest:
                 continue
             names = " and ".join(self._names[sensor] for sensor in sensors)
             raise _StoppedError(
-                f"The {load_name(loads)} ran for two minutes, but {names} did not get "
-                "warmer. The temperature may be wrong or old and cannot protect your "
-                "PC, so the test stopped. Compare it with another program, or restart "
-                "FanControl, then try again."
+                f"The {load_name(loads)} ran for two minutes, but {names} did "
+                "not heat up. The reading may be wrong or outdated and "
+                "cannot protect your PC, so the test stopped. Compare it "
+                "with another program, or restart FanControl, then try again."
             )
 
     def _step(
@@ -583,7 +586,7 @@ class CoolingTest:
     def _recover(self, sensor: str) -> None:
         self._tell(
             "step",
-            f"{sensor} is getting warm: all fans at 100 % for a minute",
+            f"{sensor} is heating up: all fans at 100% for a minute",
             self._now.loads,
         )
         self._set_fans({})
@@ -597,8 +600,8 @@ class CoolingTest:
             for hot, highest in most.items():
                 if self._latest[hot] >= highest:
                     raise _StoppedError(
-                        f"{self._names[hot]} kept getting warmer with every tested "
-                        "fan at full speed, so the test stopped."
+                        f"{self._names[hot]} kept heating up with every tested fan at "
+                        "full speed, so the test stopped."
                     )
         self._check_limits()
 
@@ -614,15 +617,15 @@ class CoolingTest:
         for name in names:
             if name in now.went_along:
                 self._note(
-                    f"{name} is not in the test, but got slower and faster together "
-                    "with a tested fan. FanControl may show that fan's speed under "
-                    "this name, or the two run together."
+                    f"{name} is not in the test, but its speed changed together "
+                    "with a tested fan. FanControl may be showing the same fan "
+                    "twice, or the two fans are linked."
                 )
                 continue
             self._note(
-                f"{name} stood still for a while, also when the tested fans ran at "
-                "full speed. It is not in the test, so the test went on without "
-                "watching it."
+                f"{name} stopped for a while, even when the tested fans ran "
+                "at full speed. It is not in the test, so the test continued "
+                "without monitoring it."
             )
 
     def _note_drift(self, name: str, first: CoolingStep, last: CoolingStep) -> None:
@@ -636,7 +639,7 @@ class CoolingTest:
                 )
 
     def _set_fans(self, slower: Mapping[str, float]) -> None:
-        """These at their speed, all others at 100 %."""
+        """These at their speed, all others at 100%."""
         # Speeding up first: two slow fans at once were never measured.
         wanted = {fan: slower.get(fan, FULL) for fan in self._fans}
         for fan in sorted(wanted, key=wanted.__getitem__, reverse=True):
@@ -651,9 +654,9 @@ class CoolingTest:
             if min(self._percents.values()) < FULL:
                 raise _TooWarmError(sensor)
             raise _StoppedError(
-                f"{self._names[sensor]} came close to its limit with every tested fan "
-                "at full speed, so the test stopped. You can set a higher limit if the "
-                "part allows it."
+                f"{self._names[sensor]} got close to its limit with every "
+                "tested fan at full speed, so the test stopped. You can set "
+                "a higher limit if the part allows it."
             )
 
     def _read_into(self, recording: Recording) -> Readings:
@@ -671,11 +674,11 @@ class CoolingTest:
             self._sleep(min(left, _NAP_S))
         if -left > _LONGEST_PAUSE_S:
             raise _StoppedError(
-                "The PC went to sleep or stood still for a while, so the test stopped."
+                "The PC went to sleep or froze for a while, so the test stopped."
             )
         if self._loaded and not self._loads.running():
             raise _StoppedError(
-                "The load that warms the PC ended by itself, so the test stopped."
+                "The test stopped because the heat load ended unexpectedly."
             )
         readings = self._link.read()
         for sensor, name in self._names.items():
@@ -689,8 +692,8 @@ class CoolingTest:
                 continue
             if sensor not in self._limits:
                 self._note(
-                    f"{name} stopped showing a value, so do not rely on what was "
-                    "measured there."
+                    f"{name} stopped showing a value, so do not rely on its "
+                    "measurements."
                 )
             else:
                 raise _StoppedError(

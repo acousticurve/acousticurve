@@ -77,7 +77,7 @@ def test_new_temperatures_leave_the_rest_of_the_page_alone(reach: Reach) -> None
     until(session, lambda: len(alone) == 3, tick)
     assert True in alone, "the test can take its next step at the same moment"
     lines = bridge.shown.value("temperatures")["lines"]
-    assert [line["name"] for line in lines] == ["CPU", "Graphics", "Memory"]
+    assert [line["name"] for line in lines] == ["CPU", "GPU", "RAM"]
 
 
 def test_the_page_is_there_before_the_window_turns_to_it(reach: Reach) -> None:
@@ -200,8 +200,8 @@ def test_calls_people_once_when_the_microphone_needs_a_better_place(
         bridge.tick()
     session.close()
     ((title, text),) = calls
-    assert title == "Place the microphone"
-    assert text.startswith("At the last check, the fans stood out")
+    assert title == "Position the microphone"
+    assert text.startswith("At the last check, the fans were")
 
 
 def test_says_how_a_stopped_test_ended(reach: Reach) -> None:
@@ -211,9 +211,7 @@ def test_says_how_a_stopped_test_ended(reach: Reach) -> None:
     assert ends == []
     bridge.stop_test()
     until(session, lambda: ends != [], bridge.tick)
-    assert ends == [
-        ("You stopped the test", "Your fans are back on your own settings.")
-    ]
+    assert ends == [("You stopped the test", "Your fan settings are restored.")]
 
 
 def test_says_why_a_test_ended_by_itself(tmp_path: Path) -> None:
@@ -225,8 +223,8 @@ def test_says_why_a_test_ended_by_itself(tmp_path: Path) -> None:
     until(session, lambda: ends != [], bridge.tick)
     session.close()
     ((title, text),) = ends
-    assert title == "The test ended: the CPU got too warm"
-    assert text.startswith("Your fans are back on your own settings. Close heavy")
+    assert title == "The test stopped: the CPU got too hot"
+    assert text.startswith("Your fan settings are restored. Close demanding")
 
 
 def test_says_that_the_microphone_ended_a_test(tmp_path: Path) -> None:
@@ -237,5 +235,5 @@ def test_says_that_the_microphone_ended_a_test(tmp_path: Path) -> None:
     until(session, lambda: ends != [], bridge.tick)
     session.close()
     ((title, text),) = ends
-    assert title == "The test ended: the microphone heard almost no difference"
-    assert text.startswith("Your fans are back on your own settings. ")
+    assert title == "The test stopped: the microphone picked up almost no difference"
+    assert text.startswith("Your fan settings are restored. ")

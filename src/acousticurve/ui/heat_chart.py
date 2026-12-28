@@ -9,10 +9,10 @@ from .pages import HeatBand, HeatChart, HeatKey, HeatLine
 from .state import number_of
 
 _WORDS: dict[PhaseKind, str] = {
-    "full speed": "All ticked fans at full speed",
-    "off": "Ticked fans off",
-    "slow": "Ticked fans off or slow",
-    "break": "The test went on later",
+    "full speed": "Selected fans at full speed",
+    "off": "Selected fans stopped",
+    "slow": "Selected fans stopped or slow",
+    "break": "Test resumed later",
 }
 _WORDS_C = 8.0
 """Above where the guard starts, for the words there."""
@@ -93,7 +93,7 @@ def spoken_now(history: HeatHistory, *, fahrenheit: bool) -> str:
     phase = ""
     if history.phases:
         now = history.phases[-1]
-        words = f"listening to {now.fan}" if now.kind == "fan" else _in_text(now.kind)
+        words = f"measuring {now.fan}" if now.kind == "fan" else _in_text(now.kind)
         phase = f" Now: {words}."
     readings = ", ".join(
         f"{p.name} {format_temperature(p.celsius[-1], fahrenheit=fahrenheit)}"
@@ -118,7 +118,7 @@ def spoken_whole(history: HeatHistory, *, fahrenheit: bool) -> str:
     )
     if times := len(history.guards_s):
         often = "once" if times == 1 else f"{times} times"
-        text += f" A guard sped the fans up {often}, because a part got too warm."
+        text += f" The fans were sped up {often} because a part got too hot."
     return text
 
 
@@ -141,10 +141,10 @@ def _key(history: HeatHistory) -> tuple[HeatKey, ...]:
     key = [
         HeatKey("full speed", _WORDS["full speed"]),
         HeatKey("off", _WORDS["slow" if "slow" in kinds else "off"]),
-        HeatKey("fan", "With a name: that fan is listened to"),
+        HeatKey("fan", "Fan name: the fan being measured"),
     ]
     if history.guards_s:
-        key.append(HeatKey("guard", "Too warm: a guard sped the fans up"))
+        key.append(HeatKey("guard", "Too hot: fans sped up"))
     if "break" in kinds:
         key.append(HeatKey("break", _WORDS["break"]))
     return tuple(key)

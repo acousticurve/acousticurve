@@ -1,6 +1,6 @@
 # Developing
 
-You need [uv](https://docs.astral.sh/uv/). It fetches the right Python, 3.14, by itself.
+You need [uv](https://docs.astral.sh/uv/). It installs the right Python version (3.14) automatically.
 
 ```sh
 uv sync
@@ -12,11 +12,11 @@ The last line runs ruff and pyrefly, both with strict settings. `uv run prek ins
 
 ## What runs where
 
-The tests run on Linux and Windows, with stand-ins for FanControl, the microphone and .NET. The window with real
-microphones and the real FanControl, and the packaged program, need Windows.
+The tests run on Linux and Windows and simulate FanControl, the microphone and .NET. You need Windows to run the app
+with real microphones and the real FanControl, and to build the package.
 
 ```sh
-# On Windows: the window, and the window with simulated fans, one of which hums
+# On Windows: the app, and a demo with simulated fans, one of which hums
 uv run acousticurve
 uv run python -m acousticurve.ui.demo
 
@@ -24,37 +24,62 @@ uv run python -m acousticurve.ui.demo
 uv run acousticurve analyse sweep.csv --out result.json
 ```
 
-If you use one checkout from both Windows and WSL, give each its own virtual environment. They cannot share `.venv`.
+If you use the same checkout from Windows and WSL, use a separate virtual environment for each. They can't share
+`.venv`.
 
 ## Where things are
 
 ```text
 src/acousticurve/
   audio/        microphones, recording, calibration files
-  dsp/          loudness, tones, hums, pulses; numbers in, numbers out
-  fancontrol/   connection, test config, guards, giving the fans back, safety helper
-  measure/      the sound test, and the cooling test that is not in the window yet
-  curves/       building fan curves; not in the window yet
+  dsp/          loudness, tones, hums, pulsing; numbers in, numbers out
+  fancontrol/   connection, test config, overheat protection, restoring settings, safety helper
+  measure/      the sound test, and the cooling test that is not in the app yet
+  curves/       creating fan curves; not in the app yet
   profile/      saving and loading results
   ui/           the window, its state, and the demo
 packaging/      builds the zip
-typings/        types of libraries that have none
+typings/        type stubs for libraries that don't include any
 ```
 
-- `dsp/` and `curves/` know nothing about FanControl, sound devices or the window. Keep it that way.
-- The rest of the app uses FanControl only through `FanLink` in `fancontrol/model.py`. If FanControl's connection
-  changes, the change stays inside `fancontrol/`.
-- Every limit of the analysis is in `dsp/thresholds.py`.
-- The approved design of the window is in [ui-design.md](superpowers/specs/2026-12-28-ui-design.md), with the words to
-  use. The reasons behind everything else are in the [design](superpowers/specs/2026-12-28-acousticurve-design.md).
+- `dsp/` and `curves/` don't depend on FanControl, audio devices or the user interface. Keep it that way.
+- The rest of the app only uses FanControl through `FanLink` in `fancontrol/model.py`. If FanControl's interface
+  changes, only `fancontrol/` has to change.
+- All thresholds of the analysis are in `dsp/thresholds.py`.
+- The approved user interface design is in [ui-design.md](superpowers/specs/2026-12-28-ui-design.md). The reasons behind
+  everything else are in the [design document](superpowers/specs/2026-12-28-acousticurve-design.md). Both quote older
+  wording in places; the section below is what counts.
 
-## Fans need care
+## Wording
 
-A mistake here can leave somebody's PC with slow fans. For a change in `fancontrol/` or `measure/`, say in the pull
-request what happens to the fans if the app, FanControl or Windows stops at that very moment, and add a test for it.
-Try it on a real PC only while you sit beside it.
+Use the words that people know from PC building and from FanControl, in the app and in the docs. Write short sentences
+that say what happened and what to do next.
 
-Tests must not contain recordings. Use made-up sound, as in `tests/synth.py`, or averaged spectra.
+| Use | Not |
+| --- | --- |
+| spin, run, stopped | turn, stand still, rest |
+| select, deselect | tick, untick |
+| restore your fan settings | give your fans back |
+| CPU, GPU, RAM | processor, graphics card, memory |
+| RPM, RPM reading | rpm, turns, speed signal |
+| fan header | connector |
+| overheat protection, temperature limit | guard |
+| masked by background noise | hidden by the room |
+| frequency, frequency spectrum | pitch |
+| inconclusive | not clear |
+| under load, demanding programs | busy, heavy programs |
+| too hot | too warm |
+| 45%, 45 to 55% | 45 % |
+
+Only claim what was measured. "10 dB above background noise" is a measurement; "loud" is an opinion.
+
+## Changes that affect fans
+
+A mistake here can leave someone's fans stopped. If you change `fancontrol/` or `measure/`, explain in the pull request
+what happens to the fans if the app, FanControl or Windows stops at that moment, and add a test for it. Only try it on a
+real PC while you are sitting next to it.
+
+Tests must not contain recordings. Use synthetic sound, as in `tests/synth.py`, or averaged spectra.
 
 ## Build the zip
 

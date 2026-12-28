@@ -39,7 +39,7 @@ from acousticurve.measure.cooling_model import (
 LIMITS = {CPU: 85.0, GPU: 80.0, RAM: 56.0}
 FANS = (FRONT, REAR)
 HUMMING = ((35.0, 45.0), (65.0, 70.0))
-"""Of both fans. The nearest good speeds are 5 % further out."""
+"""Of both fans. The nearest good speeds are 5% further out."""
 FULL_LOAD = (140.0, 260.0)
 """Watts of the processor and of the graphics card."""
 EVERYDAY_USER = {FRONT: 45.0, REAR: 45.0}

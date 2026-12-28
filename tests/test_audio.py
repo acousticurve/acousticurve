@@ -108,14 +108,14 @@ def test_unplugging_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     setup.input.start()
     assert setup.input.error is None
     setup.sd.streams[0].unplug()
-    assert setup.input.error == "Desk Mic stopped. Was it unplugged?"
+    assert setup.input.error == "Desk Mic stopped working. Was it unplugged?"
 
 
 def test_a_library_that_fails_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     setup = Setup(install(monkeypatch, EXCLUSIVE))
     setup.input.start()
     setup.sd.streams[0].lost = True
-    assert setup.input.error == "Desk Mic stopped. Was it unplugged?"
+    assert setup.input.error == "Desk Mic stopped working. Was it unplugged?"
 
 
 def test_silence_from_the_driver_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -124,4 +124,4 @@ def test_silence_from_the_driver_is_an_error(monkeypatch: pytest.MonkeyPatch) ->
     setup.clock.now += 1
     assert setup.input.error is None
     setup.clock.now += 2
-    assert setup.input.error == "Desk Mic stopped. Was it unplugged?"
+    assert setup.input.error == "Desk Mic stopped working. Was it unplugged?"

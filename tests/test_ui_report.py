@@ -50,11 +50,11 @@ def test_says_what_is_in_it_before_anything_is_saved(
     session.open_report()
     panel = session.report_panel()
     assert (panel.state, panel.title) == ("open", "Save a report")
-    assert "sends nothing" in panel.text and "no sound" in panel.note
-    assert [part.split(":")[0].split(" ")[1] for part in panel.parts] == [
-        "result",
-        "logs",
-        "names",
+    assert "never sends anything" in panel.text and "no audio" in panel.note
+    assert [part.split(":")[0] for part in panel.parts] == [
+        "The result you are viewing",
+        "Logs",
+        "The names of your fans, microphone and FanControl config.",
     ]
     assert panel.name.startswith("AcoustiCurve report ")
     assert panel.name.endswith(".zip")
@@ -120,7 +120,7 @@ def test_a_test_that_measured_nothing_has_the_logs(
     save(session, tmp_path / "a.zip")
     files, about = inside(tmp_path / "a.zip")
     assert files == {"acousticurve.log"}
-    assert "Nothing was measured yet." in about
+    assert "Nothing was measured." in about
 
 
 @pytest.mark.parametrize("state", ["no-fancontrol", "settings"])
@@ -151,7 +151,7 @@ def test_a_failed_save_says_so_and_can_be_tried_elsewhere(
     save(session, tmp_path / "USB stick" / "a.zip")
     panel = session.report_panel()
     assert (panel.state, panel.title) == ("failed", "The report was not saved")
-    assert "in USB stick" in panel.text and str(tmp_path) not in panel.text
+    assert "to USB stick" in panel.text and str(tmp_path) not in panel.text
     save(session, tmp_path / panel.name)
     assert session.report_panel().state == "saved"
 

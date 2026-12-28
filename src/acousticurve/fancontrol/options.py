@@ -61,7 +61,7 @@ def drives_read_every_s(config: Mapping[str, object]) -> float:
 
 
 def can_be_zero(config: Mapping[str, object], fan: str) -> bool:
-    """Whether 0 % does anything. On an NVIDIA card, FanControl has a setting for it:
+    """Whether 0% does anything. On an NVIDIA card, FanControl has a setting for it:
     it then gives the fan back to the card, which stops it when it is cool."""
     if not is_nvidia(fan):
         return True

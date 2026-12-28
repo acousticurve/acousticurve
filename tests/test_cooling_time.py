@@ -45,7 +45,7 @@ def test_five_to_seven_hours_for_four_to_six_fans(fans: int, hours: float) -> No
 def test_what_is_done_takes_no_time() -> None:
     _, stopped = run(SimulatedPC(), until=lambda now: now.done == 12)
     assert stopped is not None
-    # Of the second of three loads, 100 % twice and 4 more steps are left.
+    # Of the second of three loads, 100% twice and 4 more steps are left.
     assert 0 < estimate_seconds(PLAN, stopped) < 0.7 * estimate_seconds(PLAN)
     _, finished = run(SimulatedPC(), stopped)
     assert finished is not None and estimate_seconds(PLAN, finished) == 0
@@ -88,7 +88,7 @@ def test_everyday_use_counts_down() -> None:
 
 def test_progress_tells_what_runs() -> None:
     seen, _ = run(SimulatedPC())
-    now = next(now for _, now in seen if "Exhaust at 25 %" in now.message)
+    now = next(now for _, now in seen if "Exhaust at 25%" in now.message)
     assert (now.loads, now.fan, now.percent) == (("cpu",), "rear", 25)
     rise = next(now for _, now in seen if now.stage == "load-rise")
     assert (rise.loads, rise.fan, rise.percent) == (("cpu",), None, None)

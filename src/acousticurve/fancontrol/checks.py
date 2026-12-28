@@ -95,17 +95,17 @@ class LostGuards:
                 continue
             if identifier in self._needed:
                 return (
-                    "The test ended, because FanControl no longer shows a CPU "
-                    "temperature that can be right. Check there what the CPU shows, "
+                    "The test stopped because FanControl no longer shows a valid "
+                    "CPU temperature. Check the CPU temperature in FanControl, "
                     "then start again."
                 )
             last = self._last.get(identifier)
             if last is None or _sleeps(identifier, last, shown.values()):
                 continue
             return (
-                "The test ended, because FanControl no longer shows the temperature of "
-                f"{part_of(guard).in_text}. Check there what it shows, then start "
-                "again."
+                "The test stopped because FanControl no longer shows the "
+                f"temperature of {part_of(guard).in_text}. Check it in "
+                "FanControl, then start again."
             )
         return None
 
@@ -229,7 +229,7 @@ class OthersSlowDown:
             if other.held and self._good.lost(
                 f"percent {number}", now, good=not slower
             ):
-                return self._ran_along(other, "ran slower than before")
+                return self._ran_along(other, "slowed down")
             if number in self._let_be:
                 continue
             # A curve of its own may well stop it, but nothing may stop a pump.
@@ -237,11 +237,11 @@ class OthersSlowDown:
             stopped = _value(shown, other.speed_sensor) == 0 and not may_stop
             lost = self._good.lost(f"speed {number}", now, good=not stopped)
             if lost and other.danger:
-                return self._ran_along(other, "stood still")
+                return self._ran_along(other, "stopped")
             if lost:
                 self._standing.setdefault(number, now)
             if number in self._standing and self._judge(number, shown, now):
-                return self._ran_along(other, "stood still")
+                return self._ran_along(other, "stopped")
         return None
 
     def _find_sensors(self, fast: Shown, now: float) -> None:
@@ -299,14 +299,18 @@ class OthersSlowDown:
 
     def _ran_along(self, other: Unticked, what: str) -> str:
         text = (
-            f"The test ended, because {other.name} {what}. It is not ticked, but seems "
-            "to run along with a ticked fan. Test fewer fans at a time to find out "
-            "which one, and leave that one out."
+            f"The test stopped because {other.name} {what}. You did not "
+            "select it, but it seems to be linked to a fan that you did "
+            "select. Test fewer fans at a time to find out which one, "
+            "then leave that fan out."
         )
         if other.danger or not self._unpaired:
             return text
         listed = " or ".join(self._unpaired)
-        return f"{text} If it is {listed} itself, pair them in FanControl."
+        return (
+            f"{text} If it is actually {listed}, pair that fan with its "
+            "speed sensor in FanControl."
+        )
 
 
 def _alike(one: float, other: float) -> bool:
@@ -360,9 +364,10 @@ class FrozenProcessor:
             risen = self._has_more_to_do(processor, shown)
             if risen and now - self._since[processor] >= _FROZEN_S:
                 return (
-                    "The test ended, because the CPU temperature in FanControl stands "
-                    "still while the CPU has more to do. Restart FanControl, look if "
-                    "the temperature changes, then start again."
+                    "The test stopped because the CPU temperature in FanControl "
+                    "is stuck: the CPU load went up but the temperature did not "
+                    "change. Restart FanControl, check that the temperature "
+                    "changes, then start again."
                 )
         return None
 

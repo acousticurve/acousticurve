@@ -1,136 +1,140 @@
-# Problems and answers
+# Troubleshooting
 
-**Are your fans too slow right now?** Open FanControl and choose your own config. That gives them back to you. [How
-your fans stay safe](safety.md) explains the rest.
+**Are your fans too slow right now?** Open FanControl and load your own config. That restores your settings. [How your
+fans are protected](safety.md) explains the rest.
 
-## Starting
+## Starting the app
 
-**Windows says it protected my PC.** The program is not signed, so Windows does not know it. Choose **More info**,
-then **Run anyway**.
+**"Windows protected your PC."** The app is not code-signed, so Windows doesn't recognise it. Choose **More info**, then
+**Run anyway**.
 
-**"AcoustiCurve cannot save its files in ..."** It keeps its files beside the program. Move the whole folder to a
-place of your own, such as Documents.
+**"AcoustiCurve cannot save files in ..."** The app stores its files next to the program. Move the whole folder
+somewhere you can write to, such as Documents.
 
-**"AcoustiCurve stopped. The reason is in ..."** The folder it names has the logs. Please [report it](#report-a-problem).
+**"AcoustiCurve stopped unexpectedly. The logs in ..."** Please [report it](#report-a-problem) and include the logs from
+that folder.
 
 ## FanControl
 
-**"FanControl was not found."** Install it if you have not yet, start it, and press **Try again**.
+**"FanControl was not found."** Install it if you haven't already, start it, then press **Try again**.
 
-**"FanControl is not answering."** It is closed, or has stopped for the moment. Start it, wait until it shows your
-fans, and press **Try again**.
+**"FanControl is not responding."** It is closed or has frozen. Start it, wait until it shows your fans, then press
+**Try again**.
 
-**"Your FanControl is too old for AcoustiCurve."** Update it.
+**"Your version of FanControl is too old for AcoustiCurve."** Update FanControl.
 
-**"This is FanControl's .NET Framework edition ..."** FanControl comes in two editions. AcoustiCurve can only use the
-.NET 10 one. Install that one instead, and save a copy of your config first.
+**"This is the .NET Framework edition of FanControl ..."** There are two editions of FanControl, and AcoustiCurve only
+supports the .NET 10 edition. Save a copy of your config, then install that edition instead.
 
-**A fan is missing.** AcoustiCurve lists fans that FanControl controls and that are in use. In FanControl, check that
-the fan is there and has a curve, or that it turns. If FanControl cannot control it, AcoustiCurve cannot either.
+**A fan is missing.** AcoustiCurve lists fans that FanControl controls and that are in use. Check in FanControl that the
+fan is listed and either has a curve or is spinning. If FanControl can't control it, AcoustiCurve can't either.
 
-**A fan shows "No signal".** Some fans, splitters and hubs do not report their speed. The test works without it. It
-waits longer at each speed, and its answer is less certain. It may say that it is not clear whether the fan hums.
+**A fan shows "No RPM".** Some fans, splitters and hubs don't report their RPM. The test still works, but it waits
+longer at each speed, and the result is less reliable and may be inconclusive.
 
-**"The last test did not end properly."** The app no longer knows which config is yours. Choose it in FanControl, then
-delete the file that the message names.
+**"The last test did not end properly."** The app no longer knows which config is yours. Load it in FanControl, then
+delete the file named in the message.
 
 ## Temperatures
 
-**"CPU too warm to test", or another part.** Close games and other programs that keep the PC busy, and wait a few minutes.
-If it stays warm, Task Manager shows what is running.
+**"CPU too hot to test", or another part.** Close games and other demanding programs, then wait a few minutes. If it
+stays hot, check Task Manager to see what is running.
 
-**"FanControl shows no CPU temperature", or one "that cannot be right".** The test slows your fans, so it has to see that
-the processor stays cool. It does not start without a processor temperature between 0 and 120 °C, and it ends if that is lost. In
-FanControl's settings, check that the source **CPU** is on, restart FanControl and look at the temperature it shows. Then
-press **Try again** on the Start page.
+**"FanControl does not show a CPU temperature", or "an invalid CPU temperature".** The test slows your fans down, so it
+has to monitor the CPU. It doesn't start without a CPU temperature between 0 and 120 °C, and it stops if the reading is
+lost. In FanControl's settings, check that the **CPU** source is on, restart FanControl and check the temperature it
+shows. Then press **Try again** on the Start page.
 
-**"The test ended, because ... got too warm."** Cooling the PC with the fans at full speed was not enough to go on.
-Close heavy programs, let the PC cool down and start again.
+**"The test stopped because ... got too hot."** Running the fans at full speed didn't cool the PC enough to continue.
+Close demanding programs, let the PC cool down and start again.
 
-**"FanControl twice ran ... at another speed than the test asked for."** Something else sets this fan too, such as the mainboard maker's fan program or the graphics card itself. Close that
-program, or untick the fan and test the others.
+**"FanControl ran ... at the wrong speed twice in a row."** Something else is controlling this fan, such as your
+motherboard's fan software or the GPU itself. Close that software, or deselect the fan and test the others.
 
-**"... did not change its speed when the test asked for more."** FanControl did not get this fan to turn faster. Check
-there that it can set the fan, or untick it and test the others.
+**"... did not speed up when the test asked for it."** FanControl couldn't make this fan spin faster. Check in
+FanControl that it can control the fan, or deselect it and test the others.
 
-**"Your fans are not back yet", or "still on the test settings".** FanControl did not switch back. Open it and choose the config that the
-message names. If FanControl does not react, end it in Task Manager, start it again and choose your config then. A small helper goes on
-trying for about 10 minutes, also after you close AcoustiCurve.
+**"Your fan settings are not restored yet", or "still using the test config".** FanControl hasn't switched back. Open it
+and load the config named in the message. If FanControl doesn't respond, end it in Task Manager, start it again and then
+load your config. A background helper keeps trying for about 10 minutes, even after you close AcoustiCurve.
 
-**"... does not turn, although FanControl asks it to."** Your own config is back, but this fan did not start with it. Many
-fans need more speed to start than to go on. In FanControl, set the fan to 100 % by hand for a moment, then back to its
-curve. If that happens again, let its curve begin a little higher.
+**"... does not spin, although FanControl is telling it to."** Your own config is loaded, but this fan didn't start.
+Many fans need more power to start than to keep spinning. In FanControl, briefly set the fan to 100% manually, then back
+to its curve. If it happens again, raise the lowest speed of its curve a little.
 
-**"... stands still. It may be resting ..."** Your own config is back. This fan turned before the test and does not now.
-That can be right: some fans rest while the PC is cool. FanControl knows no curve for it, or has never calibrated it, so the
-app cannot tell. Look at it again when the PC is warm.
+**"... is not spinning. This may be normal ..."** Your own config is loaded. This fan was spinning before the test and
+is now stopped. Some fans stop when the PC is cool (0 RPM mode). The fan has no curve in FanControl or was never
+calibrated, so the app can't tell whether it should be spinning. Check it again when the PC is warm.
 
-**"The test ended, because ... stood still. It is not ticked ..."** This fan or pump turned before the test and stopped in
-it. Most likely it shares a connector with a ticked fan, or the mainboard drives both alike. Test fewer fans at a time to
-find out which one, and leave that one unticked. If the message names a sensor that belongs to a ticked fan, pair the two
-in FanControl.
+**"The test stopped because ... stopped. You did not select it ..."** This fan or pump was running before the test and
+stopped during it. It probably shares a header with a selected fan, or the motherboard controls both together. Test
+fewer fans at a time to find out which one, then leave that one out. If the message names a sensor that belongs to a
+selected fan, pair the two in FanControl.
 
-**"FanControl has stopped updating your temperatures and fans ..."** FanControl was running, but its values stood
-still. A graphics driver that hangs can cause this. Try again in a few minutes.
+**"The test stopped because FanControl stopped updating temperatures and fan speeds."** FanControl was running, but its
+readings didn't change. This can happen when a GPU driver hangs. Try again in a few minutes.
 
-**The result says that the other ticked fans ran at 25 %.** Your PC warmed up quickly with its fans off, so they were
-kept turning. A quiet fan is harder to hear then. Test again when the PC has less to do.
+**The results say that the other selected fans ran at 25%.** Your PC heated up quickly with its fans stopped, so they
+were kept running slowly. This makes quiet fans harder to measure. Test again when the PC is under less load.
 
 ## Microphone
 
-**"Could not open ... Another program may be using it."** Close programs that use the microphone, such as a call or a
-recorder.
+**"Could not open ... Another program may be using it."** Close programs that use the microphone, such as a video call
+or a recorder.
 
-**"There is no sound from the microphone", or "No signal".** Look for a switch on the microphone or its cable, and for
-its input volume in Windows. In Windows' privacy settings, desktop apps need permission to use the microphone.
+**"No sound from the microphone", or "No signal".** Check for a mute switch on the microphone or its cable, and check
+its input volume in Windows. In Windows' privacy settings, desktop apps must be allowed to use the microphone.
 
-**"Place the microphone."** The fans hardly stand out from your room. They run at full speed while you
-move the microphone; follow the sentence above the bar, then press **Check this place**. If it cannot be moved, press **Go
-on anyway**, or stop the test.
+**"Position the microphone."** The fans are barely louder than the background noise. They run at full speed while you
+move the microphone. Follow the hint above the bar, then press **Check this position**. If you can't move it, press
+**Continue anyway** or stop the test.
 
-**"The microphone heard almost no difference", or "the fans hardly stand out from the room."** The test waited 10 minutes
-for a better place and gave your fans back. The Results page shows both by pitch, with the fans off and at full speed.
-Where the two lines lie on each other, your room covers the fans. Wait until it is quieter, or tick a louder fan too. Move
-the microphone closer to the PC. Switch off noise removal and automatic volume.
-[Choose and place a microphone](microphone.md) has more.
+**"The microphone picked up almost no difference", or "The fans are barely louder than the background noise."** The test
+waited 10 minutes for a better microphone position, then restored your fan settings. The Results page shows the
+frequency spectrum with the fans stopped and at full speed. Where the two lines overlap, background noise masks the
+fans. Wait until the room is quieter, or select a louder fan as well. Move the microphone closer to the PC. Turn off
+noise suppression and automatic gain. See [Choose and position a microphone](microphone.md) for more.
 
-**"The microphone goes silent when there is little to hear or the sound is steady."** Something removes steady
-or quiet sounds, and that is what fans make. Switch off noise removal, or use another microphone.
+**"The microphone cuts out when the sound is quiet or steady."** Something is filtering out quiet or steady sounds, and
+that includes fan noise. Turn off noise suppression, or use another microphone.
 
-**The microphone I plugged in is not listed.** Press **Refresh**.
+**A microphone I just plugged in isn't listed.** Press **Refresh**. If it still isn't there, check that it isn't
+disabled in Windows' sound settings.
 
-**Other programs lost the microphone.** AcoustiCurve asks for it alone, to get the sound before Windows changes it.
-They get it back when it stops listening.
+**Other programs can't use the microphone.** AcoustiCurve opens it in exclusive mode to get the audio before Windows
+processes it. Other programs can use it again when AcoustiCurve stops listening.
 
 ## Results
 
-**No hum was found, but I hear one.** These are the usual reasons:
+**No hum was found, but I can hear one.** The usual reasons are:
 
-- The room was louder than the fan. The strip shows dashed bars there. Test when it is quieter.
-- The hum comes from something else, such as a power supply or a disk. AcoustiCurve finds only what changes with the
-  fans it tests.
-- The hum is there at every speed and does not stand out at any of them.
+- Background noise was louder than the fan. The chart shows dashed bars there. Test when it is quieter.
+- The hum comes from something else, such as a power supply or a hard drive. AcoustiCurve only finds sounds that change
+  with the fans it tests.
+- The hum is there at every speed and isn't louder at any of them.
 
-**A hum was found, but I hear none.** It may be faint. If other fans or your usual noise hide it, you can leave the
+**A hum was found, but I can't hear it.** It may be faint. If other fans or everyday noise cover it, you can leave the
 curve as it is.
 
-**Two tests give different results.** Something in the room or the microphone's place may have changed. A range that
-is one step wider or narrower is no surprise, since the test goes in steps of 5 %.
+**Two tests give different results.** The background noise or the microphone position may have changed. It is normal for
+a range to be one step wider or narrower, because the test uses steps of 5%.
 
-**"Not clear if ... hums."** The room was too loud, or the app could not follow the fan's sound. Test when it is quieter. If
-the fan has a speed sensor that is not paired, pair it in FanControl first.
-[What the app can say](results.md#what-the-app-can-say) lists the reasons.
+**"...: inconclusive."** There was too much background noise, or the app couldn't identify the fan's sound. Test when it
+is quieter. If the fan has a speed sensor that isn't paired, pair it in FanControl first. [What the results
+mean](results.md#what-the-results-mean) lists the reasons.
 
 ## Report a problem
 
-Open an issue in this repository. Say what you did, what the app said, and which FanControl version, microphone
-and mainboard you have.
+Open an issue in this repository. Tell us what you did, what the app said, and which FanControl version, microphone and
+motherboard you have.
 
-Attach a report: press **Share** on the Results page, then **Save a report**. Without a result, use **Settings**. That makes one
-zip file with the result you see, the logs, and a short text with the versions. AcoustiCurve sends nothing by itself. If it does
-not open at all, attach the files whose names begin with `acousticurve` from the `data` folder beside the program.
+Attach a report: press **Share** on the Results page, then **Save a report**. If you have no result, use **Settings**.
+This creates one zip file with the result you are viewing, the logs and version information. AcoustiCurve never sends
+anything itself. If the app doesn't open at all, attach the files that start with `acousticurve` from the `data` folder
+next to the program.
 
-There is no sound in the report. The logs show paths without their folders, and `<user>` in place of your Windows user name.
-A user name of one or two letters is taken out of paths only. Other names stay, such as those of your microphone and its
-calibration file, your fans and your FanControl config. The logs and the `.json` file open in Notepad, so look through them
-first. [Try the first version](testing-0.0.1.md#what-to-send-back) lists what is in each file.
+The report contains no audio. In the logs, file paths are shortened to the file name, and your Windows user name is
+replaced with `<user>`. User names of one or two letters are only removed from paths. Other names are not removed, such
+as those of your microphone, calibration file, fans and FanControl config. The logs and the `.json` file open in
+Notepad, so look through them first. [Try the first version](testing-0.0.1.md#what-to-send-back) lists what is in each
+file.

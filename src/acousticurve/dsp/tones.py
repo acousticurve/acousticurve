@@ -25,7 +25,7 @@ class Series:
 
     order: float
     """Its frequency in Hz at one revolution per second; the blade count, for blades.
-    Without a speed signal, 100 % is taken for 25 revolutions."""
+    Without a speed signal, 100% is taken for 25 revolutions."""
     run: int
     """The steps it was followed through."""
 

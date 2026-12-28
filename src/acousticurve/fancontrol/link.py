@@ -238,7 +238,7 @@ class FanControlLink:
             setup = self._look()
             known = {f.identifier for f in setup.fans}
             if not fans or not known.issuperset(fans):
-                raise FanControlError("Choose the fans to test again.")
+                raise FanControlError("Select the fans to test again.")
             guards = with_limits(setup.temperatures, limits or {})
             values = self._rpc.values([t.identifier for t in guards])
             _refuse_unless_safe(guards, values, setup.fahrenheit)
@@ -254,18 +254,19 @@ class FanControlLink:
             loading = False
             try:
                 if stopped:
-                    raise FanControlError("The test was stopped before it began.")
+                    raise FanControlError("The test was stopped before it started.")
                 loading = True
                 self._switch(self._running.session)
                 _logger.info(
-                    "The test's config is loaded in place of %s, with guards on %s",
+                    "The test config is loaded instead of %s, with overheat "
+                    "protection for %s",
                     self._running.session.user_config.name,
                     ", ".join(t.name for t in awake),
                 )
                 names = {f.identifier: f.name for f in setup.fans}
                 for fan, floor in running.floors.items():
                     _logger.info(
-                        "%s stays on its own curve, at %.0f %% or faster%s",
+                        "%s stays on its own curve, at %.0f%% or faster%s",
                         names[fan],
                         floor.percent,
                         ", as it follows a tested fan" if floor.fixed else "",
@@ -297,7 +298,7 @@ class FanControlLink:
         try:
             when_free(lambda: overwrite(running.files[fan], command))
         except OSError as error:
-            raise FanControlError("The fan's speed could not be set.") from error
+            raise FanControlError("The fan speed could not be set.") from error
         running.asked[fan] = percent
         if running.others is not None:
             running.others.tested_run_at(running.asked.values(), stall.monotonic())
@@ -350,8 +351,8 @@ class FanControlLink:
         path = self._rpc.current_config()
         if path.is_relative_to(self._work_folder):
             raise FanControlError(
-                "FanControl is still using the settings of an earlier test. "
-                "Choose your own config in FanControl, then try again."
+                "FanControl is still using the config from an earlier test. "
+                "Load your own config in FanControl, then try again."
             )
         return path
 
@@ -502,7 +503,7 @@ class FanControlLink:
         except OSError as error:
             forget(self._state_file, session, self._startup)
             raise FanControlError(
-                f"The test's files could not be written to {self._work_folder}."
+                f"The test files could not be written to {self._work_folder}."
             ) from error
         self._restart_covered = restart.prepare(self._state_file, self._startup)
         try:
@@ -515,41 +516,41 @@ class FanControlLink:
     def _switch(self, session: Session) -> None:
         self._rpc.load_config(session.test_config)
         if not switched_to(self._rpc, session.test_config):
-            raise FanControlError("FanControl did not switch to the test's settings.")
+            raise FanControlError("FanControl did not load the test config.")
         beat(self._state_file)
 
     def _check_config(self, session: Session) -> None:
         if self._rpc.current_config().name != session.test_config.name:
             raise FanControlError(
-                "The test stopped, because FanControl switched to another config."
+                "The test stopped because a different config was loaded in FanControl."
             )
 
 
-_IN_RPM = "its curve gives turns per minute, which a test cannot hold"
-_NOT_SHOWN = "FanControl does not show how fast it runs"
+_IN_RPM = "its curve is set in RPM, which the test cannot hold"
+_NOT_SHOWN = "FanControl does not show its speed"
 
 
 def _cannot_hold(fan: Fan, leaders: Sequence[str], why: str) -> str:
     return (
-        f"{fan.name} follows {', '.join(leaders)}, and {why}. It could stand still "
-        f"during the test. {_own_curve(fan)}"
+        f"{fan.name} follows {', '.join(leaders)}, and {why}. It "
+        f"could stop during the test. {_own_curve(fan)}"
     )
 
 
 def _not_certain(fan: Fan, unclear: str) -> str:
     return (
-        f"It is not certain that {fan.name} keeps running during the test. "
-        f'AcoustiCurve does not know what "{unclear}" in FanControl does. '
+        f"{fan.name} might stop during the test, because AcoustiCurve "
+        f'does not support "{unclear}" in FanControl. '
         f"{_own_curve(fan)}"
     )
 
 
 def _own_curve(fan: Fan) -> str:
     """Nobody should tick a pump."""
-    own = "a curve of its own in FanControl, then try again."
+    own = "its own curve in FanControl, then try again."
     if fan.maybe_pump:
         return f"Give {fan.name} {own}"
-    return f"Tick {fan.name} too, or give it {own}"
+    return f"Select {fan.name} too, or give it {own}"
 
 
 def _refuse_unless_safe(
@@ -564,8 +565,9 @@ def _refuse_unless_safe(
         if value is not None and too_warm(temperature, value):
             shown = _in_unit(value, fahrenheit)
             raise TooWarmError(
-                f"{temperature.name} is at {shown}, too warm to slow the fans. "
-                "Close what keeps your PC busy, let it cool down and try again.",
+                f"{temperature.name} is at {shown}, which is too hot to slow "
+                "the fans down. Close demanding programs, let the PC cool "
+                "down and try again.",
                 temperature,
                 value,
             )

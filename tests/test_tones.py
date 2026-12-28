@@ -66,7 +66,7 @@ def test_still_fan_without_speed_signal() -> None:
 
 
 def made_up(percents: list[float], order: float) -> list[list[Tone]]:
-    """The one tone of a fan with 1500 rpm at 100 %."""
+    """The one tone of a fan with 1500 rpm at 100%."""
     return [[Tone(order * p / 4, -60, 20)] for p in percents]
 
 

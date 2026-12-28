@@ -89,7 +89,7 @@ def result_of(name: str, fan: str) -> SoundTestResult:
 def test_before_the_first_message() -> None:
     test = Run().test
     assert (test.title, test.minutes_left()) == ("Starting", None)
-    assert [p.name for p in test.parts()] == ["Room", "Rear exhaust", "Front intake"]
+    assert [p.name for p in test.parts()] == ["Setup", "Rear exhaust", "Front intake"]
     assert sum(p.share for p in test.parts()) == pytest.approx(1)
     assert [f.message for f in test.fans(None)] == [Message("none", "", "Waiting")] * 2
 
@@ -103,7 +103,7 @@ def test_says_what_happens_now() -> None:
     run.tell(
         Progress(
             "step",
-            "Listening to Rear exhaust at 50 %",
+            "Measuring Rear exhaust at 50%",
             0,
             TOTAL,
             fan="a",
@@ -113,8 +113,8 @@ def test_says_what_happens_now() -> None:
     assert run.test.text == "Fan 1 of 2."
     now = Readings({"a": 760.4}, {"a": 50.0}, {})
     rear, front = run.test.fans(now)
-    assert rear.message.text == "Now at 50 %, 760 rpm"
-    assert run.test.fans(None)[0].message.text == "Now at 50 %"
+    assert rear.message.text == "Now at 50%, 760 RPM"
+    assert run.test.fans(None)[0].message.text == "Now at 50%"
     assert front.message.text == "Waiting"
     assert [b.state for b in rear.strip.bars[:8]] == [
         "hidden",
@@ -137,9 +137,9 @@ def test_a_flush_belongs_to_the_fan_that_comes_next() -> None:
     assert [p.done for p in run.test.parts()] == [1, 1, 0]
     run.say("flush", "b")
     assert run.test.parts()[2].current
-    assert run.test.fans(None)[1].message.text == "At full speed, to cool your PC"
+    assert run.test.fans(None)[1].message.text == "Full speed, cooling the PC"
     run.say("background", "b")
-    assert run.test.fans(None)[1].message.text == "Off, to hear everything else"
+    assert run.test.fans(None)[1].message.text == "Stopped, recording background noise"
 
 
 def test_parts_fill_up() -> None:
@@ -163,7 +163,7 @@ def test_a_finished_fan_shows_its_verdict() -> None:
     )
     run.tell(replace(done, result=result))
     rear = run.test.fans(None)[0]
-    assert rear.message == Message("problem", "", "Hums at 45 to 55 %")
+    assert rear.message == Message("problem", "", "Hums at 45 to 55%")
     assert "hums" in {b.state for b in rear.strip.bars}
     assert run.test.parts()[1].done == 1
 
@@ -171,9 +171,9 @@ def test_a_finished_fan_shows_its_verdict() -> None:
 def test_a_resumed_test_starts_with_the_finished_fans() -> None:
     earlier = result_of("Rear exhaust", "a")
     run = Run(replace(PLAN, earlier=earlier))
-    assert [p.name for p in run.test.parts()] == ["Room", "Front intake"]
+    assert [p.name for p in run.test.parts()] == ["Setup", "Front intake"]
     rear, front = run.test.fans(None)
-    assert rear.message.text == "Hums at 45 to 55 %"
+    assert rear.message.text == "Hums at 45 to 55%"
     assert front.message.text == "Waiting"
     run.start()
     run.say("step", "b")
@@ -189,8 +189,8 @@ def test_a_test_that_takes_long_says_so() -> None:
     run.clock.now += 1200
     run.tell(replace(step, slow=True))
     assert run.test.text == (
-        "Fan 1 of 2. This takes much longer than planned. At three times the planned "
-        "time, the test ends by itself and keeps the fans that are finished."
+        "Fan 1 of 2. The test is taking much longer than planned. It will stop at "
+        "three times the planned time and keep the results of finished fans."
     )
     now = run.minutes[-1]
     assert before is not None and now is not None and now > before
@@ -241,7 +241,7 @@ def test_a_screen_reader_hears_of_the_temperatures_once_in_each_phase() -> None:
         said.append(chart.spoken)
     assert said[0] == said[1] and said[0].endswith("CPU 50 °C.")
     assert said[2] == said[3]
-    assert said[2] == "Temperatures. Now: ticked fans off. CPU 46 °C."
+    assert said[2] == "Temperatures. Now: selected fans stopped. CPU 46 °C."
 
 
 def test_the_chart_is_made_only_when_something_is_new() -> None:
@@ -255,7 +255,7 @@ def test_the_chart_is_made_only_when_something_is_new() -> None:
 def test_no_phase_goes_on_while_the_fans_are_given_back() -> None:
     run = Run()
     run.test.show_heat(warmed((50, 48), HeatPhase("off", 0, 1)))
-    assert run.test.temperatures(fahrenheit=False).present == "Ticked fans off"
+    assert run.test.temperatures(fahrenheit=False).present == "Selected fans stopped"
     run.say("restoring")
     chart = run.test.temperatures(fahrenheit=False)
     assert (chart.present, chart.until) == ("", 5)

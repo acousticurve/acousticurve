@@ -41,15 +41,16 @@ def connect_rpc() -> Rpc:
 def check_edition(folder: Path) -> None:
     if not (folder / "FanControl.exe").exists():
         raise WrongFanControlError(
-            "FanControl was not found. Install it if you have not yet, start it, "
-            "and try again."
+            "FanControl was not found. Install it if you haven't "
+            "already, start it, then try again."
         )
     if not all((folder / library).exists() for library in _LIBRARIES):
         raise _too_old()
     if not (folder / _SETTINGS).exists():
         raise WrongFanControlError(
-            "This is FanControl's .NET Framework edition, which AcoustiCurve cannot "
-            "use. Install the .NET 10 edition of FanControl and try again."
+            "This is the .NET Framework edition of FanControl, which "
+            "AcoustiCurve does not support. Install the .NET 10 edition "
+            "and try again."
         )
 
 
@@ -65,14 +66,15 @@ def _load_libraries(folder: Path) -> None:
     except Exception as error:  # .NET has its own kinds, unknown until it is loaded
         _logger.exception("FanControl's libraries could not be loaded")
         raise WrongFanControlError(
-            "FanControl's connection could not be loaded. Update FanControl, "
-            "restart AcoustiCurve and try again."
+            "Could not connect to FanControl. Update FanControl, restart "
+            "AcoustiCurve and try again."
         ) from error
 
 
 def _too_old() -> WrongFanControlError:
     return WrongFanControlError(
-        "Your FanControl is too old for AcoustiCurve. Update it and try again."
+        "Your version of FanControl is too old for AcoustiCurve. "
+        "Update it and try again."
     )
 
 
@@ -95,7 +97,7 @@ class _DotNetRpc:
         )
         # Only for the log, so a FanControl that does not say it is fine.
         version: object = getattr(reply, "Version", "of an unknown version")
-        _logger.info("FanControl %s answers", version)
+        _logger.info("Connected to FanControl %s", version)
 
     def sensors(self) -> list[Sensor]:
         from clr import GetAllSensorsRequest
@@ -164,5 +166,5 @@ def _ask[T](call: Callable[[CallOptions], T], seconds: float = _ANSWER_S) -> T:
         ):
             raise _too_old() from error
         raise FanControlError(
-            "FanControl is not answering. Start it if it is closed, and try again."
+            "FanControl is not responding. Start it if it is closed, then try again."
         ) from error

@@ -1,81 +1,83 @@
-# Choose and place a microphone
+# Choose and position a microphone
 
-Any real microphone can work. It only has to hear the difference between slow and fast fans, and it must not remove
-steady noise by itself. The nearer it is to the PC, the better.
+Almost any microphone works. It only has to pick up the difference between slow and fast fans, and it must not filter
+out steady noise. The closer it is to the PC, the better.
 
-| You have | Where to put it |
+| Microphone | Where to put it |
 | --- | --- |
 | Webcam | Leave it where it is, and don't move it during the test. |
-| Headset with a cable | Take it off and put it near the PC, microphone towards the case. |
-| Microphone on the desk | Point it at the PC. |
-| Built into the laptop or monitor | Leave it as it is. A webcam or a headset next to the PC works better. |
-| Measurement microphone | On a stand near the PC, out of the fans' breeze. |
-| Bluetooth headset | Use something else if you can. These often remove fan noise and miss high tones. |
+| Wired headset | Take it off and put it next to the PC, with the microphone facing the case. |
+| Desk microphone | Point it at the PC. |
+| Built into a laptop or monitor | Leave it as it is. A webcam or headset next to the PC works better. |
+| Measurement microphone | On a stand near the PC, out of the airflow. |
+| Bluetooth headset | Use something else if you can. These often filter out fan noise and don't pick up high frequencies. |
 
-Do not move it until the test is over, since the speeds are compared with one another.
+Don't move the microphone until the test is finished, because the speeds are compared with each other.
 
-## Find a good place
+## Find a good position
 
-Start about 30 cm from the case, beside it, with the microphone pointed at the case. Not behind the fans that blow air
-out, and not in front of those that draw it in.
+Start about 30 cm to the side of the case, with the microphone pointed at it. Keep it away from the front of intake fans
+and the back of exhaust fans.
 
-**The fans have to stand out from the room.** Loudness alone does not help: turning the microphone up makes the room
-louder too. Going closer does help, and so does switching off what makes a steady noise in the room, such as an air
-conditioner or a second PC.
+**The fans must be clearly louder than the background noise.** Turning up the microphone doesn't help, because it
+amplifies the background noise as well. Moving it closer does. So does turning off anything that makes a steady noise,
+such as an air conditioner or a second PC.
 
-**No air may blow on the microphone.** Moving air presses on it and makes a deep rumble that no one in the room hears.
-The recording gets louder, but by the air and not by the fans, and the rumble covers their lower tones. It also changes
-with every gust, so two speeds cannot be compared. If you feel air on your hand at that place, move the microphone to
-the side until you don't.
+**Keep the microphone out of the airflow.** Moving air causes a low rumble in the recording that you can't hear in the
+room. The recording gets louder because of the air, not the fans, and the rumble masks the fans' lower tones. It also
+keeps changing, so speeds can't be compared. If you can feel air on your hand at that spot, move the microphone to the
+side until you can't.
 
-Many webcams and headsets leave out the lowest pitches, where air is easiest to notice. AcoustiCurve then cannot tell
-whether air is blowing on them and says so. Check with your hand instead.
+Many webcams and headsets don't pick up very low frequencies, where airflow is easiest to detect. AcoustiCurve then
+can't tell whether air is blowing on them, and says so. Check with your hand instead.
 
-## Switch off noise removal
+## Turn off noise suppression
 
-Many microphones are made for calls. They, or the program that came with them, remove steady noise, and a fan is
-steady noise. Look in that program for noise removal, noise suppression or automatic volume, and switch them off.
+Many microphones are designed for calls. The microphone or its software filters out steady noise, which includes fan
+noise. Look in that software for noise suppression, noise cancellation or automatic gain, and turn them off.
 
-AcoustiCurve asks Windows for the microphone's untouched sound. If Windows refuses, the app uses the sound as other
-programs get it, and says that Windows may be filtering it. Results are still useful then, but a steady hum can read
-too low.
+AcoustiCurve asks Windows for unprocessed audio. If that isn't possible, it uses the same audio as other programs and
+warns you that Windows may be filtering it. The results are still useful, but a steady hum may measure too low.
 
 ## Virtual microphones
 
-Programs such as Voicemeeter, NVIDIA Broadcast and SteelSeries Sonar add inputs of their own to Windows. These may
-remove the hum before AcoustiCurve hears it. The app lists them apart and does not choose one for you.
+Programs such as Voicemeeter, NVIDIA Broadcast and SteelSeries Sonar add virtual microphones to Windows. These can
+filter out the hum before AcoustiCurve receives the audio. The app lists them separately and never selects one for you.
 
 ## What the test checks
 
-At the start of a sound test the ticked fans run at full speed, then stop. The app compares the two:
+At the start of a sound test, the selected fans run at full speed and then stop. The app compares the two recordings:
 
-| It finds | What happens |
+| Finding | What happens |
 | --- | --- |
 | No sound at all | The test stops. The microphone may be muted. |
-| The fans hardly stand out from the room | It helps you to find a better place, see below. |
-| The fans do not stand out, and a fan's own signal shows that it kept its speed | The test stops and names the fan. FanControl could not set it. |
-| Air may be blowing on it | It goes on with a hint. How well it notices this has not been checked with real air yet. |
-| The fans are too loud for it | It goes on with a warning. Move the microphone away a little, or turn its volume down in Windows. |
-| Steady sound fades away | It goes on with a warning. Something is removing noise, so fans may seem quieter than they are. |
-| Nothing above a certain pitch | It goes on with a warning. High whines may be missed. |
+| The fans are barely louder than the background noise | The app helps you find a better position; see below. |
+| The fans are barely louder, and the RPM reading shows that a fan didn't change speed | The test stops and names the fan. FanControl couldn't control it. |
+| Air may be blowing on the microphone | The test continues with a hint. This check hasn't been tested with real airflow yet. |
+| The fans are too loud for the microphone | The test continues with a warning. Move the microphone a little further away, or lower its input volume in Windows. |
+| Steady sound fades out | The test continues with a warning. Something is filtering out noise, so fans may measure quieter than they are. |
+| Nothing above a certain frequency | The test continues with a warning. High-pitched whine may be missed. |
 
-**Find a better place.** The ticked fans run at full speed while you move the microphone. A bar shows how far they stand
-out from your room, and a sentence says what to do next. Press **Check this place** when it looks good. The fans then
-stop, your room is recorded again, and the test goes on by itself if the place is good enough.
+**Find a better position.** The selected fans run at full speed while you move the microphone. A bar shows how much
+louder they are than the background noise, and a hint tells you what to do next. When it looks good, press **Check this
+position**. The fans stop, the background noise is recorded again, and the test continues automatically if the position
+is good enough.
 
-**Go on anyway** is there as soon as the fans are heard at least a little, for a microphone that you cannot move. Quiet
-fans may then come out as "Not clear". The page says how long the test still waits: after 10 minutes without a better place, it ends and gives your fans back.
-Results shows what the microphone heard, as levels and by pitch.
+**Continue anyway** is available as soon as the fans are at least slightly louder than the background noise, in case you
+can't move the microphone. Quieter fans may then come out as "Inconclusive". The page shows how much longer the test
+waits. After 10 minutes without a better position, it stops and restores your fan settings. The Results page shows what
+the microphone recorded, as levels and as a frequency spectrum.
 
 ## Measurement microphones
 
 You can load the calibration file that came with a measurement microphone, in the text format that miniDSP uses. It
-corrects the levels at every pitch.
+corrects the levels at every frequency.
 
-Loudness is still not in dB(A), except with a UMIK-1. Load its own file, set its input volume to 100 % in Windows and tick
-that you did. The app then also shows levels as "dB(A), estimated". They can be off by several dB, since sources differ on how to read the file.
+Loudness is still not shown in dB(A), except with a UMIK-1. Load its own calibration file, set its input volume to 100%
+in Windows and tick the box to confirm it. The app then also shows levels as "dB(A) (estimated)". These can be off by
+several dB, because sources disagree on how to interpret the file.
 
 ## Your privacy
 
-The microphone may hear you speak. AcoustiCurve works out loudness and tones from the sound and drops the sound
-itself. It saves numbers only, and sends nothing.
+The microphone may pick up your voice. AcoustiCurve calculates loudness and tones from the audio and then discards it.
+It only saves the measurements and never sends anything.

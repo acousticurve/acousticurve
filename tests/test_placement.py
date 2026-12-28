@@ -82,7 +82,7 @@ def test_an_air_conditioner_is_told_from_a_poor_place() -> None:
     assert noisy.findings[0] == "noisy room" and noisy.verdict != "good"
     assert poor.findings[0] == "fans too quiet"
     assert "air conditioner" in describe(noisy, "desk")[0]
-    assert "Switch off" in str(next_step(noisy, "desk"))
+    assert "Turn off" in str(next_step(noisy, "desk"))
     assert "closer" in str(next_step(poor, "desk"))
 
 
@@ -105,7 +105,7 @@ def test_too_loud_for_the_microphone() -> None:
 def test_fans_without_a_tone_are_usable() -> None:
     placement = judged(Place(fans=("hum-free",)))
     assert placement.findings == ("no tones",) and placement.verdict == "usable"
-    assert "speed signal" in describe(placement, "desk")[0]
+    assert "RPM reading" in describe(placement, "desk")[0]
 
 
 def test_what_the_microphone_check_finds_stays_valid() -> None:
@@ -115,7 +115,7 @@ def test_what_the_microphone_check_finds_stays_valid() -> None:
     assert muted.findings == ("no sound",) and gated.findings == ("goes silent",)
     assert not muted.can_go_on and not gated.can_go_on
     assert "muted" in describe(muted, "webcam")[0]
-    assert "noise removal" in describe(gated, "webcam")[0]
+    assert "noise suppression" in describe(gated, "webcam")[0]
 
     fading: Floats = 10 ** (-np.linspace(0, 12, len(full)) / 20)
     placement = judge_place(room * fading, full * fading, RATE)
@@ -127,7 +127,7 @@ def test_a_headset_says_that_it_leaves_out_pitches() -> None:
     placement = judged(Place(nearer_db=20), HEADSET)
     assert {"no high pitches", "air unknown"} <= {*placement.findings}
     text = " ".join(describe(placement, "headset"))
-    assert "nothing above about" in text and "cannot tell" in text
+    assert "anything above about" in text and "cannot tell" in text
 
 
 @pytest.mark.parametrize("slower", [3, 6])
@@ -145,7 +145,7 @@ def test_a_fan_that_did_not_turn_is_named() -> None:
     _, same = recordings(Place(fans=()), DESK, 2)
     placement = judge_place(room, same, RATE, ["Exhaust"])
     assert placement.findings[0] == "fans ignored"
-    assert "Exhaust did not change its speed" in describe(placement, "desk")[0]
+    assert "Exhaust did not speed up" in describe(placement, "desk")[0]
 
 
 def test_every_finding_has_words_that_keep_to_what_is_known() -> None:

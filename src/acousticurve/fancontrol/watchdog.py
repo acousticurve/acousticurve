@@ -84,7 +84,7 @@ class Watchdog:
                 continue
             if last_beat(self._state_file) is None:
                 return  # it has given the fans back, or the app has
-            _logger.warning("The safety helper has ended in the middle of a test")
+            _logger.warning("The safety helper stopped during a test")
             with suppress(OSError):
                 self._helper.leave()
             self._helper = None
@@ -93,14 +93,18 @@ class Watchdog:
                 try:
                     self._helper = _start_helper(self._state_file)
                 except (FanControlError, OSError) as error:
-                    _logger.warning("No other safety helper: %s", error)
+                    _logger.warning(
+                        "The safety helper could not be restarted: %s", error
+                    )
         if self._helper is None:
             self._give_back()
 
     def _give_back(self) -> None:
         """The app notices at its next sign of life that its test is over."""
         if last_beat(self._state_file) is not None:
-            _logger.warning("No test without a safety helper: the fans are given back")
+            _logger.warning(
+                "No test without a safety helper: restoring the fan settings"
+            )
             _restore(self._state_file, connect_rpc, RunKey())
 
 
@@ -196,7 +200,7 @@ def main(argv: Sequence[str]) -> int:
             app_gone = _notice_end_of(_identity(argv[1:])) if argv[1:] else _hung_up()
             rpc = connect_rpc()
         except (FanControlError, OSError, ValueError) as error:
-            _logger.warning("The safety helper cannot start: %s", error)
+            _logger.warning("The safety helper could not start: %s", error)
             return 1
         ready = _ready_path(state_file)
         _logger.info("The safety helper is ready")
@@ -224,10 +228,10 @@ def watch(
         gone = app_gone()
         if gone or monotonic() - since >= HEARTBEAT_LIMIT_S:
             why = "is gone" if gone else f"was silent for {HEARTBEAT_LIMIT_S:.0f} s"
-            _logger.warning("AcoustiCurve %s in the middle of a test", why)
+            _logger.warning("AcoustiCurve %s during a test", why)
             return _restore(state_file, lambda: rpc, startup)
         sleep(1)
-    _logger.info("The test is over, and so is the safety helper")
+    _logger.info("The test is over; the safety helper exits")
     return 0
 
 
@@ -250,7 +254,7 @@ def _restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> 
                 return 1
             return 0
         sleep(5)
-    _logger.warning("The fans could not be given back; nobody tries any more")
+    _logger.warning("The fan settings could not be restored; no more attempts")
     return 1
 
 
@@ -283,7 +287,7 @@ def _start_apart(state_file: Path) -> _Helper:
         answer = _run(launcher, _outside_of_jobs())
     except PermissionError:
         # Whoever started the app keeps what it starts in one job, and may end that.
-        _logger.warning("The safety helper has to share the app's job")
+        _logger.warning("The safety helper has to share the app's job object")
         answer = _run(launcher, 0)
     return _Apart(processes.open_process(_identity(answer.split())))
 
@@ -369,6 +373,7 @@ def _ready_path(state_file: Path) -> Path:
 
 def _not_started() -> FanControlError:
     return FanControlError(
-        "The safety helper that gives your fans back did not start, so the test did "
-        "not start either. Try again, or restart AcoustiCurve."
+        "The safety helper, which restores your fan settings if the "
+        "app crashes, did not start, so the test did not start "
+        "either. Try again, or restart AcoustiCurve."
     )

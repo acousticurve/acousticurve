@@ -47,8 +47,8 @@ MIXER = InputDevice(4, "Mixer Out 1 (Virtual Audio)", 1, RATE)
 CALIBRATION = '"Sens Factor =-18.0dB, SERNO: 0"\n10 6\n20000 6\n'
 CPU, GPU = "/amdcpu/0/temperature/0", "/gpu-nvidia/0/temperature/0"
 BACK = (
-    "Your own settings are back. FanControl shows no speed for Intake, so look if it "
-    "turns."
+    "Your fan settings are restored. FanControl shows no RPM for Intake, so "
+    "check that it is spinning."
 )
 
 
@@ -140,7 +140,7 @@ class FakeLink:
     def end(self, on_trouble: Callable[[], None] | None = None) -> None:
         self.ends += 1
         if self.never_ends:
-            raise FanControlError("Your fans are still on the test settings. Help.")
+            raise FanControlError("Your fans are still using the test config. Help.")
         if self.stands_still:
             raise FansStandStillError(["Exhaust"], [])
 
@@ -242,7 +242,7 @@ class Rig:
         self.plan, self.on_progress, self.cancelled = plan, on_progress, cancelled
         link.read()
         on_progress(
-            Progress("step", "Listening to Exhaust at 45 %", 9, 39, fan="a", percent=45)
+            Progress("step", "Measuring Exhaust at 45%", 9, 39, fan="a", percent=45)
         )
         while not self.release.wait(0.005):
             if cancelled.is_set() and not self.hangs:
@@ -358,16 +358,16 @@ def test_start_when_all_is_there(rig: Rig) -> None:
     rig.connected()
     page = rig.session.start_page()
     assert [(n.name, n.message, n.button) for n in page.needs] == [
-        ("FanControl", Message("good", "", "Running, with 3 fans"), ""),
+        ("FanControl", Message("good", "", "Running, 3 fans found"), ""),
         (
             "A microphone",
             Message("good", "", "HD Webcam, Umik-1  Gain: 18dB and 1 more"),
             "",
         ),
-        ("A cool PC", Message("good", "", "CPU 45 °C, graphics card 40 °C"), ""),
+        ("A cool PC", Message("good", "", "CPU 45 °C, GPU 40 °C"), ""),
     ]
     assert page.next.label == "Set up the microphone"
-    assert page.next.note == "About 7 minutes for each fan, mostly waiting"
+    assert page.next.note == "About 7 minutes per fan, mostly waiting"
     assert page.next.enabled
     rig.session.show_next()
     assert rig.session.page == "microphone"
@@ -382,7 +382,7 @@ def test_without_fancontrol_one_can_try_again(rig: Rig) -> None:
     page = rig.session.start_page()
     assert page.needs[0].message.text == "FanControl is not answering. Start it."
     assert page.needs[0].button == "try-again"
-    assert page.needs[2].message.text == "Shown once FanControl runs."
+    assert page.needs[2].message.text == "Shown once FanControl is running."
     assert (page.next.note, page.next.enabled) == ("Start FanControl first.", False)
     status = rig.session.status()
     assert (status.text, status.detail) == (
@@ -458,7 +458,7 @@ def test_an_ordinary_pc_can_start_with_what_it_has(rig: Rig, count: int) -> None
     assert session.status().detail == "CPU 40 °C"
     page = session.fans_page()
     assert [f.name for f in page.fans] == [f"Fan #{i}" for i in range(1, count + 1)]
-    assert {f.speed for f in page.fans} == {"No signal"}
+    assert {f.speed for f in page.fans} == {"No RPM"}
     assert [row.name for row in page.heat] == ["CPU"]
     assert (page.unused, page.warning) == ("", None)
     assert session.test_page().warning is None
@@ -474,7 +474,7 @@ def test_a_laptop_without_fans_to_set_says_so(rig: Rig) -> None:
     need = rig.session.start_page().needs[0]
     assert need.message.mark == "problem"
     assert need.message.text == (
-        "FanControl shows no fan that it can set. Many laptops do not allow it."
+        "FanControl cannot control any fans on this PC. This is common on laptops."
     )
     assert not rig.session.fans_page().next.enabled
 
@@ -487,8 +487,8 @@ def test_a_busy_pc_is_said_but_does_not_block(rig: Rig) -> None:
     rig.read(5)
     assert session.test_page().warning == Message(
         "problem",
-        "The PC is busy: CPU at 98 %.",
-        "Close heavy programs for a better result.",
+        "The PC is under load: CPU at 98%.",
+        "Close demanding programs for a better result.",
     )
     assert session.test_page().next.enabled
     assert session.fans_page().warning is None
@@ -498,7 +498,7 @@ def test_a_busy_pc_is_said_but_does_not_block(rig: Rig) -> None:
 
 
 def test_without_a_drive_temperature_nothing_should_be_copied(rig: Rig) -> None:
-    advice = "Close programs that copy or download."
+    advice = "Pause any large file copies or downloads."
     rig.connected()
     assert rig.session.test_page().text.endswith(advice)
 
@@ -529,12 +529,12 @@ def test_too_warm_is_said_everywhere_and_clears_by_itself(rig: Rig) -> None:
     rig.link.cpu_c = 84
     rig.ahead_s += 2
     rig.until(lambda: session.status().too_warm != "")
-    assert session.status().too_warm == "CPU too warm to test"
+    assert session.status().too_warm == "CPU too hot to test"
     cool = session.start_page().needs[2]
     assert cool.message == Message(
-        "problem", "The CPU is at 84 °C.", "The test starts below 75 °C."
+        "problem", "The CPU is at 84 °C.", "The test can start below 75 °C."
     )
-    help_text = "Close games and other heavy programs, then wait a few minutes."
+    help_text = "Close games and other demanding programs, then wait a few minutes."
     assert cool.help == help_text
     start = session.start_page().next
     assert start.enabled
@@ -542,7 +542,7 @@ def test_too_warm_is_said_everywhere_and_clears_by_itself(rig: Rig) -> None:
     warning = Message(
         "problem",
         "The CPU is at 84 °C.",
-        f"The test starts below 75 °C. {help_text}",
+        f"The test can start below 75 °C. {help_text}",
     )
     assert session.fans_page().warning == warning
     assert session.fans_page().heat[0].warm
@@ -585,13 +585,13 @@ def test_without_a_processor_temperature_it_says_what_to_do(rig: Rig) -> None:
     rig.link = NoProcessorLink()
     rig.ready()
     session = rig.session
-    fact = "FanControl shows no CPU temperature."
+    fact = "FanControl does not show a CPU temperature."
     start = session.start_page()
     need = start.needs[2]
     assert (need.message.mark, need.message.fact) == ("problem", fact)
-    assert "the source CPU is switched on" in need.message.text
+    assert "make sure the CPU source is on" in need.message.text
     assert need.button == "try-again"
-    assert start.next.note == "The test needs the CPU's temperature."
+    assert start.next.note == "The test needs a CPU temperature."
     warning = session.fans_page().warning
     assert warning is not None and warning.fact == fact
     assert warning.text == (
@@ -625,7 +625,7 @@ def test_starting_opens_no_microphone_and_takes_windows_own_choice(rig: Rig) -> 
     ]
     assert page.kind == "webcam"
     assert page.message.text.startswith("Start listening, then tap the desk.")
-    assert (page.next.label, page.next.enabled) == ("Choose the fans", False)
+    assert (page.next.label, page.next.enabled) == ("Select the fans", False)
     assert page.next.note == "Start listening to check the microphone."
     assert rig.opened == []
 
@@ -649,8 +649,8 @@ def test_a_virtual_microphone_is_never_chosen_for_people(rig: Rig) -> None:
     assert page.message == Message(
         "problem",
         "",
-        "Another program makes this sound and may remove the hum from it. "
-        "Choose a real microphone if you can.",
+        "This is a virtual microphone, created by another program. It may filter "
+        "out the hum. Choose a real microphone if you can.",
     )
     rig.session.start_microphone()
     rig.until(lambda: rig.session.microphone_page().state == "on")
@@ -684,13 +684,15 @@ def test_each_new_device_gives_a_new_guess(rig: Rig) -> None:
 def test_a_tap_on_the_desk_proves_that_it_hears(rig: Rig) -> None:
     rig.ready()
     page = rig.session.microphone_page()
-    assert page.message == Message("unknown", "", "Tap the desk. The bar should jump.")
+    assert page.message == Message(
+        "unknown", "", "Tap the desk. The level bar should jump."
+    )
     assert page.level is not None and page.highest is not None
     rig.hear(0.3, 0.1)
     rig.until(lambda: rig.session.microphone_page().message.mark == "good")
     after = rig.session.microphone_page()
     assert after.message.text == (
-        "It hears you. The bar jumped when you tapped the desk."
+        "The microphone works. The level jumped when you tapped the desk."
     )
     assert after.highest is not None and after.highest > page.highest
     rig.session.stop_microphone()
@@ -704,8 +706,8 @@ def test_a_filtered_microphone_says_so_once_it_hears(rig: Rig) -> None:
     rig.hear(0.3, 0.1)
     rig.until(lambda: rig.session.microphone_page().message.mark == "problem")
     assert rig.session.microphone_page().message.text == (
-        "It hears you. Windows may be filtering this microphone, so a steady hum "
-        "can read too low."
+        "The microphone works, but Windows may be filtering it, so a steady hum "
+        "may measure too low."
     )
 
 
@@ -715,7 +717,7 @@ def test_a_muted_microphone_keeps_the_button_waiting(rig: Rig) -> None:
     rig.until(lambda: not rig.session.microphone_page().next.enabled)
     page = rig.session.microphone_page()
     assert page.message.text == "No signal. Is the microphone muted?"
-    assert page.next.note == "The microphone has to hear something first."
+    assert page.next.note == "Waiting for a signal from the microphone."
 
 
 def test_choosing_another_device_moves_a_running_microphone(rig: Rig) -> None:
@@ -845,24 +847,24 @@ def test_the_fans(rig: Rig) -> None:
     rig.connected()
     page = rig.session.fans_page()
     assert [(f.name, f.ticked, f.percent, f.speed) for f in page.fans] == [
-        ("Exhaust", True, 50, "800 rpm"),
-        ("Intake", True, 40, "No signal"),
+        ("Exhaust", True, 50, "800 RPM"),
+        ("Intake", True, 40, "No RPM"),
     ]
     assert [(f.name, f.ticked, f.speed) for f in page.maybe_pumps] == [
-        ("Pump", False, "2,800 rpm")
+        ("Pump", False, "2,800 RPM")
     ]
-    assert page.unused == "Not listed, because it looks unused: System Fan #2."
-    assert [h.name for h in page.heat] == ["CPU", "Graphics card"]
+    assert page.unused == "Not listed because it looks unused: System Fan #2."
+    assert [h.name for h in page.heat] == ["CPU", "GPU"]
     assert page.next.label == "Continue to the sound test"
     assert page.next.note == "2 fans, about 14 minutes"
     rig.session.tick("a", False)
     rig.session.tick("b", False)
     empty = rig.session.fans_page().next
-    assert (empty.note, empty.enabled) == ("Tick at least one fan.", False)
+    assert (empty.note, empty.enabled) == ("Select at least one fan.", False)
 
 
 CARD_FAN = "/gpu-nvidia/0/control/1"
-QUESTION = "Is your CPU cooled with water?"
+QUESTION = "Is your CPU water-cooled?"
 
 
 def ticked(session: Session) -> list[str]:
@@ -890,11 +892,11 @@ def test_nothing_is_ticked_before_people_say_what_cools_the_cpu(rig: Rig) -> Non
     assert page.pump_note == Message(
         "unknown",
         QUESTION,
-        "Then one of these fans may be its pump, which has to keep running. So none of "
-        "them is ticked for you yet.",
+        "If so, one of these may be the pump, which must keep running. No fans are "
+        "selected until you answer.",
     )
     assert (page.next.note, page.next.enabled) == (
-        "Answer the question about your CPU first.",
+        "Answer the question about your CPU cooler first.",
         False,
     )
     session.start_microphone()
@@ -908,7 +910,7 @@ def test_with_air_all_fans_are_ticked(rig: Rig) -> None:
     session.answer_water("no")
     page = session.fans_page()
     assert (page.water, ticked(session)) == ("no", ["1", "2"]), "no pump and no card"
-    assert page.pump_note == Message("none", "Your CPU is cooled with air.", "")
+    assert page.pump_note == Message("none", "Your CPU is air-cooled.", "")
     assert page.next.enabled
 
 
@@ -920,14 +922,14 @@ def test_with_water_no_fan_is_ticked(rig: Rig) -> None:
     assert (page.water, ticked(session)) == ("yes", [])
     assert page.pump_note == Message(
         "none",
-        "Your CPU is cooled with water.",
-        "One of these fans may be its pump, which has to keep running. Tick only fans "
-        "that you are sure of, for example after you have looked in FanControl which "
-        "one turns. Pumps often turn faster than 2,000 rpm and hardly change their "
-        "speed, but not all do.",
+        "Your CPU is water-cooled.",
+        "One of these may be the pump, which must keep running. Only select fans "
+        "that you are sure about. If you are not sure, check in FanControl which "
+        "one is which. Pumps often run above 2,000 RPM at an almost constant "
+        "speed, but not always.",
     )
     assert (page.next.note, page.next.enabled) == (
-        "Tick at least one fan that is not the pump.",
+        "Select at least one fan that is not the pump.",
         False,
     )
     session.tick("1", True)
@@ -1008,7 +1010,7 @@ def test_nobody_asks_where_only_a_graphics_card_has_fans(rig: Rig) -> None:
     rig.connected(answer=False)
     page = rig.session.fans_page()
     assert (page.water, page.pump_note) == ("", None)
-    assert page.next.note == "Tick at least one fan."
+    assert page.next.note == "Select at least one fan."
 
 
 def test_a_graphics_card_that_fancontrol_does_not_read(rig: Rig) -> None:
@@ -1019,7 +1021,7 @@ def test_a_graphics_card_that_fancontrol_does_not_read(rig: Rig) -> None:
     ]
     rig.connected()
     assert rig.session.fans_page().unused == (
-        f"Not listed, because it looks unused: System Fan #2. {unseen}"
+        f"Not listed because it looks unused: System Fan #2. {unseen}"
     )
 
 
@@ -1027,7 +1029,7 @@ def test_the_unit_and_the_colours_are_remembered(rig: Rig) -> None:
     rig.connected(answer=False)
     rig.session.choose_unit("fahrenheit")
     rig.session.choose_colours("dark")
-    assert rig.session.status().detail == "CPU 113 °F · Graphics 104 °F"
+    assert rig.session.status().detail == "CPU 113 °F · GPU 104 °F"
     assert (rig.session.temperature_unit, rig.session.colours) == ("fahrenheit", "dark")
     saved = load_settings(rig.folder / "settings.json")
     assert saved == Settings("fahrenheit", None, "dark")
@@ -1087,8 +1089,8 @@ def test_before_the_test(rig: Rig) -> None:
     assert not page.running
     assert page.title == "What happens in the sound test"
     assert page.text == (
-        "It takes about 14 minutes for 2 fans, and works by itself. "
-        "Close programs that copy or download."
+        "The test takes about 14 minutes for 2 fans and runs automatically. "
+        "Pause any large file copies or downloads."
     )
     assert [s.time for s in page.steps] == [
         "1 minute",
@@ -1096,12 +1098,13 @@ def test_before_the_test(rig: Rig) -> None:
         "6 minutes each",
         "15 seconds",
     ]
-    assert page.steps[1].title == "Then they stand still for minutes at a time"
+    assert page.steps[1].title == "Then they stop for minutes at a time"
     assert page.steps[1].text == (
-        "A water cooler's pump must not be one of them. Fans you did not tick keep "
-        "running."
+        "Do not include a water-cooling pump. Fans you did not select keep running."
     )
-    assert page.steps[2].text.startswith("Exhaust and Intake. In between, all of them")
+    assert page.steps[2].text.startswith(
+        "Exhaust and Intake. When the PC needs cooling"
+    )
     assert page.next.label == "Start the sound test"
     assert page.next.note == "Start listening on the Microphone page first."
     assert not page.next.enabled
@@ -1113,12 +1116,12 @@ def test_a_test_from_start_to_saved(rig: Rig) -> None:
     assert session.testing
     page = session.test_page()
     assert page.running
-    assert page.title == "Listening to Exhaust at 45 %"
-    assert page.fans[0].message.text == "Now at 45 %, 800 rpm"
+    assert page.title == "Measuring Exhaust at 45%"
+    assert page.fans[0].message.text == "Now at 45%, 800 RPM"
     assert page.minutes_left is not None
     status = session.status()
     assert (status.lamp, status.text) == ("test", "Under test")
-    assert status.detail == "CPU 45 °C · Graphics 40 °C"
+    assert status.detail == "CPU 45 °C · GPU 40 °C"
     assert rig.plan == SoundTestPlan(("a", "b"), "webcam", air_cooled=True)
 
     rig.finish_fan(result_with(EXHAUST, remaining=["b"]))
@@ -1162,7 +1165,7 @@ def test_the_temperatures_of_a_test_from_its_start_to_the_results(rig: Rig) -> N
     session.pump()
     chart = session.temperatures()
     assert chart is not None and chart.lines[0].reading == "60 °C"
-    assert (chart.present, chart.until) == ("Ticked fans off", 5)
+    assert (chart.present, chart.until) == ("Selected fans stopped", 5)
     session.choose_unit("fahrenheit")
     chart = session.temperatures()
     assert chart is not None and chart.lines[0].reading == "140 °F"
@@ -1187,7 +1190,7 @@ def test_a_test_that_measured_nothing_does_not_show_an_older_chart(rig: Rig) -> 
     rig.begin_test()
     rig.session.stop_test()
     rig.until(lambda: not rig.session.testing)
-    assert rig.session.results_page().text == "Nothing was measured yet."
+    assert rig.session.results_page().text == "Nothing was measured."
     assert rig.session.temperatures() is None
 
 
@@ -1198,7 +1201,7 @@ def test_one_fans_page(rig: Rig) -> None:
     row = rig.session.results_page().rows[0]
     rig.session.show_fan(row.index)
     assert rig.session.page == "fan"
-    assert rig.session.fan_page().title == "Exhaust hums at 45 to 55 %"
+    assert rig.session.fan_page().title == "Exhaust hums at 45 to 55%"
     assert [s.state for s in rig.session.rail()][-1] == "current"
     rig.session.back()
     assert rig.session.page == "results"
@@ -1223,7 +1226,7 @@ def test_looking_for_a_better_place(rig: Rig) -> None:
     rig.begin_test()
     session = rig.session
     assert session.test_page().place is None
-    title, found = "Place the microphone", "The fans are quiet."
+    title, found = "Position the microphone", "The fans are quiet."
     now = Place(
         "Put the webcam closer to the PC.",
         0.2,
@@ -1238,7 +1241,7 @@ def test_looking_for_a_better_place(rig: Rig) -> None:
     assert (page.title, page.text) == (title, found)
     assert page.place is not None
     assert (page.place.advice, page.place.good_from) == (now.advice, 0.6)
-    assert "full speed" in page.place.waits and "1 more minute " in page.place.waits
+    assert "full speed" in page.place.waits and "1 more minute." in page.place.waits
     assert rig.plan is not None and rig.plan.wishes is not None
     session.check_place()
     session.go_on_anyway()
@@ -1254,15 +1257,15 @@ def test_stopping_before_a_fan_is_finished(rig: Rig) -> None:
     assert page.stopping
     assert (page.title, page.text) == (
         "Stopping",
-        "Giving your fans back to FanControl.",
+        "Restoring your fan settings.",
     )
-    assert rig.session.status().text == "Going back"
+    assert rig.session.status().text == "Restoring"
     rig.until(lambda: not rig.session.testing)
     assert rig.session.page == "results"
     page = rig.session.results_page()
     assert (page.title, page.text) == (
         "You stopped the test",
-        "Nothing was measured yet.",
+        "Nothing was measured.",
     )
     assert page.messages == (Message("good", "", BACK),)
     assert (page.next, page.again, page.rows) == (Next("Start again"), "", ())
@@ -1295,15 +1298,15 @@ def test_stopping_keeps_the_finished_fans_and_offers_the_others(rig: Rig) -> Non
     assert rig.plan is not None
     assert rig.plan.earlier == partial
     assert rig.plan.still_to_test == ("b",)
-    assert rig.session.test_page().fans[0].message.text == "Hums at 45 to 55 %"
+    assert rig.session.test_page().fans[0].message.text == "Hums at 45 to 55%"
     rig.finish(result_with(EXHAUST, INTAKE))
     rig.until(lambda: len(rig.saved) == 3)
     paths = [path for _, path in rig.saved]
     assert paths == [None, *[rig.folder / "Results 28 December.json"] * 2]
 
 
-HOT = "The test ended, because the CPU got too warm. Close heavy programs."
-DEAF = "The microphone heard almost no difference. Put the webcam closer to the PC."
+HOT = "The test stopped because the CPU got too hot. Close demanding programs."
+DEAF = "The microphone picked up almost no difference. Put the webcam closer to the PC."
 
 
 def stopped(result: SoundTestResult) -> SoundTestResult:
@@ -1321,8 +1324,10 @@ def test_results_open_however_a_test_ends(rig: Rig) -> None:
     rig.finish(SoundTestError(HOT, result))
     assert rig.session.page == "results"
     page = rig.session.results_page()
-    assert page.title == "The test ended: the CPU got too warm"
-    assert page.messages == (Message("problem", "", f"{BACK} Close heavy programs."),)
+    assert page.title == "The test stopped: the CPU got too hot"
+    assert page.messages == (
+        Message("problem", "", f"{BACK} Close demanding programs."),
+    )
     assert [r.verdict for r in page.rows] == ["not-tested", "not-tested"]
     assert (page.next, page.again) == (Next("Start again"), "")
     rig.until(lambda: rig.session.results_page().saved != "")
@@ -1337,7 +1342,9 @@ def test_after_a_test_that_heard_nothing_the_microphone_is_next(rig: Rig) -> Non
     result = ended(result_with(remaining=["a", "b"]), DEAF, "microphone")
     rig.finish(SoundTestError(DEAF, result, by_microphone=True))
     page = session.results_page()
-    assert page.title == "The test ended: the microphone heard almost no difference"
+    assert (
+        page.title == "The test stopped: the microphone picked up almost no difference"
+    )
     assert page.messages == (
         Message("problem", "", f"{BACK} Put the webcam closer to the PC."),
     )
@@ -1377,8 +1384,8 @@ def test_a_test_with_nothing_measured_does_not_hide_the_last_result(rig: Rig) ->
     rig.begin_test()
     rig.finish(SoundTestError(HOT))
     page = rig.session.results_page()
-    assert page.title == "The test ended: the CPU got too warm"
-    assert page.text == "Nothing was measured yet."
+    assert page.title == "The test stopped: the CPU got too hot"
+    assert page.text == "Nothing was measured."
     assert page.next == Next("Start again")
     assert rig.saved == []
     rig.session.show("fans")
@@ -1402,12 +1409,12 @@ def test_after_the_heat_the_test_waits_for_a_cooler_pc(rig: Rig) -> None:
 
 def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
     rig.begin_test()
-    text = "Your fans are still on the test settings. Open FanControl."
+    text = "Your fans are still using the test config. Open FanControl."
     whole = result_with(EXHAUST, INTAKE)
     rig.finish(SoundTestError(text, whole, fans_back=False))
     (message,) = rig.session.results_page().messages
-    assert message.fact == "Your fans are still on the test settings."
-    assert message.text.startswith("Open FanControl. AcoustiCurve goes on trying")
+    assert message.fact == "Your fans are still using the test config."
+    assert message.text.startswith("Open FanControl. AcoustiCurve keeps trying")
     rig.session.show("start")
     assert rig.session.fans_left == message, "until they are back"
     assert rig.session.status().lamp == "lost"
@@ -1416,14 +1423,14 @@ def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
 
 def test_says_why_and_that_the_fans_are_not_back(rig: Rig) -> None:
     rig.begin_test()
-    lost = "Your fans are still on the test settings. Open FanControl."
+    lost = "Your fans are still using the test config. Open FanControl."
     result = ended(result_with(remaining=["a", "b"]), HOT, "heat")
     rig.finish(SoundTestError(lost, result, fans_back=False))
     page = rig.session.results_page()
     fans, why = page.messages
-    assert fans.fact == "Your fans are still on the test settings."
-    assert page.title == "The test ended: the CPU got too warm"
-    assert (why.fact, why.text) == ("", "Close heavy programs.")
+    assert fans.fact == "Your fans are still using the test config."
+    assert page.title == "The test stopped: the CPU got too hot"
+    assert (why.fact, why.text) == ("", "Close demanding programs.")
     assert page.next is not None and page.next.label == "Go to the Start page"
     rig.session.show_next()
     assert rig.session.page == "start"
@@ -1445,7 +1452,7 @@ def test_a_failure_nobody_foresaw_with_fans_that_do_not_come_back(rig: Rig) -> N
     rig.link.never_ends = True
     rig.finish(ZeroDivisionError("oops"))
     (message,) = rig.session.results_page().messages
-    assert message.fact == "Your fans are still on the test settings."
+    assert message.fact == "Your fans are still using the test config."
     assert rig.session.status().lamp == "lost"
 
 
@@ -1457,8 +1464,8 @@ def test_says_when_a_restart_would_not_give_the_fans_back(rig: Rig) -> None:
         Message(
             "unknown",
             "",
-            "If the PC restarts during a test, open AcoustiCurve again to get your "
-            "fan settings back.",
+            "If the PC restarts during a test, open AcoustiCurve again to restore "
+            "your fan settings.",
         ),
     )
 
@@ -1561,13 +1568,13 @@ def unfinished_from_another_day(rig: Rig, water: bool | None) -> Session:
     [
         (
             None,
-            "Answer the question about your CPU on the Fans page first.",
-            "Answer the question about your CPU first.",
+            "Answer the question about your CPU cooler on the Fans page first.",
+            "Answer the question about your CPU cooler first.",
         ),
         (
             True,
-            "Tick Intake on the Fans page first, unless it is the pump.",
-            "Tick Intake to go on, unless it is the pump.",
+            "Select Intake on the Fans page first, unless it is the pump.",
+            "Select Intake to continue, unless it is the pump.",
         ),
     ],
 )
@@ -1648,11 +1655,12 @@ def test_closing_waits_for_the_fans(rig: Rig) -> None:
 
 LEFT = Message(
     "problem",
-    "Your fans are still on the test settings.",
-    "Help. AcoustiCurve goes on trying while this window is open. A small helper does "
-    "so too for about 10 minutes, also after you close it.",
+    "Your fans are still using the test config.",
+    "Help. AcoustiCurve keeps trying while this window is open. A background "
+    "helper also keeps trying for about 10 minutes, even after you close the "
+    "window.",
 )
-MAY_STAND = "Your fans may be standing still"
+MAY_STAND = "Your fans may be stopped"
 
 
 def loses_fancontrol(rig: Rig) -> None:
@@ -1678,7 +1686,7 @@ def test_a_lost_fancontrol_is_said_while_the_test_still_ends(
     page = session.test_page()
     assert (page.title, page.text) == (MAY_STAND, "Start FanControl now.")
     assert page.stopping and page.minutes_left is None
-    assert session.status().text == "Fans may stand still"
+    assert session.status().text == "Fans may be stopped"
     assert session.status().detail == "Start FanControl now"
     rig.hangs = False
     rig.finish(result_with(EXHAUST, INTAKE))
@@ -1784,8 +1792,8 @@ def test_connecting_again_gives_the_fans_back(rig: Rig) -> None:
 
 STANDS = Message(
     "problem",
-    "Exhaust does not turn, although FanControl asks it to.",
-    "Set it to 100 % for a moment in FanControl, then back to its curve.",
+    "Exhaust does not spin, although FanControl is telling it to.",
+    "Briefly set it to 100% in FanControl, then back to its curve.",
 )
 
 

@@ -50,27 +50,27 @@ def test_the_approved_picture() -> None:
     card = make_card(EXAMPLES["one"])
     assert card.headline is not None and card.strip is not None
     assert (card.headline.name, card.headline.does) == (REAR, "hums")
-    assert card.headline.where == "at 45\xa0to\xa055\xa0% speed"
-    assert card.lead == "Keep it at 40\xa0% or below, or at 60\xa0% or above."
-    assert card.key == "Taller is louder. Dashed: too quiet to hear in this room."
+    assert card.headline.where == "at 45\xa0to\xa055% speed"
+    assert card.lead == "Run it at 40% or below, or at 60% or above."
+    assert card.key == "Taller is louder. Dashed: masked by background noise."
     assert [(line.verdict, line.names, line.text) for line in card.lines] == [
-        ("pulses", FRONT, "pulses from 40\xa0% up"),
+        ("pulses", FRONT, "pulses at 40% and above"),
         ("fine", f"{CPU} and {TOP}", "do not hum"),
     ]
     assert card.note == (
-        "Measured with a webcam. Loudness compares the speeds of this PC only, not one "
-        "PC with another."
+        "Measured with a webcam. Loudness is only comparable within this PC, not "
+        "with other PCs."
     )
     assert card.address == ADDRESS == "github.com/acousticurve"
 
 
 def test_the_approved_text() -> None:
     assert make_card(EXAMPLES["one"]).text == (
-        "Rear exhaust hums at 45 to 55 %. "
-        "Keep it at 40 % or below, or at 60 % or above.\n"
-        "Front intake pulses from 40 % up. CPU cooler and Top exhaust do not hum.\n"
+        "Rear exhaust hums at 45 to 55%. "
+        "Run it at 40% or below, or at 60% or above.\n"
+        "Front intake pulses at 40% and above. CPU cooler and Top exhaust do not hum.\n"
         "Measured with AcoustiCurve and a webcam. "
-        "Loudness compares the speeds of this PC only."
+        "Loudness is only comparable within this PC."
     )
 
 
@@ -126,7 +126,7 @@ def test_several_fans_get_a_row_each_and_those_with_a_problem_come_first() -> No
     card = make_card(EXAMPLES["several"])
     assert (card.title, card.lead) == (
         "2 of 4 fans hum",
-        "Keep each of them away from its humming speeds.",
+        "Avoid the speeds at which they hum.",
     )
     assert [r.name for r in card.rows] == [REAR, FRONT, TOP, CPU]
     assert card.more == ""
@@ -135,7 +135,7 @@ def test_several_fans_get_a_row_each_and_those_with_a_problem_come_first() -> No
 def test_fans_that_do_not_fit_are_counted() -> None:
     card = make_card(EXAMPLES["several-of-many"])
     assert [r.name for r in card.rows] == [REAR, "Chassis Fan 4", FRONT]
-    assert card.more == "4 more fans: 2 not clear, 2 do not hum"
+    assert card.more == "4 more fans: 2 inconclusive, 2 do not hum"
     beside = make_card(EXAMPLES["one-of-many"])
     assert beside.lines[-1].names == "Case fan 1, Case fan 2 and 3 more"
 
@@ -147,14 +147,14 @@ def test_fans_that_do_not_fit_are_counted() -> None:
         (
             "no-hum-but-one",
             "3 of 4 fans do not hum",
-            "For the other one, it is not clear.",
+            "The result for the other one is inconclusive.",
         ),
         (
             "not-clear",
-            "Not clear if these 4 fans hum",
-            "The room was louder at most speeds.",
+            "Inconclusive for all 4 fans",
+            "Too much background noise.",
         ),
-        ("not-clear-mixed", "Not clear if these 3 fans hum", ""),
+        ("not-clear-mixed", "Inconclusive for all 3 fans", ""),
         (
             "unfinished",
             "Test not finished",
@@ -164,7 +164,7 @@ def test_fans_that_do_not_fit_are_counted() -> None:
         (
             "microphone",
             "Test not finished",
-            "The microphone heard almost no difference.",
+            "The microphone picked up almost no difference.",
         ),
     ],
 )
@@ -176,9 +176,9 @@ def test_titles(name: str, title: str, lead: str) -> None:
 def test_what_an_unfinished_test_measured() -> None:
     card = make_card(EXAMPLES["unfinished"])
     assert [(r.name, r.text) for r in card.rows] == [
-        (REAR, "Hums at 45\xa0to\xa055\xa0%"),
-        (CPU, "Not clear: the room was louder at most speeds"),
-        (FRONT, "Measured only up to 60\xa0%"),
+        (REAR, "Hums at 45\xa0to\xa055%"),
+        (CPU, "Inconclusive: too much background noise"),
+        (FRONT, "Only measured up to 60%"),
         (TOP, "Not tested"),
     ]
 
@@ -201,7 +201,7 @@ def test_a_reason_that_names_a_fan_keeps_to_the_numbers() -> None:
     assert FRONT in named.lead
     for text in words(numbered):
         assert FRONT not in text
-    assert numbered.lead == "None of 2 fans tested to the end."
+    assert numbered.lead == "None of 2 fans was fully tested."
 
 
 @pytest.mark.parametrize(
@@ -221,8 +221,8 @@ def test_only_the_kind_of_microphone_is_said(kind: MicrophoneKind, said: str) ->
 
 def test_a_comparison_that_does_not_hold_is_not_offered() -> None:
     card = make_card(EXAMPLES["worst-note"])
-    assert "that Windows may have filtered" in card.note
-    assert card.note.endswith("Loudness compares the speeds of one fan only.")
+    assert "(may be filtered by Windows)" in card.note
+    assert card.note.endswith("Loudness is only comparable within one fan.")
     assert "this PC" not in card.text
 
 
@@ -265,5 +265,5 @@ def test_two_that_pulse() -> None:
     card = make_card(result(*(pulsing(name) for name in USUAL[:2]), fan(TOP)))
     assert card.title == "2 of 3 fans pulse"
     assert make_card(ended(result(), STOPPED, "stop", begun(REAR), [TOP])).lead == (
-        "None of 2 fans tested to the end."
+        "None of 2 fans was fully tested."
     )

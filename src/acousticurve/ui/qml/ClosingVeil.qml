@@ -45,7 +45,7 @@ Rectangle {
                 id: title
 
                 color: veil.stuck ? Theme.humtext : Theme.ink
-                text: veil.stuck ? "Your fans are not back yet" : "Giving your fans back"
+                text: veil.stuck ? "Your fan settings are not restored yet" : "Restoring your fan settings"
                 width: parent.width
             }
 

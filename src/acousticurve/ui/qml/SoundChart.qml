@@ -8,7 +8,7 @@ Panel {
     id: chart
 
     required property var live
-    property string name: "Live sound by pitch."
+    property string name: "Live frequency spectrum."
     property string first: "Now"
     property string second: "Highest so far"
     property bool canClear: true

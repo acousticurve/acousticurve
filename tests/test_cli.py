@@ -19,7 +19,7 @@ def write_wav(path: Path, samples: Floats, rate: int = RATE) -> None:
 
 @pytest.fixture(scope="module")
 def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Room noise and a sweep that hums at 50 and 55 %."""
+    """Room noise and a sweep that hums at 50 and 55%."""
     folder = tmp_path_factory.mktemp("sweep")
     write_wav(folder / "room.wav", fan_audio(2, seed=99))
     rows = [HEADER, ",room,,,room.wav"]
@@ -48,7 +48,7 @@ def test_full_run(
 ) -> None:
     out = tmp_path / "result.json"
     assert analyse(folder / "sweep.csv", out) == 0
-    assert "Exhaust: hums at 50-55 %" in capsys.readouterr().out
+    assert "Exhaust: hums at 50-55%" in capsys.readouterr().out
     (fan,) = load_profile(out).fans
     assert [s.percent for s in fan.steps] == sorted(s.percent for s in fan.steps)
 

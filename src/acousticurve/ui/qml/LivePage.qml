@@ -8,13 +8,13 @@ PageFrame {
     readonly property var live: shown.live
     readonly property bool on: live.state === "on"
 
-    note: "Only for looking. The sound test does not need it."
+    note: "For information only. The sound test does not need this page."
     opening: title
 
     Title {
         id: title
 
-        text: "What your microphone hears"
+        text: "Live microphone spectrum"
     }
 
     Gap {
@@ -22,7 +22,7 @@ PageFrame {
     }
 
     Lead {
-        text: "A fan's hum is a tall, narrow peak that moves when the fan changes speed."
+        text: "A humming fan shows up as a tall, narrow peak that moves when the fan changes speed."
     }
 
     Notice {
@@ -59,12 +59,12 @@ PageFrame {
             y: Theme.px(48)
 
             Heading {
-                text: page.live.state === "busy" ? "The microphone is being switched" : "The microphone is off"
+                text: page.live.state === "busy" ? "Starting or stopping the microphone" : "The microphone is off"
             }
 
             Words {
                 color: Theme.ink2
-                text: "Start it to see its sound here. Other programs may lose the microphone meanwhile."
+                text: "Start listening to see the live spectrum. Other programs may not be able to use the microphone in the meantime."
                 width: parent.width
             }
 

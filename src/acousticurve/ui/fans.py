@@ -30,8 +30,9 @@ from .worker import Worker
 type FanControlState = Literal["connecting", "connected", "missing"]
 
 _CARD = (
-    "Graphics card fans are not ticked at first: the card may not let them stop, and "
-    "then other fans are harder to hear."
+    "GPU fans are not selected by default. The card may not "
+    "allow them to stop, which makes other fans harder to "
+    "measure."
 )
 _logger = logging.getLogger(__name__)
 
@@ -162,7 +163,7 @@ class Fans:
         return [f for f in self.found.fans if not is_graphics(f.identifier)]
 
     def lose(self, message: str) -> None:
-        _logger.warning("FanControl is lost: %s", message)
+        _logger.warning("Lost connection to FanControl: %s", message)
         self._state = "missing"
         self._message = message
         self._next_try = self._clock() + _TRY_AGAIN_S
@@ -259,8 +260,8 @@ class Fans:
             return None
         return Message(
             "problem",
-            f"The PC is busy: {found}.",
-            "Close heavy programs for a better result.",
+            f"The PC is under load: {found}.",
+            "Close demanding programs for a better result.",
         )
 
     def status(self) -> FansStatus:
@@ -274,7 +275,7 @@ class Fans:
                 found = self.obstacle()
                 return FansStatus(
                     "own",
-                    "On your own settings",
+                    "Using your settings",
                     self.heat_text(),
                     "" if found is None else found.short,
                 )
@@ -292,7 +293,7 @@ class Fans:
     def needs(self) -> tuple[Need, Need]:
         """FanControl itself, and a cool PC."""
         name, cool = "FanControl", "A cool PC"
-        later = Need(cool, Message("unknown", "", "Shown once FanControl runs."))
+        later = Need(cool, Message("unknown", "", "Shown once FanControl is running."))
         if self._state == "connecting":
             looking = Message("unknown", "", "Looking for FanControl...")
             return Need(name, looking), later
@@ -301,13 +302,16 @@ class Fans:
             button = "get-fancontrol" if self._needs_install else "try-again"
             return Need(name, missing, "", button, self._needs_install), later
         fans = number_of(len(self.found.fans), "fan")
-        running = Need(name, Message("good", "", f"Running, with {fans}"))
+        running = Need(name, Message("good", "", f"Running, {fans} found"))
         if not self.found.fans:
-            text = "It sets no fan yet. Give your fans a curve there, then try again."
+            text = (
+                "FanControl is not controlling any fans yet. Assign a curve "
+                "to your fans in FanControl, then try again."
+            )
             if not self.found.unused:
                 text = (
-                    "FanControl shows no fan that it can set. Many laptops do not "
-                    "allow it."
+                    "FanControl cannot control any fans on this PC. This is "
+                    "common on laptops."
                 )
             running = Need(name, Message("problem", "", text), "", "try-again")
         if self.found.still:
@@ -359,7 +363,7 @@ class Fans:
             speed, percent = "", None
             if now is not None:
                 rpm = now.rpm.get(fan.identifier)
-                speed = "No signal" if rpm is None else f"{rpm:,.0f} rpm"
+                speed = "No RPM" if rpm is None else f"{rpm:,.0f} RPM"
                 percent = now.percent.get(fan.identifier)
             rows.append(
                 FanRow(fan.identifier, fan.name, self._is_ticked(fan), percent, speed)
@@ -390,11 +394,11 @@ class Fans:
         match self._water():
             case "ask":
                 first = there or " first"
-                return f"Answer the question about your CPU{first}."
+                return f"Answer the question about your CPU cooler{first}."
             case "yes":
-                return f"Tick at least one fan that is not the pump{there}."
+                return f"Select at least one fan that is not the pump{there}."
             case _:
-                return f"Tick at least one fan{there}."
+                return f"Select at least one fan{there}."
 
     def may_go_on(self, identifier: str) -> bool:
         """Whether a test from before may go on with this fan. Then it was ticked, but
@@ -410,33 +414,33 @@ class Fans:
             return self.why_none_chosen(elsewhere=elsewhere)
         found: Sequence[Fan] = () if self.found is None else self.found.fans
         names = [f.name for f in found if f.identifier in fans]
-        which = listed(names, "or") if len(names) < 3 else "the fans that are left"
-        where = "on the Fans page first" if elsewhere else "to go on"
+        which = listed(names, "or") if len(names) < 3 else "the remaining fans"
+        where = "on the Fans page first" if elsewhere else "to continue"
         if self._water() == "no":
-            return f"Tick {which} {where}."
+            return f"Select {which} {where}."
         pump = "unless it is the pump" if len(names) == 1 else "but not the pump"
-        return f"Tick {which} {where}, {pump}."
+        return f"Select {which} {where}, {pump}."
 
     def _about_the_pump(self) -> Message | None:
         match self._water():
             case "ask":
                 return Message(
                     "unknown",
-                    "Is your CPU cooled with water?",
-                    "Then one of these fans may be its pump, which has to keep "
-                    "running. So none of them is ticked for you yet.",
+                    "Is your CPU water-cooled?",
+                    "If so, one of these may be the pump, which must "
+                    "keep running. No fans are selected until you answer.",
                 )
             case "yes":
                 return Message(
                     "none",
-                    "Your CPU is cooled with water.",
-                    "One of these fans may be its pump, which has to keep running. "
-                    "Tick only fans that you are sure of, for example after you have "
-                    "looked in FanControl which one turns. Pumps often turn faster "
-                    "than 2,000 rpm and hardly change their speed, but not all do.",
+                    "Your CPU is water-cooled.",
+                    "One of these may be the pump, which must keep running. Only "
+                    "select fans that you are sure about. If you are not sure, "
+                    "check in FanControl which one is which. Pumps often run "
+                    "above 2,000 RPM at an almost constant speed, but not always.",
                 )
             case "no":
-                return Message("none", "Your CPU is cooled with air.", "")
+                return Message("none", "Your CPU is air-cooled.", "")
             case "":
                 return None
 
@@ -455,7 +459,7 @@ class Fans:
     def _log(self, found: Found) -> None:
         for fan in found.fans:
             about = {
-                "no speed signal": not fan.has_speed_signal,
+                "no RPM reading": not fan.has_speed_signal,
                 "could be a pump": fan.maybe_pump,
                 "ticked": self._is_ticked(fan),
             }

@@ -16,14 +16,16 @@ MATTERS_C = 1.0
 type Load = Literal["cpu", "gpu", "ram"]
 type HeatSource = Literal["cpu", "gpu"]
 """What reports its power. Memory and voltage regulators usually do not."""
-_LOAD_NAMES: Mapping[Load, str] = {"cpu": "CPU", "gpu": "graphics", "ram": "memory"}
+_LOAD_NAMES: Mapping[Load, str] = {"cpu": "CPU", "gpu": "GPU", "ram": "RAM"}
 
-ENDED_EARLY = "The test ended early."
+ENDED_EARLY = "The test did not finish."
 """How a note on that begins."""
+ENDED_EARLY_0_0_1 = "The test ended early."
+"""As in the results that version 0.0.1 saved."""
 
 
 def load_name(loads: Sequence[Load]) -> str:
-    """Such as "CPU, graphics and memory load"."""
+    """Such as "CPU, GPU and RAM load"."""
     *others, last = (_LOAD_NAMES[load] for load in loads)
     return f"{', '.join(others)} and {last} load" if others else f"{last} load"
 
@@ -66,7 +68,7 @@ class CoolingTestPlan:
     loads: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",), ("cpu", "gpu", "ram"))
     """Run one after another; each is a set of loads at the same time."""
     percents: tuple[float, ...] = (25.0, 50.0)
-    """Of one fan while the others are at 100 %. All at 100 % is measured anyway."""
+    """Of one fan while the others are at 100%. All at 100% is measured anyway."""
     everyday_s: float = 1800.0
     """Temperatures of normal use, recorded with the fans on the user's own curves."""
     longest_step_s: float = 600.0
@@ -96,17 +98,17 @@ class CoolingStep:
     steady: bool = True
     """False: the heat kept changing, in a second try as well."""
     fan: str | None = None
-    """The one that was to run slower; None when all were to run at 100 %."""
+    """The one that was to run slower; None when all were to run at 100%."""
     asked: float = 100.0
     """Its speed in the plan. The guard may have held it higher."""
     power_change: PowerChange = "none"
     part: int = 0
     """Goes up each time a stopped test goes on. The room may be warmer then, so a step
-    is only compared with the 100 % steps of its own part."""
+    is only compared with the 100% steps of its own part."""
 
 
 type PowerChange = Literal["none", "own", "disturbed"]
-"""Whether the power was the same as in the 100 % step that a step is compared with. If
+"""Whether the power was the same as in the 100% step that a step is compared with. If
 not, either the fan did it, as a warm processor lowers its power. Or something else did,
 and then the step tells nothing about the fan."""
 

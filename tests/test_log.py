@@ -49,7 +49,7 @@ def test_an_exception_from_the_users_folder_does_not_name_the_user(home: Path) -
         (r"C:\Users\BOLI~1\AppData\Local\Temp\y.tmp is in use", "y.tmp is in use"),
         (r"'D:\Bo\a.json' -> 'D:\Bo\b.json'", "'a.json' -> 'b.json'"),
         (r"\\server\bo\z.json is gone", "z.json is gone"),
-        ("/lpc/it8689e/0/control/1 at 25 %", "/lpc/it8689e/0/control/1 at 25 %"),
+        ("/lpc/it8689e/0/control/1 at 25%", "/lpc/it8689e/0/control/1 at 25%"),
         ("See https://example.org/a/b", "See https://example.org/a/b"),
         ("CPU 45 °C, 09:12:33", "CPU 45 °C, 09:12:33"),
     ],

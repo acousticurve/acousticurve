@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Thresholds:
-    """Starting values; the first real 5 % sweep is to check them."""
+    """Starting values; the first real 5% sweep is to check them."""
 
     tone_excess_db: float = 8.0
     """How far a peak must stand above the local noise floor to be a tone."""

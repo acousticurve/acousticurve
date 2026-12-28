@@ -230,7 +230,7 @@ def test_ranks_changes_by_what_they_save_for_a_degree() -> None:
     assert rates == sorted(rates, reverse=True)
     (front,) = [s for s in savings if s.fan == FRONT]
     assert front.sensor == GPU and front.saves_db > 0
-    assert front.costs_c == pytest.approx(16, abs=0.5)  # 25 % measured 12 warmer
+    assert front.costs_c == pytest.approx(16, abs=0.5)  # 25% measured 12 warmer
 
 
 def test_quick_up_and_slow_down() -> None:
@@ -373,7 +373,7 @@ EVERYTHING: tuple[Load, ...] = ("cpu", "gpu", "ram")
 
 
 def test_a_speed_left_out_for_heat_counts_although_faster_ones_change_little() -> None:
-    """As with fans that stand still at 25 %."""
+    """As with fans that stand still at 25%."""
     steps = [s for s in STEPS if s.percents[FLOOR] != 25]
     left_out = [LeftOutStep(EVERYTHING, FLOOR, 25, "too-warm", GPU)]
     fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
@@ -396,10 +396,10 @@ def test_a_fan_held_at_a_high_speed_is_not_known() -> None:
 
 
 def test_what_the_sound_test_could_not_tell_is_passed_on() -> None:
-    unsure = replace(sound(REAR), notes=["Too few speeds to judge hums"])
+    unsure = replace(sound(REAR), notes=["Not enough speeds to look for hums"])
     fans = profile(sound(FRONT), unsure, sound(FLOOR))
     made = build_plan(fans, cooling(STEPS, LIMITS), {})
-    assert "Exhaust: Too few speeds to judge hums." in made.notes
+    assert "Exhaust: Not enough speeds to look for hums." in made.notes
 
 
 def test_unsettled_measurements_are_reported() -> None:

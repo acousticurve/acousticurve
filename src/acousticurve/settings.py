@@ -13,7 +13,7 @@ from .units import TemperatureUnit
 class Settings:
     temperature_unit: TemperatureUnit = "same"
     calibration_file: str | None = None
-    """For a measurement microphone. Whether its input volume is at 100 % is asked
+    """For a measurement microphone. Whether its input volume is at 100% is asked
     every time, because any program can change that."""
     colours: Colours = "windows"
     water_cooled: bool | None = None

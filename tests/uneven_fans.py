@@ -41,20 +41,20 @@ def with_a_base(percent: float) -> float:
 
 
 SHAPES: dict[str, Shape] = {
-    "floor at 20 %": floor(20),
-    "floor at 30 %": floor(30),
-    "floor at 40 %": floor(40),
-    "floor at 50 %": floor(50),
-    "flat from 65 %": flat_from(65),
-    "flat from 80 %": flat_from(80),
-    "flat from 90 %": flat_from(90),
+    "floor at 20%": floor(20),
+    "floor at 30%": floor(30),
+    "floor at 40%": floor(40),
+    "floor at 50%": floor(50),
+    "flat from 65%": flat_from(65),
+    "flat from 80%": flat_from(80),
+    "flat from 90%": flat_from(90),
     "percent^0.7": power(0.7),
     "percent^0.8": power(0.8),
     "percent^0.9": power(0.9),
     "percent^1.1": power(1.1),
     "percent^1.3": power(1.3),
-    "starts at 35 %": starts_at(35),
-    "DC, still below 40 %": by_voltage,
+    "starts at 35%": starts_at(35),
+    "DC, still below 40%": by_voltage,
 }
 TWO_FANS = "two unequal fans"
 TWINS = "two like fans"

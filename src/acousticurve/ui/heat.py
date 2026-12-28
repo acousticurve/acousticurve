@@ -50,7 +50,7 @@ def heat_rows(
                 format_temperature(value, fahrenheit=fahrenheit),
                 _along_bar(value or 0.0),
                 _along_bar(hottest.limit_c),
-                f"Fans at full speed from {limit}",
+                f"Fans at full speed at {limit}",
                 ", ".join(t.name for t in sensors),
                 too_warm(hottest, value),
                 "" if part.known else "Others",
@@ -90,7 +90,7 @@ def obstacle(
     if now is None:
         return None
     if (why := why_unprotected(temperatures, now.temperatures)) is not None:
-        note = "The test needs the CPU's temperature."
+        note = "The test needs a CPU temperature."
         return Obstacle(
             "No CPU temperature", why, NO_CPU_HELP, "", note, can_retry=True
         )
@@ -100,12 +100,12 @@ def obstacle(
     part = part_of(worst)
     reading = format_temperature(_value(worst, now), fahrenheit=fahrenheit)
     below = format_temperature(starts_below_c(worst), fahrenheit=fahrenheit)
-    busy = " Something keeps the PC busy. Task Manager shows what."
+    busy = " Something is keeping the PC under load. Check Task Manager."
     return Obstacle(
-        f"{part.short} too warm to test",
+        f"{part.short} too hot to test",
         f"{_start(part)} is at {reading}.",
-        f"The test starts below {below}.",
-        "Close games and other heavy programs, then wait a few minutes."
+        f"The test can start below {below}.",
+        ("Close games and other demanding programs, then wait a few minutes.")
         + (busy if warm_for_s >= _LONG_S else ""),
         f"You can start once {part.in_text} is below {below}.",
     )

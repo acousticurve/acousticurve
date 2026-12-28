@@ -14,7 +14,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QImageWriter
 from .pages import Message
 
 FILE_NAME = "AcoustiCurve result.png"
-_COPIED = Message("good", "Copied.", "Paste it into Discord, Reddit or a mail.")
+_COPIED = Message("good", "Copied.", "Paste it into Discord, Reddit or an email.")
 _NOT_COPIED = Message(
     "problem",
     "It was not copied.",
@@ -60,7 +60,7 @@ def png(image: QImage) -> bytes:
 
 def copy_picture(image: QImage) -> Message:
     if image.isNull():
-        return Message("problem", "It was not copied.", "There is no picture.")
+        return Message("problem", "It was not copied.", "There is no picture to copy.")
     clipboard = QGuiApplication.clipboard()
     # Not with an alpha channel, however full: Qt then adds a format that others read
     # three pixels to the side.
@@ -84,7 +84,7 @@ def _copied() -> Message:
     """Qt reports no failure, but on Windows it knows whose the clipboard is."""
     if _on_windows():
         if not QGuiApplication.clipboard().ownsClipboard():
-            _logger.warning("Windows did not take what was to be copied")
+            _logger.warning("Windows did not accept the data to copy")
             return _NOT_COPIED
         if sys.platform == "win32":
             # Else it could go with the window.
@@ -106,6 +106,6 @@ def save_picture(image: QImage, path: Path) -> Message:
         return Message(
             "problem",
             "It was not saved.",
-            f"It could not be written in {where}. Choose another folder.",
+            f"Could not write to {where}. Choose another folder.",
         )
     return Message("good", "Saved.", f"{path.name} is in {path.parent.name}.")

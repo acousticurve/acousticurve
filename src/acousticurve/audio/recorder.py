@@ -84,7 +84,7 @@ class Recorder:
         try:
             while not take.full.wait(_LOOK_EVERY_S):
                 if not self._on:
-                    raise MicrophoneError(f"{self.name} is switched off.")
+                    raise MicrophoneError(f"{self.name} is turned off.")
                 if (error := self._live.error) is not None:
                     raise MicrophoneError(error)
         finally:

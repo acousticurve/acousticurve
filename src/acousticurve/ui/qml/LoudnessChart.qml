@@ -51,7 +51,7 @@ Panel {
         }
 
         Small {
-            text: "dB above your quiet room. Hollow points: the room is louder than the fan."
+            text: "dB above background noise. Hollow points: masked by background noise."
             width: parent.width
         }
     }
@@ -134,7 +134,7 @@ Panel {
                     required property var modelData
                     required property int index
 
-                    text: index === 0 ? `${modelData.percent} %` : modelData.percent
+                    text: index === 0 ? `${modelData.percent}%` : modelData.percent
                     visible: modelData.percent % 10 === 0
                     wrapMode: Text.NoWrap
                     x: chart.across(modelData.percent) - width / 2
@@ -223,13 +223,13 @@ Panel {
                     Small {
                         color: Theme.ink
                         strong: true
-                        text: [`${bubble.point.percent} %`, bubble.point.rpm ? `${Math.round(bubble.point.rpm)} rpm` : ""].filter(t => t).join(" · ")
+                        text: [`${bubble.point.percent}%`, bubble.point.rpm ? `${Math.round(bubble.point.rpm)} RPM` : ""].filter(t => t).join(" · ")
                         wrapMode: Text.NoWrap
                     }
 
                     Small {
                         color: Theme.ink
-                        text: `${bubble.point.state === "hidden" ? "at most " : ""}${(bubble.point.db ?? 0).toFixed(1)} dB above the room`
+                        text: `${bubble.point.state === "hidden" ? "at most " : ""}${(bubble.point.db ?? 0).toFixed(1)} dB above background noise`
                         wrapMode: Text.NoWrap
                     }
 

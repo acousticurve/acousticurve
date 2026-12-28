@@ -62,7 +62,7 @@ type Heat = Callable[[Mapping[str, float]], Mapping[str, float]]
 
 
 def warmer(percent: float, degrees: float) -> float:
-    """What a fan leaves of the most it can cool, from full speed to 25 %."""
+    """What a fan leaves of the most it can cool, from full speed to 25%."""
     return degrees * (1 / percent - 1 / 100) / (1 / 25 - 1 / 100)
 
 

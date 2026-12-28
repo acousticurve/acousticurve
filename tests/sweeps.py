@@ -15,7 +15,7 @@ from acousticurve.dsp.tones import Tone, constant_frequencies, find_tones, witho
 TH = Thresholds()
 PERCENTS: Floats = np.arange(10.0, 101.0, 5.0)
 REV_PER_S: Floats = PERCENTS * 15 / 60
-"""The simulated fan does 1500 rpm at 100 %."""
+"""The simulated fan does 1500 rpm at 100%."""
 
 
 @cache
