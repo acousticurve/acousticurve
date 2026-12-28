@@ -26,6 +26,7 @@ from .cooling_model import (
     load_name,
 )
 from .cooling_resume import FULL, open_steps, slower_percents, what_changed
+from .cooling_time import BEFORE_LOAD_S, COOL_DOWN_S, TimeLeft
 from .power import NvidiaPower
 from .settling import INTERVAL_S, Recording
 
@@ -37,8 +38,6 @@ _MARGIN_C = 2.0
 _STILL_RISING_C = 1.0
 """Warmer than this in the minute at full speed, and the fans do not help."""
 _FULL_SPEED_S = 60
-_BEFORE_LOAD_S = 30
-_LONGEST_COOL_DOWN_S = 300
 _DRIFT_C = 1.5
 _HELD_PERCENT = 3.0
 """A fan this far from its setting was held there by something else."""
@@ -68,7 +67,18 @@ class CoolingProgress:
     """For the user, such as "CPU load, Exhaust at 50 %"."""
     done: int
     total: int
-    """Steps. Everyday use and cooling down are not counted."""
+    """Steps, also those from before a stop and those left out. Everyday use and cooling
+    down are not counted."""
+    seconds_left: float = 0.0
+    """Until the whole test is over, everyday use included. Never rises, and is told
+    again whenever its minutes change."""
+    everyday_left_s: float = 0.0
+    """Until the PC must be left alone."""
+    loads: tuple[Load, ...] = ()
+    """That run now, or next while the PC cools down."""
+    fan: str | None = None
+    """The identifier of the one that runs slower."""
+    percent: float | None = None
 
 
 class _StoppedError(Exception):
@@ -115,8 +125,10 @@ class CoolingTest:
         self._on_progress: Callable[[CoolingProgress], None] = lambda progress: None
         self._cancelled: Callable[[], bool] = lambda: False
         self._save: Callable[[CoolingResult], None] = lambda result: None
-        self._message = ""
-        self._done = self._total = 0
+        self._now = CoolingProgress("checking", "", 0, 0)
+        self._told: tuple[str, int] | None = None
+        self._total = 0
+        self._time = TimeLeft(plan, {}, 0)
 
         self._fans: dict[str, str] = {}
         self._percents: dict[str, float] = {}
@@ -171,14 +183,15 @@ class CoolingTest:
     def _measure(self) -> None:
         self._prepare()
         missing = open_steps(self._plan, self._earlier)
-        steps = sum(len(p) for fans in missing.values() for p in fans.values())
-        self._done = self._total - steps - 2 * len(missing)
+        everyday_s = 0 if self._has_everyday() else self._plan.everyday_s
+        self._time = TimeLeft(self._plan, missing, everyday_s)
         if not self._has_everyday():
             # Nobody should learn after half an hour that the test cannot start.
             self._tell("checking", "Checking that your fans are safe during the test")
             self._take_over()
             self._link.end()
             self._everyday = self._record_everyday()
+            self._time.everyday_over()
             self._keep()
         self._take_over()
         self._percents = dict.fromkeys(self._plan.fans, FULL)
@@ -304,10 +317,11 @@ class CoolingTest:
         name = load_name(loads)
         name = name[0].upper() + name[1:]
         full = f"{name}, all fans at 100 %"
+        self._tell("cool-down", "Letting the PC cool down", loads)
         self._cool_down()
         rise = Recording(self._names)
-        self._tell("load-rise", full)
-        for _ in range(_BEFORE_LOAD_S):
+        self._tell("load-rise", full, loads)
+        for _ in range(BEFORE_LOAD_S):
             self._read_into(rise)
             self._check_limits()
         self._start(loads, sum(map(len, missing.values())) + 2)
@@ -328,7 +342,7 @@ class CoolingTest:
                     to_do = [percent for percent in to_do if percent < held]
                 self._keep()
 
-        self._tell("repeat", f"{full} again")
+        self._tell("repeat", f"{full} again", loads)
         self._set_fans({})
         last = self._measured("repeat", full, loads, Recording(self._names))
         self._note_drift(name, first, last)
@@ -341,7 +355,7 @@ class CoolingTest:
     ) -> CoolingStep | None:
         """None if it was left out for heat."""
         message = f"{name}, {self._fans[fan]} at {percent:.0f} %"
-        self._tell("step", message)
+        self._tell("step", message, loads, fan, percent)
         self._set_fans({fan: percent})
         try:
             return self._measured("step", message, loads, Recording(self._names))
@@ -363,7 +377,7 @@ class CoolingTest:
         sensor: str | None = None,
     ) -> None:
         self._left_out.append(LeftOutStep(loads, fan, percent, why, sensor))
-        self._done += 1
+        self._time.step_left_out()
 
     def _measured(
         self,
@@ -373,12 +387,14 @@ class CoolingTest:
         recording: Recording,
     ) -> CoolingStep:
         """The step, or a second try if the heat was not steady."""
+        self._time.step_started()
         step = self._step(loads, recording)
         self._steps.append(step)
         if stage == "load-rise":
             self._rises.append(recording.log())
         if not step.steady:
-            self._tell(stage, f"{name} again: the load changed")
+            self._now = replace(self._now, message=f"{name} again: the load changed")
+            self._report()
             try:
                 step = self._step(loads, Recording(self._names))
             except _TooWarmError:
@@ -389,14 +405,13 @@ class CoolingTest:
                 self._notes.append(
                     f"{name}: the load kept changing, so this step is less certain."
                 )
-        self._done += 1
+        self._time.step_finished()
         return step
 
     def _cool_down(self) -> None:
         """So that a load's rise does not start with the heat of the one before."""
-        self._tell("cool-down", "Letting the PC cool down")
         recording = Recording(self._names)
-        while recording.step_length < _LONGEST_COOL_DOWN_S and not recording.settled():
+        while recording.step_length < COOL_DOWN_S and not recording.settled():
             self._read_into(recording)
             self._check_limits()
 
@@ -410,6 +425,7 @@ class CoolingTest:
                 "The load that warms the PC could not start."
             ) from error
         self._loaded = True
+        self._time.load_started()
 
     def _step(self, loads: tuple[Load, ...], recording: Recording) -> CoolingStep:
         """Until settled or out of time."""
@@ -448,7 +464,11 @@ class CoolingTest:
         )
 
     def _recover(self, sensor: str) -> None:
-        self._tell("step", f"{sensor} is getting warm: all fans at 100 % for a minute")
+        self._tell(
+            "step",
+            f"{sensor} is getting warm: all fans at 100 % for a minute",
+            self._now.loads,
+        )
         self._set_fans({})
         most: dict[str, float] = {}
         for hot, limit in self._limits.items():
@@ -538,6 +558,8 @@ class CoolingTest:
                     "stopped."
                 )
         recording.add(self._latest, self._power(readings))
+        self._time.tick(INTERVAL_S, loaded=self._loaded)
+        self._report()
         return readings
 
     def _note(self, text: str) -> None:
@@ -550,10 +572,35 @@ class CoolingTest:
             graphics = self._meter.watts()
         return {"cpu": _number(readings.power_w.get("cpu")), "gpu": graphics}
 
-    def _tell(self, stage: CoolingStage, message: str) -> None:
-        if message != self._message:
-            self._message = message
-            self._on_progress(CoolingProgress(stage, message, self._done, self._total))
+    def _tell(
+        self,
+        stage: CoolingStage,
+        message: str,
+        loads: tuple[Load, ...] = (),
+        fan: str | None = None,
+        percent: float | None = None,
+    ) -> None:
+        self._now = CoolingProgress(
+            stage, message, 0, 0, loads=loads, fan=fan, percent=percent
+        )
+        self._report()
+
+    def _report(self) -> None:
+        """When the message or the minutes left are new."""
+        left = 0 if self._now.stage == "restoring" else self._time.seconds
+        told = (self._now.message, math.ceil(left / 60))
+        if told == self._told:
+            return
+        self._told = told
+        self._on_progress(
+            replace(
+                self._now,
+                done=self._total - self._time.steps,
+                total=self._total,
+                seconds_left=left,
+                everyday_left_s=self._time.everyday_s,
+            )
+        )
 
 
 def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:

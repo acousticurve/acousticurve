@@ -1,5 +1,6 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from itertools import groupby
 
 import numpy as np
 import pytest
@@ -61,6 +62,11 @@ def fails(pc: SimulatedPC, plan: CoolingTestPlan = PLAN) -> str:
 def step(result: CoolingResult, **percents: float) -> CoolingStep:
     wanted = {fan: percents.get(fan, 100.0) for fan in FANS}
     return next(s for s in result.steps if s.percents == wanted)
+
+
+def messages(seen: Sequence[CoolingProgress]) -> list[str]:
+    """Each once, although they are told again as the minutes pass."""
+    return [text for text, _ in groupby(progress.message for progress in seen)]
 
 
 def later(pc: SimulatedPC, seconds: float, action: Callable[[], None]) -> None:
@@ -505,15 +511,11 @@ def swinging(
 def test_a_step_with_a_changing_load_is_repeated_once() -> None:
     pc = SimulatedPC()
     swinging(pc, "cpu", 90, 140)
-    seen: list[str] = []
-
-    def note_message(progress: CoolingProgress) -> None:
-        seen.append(progress.message)
-
-    result = build(pc).run(note_message, lambda: False)
+    seen: list[CoolingProgress] = []
+    result = build(pc).run(seen.append, lambda: False)
     assert len(result.steps) == 7
     assert [one.percents["rear"] for one in result.steps if not one.steady] == [25]
-    assert [message for message in seen if "again:" in message] == [
+    assert [text for text in messages(seen) if "again:" in text] == [
         "CPU load, Exhaust at 25 % again: the load changed"
     ]
     (note,) = result.notes
@@ -590,27 +592,28 @@ def test_progress_counts_the_steps() -> None:
     pc = SimulatedPC()
     seen: list[CoolingProgress] = []
     build(pc).run(seen.append, lambda: False)
-    assert [p.stage for p in seen if p.stage != "step"] == [
+    assert [stage for stage, _ in groupby(p.stage for p in seen)] == [
         "checking",
         "everyday",
         "cool-down",
         "load-rise",
+        "step",
         "repeat",
         "restoring",
     ]
     assert {p.total for p in seen} == {8}
-    assert [p.done for p in seen if p.stage == "step"] == [1, 2, 3, 4, 5]
+    assert sorted({p.done for p in seen if p.stage == "step"}) == [1, 2, 3, 4, 5]
     assert seen[-1].done == 8
-    messages = [p.message for p in seen]
-    assert "CPU load, Exhaust at 25 %" in messages
-    assert len(set(messages)) == len(messages)
+    told = messages(seen)
+    assert "CPU load, Exhaust at 25 %" in told
+    assert len(set(told)) == len(told)
 
 
 def test_progress_counts_down_everyday_use() -> None:
     pc = SimulatedPC()
     seen: list[CoolingProgress] = []
     build(pc, replace(PLAN, everyday_s=150)).run(seen.append, lambda: False)
-    everyday = [p.message for p in seen if p.stage == "everyday"]
+    everyday = [text for text in messages(seen) if "as usual" in text]
     assert len(everyday) == 3
     assert "3 minutes" in everyday[0]
     assert "1 minute" in everyday[-1] and "1 minutes" not in everyday[-1]
