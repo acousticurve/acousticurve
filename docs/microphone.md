@@ -52,11 +52,20 @@ At the start of a sound test the ticked fans run at full speed, then stop. The a
 | It finds | What happens |
 | --- | --- |
 | No sound at all | The test stops. The microphone may be muted. |
-| Hardly any difference | The test stops and Results shows both, as levels and by pitch: at full speed it needs 3 dB more than with the fans off. Move the microphone closer, and switch off noise removal and automatic volume. |
-| Hardly any difference, and a fan's own signal shows that it kept its speed | The test stops and names the fan. FanControl could not set it. |
-| The fans are too loud for it | The test stops, or goes on with a warning. Move the microphone away a little, or turn its volume down in Windows. |
+| The fans hardly stand out from the room | It helps you to find a better place, see below. |
+| The fans do not stand out, and a fan's own signal shows that it kept its speed | The test stops and names the fan. FanControl could not set it. |
+| Air may be blowing on it | It goes on with a hint. How well it notices this has not been checked with real air yet. |
+| The fans are too loud for it | It goes on with a warning. Move the microphone away a little, or turn its volume down in Windows. |
 | Steady sound fades away | It goes on with a warning. Something is removing noise, so fans may seem quieter than they are. |
 | Nothing above a certain pitch | It goes on with a warning. High whines may be missed. |
+
+**Find a better place.** The ticked fans run at full speed while you move the microphone. A bar shows how far they stand
+out from your room, and a sentence says what to do next. Press **Check this place** when it looks good. The fans then
+stop, your room is recorded again, and the test goes on by itself if the place is good enough.
+
+**Go on anyway** is there as soon as the fans are heard at least a little, for a microphone that you cannot move. Quiet
+fans may then come out as "Not clear". The page says how long the test still waits: after 10 minutes without a better place, it ends and gives your fans back.
+Results shows what the microphone heard, as levels and by pitch.
 
 ## Measurement microphones
 

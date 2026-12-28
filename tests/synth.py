@@ -15,6 +15,13 @@ def _noise(rng: np.random.Generator, n: int, amp: float) -> Floats:
     return np.fft.irfft(w / np.sqrt(1 + f / 300), n) * amp
 
 
+def room_rumble(seed: int, n: int) -> Floats:
+    """As every real room has, at pitches below those of fans."""
+    noise = np.fft.rfft(np.random.default_rng(seed).normal(size=n))
+    freqs = np.fft.rfftfreq(n, 1 / RATE)
+    return np.fft.irfft(noise / (1 + (freqs / 35) ** 4), n) * 4e-2
+
+
 def fan_audio(
     rpm: float,
     *,

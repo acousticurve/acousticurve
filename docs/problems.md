@@ -71,9 +71,15 @@ recorder.
 **"There is no sound from the microphone", or "No signal".** Look for a switch on the microphone or its cable, and for
 its input volume in Windows. In Windows' privacy settings, desktop apps need permission to use the microphone.
 
-**"The microphone heard almost no difference."** The Results page shows both by pitch, with the fans off and at full
-speed. Where the two lines lie on each other, your room covers the fans. Wait until it is quieter, or tick a louder fan
-too. Move the microphone closer to the PC. Switch off noise removal and automatic volume. [Choose and place a microphone](microphone.md) has more.
+**"Place the microphone."** The fans hardly stand out from your room. They run at full speed while you
+move the microphone; follow the sentence above the bar, then press **Check this place**. If it cannot be moved, press **Go
+on anyway**, or stop the test.
+
+**"The microphone heard almost no difference", or "the fans hardly stand out from the room."** The test waited 10 minutes
+for a better place and gave your fans back. The Results page shows both by pitch, with the fans off and at full speed.
+Where the two lines lie on each other, your room covers the fans. Wait until it is quieter, or tick a louder fan too. Move
+the microphone closer to the PC. Switch off noise removal and automatic volume.
+[Choose and place a microphone](microphone.md) has more.
 
 **"The microphone goes silent when there is little to hear or the sound is steady."** Something removes steady
 or quiet sounds, and that is what fans make. Switch off noise removal, or use another microphone.

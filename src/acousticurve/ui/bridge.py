@@ -39,6 +39,8 @@ class Bridge(QObject):
     """The name of a value in `shown` that is new."""
     test_ended = Signal(str, str)
     """What came of it, as a title and a sentence."""
+    needs_people = Signal(str, str)
+    """The test cannot go on without them, as a title and a sentence."""
     ended = Signal()
     """Close the window: people asked for it, or `error` says what went wrong."""
 
@@ -61,6 +63,7 @@ class Bridge(QObject):
         self._known: dict[str, object] = {}
         self._logged: set[str] = set()
         """Faults that were shown, without their numbers, which keep changing."""
+        self._looks_for_place = False
         self._ended = False
         self._timer = QTimer(self)
         self._timer.setInterval(_EVERY_MS)
@@ -135,6 +138,14 @@ class Bridge(QObject):
     @Slot()
     def stop_test(self) -> None:
         self._do(self._pages.stop_test)
+
+    @Slot()
+    def check_place(self) -> None:
+        self._do(self._pages.check_place)
+
+    @Slot()
+    def go_on_anyway(self) -> None:
+        self._do(self._pages.go_on_anyway)
 
     @Slot()
     def resume_test(self) -> None:
@@ -232,6 +243,11 @@ class Bridge(QObject):
         self._show("page", pages.page)  # last, so that a new page has all it draws
         if tested and self.test_share is None:
             self.test_ended.emit(*_outcome(pages))
+        looked, self._looks_for_place = self._looks_for_place, False
+        if pages.testing and (test := pages.test_page()).place is not None:
+            self._looks_for_place = True
+            if not looked:
+                self.needs_people.emit(test.title, test.text)
 
     def _show(self, name: str, value: object) -> None:
         if name in self._known and self._known[name] == value:

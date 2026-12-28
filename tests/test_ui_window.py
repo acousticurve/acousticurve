@@ -268,6 +268,25 @@ def test_the_rail_leads_back_to_a_running_test(opened: Open) -> None:
     assert window.session.testing
 
 
+@pytest.mark.parametrize(
+    ("state", "button"),
+    [("place", "Go on anyway"), ("place-good", "Check this place")],
+)
+def test_a_place_can_be_chosen_with_the_keyboard(
+    opened: Open, state: str, button: str
+) -> None:
+    window = opened(state)
+    window.refresh()
+    place = window.session.test_page().place
+    assert place is not None and place.advice in window.names()
+    assert ("Go on anyway" in window.names()) == (state == "place")
+    window.tab_to(button)
+    window.press(Qt.Key.Key_Return)
+    window.until(lambda: window.session.test_page().place is None)
+    assert window.session.test_page().title == "Checking this place"
+    assert window.focused() == "Checking this place", "not on Stop"
+
+
 def test_a_stray_key_after_starting_a_test_does_not_stop_it(opened: Open) -> None:
     window = opened("before")
     window.tab_to("Start the sound test")

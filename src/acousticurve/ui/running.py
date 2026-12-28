@@ -5,8 +5,9 @@ from collections.abc import Callable, Mapping
 
 from ..fancontrol.model import Readings
 from ..measure.model import Heard, Progress, SoundTestPlan
+from ..measure.placement import GOOD_SHARE
 from ..measure.soundtest import START_UNITS, fan_shares, start_seconds
-from .pages import Bar, FanInTest, Message, PartOfTest, Strip
+from .pages import Bar, FanInTest, Message, PartOfTest, PlaceNow, Strip
 from .results import LEAST_TOP_DB, fan_strip, judge, loudest_db, quiet_room_db
 
 _TRUST_PLAN_S = 180.0
@@ -52,6 +53,25 @@ class RunningTest:
             return "" if now is None else now.detail
         place = self._fans.index(now.fan) + 1
         return f"Fan {place} of {len(self._fans)}."
+
+    @property
+    def place(self) -> PlaceNow | None:
+        if self._now is None or (now := self._now.place) is None:
+            return None
+        minutes = f"{now.minutes_left} more minute"
+        waits = (
+            "The ticked fans run at full speed meanwhile. The test waits "
+            f"{minutes}{'' if now.minutes_left == 1 else 's'} for you."
+        )
+        return PlaceNow(
+            now.advice,
+            now.share,
+            GOOD_SHARE,
+            now.good,
+            now.can_go_on,
+            now.hint,
+            waits,
+        )
 
     @property
     def finished(self) -> int:

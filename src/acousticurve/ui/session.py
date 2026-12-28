@@ -28,6 +28,7 @@ from ..measure.model import (
     SoundTestError,
     SoundTestPlan,
     SoundTestResult,
+    Wish,
 )
 from ..measure.soundtest import estimate_seconds, fan_shares
 from ..settings import Settings, load_settings, save_settings
@@ -141,6 +142,7 @@ class Session:
 
         self._test: RunningTest | None = None
         self._stopping = False
+        self._wishes: SimpleQueue[Wish] = SimpleQueue()
         self._cancelled = threading.Event()
         self._given_back = threading.Event()
         self._just_ended = False
@@ -369,6 +371,7 @@ class Session:
             fans=test.fans(self._fans.readings),
             stopping=self._stopping,
             next=Next("", ""),
+            place=None if self._stopping else test.place,
         )
 
     def _before_test(self) -> SoundTestPage:
@@ -421,11 +424,18 @@ class Session:
             self._stopping = True
             self._cancelled.set()
 
+    def check_place(self) -> None:
+        self._wishes.put("check")
+
+    def go_on_anyway(self) -> None:
+        self._wishes.put("go on")
+
     def _plan(self) -> SoundTestPlan:
         return SoundTestPlan(
             tuple(f.identifier for f in self._fans.chosen),
             self._microphones.kind or "unknown",
             calibration=self._microphones.for_test(),
+            wishes=self._wishes,
         )
 
     def _remaining_plan(self) -> SoundTestPlan | None:

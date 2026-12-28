@@ -493,7 +493,8 @@ only say that it heard almost no difference. So the start of the sound test now 
   the case. A webcam that cannot be moved is judged as it is.
 
 Thresholds come from November's recordings and simulated airflow first, and from real recordings beside and inside the
-airflow before they are trusted.
+airflow before they are trusted. Until then air is only a hint, "It may be air on the microphone": it neither opens the guide
+nor ends a test. The guide opens when the fans stand out by less than 6 dB, and **Go on anyway** needs 3 dB.
 
 ### 9.11 Sharing results **[owner, 2026-12-28]**
 

@@ -1,7 +1,8 @@
 """The sound test's settings, its progress, and what it needs."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from queue import SimpleQueue
 from typing import Literal, Protocol
 
 from ..analysis import FanResult
@@ -21,12 +22,17 @@ type Stage = Literal[
     "microphone",
     "flush",
     "room",
+    "place",
     "background",
     "step",
     "repeat",
     "restoring",
 ]
-"""flush: the ticked fans run at full speed, to cool the PC."""
+"""flush: the ticked fans run at full speed, to cool the PC. place: they do so while
+people look for a better place for the microphone."""
+
+type Wish = Literal["check", "go on"]
+"""What people press while they look for one."""
 
 
 STOPPED = "You stopped the test."
@@ -90,6 +96,10 @@ class SoundTestPlan:
     """A result with at least one finished fan to go on with. These are not tested
     again; the one that was being tested begins afresh."""
 
+    wishes: SimpleQueue[Wish] | None = field(default=None, compare=False)
+    """None where nobody can press anything. The test then ends if the microphone hears
+    too little, rather than help to find a better place."""
+
     @property
     def still_to_test(self) -> tuple[str, ...]:
         done = () if self.earlier is None else self.earlier.profile.fans
@@ -102,6 +112,22 @@ class Heard:
     above_room_db: float
     at_background: bool
     """The room hides the fan at this speed."""
+
+
+@dataclass(frozen=True)
+class Place:
+    """The microphone's, as it is right now."""
+
+    advice: str
+    share: float
+    """How far the fans stand out from the room, for a bar from 0 to 1."""
+    good: bool
+    can_go_on: bool
+    """The fans are heard at least a little."""
+    hint: str
+    """About air, where that is not sure."""
+    minutes_left: int
+    """Until the test ends by itself."""
 
 
 @dataclass(frozen=True)
@@ -119,6 +145,8 @@ class Progress:
     """The speed being recorded."""
     heard: Heard | None = None
     """Set once, right after a speed was recorded."""
+    place: Place | None = None
+    """Set while people look for a better one."""
     finished: FanResult | None = None
     """Set once for each fan, when all its speeds are done."""
     result: SoundTestResult | None = None

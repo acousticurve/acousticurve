@@ -53,8 +53,8 @@ keep running during the test, so they can be heard in it. For the clearest resul
 Press **Start the sound test**, then keep quiet and leave the PC alone. After a short countdown:
 
 1. The ticked fans run at full speed for up to 2 minutes. This cools the PC, and the microphone listens.
-2. They all stop, and your room is recorded for 10 seconds. If the microphone hears almost no difference to full speed,
-   the test ends here and says what to change.
+2. They all stop, and your room is recorded for 10 seconds. If the fans hardly stand out from it, the test helps you
+   to find a [better place for the microphone](microphone.md#what-the-test-checks), and waits up to 10 minutes for you.
 3. One fan after the other runs from 20 to 100 % in steps of 5 %. The other ticked fans stand still meanwhile.
 4. Speeds with an unclear tone are recorded once more, to make sure.
 5. Between two fans, and whenever the PC gets warm, all ticked fans run at full speed for up to 2 minutes to cool it.

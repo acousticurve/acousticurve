@@ -2,7 +2,7 @@ import time
 
 import numpy as np
 import pytest
-from placement_sounds import DESK, RATE, WEBCAM, Air, Mic, Place, recordings
+from placement_sounds import DESK, HEADSET, RATE, WEBCAM, Air, Mic, Place, recordings
 
 from acousticurve.dsp.arrays import Floats
 from acousticurve.measure.placement import GOOD_SHARE, LivePlace, PlaceGuide
@@ -45,6 +45,37 @@ def test_from_far_to_near() -> None:
 def test_into_the_air_and_out_again() -> None:
     seen = guide_through(NEAR, WINDY, NEAR, seconds=6)
     assert advice(seen) == ["listening", "stay", "out of the air", "stay"]
+
+
+@pytest.mark.parametrize(
+    ("nearer_db", "air"),
+    [
+        (0, Air(-55, 6)),
+        (0, Air(-65, 5)),
+        (0, Air(-75, 2)),
+        (7, Air(-55, 6)),
+        (7, Air(-65, 5)),
+        (15, Air(-55, 6)),
+        (15, Air(-60, 5)),
+    ],
+    ids=str,
+)
+def test_never_good_while_air_blows(nearer_db: float, air: Air) -> None:
+    """After the three seconds it takes to notice gusts. Weaker air than this, beside
+    louder fans, is not noticed by the check either."""
+    for seed in range(3):
+        calm = Place(nearer_db=nearer_db)
+        blown = Place(nearer_db=nearer_db, air=air)
+        seen = guide_through(calm, blown, seconds=8, seed=seed)
+        half = len(seen) // 2
+        assert any(s.good for s in seen[:half])
+        assert not any(s.good for s in seen[half + 3 * 20 :])
+
+
+def test_a_microphone_that_cannot_hear_air_says_so() -> None:
+    last = guide_through(Place(nearer_db=15), seconds=8, mic=HEADSET)[-1]
+    assert last.good and "cannot" in last.hint
+    assert guide_through(NEAR, seconds=8)[-1].hint == ""
 
 
 def test_air_does_not_raise_the_bar_for_long() -> None:

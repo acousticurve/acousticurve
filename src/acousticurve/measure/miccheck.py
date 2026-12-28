@@ -1,18 +1,15 @@
-"""Can this microphone hear the fans, and does its own electronics leave them alone?"""
+"""Does the microphone's own electronics leave the fans alone? And texts about it."""
 
-import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 
 from ..analysis import in_a_row
 from ..dsp.arrays import Floats
 from ..dsp.loudness import measure_loudness
-from ..dsp.spectrum import Correction, Spectrum, compute_spectrum
+from ..dsp.spectrum import Spectrum, compute_spectrum
 from .model import MicrophoneKind
-
-_logger = logging.getLogger(__name__)
 
 _NO_SIGNAL_DB = -100.0
 """Quieter than the hiss of any microphone that is on."""
@@ -58,61 +55,6 @@ class MicrophoneFaults:
     fades: bool
     cutoff_hz: float | None
     """It hears nothing above this."""
-
-
-@dataclass(frozen=True)
-class MicrophoneCheck:
-    warnings: tuple[str, ...]
-    """For the user, with advice. Only the reason to stop when it is not usable."""
-    usable: bool
-    fans_at_fault: bool = False
-    """It is not usable, but no other microphone would do better."""
-
-
-def check_microphone(
-    room: Floats,
-    full: Floats,
-    rate: int,
-    kind: MicrophoneKind,
-    ignoring: Sequence[str] = (),
-    correction_db: Correction | None = None,
-) -> MicrophoneCheck:
-    """room: the ticked fans off, as far as they stop. full: at full speed.
-
-    ignoring: the names of those whose speed signal shows that they stayed as they were.
-    """
-    quiet, loud = (
-        measure_loudness(x, rate, correction_db).level_db for x in (room, full)
-    )
-    _logger.info(
-        "Microphone check: %.1f dB with the fans off, %.1f dB at full speed",
-        quiet,
-        loud,
-    )
-    faults = find_faults(room, full, rate)
-    if faults.silent:
-        return _stop(NO_SOUND)
-    if faults.goes_silent:
-        return _stop(goes_silent_text(kind))
-    if loud - quiet < LEAST_RISE_DB:
-        if faults.clipped:
-            return _stop(TOO_LOUD)
-        if ignoring:
-            return replace(_stop(ignored_text(ignoring)), fans_at_fault=True)
-        return _stop(hardly_heard_text(kind))
-
-    warnings: list[str] = []
-    if faults.clipped:
-        warnings.append(TOO_LOUD)
-    if faults.fades:
-        warnings.append(fades_text(kind))
-    if faults.cutoff_hz is not None:
-        warnings.append(cutoff_text(faults.cutoff_hz, kind))
-    return MicrophoneCheck(tuple(warnings), usable=True)
-
-
-def _stop(reason: str) -> MicrophoneCheck:
-    return MicrophoneCheck((reason,), usable=False)
 
 
 def find_faults(quiet: Floats, loud: Floats, rate: int) -> MicrophoneFaults:

@@ -164,6 +164,27 @@ def test_the_share_of_a_running_test_is_known_on_every_page(reach: Reach) -> Non
     assert bridge.test_share is None
 
 
+def test_calls_people_once_when_the_microphone_needs_a_better_place(
+    tmp_path: Path,
+) -> None:
+    session = DemoSession(tmp_path, "place")
+    bridge = Bridge(session)
+    calls: list[tuple[str, str]] = []
+
+    def call(title: str, text: str) -> None:
+        calls.append((title, text))
+
+    bridge.needs_people.connect(call)
+    session.start()
+    until(session, lambda: session.arrived, bridge.tick)
+    for _ in range(3):
+        bridge.tick()
+    session.close()
+    ((title, text),) = calls
+    assert title == "Place the microphone"
+    assert text.startswith("At the last check, the fans stood out")
+
+
 def test_says_how_a_stopped_test_ended(reach: Reach) -> None:
     session, bridge = reach("running")
     ends = endings(bridge)

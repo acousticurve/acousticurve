@@ -25,6 +25,7 @@ from acousticurve.fancontrol.model import (
     WrongFanControlError,
 )
 from acousticurve.measure.model import (
+    Place,
     Progress,
     SoundTestError,
     SoundTestPlan,
@@ -1002,6 +1003,34 @@ def test_a_result_that_cannot_be_saved_can_be_tried_again(rig: Rig) -> None:
     rig.session.save_result()
     rig.until(lambda: rig.session.results_page().saved_file is not None)
     assert not rig.session.results_page().can_save
+
+
+def test_looking_for_a_better_place(rig: Rig) -> None:
+    rig.begin_test()
+    session = rig.session
+    assert session.test_page().place is None
+    title, found = "Place the microphone", "The fans are quiet."
+    now = Place(
+        "Put the webcam closer to the PC.",
+        0.2,
+        good=False,
+        can_go_on=True,
+        hint="",
+        minutes_left=1,
+    )
+    rig.on_progress(Progress("place", title, 2, 39, found, place=now))
+    rig.until(lambda: session.test_page().place is not None)
+    page = session.test_page()
+    assert (page.title, page.text) == (title, found)
+    assert page.place is not None
+    assert (page.place.advice, page.place.good_from) == (now.advice, 0.6)
+    assert "full speed" in page.place.waits and "1 more minute " in page.place.waits
+    assert rig.plan is not None and rig.plan.wishes is not None
+    session.check_place()
+    session.go_on_anyway()
+    assert [rig.plan.wishes.get() for _ in range(2)] == ["check", "go on"]
+    session.stop_test()
+    assert session.test_page().place is None
 
 
 def test_stopping_before_a_fan_is_finished(rig: Rig) -> None:
