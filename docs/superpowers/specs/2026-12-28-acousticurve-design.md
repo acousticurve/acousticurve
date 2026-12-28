@@ -493,6 +493,17 @@ only say that it heard almost no difference. So the start of the sound test now 
 Thresholds come from November's recordings and simulated airflow first, and from real recordings beside and inside the
 airflow before they are trusted.
 
+### 9.11 Sharing results **[owner, 2026-12-28]**
+
+For 0.0.2: Results offers **Copy picture**, **Save picture** and **Copy as text**, after a preview, for a finished or an
+unfinished test. The picture is the square card in
+[the research on sharing](../research/sharing-results-2026-12-28.md), with github.com/acousticurve as its address. It never
+has a single loudness in dB, a score, the microphone's name or a date; fans can be shown as "Fan 1, Fan 2". Nothing is
+uploaded or hosted by the project.
+
+After that: before and after, from two speeds of one fan within one test, once repeated tests of the same PC have shown how
+much results differ by themselves. Not planned: uploads, accounts, rankings, comparisons between PCs.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
