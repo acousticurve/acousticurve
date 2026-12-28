@@ -12,7 +12,7 @@ FanControl's settings have a list of sources. Each one can be turned on or off.
 
 | Source | What it shows | If it is off |
 | --- | --- | --- |
-| CPU | The processor's temperature and power | The tests cannot watch your processor |
+| CPU | The processor's temperature and power | No test can start |
 | Motherboard, Controller, Embedded EC | The fans that are plugged into your motherboard or a fan controller | Those fans are missing |
 | GPU, NvAPI, ADLX | Your graphics card's temperature and fans | See the next section |
 | Memory | The temperature of your memory modules, if they have a sensor | The tests cannot watch your memory |
@@ -44,7 +44,7 @@ during games, turn it off again.
 ### A card that shows no temperature
 
 Many laptops, and some PCs, switch the graphics card off while nothing needs it. It then shows no temperature. You can still
-start a test as long as the processor shows its temperature. If the card wakes up during the test and is too warm, the test
+start a test as long as the processor shows a temperature above 0 °C. If the card wakes up during the test and is too warm, the test
 ends and you get your fans back.
 
 ## 30 % and 0 % on graphics cards

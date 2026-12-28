@@ -46,8 +46,8 @@ At the start of a sound test the fans run slowly, then at full speed. The app co
 You can load the calibration file that came with a measurement microphone, in the text format that miniDSP uses. It
 corrects the levels at every pitch.
 
-Loudness is still not in dB(A), except with a UMIK-1. With its own file, and its input volume at 100 % in Windows, the
-app shows levels as "dB(A), estimated".
+Loudness is still not in dB(A), except with a UMIK-1. Load its own file, set its input volume to 100 % in Windows and tick
+that you did. The app then also shows levels as "dB(A), estimated".
 
 ## Your privacy
 

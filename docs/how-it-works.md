@@ -19,7 +19,7 @@ asks it for its sensors and their values, for the config in use, and to load ano
 
 For a test it copies your config and changes the copy so that each tested fan takes its speed from a small file.
 FanControl reads the file, and the app writes the next speed into it. The same copy has the guards against heat, so
-they work without the app. [How your fans stay safe](safety.md) has the details.
+FanControl applies them without the app. [How your fans stay safe](safety.md) has the details.
 
 FanControl's own files are neither changed nor included in AcoustiCurve. The app loads the parts it needs from your
 installation.
@@ -46,8 +46,9 @@ A tone is a narrow peak, at least 8 dB above the sound around it. Any room has s
 microphone's own electronics. Counting peaks would call every fan bad.
 
 So the app looks for tones that move with the fan. If the speed rises by a tenth, a tone made by the fan rises by a
-tenth too. A tone that does so over at least three neighbouring speeds belongs to the fan. Tones that stay where they
-are at most speeds do not.
+tenth too. A tone that does so over several speeds belongs to the fan. Tones that stay where they are at most speeds do
+not. If the fan reports no speed, the app has to work it out from the sound, which is less certain. If it cannot, it says
+that it is not clear whether the fan hums.
 
 ## Telling a hum from ordinary noise
 
@@ -58,8 +59,13 @@ above the sound around it. Neighbouring speeds that hum become one range.
 A rattle keeps its pitch and comes at a few speeds only. It could also be something in the room, so the app records
 those speeds again. It counts only if it is there both times.
 
-On simulated fans, this finds hums of 10 and 15 dB that are one to eight steps wide, and gives no false alarms. It has
-not been checked on a full test of real fans, so these limits may still change.
+This is checked with made-up sound of a fan whose speed is known and rises evenly with the percent. The tests find hums of
+15 dB that are one to eight steps wide, and one of 10 dB over six steps. They find none where there is none: with one
+fan, with two, with clicks, and with a steady tone in the room.
+
+Real fans are less tidy. Some report no speed, and some turn at the same speed over part of the range. Such fans are
+harder to judge, so doubt a hum that you cannot hear yourself. The limits come from simulated fans and a few recordings,
+and may still change.
 
 ## Pulsing
 

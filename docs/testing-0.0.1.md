@@ -1,0 +1,74 @@
+# Try the first version
+
+Thank you for trying AcoustiCurve 0.0.1. This is a first version: it has been tested almost only with simulated fans, and
+yours may be among the first real ones. It can give wrong answers, and something may not work at all. Both are worth
+knowing.
+
+Plan about 30 minutes for three case fans, and 15 more for the last step. The app slows your fans and stops them for about
+10 seconds at a time, so **stay at the PC** the whole time.
+
+You need Windows 10 or 11, [FanControl](https://github.com/Rem0o/FanControl.Releases) in its .NET 10 edition, already
+controlling your fans, and a webcam, a headset or another microphone.
+
+## Before you start
+
+1. In FanControl, save your config and **write down its name**. You need it if you have to get your fans back by hand.
+2. Check that FanControl shows a processor temperature that can be right.
+3. Close games, other heavy programs and any other fan program.
+4. If you have a water cooler, find out which connector its **pump** is on. It must stay unticked, whatever its name is,
+   because a pump has to keep running. If you are not sure about a connector, leave it unticked.
+5. Unzip AcoustiCurve into a folder of your own, such as Documents. Start FanControl, then `AcoustiCurve.exe`. Windows may
+   warn you, because the program is not signed: choose **More info**, then **Run anyway**.
+
+## What to try
+
+1. **Set up the microphone.** Follow the app, and tap the desk to see the bar jump.
+2. **One case fan, about 5 minutes.** On the Fans page, leave only one case fan ticked, best one that shows its rpm. Start
+   the sound test and let it finish. Then look in FanControl: is it using your own config again?
+3. **Stop halfway.** Tick two or three case fans and start again. When the first is finished and the second is being
+   tested, press **Stop the test**. Your fans should be back within seconds. Look in FanControl again.
+4. **Go on.** On the Results page, press the button that tests the remaining fans.
+5. **A full test, if you have time.** Tick all your fans, but no pump, and leave the graphics card's fans out. Let it run
+   from start to end.
+
+Then compare. Set a fan in FanControl to a speed that should hum, then to one that should not. Do you hear it too?
+
+## If anything goes wrong
+
+**To get your fans back by hand, open FanControl and load your own config**, the one you wrote down. The test's config has
+a name that begins with `acousticurve-test`; leave that one.
+
+- If FanControl does not react, end it in Task Manager, start it again and load your config.
+- If that does not help either, save your work and shut the PC down.
+- If the PC restarted during a test, sign in and start FanControl. AcoustiCurve gives the fans back within a few minutes,
+  or as soon as you open it.
+
+Do not delete the AcoustiCurve folder until your fans are back. [How your fans stay safe](safety.md) has the rest.
+
+## What to send back
+
+Send it to whoever gave you the app, or use the bug report form of the repository, which everybody can read.
+
+- Your Windows version: press Windows+R and type `winver`.
+- Your FanControl version.
+- Mainboard, processor and graphics card, and whether you have a water cooler.
+- Which microphone, and where it was.
+- What the app said when something went wrong, word for word or as a picture. The log does not have these messages.
+- The results and the log, if you like. In the app, **Settings** has **Show folder**, which opens the `data` folder beside
+  the program.
+
+| File in `data` | What is in it |
+| --- | --- |
+| `Results <day>.json` | When you tested. The names of your fans and of the microphone. For each speed: rpm, loudness, tones and hums. How busy the processor and graphics card were, their power, and the speeds of other fans. |
+| `Results <day>.spectra.npz` | The average loudness at each pitch, for each recording. No sound can be played from it. |
+| `acousticurve.log` | Faults of the program. Often empty. It can contain folder names, and with them your Windows user name. |
+
+There are no recordings in any of them. The first and the last open in Notepad, so you can read them before you decide. A
+fan or a microphone may carry your name if you or Windows gave it one.
+
+## Questions
+
+1. Did you know at each step what to do? Where did you hesitate?
+2. Was a result wrong to your ear: a hum that you do not hear, or one that the app missed?
+3. Did anything worry you, such as a noise, a temperature or a message?
+4. Were your fans back on your own config every time?
