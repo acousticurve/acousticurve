@@ -6,11 +6,12 @@ PageFrame {
     required property var shown
     required property var actions
     readonly property var microphone: shown.microphone
+    readonly property real windowHeight: Window.height
     readonly property bool noneReal: microphone.real.length === 0 && microphone.state !== "busy"
 
     goBack: () => actions.back()
     note: microphone.next.note
-    title: title
+    opening: title
 
     footer: Push {
         enabled: page.microphone.next.enabled
@@ -35,8 +36,7 @@ PageFrame {
         visible: !page.noneReal || page.microphone.virtual.length > 0
     }
 
-    Gap {
-    }
+    Gap {}
 
     Item {
         height: Math.max(list.implicitHeight, picture.height + ask.height + 2 * Theme.px(16))
@@ -47,7 +47,7 @@ PageFrame {
 
             height: parent.height
             microphones: page.microphone
-            width: (parent.width - Theme.px(16)) / 2.15
+            width: Math.round((parent.width - Theme.px(16)) / 2.15)
 
             onChosen: index => page.actions.choose_device(index)
         }
@@ -61,7 +61,7 @@ PageFrame {
             Scene {
                 id: picture
 
-                height: Math.min((width / 400) * 190, page.Window.height * 0.26)
+                height: Math.min((width / 400) * 190, page.windowHeight * 0.26)
                 kind: page.microphone.kind ?? "unknown"
                 topLeftRadius: Theme.panelRadius - 1
                 topRightRadius: Theme.panelRadius - 1

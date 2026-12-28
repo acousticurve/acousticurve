@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Shapes
 
 // The picture of a fan: one bar for each speed, taller is louder.
 Item {

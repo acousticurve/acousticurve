@@ -1,6 +1,7 @@
 """The window itself: Qt Quick draws it from the files in qml/."""
 
 import logging
+import os
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -67,6 +68,10 @@ def make_application() -> QGuiApplication:
     if isinstance(running, QGuiApplication):
         return running
     qInstallMessageHandler(_log)
+    # Qt would keep caches in the user's profile. Deleting the app's folder has to
+    # remove everything.
+    os.environ["QML_DISABLE_DISK_CACHE"] = "1"
+    os.environ["QSG_RHI_DISABLE_DISK_CACHE"] = "1"
     QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
     application = QGuiApplication(["AcoustiCurve"])
     application.setApplicationName("AcoustiCurve")

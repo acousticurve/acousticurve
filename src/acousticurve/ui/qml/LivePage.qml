@@ -9,7 +9,7 @@ PageFrame {
     readonly property bool on: live.state === "on"
 
     note: "Only for looking. The sound test does not need it."
-    title: title
+    opening: title
 
     Title {
         id: title
@@ -35,8 +35,7 @@ PageFrame {
         width: parent.width
     }
 
-    Gap {
-    }
+    Gap {}
 
     SoundChart {
         live: page.live

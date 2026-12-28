@@ -8,7 +8,7 @@ Item {
     default property alias content: column.data
     property alias footer: buttons.data
     // Gets the keyboard when the page opens, so that a screen reader begins there.
-    property Item title: null
+    property Item opening: null
     // What Back does, or null for a page without it.
     property var goBack: null
     property string note: ""
@@ -16,6 +16,24 @@ Item {
     property bool noteAtButton: goBack !== null
     readonly property int side: Theme.px(width < 780 ? 24 : 40)
     readonly property int columnWidth: Math.min(Theme.px(960), width - 2 * side)
+
+    function scrollBy(distance: real) {
+        scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, scroll.contentY + distance));
+    }
+
+    Keys.onPressed: event => {
+        const step = {
+            [Qt.Key_Down]: Theme.px(60),
+            [Qt.Key_Up]: -Theme.px(60),
+            [Qt.Key_PageDown]: scroll.height * 0.9,
+            [Qt.Key_PageUp]: -scroll.height * 0.9,
+            [Qt.Key_End]: scroll.contentHeight,
+            [Qt.Key_Home]: -scroll.contentHeight
+        }[event.key];
+        event.accepted = step !== undefined;
+        if (event.accepted)
+            scrollBy(step);
+    }
 
     Flickable {
         id: scroll
@@ -34,6 +52,10 @@ Item {
         }
 
         onFocusedChanged: {
+            if (focused === frame.opening) {
+                contentY = 0;
+                return;
+            }
             for (let item = focused; item; item = item.parent) {
                 if (item !== column)
                     continue;
@@ -56,10 +78,11 @@ Item {
         }
     }
 
-    Item {
+    Rectangle {
         id: foot
 
         anchors.bottom: parent.bottom
+        color: Theme.canvas
         height: Math.max(Theme.px(40), buttons.height, reason.height) + 2 * Theme.px(12) + 1
         width: parent.width
 

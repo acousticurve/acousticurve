@@ -6,7 +6,7 @@ from typing import override
 import pytest
 from draw_pages import PICTURES, wait
 from example_pages import ExamplePages
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, QStandardPaths, Qt
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -164,6 +164,18 @@ def test_a_new_page_begins_at_its_title(opened: Open) -> None:
     window = opened("start", "")
     window.click("Set up the microphone")
     assert window.focused() == "Which microphone will listen?"
+    window.press(Qt.Key.Key_Tab)
+    assert window.focused() == "HD Webcam"
+
+
+def test_the_keyboard_can_scroll_a_long_page(opened: Open) -> None:
+    window = opened("fan", "")
+    title = window.find("Rear exhaust hums at 45 to 55 %")
+    top = title.mapToScene(QPointF()).y()
+    window.press(Qt.Key.Key_PageDown)
+    assert title.mapToScene(QPointF()).y() < top
+    window.press(Qt.Key.Key_Home)
+    assert title.mapToScene(QPointF()).y() == top
 
 
 def test_escape_goes_back_but_not_during_a_test(opened: Open) -> None:
@@ -214,6 +226,14 @@ def test_a_row_shows_its_fan(opened: Open) -> None:
     window = opened("results", "")
     window.click("How to avoid it: Rear exhaust hums at 45 to 55 %")
     assert window.pages.calls == [("show_fan", 1)]
+
+
+def test_nothing_is_left_outside_the_folder_of_the_app(opened: Open) -> None:
+    cache = QStandardPaths.StandardLocation.CacheLocation
+    folder = Path(QStandardPaths.writableLocation(cache))
+    before = set(folder.rglob("*"))
+    opened("start", "")
+    assert set(folder.rglob("*")) == before
 
 
 def test_the_colours_change_at_once(opened: Open) -> None:

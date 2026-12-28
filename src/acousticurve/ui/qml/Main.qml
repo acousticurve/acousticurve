@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 Window {
@@ -88,7 +90,7 @@ Window {
             anchors.top: problem.visible ? problem.bottom : parent.top
             sourceComponent: pages[window.shown.page] ?? null
 
-            onLoaded: item.title?.forceActiveFocus(Qt.OtherFocusReason)
+            onLoaded: (item as PageFrame)?.opening?.forceActiveFocus(Qt.OtherFocusReason)
         }
     }
 

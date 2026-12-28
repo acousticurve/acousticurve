@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 // What will happen, and while the test runs, what happens now.
@@ -11,12 +13,12 @@ PageFrame {
 
     goBack: test.running ? null : () => actions.back()
     note: test.running ? "Stop works at once. Your fans go back to your own settings." : test.next.note
-    title: test.running ? now : before
+    opening: test.running ? now : before
 
     onMinutesChanged: {
         // At most once a minute, so that a screen reader is not talking all the time.
         if (test.running && minutes >= 0)
-            now.Accessible.announce(`${test.title}. ${left.spoken}`, Accessible.Polite);
+            now.Accessible.announce(`${test.title}. ${countdown.spoken}`, Accessible.Polite);
     }
 
     footer: Row {
@@ -42,7 +44,7 @@ PageFrame {
 
             onClicked: {
                 page.actions.stop_test();
-                page.title.forceActiveFocus(Qt.OtherFocusReason);
+                page.opening.forceActiveFocus(Qt.OtherFocusReason);
             }
         }
     }
@@ -75,8 +77,7 @@ PageFrame {
             text: page.test.text
         }
 
-        Gap {
-        }
+        Gap {}
 
         Repeater {
             model: page.test.steps.length
@@ -133,7 +134,7 @@ PageFrame {
         width: parent.width
 
         Item {
-            height: Math.max(happening.height, left.height)
+            height: Math.max(happening.height, countdown.height)
             width: parent.width
 
             Column {
@@ -141,7 +142,7 @@ PageFrame {
 
                 anchors.bottom: parent.bottom
                 spacing: Theme.px(8)
-                width: parent.width - left.width - Theme.px(24)
+                width: parent.width - countdown.width - Theme.px(24)
 
                 Title {
                     id: now
@@ -155,7 +156,7 @@ PageFrame {
             }
 
             Column {
-                id: left
+                id: countdown
 
                 readonly property string spoken: `${page.minutes} ${unit.text}`
 
@@ -190,16 +191,14 @@ PageFrame {
             }
         }
 
-        Gap {
-        }
+        Gap {}
 
         PartBar {
             parts: page.test.parts
             width: parent.width
         }
 
-        Gap {
-        }
+        Gap {}
 
         Panel {
             height: fans.height

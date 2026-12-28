@@ -36,6 +36,7 @@ AbstractButton {
             Rectangle {
                 anchors.centerIn: parent
                 border.color: item.current ? Theme.accent : Theme.ink3
+                border.pixelAligned: false
                 border.width: 1.5
                 color: item.current ? Theme.accent : "transparent"
                 height: width

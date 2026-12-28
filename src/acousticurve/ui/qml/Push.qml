@@ -11,7 +11,7 @@ Button {
     readonly property color ink: !enabled ? Theme.ink3 : look === "primary" ? Theme.onaccent : look === "stop" ? Theme.danger : Theme.ink
 
     implicitHeight: Math.max(Theme.px(tall ? 40 : 36), label.implicitHeight + Theme.px(8))
-    implicitWidth: row.implicitWidth + 2 * Theme.px(tall ? 20 : look === "plain" ? 12 : 16)
+    implicitWidth: Math.ceil(row.implicitWidth) + 2 * Theme.px(tall ? 20 : look === "plain" ? 12 : 16)
     padding: 0
 
     background: Rectangle {

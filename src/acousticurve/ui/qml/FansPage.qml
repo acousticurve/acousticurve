@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -10,7 +12,7 @@ PageFrame {
 
     goBack: () => actions.back()
     note: fans.next.note
-    title: title
+    opening: title
 
     footer: Push {
         enabled: page.fans.next.enabled

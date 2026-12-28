@@ -9,7 +9,7 @@ PageFrame {
     readonly property var microphone: shown.microphone
 
     note: "Changes are saved at once."
-    title: title
+    opening: title
 
     Title {
         id: title
@@ -17,8 +17,7 @@ PageFrame {
         text: "Settings"
     }
 
-    Gap {
-    }
+    Gap {}
 
     Heading {
         text: "Display"
@@ -96,8 +95,7 @@ PageFrame {
         }
     }
 
-    Gap {
-    }
+    Gap {}
 
     Heading {
         text: "Measurement microphone"
@@ -171,8 +169,7 @@ PageFrame {
         }
     }
 
-    Gap {
-    }
+    Gap {}
 
     Heading {
         text: "Files"

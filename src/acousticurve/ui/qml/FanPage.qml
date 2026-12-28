@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 PageFrame {
@@ -9,7 +11,7 @@ PageFrame {
     property bool tableOpen: false
 
     goBack: () => actions.back()
-    title: title
+    opening: title
 
     LinkButton {
         sign: "back"
@@ -36,8 +38,7 @@ PageFrame {
         text: page.fan.text
     }
 
-    Gap {
-    }
+    Gap {}
 
     Panel {
         height: todo.height + 2 * Theme.px(16)

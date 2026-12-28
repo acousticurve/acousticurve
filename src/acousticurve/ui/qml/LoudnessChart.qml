@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Shapes
 
@@ -6,6 +8,7 @@ Panel {
     id: chart
 
     required property var fan
+    readonly property real windowHeight: Window.height
     readonly property var points: fan.points
     readonly property int count: points.length
     // Half a step of room at either end.
@@ -56,7 +59,7 @@ Panel {
     Item {
         id: area
 
-        height: Math.max(Theme.px(230), Math.min(Theme.px(300), chart.Window.height - Theme.px(560)))
+        height: Math.max(Theme.px(230), Math.min(Theme.px(300), chart.windowHeight - Theme.px(560)))
         width: words.width
         x: words.x
         y: words.y + words.height
@@ -179,6 +182,7 @@ Panel {
                     readonly property bool hollow: modelData.state === "hidden"
 
                     border.color: hollow ? Theme.control : Theme.surface
+                    border.pixelAligned: false
                     border.width: hollow ? 1.5 : 2
                     color: hollow ? Theme.surface : modelData.state === "hums" ? Theme.hum : Theme.data
                     height: width
@@ -194,6 +198,8 @@ Panel {
             }
 
             Panel {
+                id: bubble
+
                 readonly property var point: chart.points[Math.max(0, chart.current)] ?? ({})
 
                 border.color: Theme.control
@@ -217,13 +223,13 @@ Panel {
                     Small {
                         color: Theme.ink
                         strong: true
-                        text: [`${tip.parent.point.percent} %`, tip.parent.point.rpm ? `${Math.round(tip.parent.point.rpm)} rpm` : ""].filter(t => t).join(" · ")
+                        text: [`${bubble.point.percent} %`, bubble.point.rpm ? `${Math.round(bubble.point.rpm)} rpm` : ""].filter(t => t).join(" · ")
                         wrapMode: Text.NoWrap
                     }
 
                     Small {
                         color: Theme.ink
-                        text: `${tip.parent.point.state === "hidden" ? "at most " : ""}${(tip.parent.point.db ?? 0).toFixed(1)} dB above the room`
+                        text: `${bubble.point.state === "hidden" ? "at most " : ""}${(bubble.point.db ?? 0).toFixed(1)} dB above the room`
                         wrapMode: Text.NoWrap
                     }
 
@@ -231,7 +237,7 @@ Panel {
                         color: Theme.humtext
                         strong: true
                         text: "Hums"
-                        visible: tip.parent.point.state === "hums"
+                        visible: bubble.point.state === "hums"
                     }
                 }
             }

@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 // The whole test from left to right, each part as wide as the time it takes.

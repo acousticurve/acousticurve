@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -7,6 +9,7 @@ ComboBox {
     required property var options
     required property string value
     property string placeholder: ""
+    readonly property real windowHeight: Window.height
     readonly property int chosenIndex: {
         for (let i = 0; i < options.length; i++) {
             if (options[i].value === value)
@@ -72,7 +75,7 @@ ComboBox {
         y: (choice.height - height) / 2
     }
     popup: Popup {
-        height: Math.min(contentItem.implicitHeight + 2 * padding, choice.Window.height - 2 * Theme.px(16))
+        height: Math.min(contentItem.implicitHeight + 2 * padding, choice.windowHeight - 2 * Theme.px(16))
         margins: Theme.px(16)
         padding: Theme.px(4)
         width: choice.width

@@ -15,6 +15,7 @@ AbstractButton {
 
     background: Rectangle {
         border.color: Theme.accent
+        border.pixelAligned: false
         border.width: item.microphone.chosen ? 1.5 : 0
         color: item.microphone.chosen ? Theme.wash : item.hovered ? Theme.raised : "transparent"
         radius: Theme.radius

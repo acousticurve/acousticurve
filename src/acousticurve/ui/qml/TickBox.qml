@@ -7,6 +7,7 @@ Rectangle {
     property bool on: false
 
     border.color: on ? Theme.accent : Theme.control
+    border.pixelAligned: false
     border.width: 1.5
     color: on ? Theme.accent : Theme.surface
     implicitHeight: Theme.px(20)

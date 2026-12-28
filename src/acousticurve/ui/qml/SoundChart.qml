@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Shapes
 
@@ -6,6 +8,7 @@ Panel {
     id: chart
 
     required property var live
+    readonly property real windowHeight: Window.height
     readonly property var now: curve(live.freqs, live.now_db)
     readonly property var peaks: curve(live.peak_freqs, live.peak_db)
     readonly property var labels: placed()
@@ -105,7 +108,7 @@ Panel {
     Item {
         id: area
 
-        height: Math.max(Theme.px(300), Math.min(Theme.px(440), chart.Window.height - Theme.px(420)))
+        height: Math.max(Theme.px(300), Math.min(Theme.px(440), chart.windowHeight - Theme.px(420)))
         width: head.width
         x: head.x
         y: head.y + head.height + Theme.px(12)

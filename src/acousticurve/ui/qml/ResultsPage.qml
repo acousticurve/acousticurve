@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 PageFrame {
@@ -10,12 +12,13 @@ PageFrame {
     readonly property bool unfinished: results.remaining !== ""
 
     note: results.saved !== "" ? results.saved : results.measured
-    title: title
+    opening: title
 
     footer: Row {
         spacing: Theme.px(16)
 
         Push {
+            anchors.verticalCenter: parent.verticalCenter
             text: "Show the file"
             visible: page.results.saved_file ? true : false
 
@@ -23,6 +26,7 @@ PageFrame {
         }
 
         Push {
+            anchors.verticalCenter: parent.verticalCenter
             text: "Test again"
             visible: !page.unfinished
 
@@ -30,6 +34,7 @@ PageFrame {
         }
 
         Push {
+            anchors.verticalCenter: parent.verticalCenter
             look: page.unfinished ? "" : "primary"
             text: "Save result"
             visible: page.results.can_save
@@ -38,6 +43,7 @@ PageFrame {
         }
 
         Push {
+            anchors.verticalCenter: parent.verticalCenter
             look: "primary"
             text: page.results.remaining
             visible: page.unfinished
@@ -64,7 +70,7 @@ PageFrame {
         model: page.results.messages.length
 
         Column {
-            id: message
+            id: remark
 
             required property int index
 
@@ -72,14 +78,13 @@ PageFrame {
             width: page.columnWidth
 
             Notice {
-                message: page.results.messages[message.index]
+                message: page.results.messages[remark.index]
                 width: parent.width
             }
         }
     }
 
-    Gap {
-    }
+    Gap {}
 
     Panel {
         height: rows.height

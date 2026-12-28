@@ -13,6 +13,7 @@ Item {
         id: circle
 
         border.color: Theme.control
+        border.pixelAligned: false
         border.width: 1.5
         color: "transparent"
         height: width

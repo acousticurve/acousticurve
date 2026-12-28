@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 PageFrame {
@@ -18,7 +20,7 @@ PageFrame {
 
     note: start.next.note
     noteAtButton: true
-    title: title
+    opening: title
 
     footer: Push {
         enabled: page.start.next.enabled
