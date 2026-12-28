@@ -4,8 +4,10 @@ import pytest
 from acousticurve.measure.settling import Recording
 
 
-def filled(values: dict[str, list[float]]) -> Recording:
-    recording = Recording(values)
+def filled(
+    values: dict[str, list[float]], read_every_s: dict[str, float] | None = None
+) -> Recording:
+    recording = Recording(values, read_every_s or {})
     for reading in zip(*values.values(), strict=True):
         recording.add(dict(zip(values, reading, strict=True)), {})
     return recording
@@ -55,3 +57,24 @@ def test_a_new_step_does_not_count_what_came_before() -> None:
     assert recording.averages() == {"cpu": 60.0}
     assert len(recording.log().values["cpu"]) == 310
     assert recording.log().interval_s == 1.0
+
+
+def test_a_drive_that_was_just_read_again_has_not_settled() -> None:
+    """Nearly the whole window still repeats the reading before."""
+    drive = [40.0] * 119 + [41.0]
+    assert filled({"drive": drive}).settled()
+    minutely = {"drive": 60.0}
+    assert not filled({"drive": drive + [41.0] * 119}, minutely).settled()
+    assert filled({"drive": drive + [41.0] * 120}, minutely).settled()
+
+
+def test_a_drive_that_was_not_read_twice_has_not_settled() -> None:
+    values = {"cpu": [50.0] * 600, "drive": [40.0] * 600}
+    assert not filled(values, {"drive": 300.0}).settled()
+    values = {"cpu": [50.0] * 601, "drive": [40.0] * 601}
+    assert filled(values, {"drive": 300.0}).settled()
+
+
+def test_a_drive_does_not_make_the_others_settle() -> None:
+    values = {"cpu": ramp(0.5, 200), "drive": [40.0] * 200}
+    assert not filled(values, {"drive": 60.0}).settled()

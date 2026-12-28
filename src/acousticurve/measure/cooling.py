@@ -10,6 +10,7 @@ from threading import Event
 from typing import Literal
 
 from ..fancontrol.model import FanControlError, LongTestLink, Readings
+from ..fancontrol.warmth import part_of
 from .cooling_heat import (
     SOURCE_NAMES,
     busy_sources,
@@ -36,6 +37,7 @@ from .cooling_model import (
 )
 from .cooling_resume import FULL, open_steps, slower_percents, what_changed
 from .cooling_time import BEFORE_LOAD_S, COOL_DOWN_S, TimeLeft
+from .load_check import AFTER, warmed
 from .power import NvidiaPower
 from .settling import INTERVAL_S, Recording
 
@@ -126,6 +128,7 @@ class CoolingTest:
         self._link = link
         self._loads = loads
         self._plan = plan
+        self._given_limits = limits
         self._limits = dict(limits)
         self._clock = clock
         self._sleep = sleep
@@ -144,6 +147,9 @@ class CoolingTest:
         self._fans: dict[str, str] = {}
         self._percents: dict[str, float] = {}
         self._names: dict[str, str] = {}
+        self._heated_by: dict[str, HeatSource] = {}
+        """The guarded temperatures of the processor and graphics cards."""
+        self._read_every_s: dict[str, float] = {}
         self._latest: dict[str, float] = {}
         self._missed: dict[str, int] = {}
         self._due = 0.0
@@ -211,7 +217,7 @@ class CoolingTest:
             self._test_loads(loads, fans)
 
     def _take_over(self) -> None:
-        self._link.begin(self._plan.fans, FULL, self._limits)
+        self._link.begin(self._plan.fans, FULL, {**self._given_limits, **self._limits})
         if not self._link.restart_covered:
             raise _StoppedError(
                 "If the PC restarted during this long test, your fans might stay slow, "
@@ -264,11 +270,18 @@ class CoolingTest:
         for temperature in self._link.temperatures():
             sensor = temperature.identifier
             value = _number(first.get(sensor))
+            source = part_of(temperature).source
             if value is not None:
                 self._names[sensor] = temperature.name
                 self._latest[sensor] = value
+                self._read_every_s[sensor] = temperature.read_every_s
                 if temperature.guarded:
                     self._limits.setdefault(sensor, temperature.limit_c)
+                    if source is not None:
+                        self._heated_by[sensor] = source
+            elif source == "gpu":
+                # Asleep. FanControl's side ends the test if it wakes up too warm.
+                self._limits.pop(sensor, None)
         if not self._names:
             raise _StoppedError("FanControl shows no temperatures.")
         if self._limits.keys() - self._names.keys():
@@ -277,18 +290,33 @@ class CoolingTest:
             )
         self._missed = dict.fromkeys(self._names, 0)
 
-        can = self._loads.available()
-        possible = [
-            tuple(load for load in loads if load in can) for loads in self._plan.loads
-        ]
-        load_sets = [loads for loads in dict.fromkeys(possible) if loads]
-        if not load_sets:
-            raise _StoppedError("This PC can run none of the chosen loads.")
-        self._plan = replace(self._plan, loads=tuple(load_sets))
+        self._plan = replace(self._plan, loads=self._possible_loads())
         slower = len(self._fans) * len(slower_percents(self._plan))
-        self._total = len(load_sets) * (slower + 2)
+        self._total = len(self._plan.loads) * (slower + 2)
         if self._earlier is not None:
             self._go_on_from(self._earlier)
+
+    def _possible_loads(self) -> tuple[tuple[Load, ...], ...]:
+        """Without those that heat a part whose temperature nobody knows."""
+        can = self._loads.available()
+        chosen = [load for load in can if any(load in s for s in self._plan.loads)]
+        if not chosen:
+            raise _StoppedError("This PC can run none of the chosen loads.")
+        known = self._heated_by.values()
+        unknown = [load for load in chosen if _heats(load) not in known]
+        parts = " or ".join(
+            dict.fromkeys(SOURCE_NAMES[_heats(load)] for load in unknown)
+        )
+        no_value = f"FanControl shows no temperature of your {parts}"
+        if len(unknown) == len(chosen):
+            raise _StoppedError(f"{no_value}, so no load can run safely.")
+        if unknown:
+            self._note(f"The {load_name(unknown)} was left out, because {no_value}.")
+        safe = [load for load in chosen if load not in unknown]
+        possible = [
+            tuple(load for load in loads if load in safe) for loads in self._plan.loads
+        ]
+        return tuple(loads for loads in dict.fromkeys(possible) if loads)
 
     def _go_on_from(self, earlier: CoolingResult) -> None:
         changed = what_changed(
@@ -318,7 +346,7 @@ class CoolingTest:
         ]
 
     def _record_everyday(self) -> TemperatureLog:
-        recording = Recording(self._names)
+        recording = self._new_recording()
         seconds = round(self._plan.everyday_s / INTERVAL_S)
         self._due = self._clock()
         while recording.step_length < seconds and not self._everyday_over.is_set():
@@ -335,7 +363,7 @@ class CoolingTest:
         name = name[0].upper() + name[1:]
         full = f"{name}, all fans at 100 %"
         self._cool_down(name, loads)
-        rise = Recording(self._names)
+        rise = self._new_recording()
         self._tell("load-rise", full, loads)
         for _ in range(BEFORE_LOAD_S):
             self._read_into(rise)
@@ -360,7 +388,7 @@ class CoolingTest:
 
         self._tell("repeat", f"{full} again", loads)
         self._set_fans({})
-        last = self._measured("repeat", full, loads, Recording(self._names), first)
+        last = self._measured("repeat", full, loads, self._new_recording(), first)
         if last.power_change == "own":
             self._compare_with_last(first, last)
             self._note(
@@ -386,7 +414,7 @@ class CoolingTest:
         self._tell("step", message, loads, fan, percent)
         self._set_fans({fan: percent})
         try:
-            return self._measured("step", message, loads, Recording(self._names), full)
+            return self._measured("step", message, loads, self._new_recording(), full)
         except _TooWarmError as warm:
             part = self._names[warm.sensor]
             self._notes.append(
@@ -417,7 +445,7 @@ class CoolingTest:
     ) -> CoolingStep:
         """The step, or another try if the heat was not steady or not that of full."""
         self._time.step_started()
-        step = self._step(loads, recording)
+        step = self._step(loads, recording, starts=stage == "load-rise")
         self._steps.append(step)
         if stage == "load-rise":
             self._rises.append(recording.log())
@@ -443,7 +471,7 @@ class CoolingTest:
         self._now = replace(self._now, message=message)
         self._report()
         try:
-            self._steps[-1] = self._step(loads, Recording(self._names))
+            self._steps[-1] = self._step(loads, self._new_recording())
         except _TooWarmError:
             self._steps.pop()
             raise
@@ -469,7 +497,7 @@ class CoolingTest:
         Waits longer for a busy PC, so that somebody can close what keeps it busy.
         """
         cooling = "Letting the PC cool down"
-        recording = Recording(self._names)
+        recording = self._new_recording()
         busy = ""
         while recording.step_length < COOL_DOWN_S and (busy or not recording.settled()):
             said = f". Already busy: {busy}. Please close heavy programs"
@@ -497,8 +525,25 @@ class CoolingTest:
         self._loaded = True
         self._time.load_started()
 
-    def _step(self, loads: tuple[Load, ...], recording: Recording) -> CoolingStep:
-        """Until settled or out of time."""
+    def _check_that_it_warms(
+        self, loads: tuple[Load, ...], recording: Recording
+    ) -> None:
+        for source in heat_sources(loads):
+            sensors = [s for s, heat in self._heated_by.items() if heat == source]
+            if warmed(recording, source, sensors):
+                continue
+            names = " and ".join(self._names[sensor] for sensor in sensors)
+            raise _StoppedError(
+                f"The {load_name(loads)} ran for two minutes, but {names} did not get "
+                "warmer. The temperature may be wrong or old and cannot protect your "
+                "PC, so the test stopped. Compare it with another program, or restart "
+                "FanControl, then try again."
+            )
+
+    def _step(
+        self, loads: tuple[Load, ...], recording: Recording, *, starts: bool = False
+    ) -> CoolingStep:
+        """Until settled or out of time. starts: the load has only just started."""
         speeds = Recording(self._fans)
         longest = self._plan.longest_step_s / INTERVAL_S
         while not (settled := recording.settled()) and recording.step_length < longest:
@@ -512,6 +557,8 @@ class CoolingTest:
                 {},
             )
             self._check_limits()
+            if starts and recording.step_length == AFTER:
+                self._check_that_it_warms(loads, recording)
         percents = {
             fan: held if abs(held - self._percents[fan]) > _HELD_PERCENT else asked
             for (fan, asked), held in zip(
@@ -542,7 +589,7 @@ class CoolingTest:
         for hot, limit in self._limits.items():
             start = max(self._latest[hot], limit - _MARGIN_C)
             most[hot] = min(start + _STILL_RISING_C, limit)
-        recording = Recording(self._names)
+        recording = self._new_recording()
         while recording.step_length < _FULL_SPEED_S:
             self._read_into(recording)
             for hot, highest in most.items():
@@ -630,6 +677,9 @@ class CoolingTest:
         self._report()
         return readings
 
+    def _new_recording(self) -> Recording:
+        return Recording(self._names, self._read_every_s)
+
     def _note(self, text: str) -> None:
         if text not in self._notes:
             self._notes.append(text)
@@ -683,6 +733,11 @@ def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:
             for sensor, degrees in slower.temperatures.items()
         )
     )
+
+
+def _heats(load: Load) -> HeatSource:
+    """The processor runs the memory's load."""
+    return "gpu" if load == "gpu" else "cpu"
 
 
 def _number(value: float | None) -> float | None:
