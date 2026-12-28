@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from acousticurve.fancontrol.model import Fan, Readings, Temperature, UnusedHeader
-from acousticurve.measure.cooling_model import Load
+from acousticurve.measure.cooling_model import HeatSource, Load
 
 FULL = 100.0
 FANS = {"front": "Front intakes", "rear": "Exhaust", "floor": "Floor intake"}
@@ -61,6 +61,8 @@ class SimulatedPC:
     at: dict[float, Callable[[], None]] = field(default_factory=dict)
     """What happens when the clock passes a time."""
     on_read: Callable[[], None] = lambda: None
+    power: Callable[[HeatSource], float | None] | None = None
+    """What FanControl shows; without it, what the loads ask for."""
     ends_at: float = 0.0
 
     def __post_init__(self) -> None:
@@ -112,7 +114,14 @@ class SimulatedPC:
             key: None if key in self.missing else self.room + sum(heat)
             for key, heat in self.heat.items()
         }
-        return Readings(dict.fromkeys(FANS, 900.0), self.actual(), temperatures)
+        shown = self.power or self.steady_power
+        power = {source: shown(source) for source in ("cpu", "gpu")}
+        return Readings(dict.fromkeys(FANS, 900.0), self.actual(), temperatures, power)
+
+    def steady_power(self, source: HeatSource) -> float:
+        if source == "gpu":
+            return 300.0 if "gpu" in self.active else 15.0
+        return 140.0 if "cpu" in self.active else 40.0
 
     def begin(self, fans: Sequence[str], percent: float) -> None:
         self.events.append(f"begin {percent:.0f}")
@@ -143,3 +152,21 @@ class SimulatedPC:
     def stop(self) -> None:
         self.events.append("stop")
         self.active = ()
+
+
+@dataclass
+class FakeMeter:
+    """Stands in for nvidia-smi."""
+
+    value: float | None = 200.0
+    started: int = 0
+    stopped: int = 0
+
+    def start(self) -> None:
+        self.started += 1
+
+    def watts(self) -> float | None:
+        return self.value
+
+    def stop(self) -> None:
+        self.stopped += 1

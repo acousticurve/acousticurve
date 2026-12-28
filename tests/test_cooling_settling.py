@@ -7,7 +7,7 @@ from acousticurve.measure.settling import Recording
 def filled(values: dict[str, list[float]]) -> Recording:
     recording = Recording(values)
     for reading in zip(*values.values(), strict=True):
-        recording.add(dict(zip(values, reading, strict=True)))
+        recording.add(dict(zip(values, reading, strict=True)), {})
     return recording
 
 
@@ -50,7 +50,7 @@ def test_a_new_step_does_not_count_what_came_before() -> None:
     assert recording.step_length == 0
     assert not recording.settled()
     for _ in range(10):
-        recording.add({"cpu": 60.0})
+        recording.add({"cpu": 60.0}, {})
     assert recording.step_length == 10
     assert recording.averages() == {"cpu": 60.0}
     assert len(recording.log().values["cpu"]) == 310

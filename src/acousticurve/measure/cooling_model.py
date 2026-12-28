@@ -33,12 +33,27 @@ class LoadRunner(Protocol):
         ...
 
 
+class PowerMeter(Protocol):
+    """The graphics card's power, for when FanControl does not know it."""
+
+    def start(self) -> None: ...
+
+    def watts(self) -> float | None:
+        """At once; None while there is no recent value."""
+        ...
+
+    def stop(self) -> None:
+        """Safe to call twice."""
+        ...
+
+
 @dataclass(frozen=True)
 class CoolingTestPlan:
     fans: tuple[str, ...]
     loads: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",), ("cpu", "gpu", "ram"))
     """Run one after another; each is a set of loads at the same time."""
-    percents: tuple[float, ...] = (25.0, 50.0, 100.0)
+    percents: tuple[float, ...] = (25.0, 50.0)
+    """Of one fan while the others are at 100 %. All at 100 % is measured anyway."""
     everyday_s: float = 1800.0
     """Temperatures of normal use, recorded with the fans on the user's own curves."""
     longest_step_s: float = 600.0
@@ -51,7 +66,7 @@ class TemperatureLog:
     interval_s: float
     values: Mapping[str, Floats]
     power_w: Mapping[HeatSource, Floats] = field(default_factory=dict)
-    """Of the processor and graphics card, where they report it."""
+    """Of the processor and graphics card, where they report it. NaN is a gap."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +80,8 @@ class CoolingStep:
     """False: still changing when the time was up."""
     power_w: Mapping[HeatSource, float] = field(default_factory=dict)
     """Averages like the temperatures; says how much heat they answer to."""
+    steady: bool = True
+    """False: the heat kept changing, in a second try as well."""
 
 
 @dataclass(frozen=True)
@@ -78,3 +95,5 @@ class CoolingResult:
     everyday: TemperatureLog
     load_rises: Sequence[TemperatureLog]
     """From just before a load starts until the temperatures have settled."""
+    notes: Sequence[str] = ()
+    """For the user: what was left out or is less certain."""

@@ -1,10 +1,9 @@
-import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 import numpy as np
 import pytest
-from cooling_pc import FANS, PARTS, SimulatedPC
+from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
 
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.cooling import (
@@ -16,13 +15,14 @@ from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    HeatSource,
 )
 
 LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
 PLAN = CoolingTestPlan(
     ("front", "rear", "floor"),
     loads=(("cpu",),),
-    percents=(25.0, 100.0),
+    percents=(25.0, 50.0),
     everyday_s=60,
 )
 
@@ -31,8 +31,10 @@ def build(
     pc: SimulatedPC,
     plan: CoolingTestPlan = PLAN,
     limits: Mapping[str, float] = LIMITS,
+    meter: FakeMeter | None = None,
 ) -> CoolingTest:
-    return CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep)
+    meter = meter or FakeMeter()
+    return CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, meter)
 
 
 def run(
@@ -43,12 +45,16 @@ def run(
     return build(pc, plan, limits).run(lambda progress: None, lambda: False)
 
 
-def fails(pc: SimulatedPC, plan: CoolingTestPlan = PLAN) -> str:
-    """What the user is told. The PC must be back to normal."""
+def stopped(pc: SimulatedPC, plan: CoolingTestPlan = PLAN) -> CoolingTestError:
+    """The error of a test that ends early. The PC must be back to normal."""
     with pytest.raises(CoolingTestError) as caught:
         run(pc, plan)
     assert pc.events[-2:] == ["stop", "end"]
-    return str(caught.value)
+    return caught.value
+
+
+def fails(pc: SimulatedPC, plan: CoolingTestPlan = PLAN) -> str:
+    return str(stopped(pc, plan))
 
 
 def step(result: CoolingResult, **percents: float) -> CoolingStep:
@@ -86,7 +92,9 @@ def test_order_of_a_whole_test() -> None:
     assert pc.events == [
         "begin 100",
         "start cpu",
-        *("front 25", "front 100", "rear 25", "rear 100", "floor 25", "floor 100"),
+        *("front 25", "front 50", "front 100"),
+        *("rear 25", "rear 50", "rear 100"),
+        *("floor 25", "floor 50", "floor 100"),
         "stop",
         "stop",
         "end",
@@ -152,8 +160,9 @@ def test_a_step_that_gets_too_warm_is_left_out() -> None:
     result = run(pc, limits={**LIMITS, "cpu": 75})
     assert max(warm) == pytest.approx(73, abs=0.3)
     assert len(result.steps) == 7
-    assert all(s.percents["rear"] == 100 for s in result.steps)
-    assert pc.events.count("rear 100") == 1
+    assert all(s.percents["rear"] != 25 for s in result.steps)
+    (note,) = result.notes
+    assert "CPU load, Exhaust at 25 %" in note and "left out" in note
 
 
 def test_fans_run_at_full_speed_for_a_minute_after_a_warm_step() -> None:
@@ -229,14 +238,21 @@ def test_fans_are_given_back_when_the_loads_do_not_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pc = SimulatedPC()
+    stop = pc.stop
+    stops: list[float] = []
 
-    def stop() -> None:
-        raise PermissionError
+    def stick() -> None:
+        stops.append(pc.now)
+        if len(stops) == 2:
+            raise PermissionError("stuck")
+        stop()
 
-    monkeypatch.setattr(pc, "stop", stop)
-    with pytest.raises(PermissionError):
+    monkeypatch.setattr(pc, "stop", stick)
+    with pytest.raises(CoolingTestError, match="stuck") as caught:
         run(pc)
     assert pc.events[-1] == "end"
+    assert caught.value.result is not None
+    assert len(caught.value.result.steps) == 8
 
 
 @pytest.mark.parametrize("seconds", [20, 75, 300, 700])
@@ -284,19 +300,146 @@ def test_a_step_tells_the_speed_the_guard_held() -> None:
     }
 
 
-def test_drift_of_the_room_is_noted(caplog: pytest.LogCaptureFixture) -> None:
+def test_drift_of_the_room_is_noted() -> None:
     pc = SimulatedPC()
-    with caplog.at_level(logging.WARNING):
-        run(pc)
-        assert not caplog.records
-        pc = SimulatedPC()
+    assert not run(pc).notes
+    pc = SimulatedPC()
 
-        def warmer_room() -> None:
-            pc.room = 24
+    def warmer_room() -> None:
+        pc.room = 24
 
-        later(pc, 1000, warmer_room)
-        run(pc)
-    assert any("CPU" in record.getMessage() for record in caplog.records)
+    later(pc, 1000, warmer_room)
+    notes = run(pc).notes
+    assert len(notes) == 3
+    assert "CPU load" in notes[0] and "warmer" in notes[0]
+
+
+def test_an_early_stop_keeps_the_steps_so_far() -> None:
+    pc = SimulatedPC()
+
+    def freeze() -> None:
+        if pc.percent["floor"] == 25:
+            raise FanControlError("FanControl stopped answering.")
+
+    pc.on_read = freeze
+    result = stopped(pc, replace(PLAN, loads=(("cpu",), ("gpu",)))).result
+    assert result is not None
+    assert len(result.steps) == 5
+    assert len(result.load_rises) == 1
+    assert len(result.everyday.values["cpu"]) == 60
+    assert any("FanControl stopped answering." in note for note in result.notes)
+
+
+def test_a_finished_everyday_recording_is_kept() -> None:
+    pc = SimulatedPC()
+
+    def stall() -> None:
+        pc.now += 3600
+
+    later(pc, 80, stall)
+    result = stopped(pc).result
+    assert result is not None
+    assert not result.steps and len(result.everyday.values["cpu"]) == 60
+
+
+def test_nothing_is_kept_when_nothing_was_finished() -> None:
+    pc = SimulatedPC()
+    later(pc, 20, lambda: pc.missing.add("gpu"))
+    assert stopped(pc).result is None
+    assert stopped(SimulatedPC(), replace(PLAN, fans=())).result is None
+
+
+def test_full_speed_is_not_measured_for_each_fan() -> None:
+    result = run(SimulatedPC(), replace(PLAN, percents=(25.0, 50.0, 100.0)))
+    assert len(result.steps) == 8
+
+
+def test_power_is_averaged_and_logged() -> None:
+    result = run(SimulatedPC())
+    assert result.steps[-1].power_w == {
+        "cpu": pytest.approx(140),
+        "gpu": pytest.approx(15),
+    }
+    assert result.everyday.power_w["cpu"] == pytest.approx(np.full(60, 40.0))
+    rise = result.load_rises[0]
+    assert len(rise.power_w["cpu"]) == len(rise.values["cpu"])
+    assert rise.power_w["cpu"][[0, -1]] == pytest.approx([40, 140])
+
+
+def test_nvidia_smi_is_only_asked_when_fancontrol_has_no_graphics_power() -> None:
+    meter = FakeMeter()
+    build(SimulatedPC(), meter=meter).run(lambda progress: None, lambda: False)
+    assert (meter.started, meter.stopped) == (0, 1)
+
+    pc = SimulatedPC(power=lambda source: 140.0 if source == "cpu" else None)
+    result = build(pc, meter=meter).run(lambda progress: None, lambda: False)
+    assert (meter.started, meter.stopped) == (1, 2)
+    assert result.steps[0].power_w["gpu"] == pytest.approx(200)
+
+
+def test_unknown_power_is_a_gap_or_left_out() -> None:
+    pc = SimulatedPC(power=lambda source: None)
+    result = build(pc, meter=FakeMeter(None)).run(lambda progress: None, lambda: False)
+    assert result.steps[0].power_w == {} == result.everyday.power_w
+    assert all(one.steady for one in result.steps)
+
+    pc = SimulatedPC()
+    pc.power = lambda source: None if 1020 < pc.now < 1030 else 50.0
+    logged = run(pc).everyday.power_w["cpu"]
+    assert len(logged) == 60
+    assert 8 <= np.count_nonzero(np.isnan(logged)) <= 10
+
+
+def swinging(pc: SimulatedPC, source: HeatSource, low: float, high: float) -> None:
+    """While the exhaust is at 25 %, this source changes every 40 seconds."""
+
+    def power(which: HeatSource) -> float:
+        if which == source and pc.percent["rear"] == 25:
+            return low if pc.now % 80 < 40 else high
+        return pc.steady_power(which)
+
+    pc.power = power
+
+
+def test_a_step_with_a_changing_load_is_repeated_once() -> None:
+    pc = SimulatedPC()
+    swinging(pc, "cpu", 90, 140)
+    seen: list[str] = []
+
+    def note_message(progress: CoolingProgress) -> None:
+        seen.append(progress.message)
+
+    result = build(pc).run(note_message, lambda: False)
+    assert len(result.steps) == 8
+    assert [one.percents["rear"] for one in result.steps if not one.steady] == [25]
+    assert [message for message in seen if "again:" in message] == [
+        "CPU load, Exhaust at 25 % again: the load changed"
+    ]
+    (note,) = result.notes
+    assert note.startswith("CPU load, Exhaust at 25 %: ")
+
+
+def test_a_steady_repeat_takes_the_place_of_the_first_try() -> None:
+    pc = SimulatedPC()
+    swinging(pc, "cpu", 90, 140)
+
+    def settle(progress: CoolingProgress) -> None:
+        if "again:" in progress.message:
+            pc.power = None
+
+    result = build(pc).run(settle, lambda: False)
+    assert len(result.steps) == 8
+    assert all(one.steady for one in result.steps)
+    assert not result.notes
+
+
+def test_an_idle_card_that_wakes_up_does_not_count() -> None:
+    pc = SimulatedPC()
+    swinging(pc, "gpu", 10, 30)
+    assert all(one.steady for one in run(pc).steps)
+    pc = SimulatedPC()
+    swinging(pc, "gpu", 10, 150)
+    assert not all(one.steady for one in run(pc).steps)
 
 
 def test_loads_the_pc_cannot_run_are_left_out() -> None:

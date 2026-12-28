@@ -5,7 +5,7 @@ Recordings are never kept: they were made in somebody's room.
 
 import json
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -17,6 +17,7 @@ from ..dsp.badspeeds import BadRange, FixedTone
 from ..dsp.pulsing import Pulse
 from ..dsp.spectrum import Spectrum
 from ..dsp.tones import Series, Tone
+from .json_object import JsonObject
 
 FORMAT_VERSION = 1
 
@@ -51,7 +52,7 @@ def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) 
 
 def load_profile(path: Path) -> Profile:
     try:
-        data = _Fields(json.loads(path.read_text(encoding="utf-8")))
+        data = JsonObject(json.loads(path.read_text(encoding="utf-8")))
         version = data.integer("format_version")
         if version != FORMAT_VERSION:
             raise ValueError(f"it has format version {version}, not {FORMAT_VERSION}")
@@ -66,60 +67,7 @@ def load_profile(path: Path) -> Profile:
         raise ValueError(f"cannot read {path.name}: {error}") from error
 
 
-class _Fields:
-    """A JSON object whose values are checked as they are read."""
-
-    def __init__(self, value: object) -> None:
-        if not isinstance(value, dict):
-            raise TypeError("expected an object")
-        self._values: dict[object, object] = dict(value)
-
-    def _get(self, key: str) -> object:
-        if key not in self._values:
-            raise ValueError(f"{key} is missing")
-        return self._values[key]
-
-    def text(self, key: str) -> str:
-        value = self._get(key)
-        if not isinstance(value, str):
-            raise TypeError(f"{key} is not text")
-        return value
-
-    def optional_text(self, key: str) -> str | None:
-        return None if self._get(key) is None else self.text(key)
-
-    def flag(self, key: str) -> bool:
-        value = self._get(key)
-        if not isinstance(value, bool):
-            raise TypeError(f"{key} is not true or false")
-        return value
-
-    def number(self, key: str) -> float:
-        value = self._get(key)
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            raise TypeError(f"{key} is not a number")
-        return value
-
-    def optional_number(self, key: str) -> float | None:
-        return None if self._get(key) is None else self.number(key)
-
-    def integer(self, key: str) -> int:
-        value = self.number(key)
-        if not isinstance(value, int):
-            raise TypeError(f"{key} is not a whole number")
-        return value
-
-    def items(self, key: str) -> list[object]:
-        value = self._get(key)
-        if not isinstance(value, list):
-            raise TypeError(f"{key} is not a list")
-        return list(value)
-
-    def many[T](self, key: str, read: Callable[[_Fields], T]) -> list[T]:
-        return [read(_Fields(item)) for item in self.items(key)]
-
-
-def _fan(data: _Fields) -> FanResult:
+def _fan(data: JsonObject) -> FanResult:
     return FanResult(
         data.text("name"),
         data.optional_text("identifier"),
@@ -132,7 +80,7 @@ def _fan(data: _Fields) -> FanResult:
     )
 
 
-def _step(data: _Fields) -> StepResult:
+def _step(data: JsonObject) -> StepResult:
     return StepResult(
         data.number("percent"),
         data.optional_number("rpm"),
@@ -145,23 +93,23 @@ def _step(data: _Fields) -> StepResult:
     )
 
 
-def _series(data: _Fields) -> Series:
+def _series(data: JsonObject) -> Series:
     return Series(data.number("order"), data.integer("run"))
 
 
-def _pulse(data: _Fields) -> Pulse:
+def _pulse(data: JsonObject) -> Pulse:
     return Pulse(
         data.number("freq_hz"), data.number("rate_hz"), data.number("depth_db")
     )
 
 
-def _tone(data: _Fields) -> Tone:
+def _tone(data: JsonObject) -> Tone:
     return Tone(
         data.number("freq_hz"), data.number("level_db"), data.number("excess_db")
     )
 
 
-def _range(data: _Fields) -> BadRange:
+def _range(data: JsonObject) -> BadRange:
     return BadRange(
         data.number("low_percent"),
         data.number("high_percent"),
@@ -170,6 +118,6 @@ def _range(data: _Fields) -> BadRange:
     )
 
 
-def _fixed_tone(data: _Fields) -> FixedTone:
+def _fixed_tone(data: JsonObject) -> FixedTone:
     steps = [i for i in data.items("steps") if isinstance(i, int)]
     return FixedTone(data.number("freq_hz"), tuple(steps), data.flag("confirmed"))

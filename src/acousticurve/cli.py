@@ -11,6 +11,7 @@ from .dsp.badspeeds import BadRange
 from .dsp.spectrum import Spectrum
 from .dsp.thresholds import Thresholds
 from .fancontrol import watchdog
+from .measure import loads
 from .profile.store import Profile, save_profile
 from .recordings import read_sweeps
 from .ui import real
@@ -21,6 +22,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     # The app starts itself again as its own helper; that is not for people to use.
     if given[:1] == ["--watchdog"]:
         return watchdog.main(given[1:])
+    if given[:1] == ["--load"]:
+        return loads.load_main(given[1:])
     if not given:
         return real.open_window()
     parser = argparse.ArgumentParser(

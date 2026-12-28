@@ -1,0 +1,56 @@
+"""Reading JSON files that may be damaged or from another version."""
+
+from collections.abc import Callable
+
+
+class JsonObject:
+    """A JSON object whose values are checked as they are read."""
+
+    def __init__(self, value: object) -> None:
+        if not isinstance(value, dict):
+            raise TypeError("expected an object")
+        self._values: dict[object, object] = dict(value)
+
+    def _get(self, key: str) -> object:
+        if key not in self._values:
+            raise ValueError(f"{key} is missing")
+        return self._values[key]
+
+    def text(self, key: str) -> str:
+        value = self._get(key)
+        if not isinstance(value, str):
+            raise TypeError(f"{key} is not text")
+        return value
+
+    def optional_text(self, key: str) -> str | None:
+        return None if self._get(key) is None else self.text(key)
+
+    def flag(self, key: str) -> bool:
+        value = self._get(key)
+        if not isinstance(value, bool):
+            raise TypeError(f"{key} is not true or false")
+        return value
+
+    def number(self, key: str) -> float:
+        value = self._get(key)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise TypeError(f"{key} is not a number")
+        return value
+
+    def optional_number(self, key: str) -> float | None:
+        return None if self._get(key) is None else self.number(key)
+
+    def integer(self, key: str) -> int:
+        value = self.number(key)
+        if not isinstance(value, int):
+            raise TypeError(f"{key} is not a whole number")
+        return value
+
+    def items(self, key: str) -> list[object]:
+        value = self._get(key)
+        if not isinstance(value, list):
+            raise TypeError(f"{key} is not a list")
+        return list(value)
+
+    def many[T](self, key: str, read: Callable[[JsonObject], T]) -> list[T]:
+        return [read(JsonObject(item)) for item in self.items(key)]

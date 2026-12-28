@@ -12,12 +12,6 @@ from acousticurve.measure import graphics_load, loads, system
 from acousticurve.measure.cooling_model import Load
 from acousticurve.measure.loads import ProcessLoads, load_main
 
-ENTRY = """
-import sys
-from acousticurve.measure.loads import load_main
-sys.exit(load_main(sys.argv[1:]))
-"""
-
 
 @pytest.fixture
 def small(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -28,11 +22,7 @@ def small(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def runner(small: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[ProcessLoads]:
-    def command(load: Load, seconds: float) -> list[str]:
-        return [sys.executable, "-c", ENTRY, load, str(seconds), str(os.getpid())]
-
-    monkeypatch.setattr(loads, "_command", command)
+def runner(small: None) -> Iterator[ProcessLoads]:
     runner = ProcessLoads()
     yield runner
     runner.stop()

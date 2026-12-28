@@ -20,11 +20,19 @@ RESULT = CoolingResult(
             {"/control/1": 100.0, "/control/2": 25.0},
             {"/amdcpu/0/temperature/2": 71.25, "/gpu/0": 40.0},
             True,
+            {"cpu": 141.5, "gpu": 22.0},
         ),
-        CoolingStep(("gpu",), {"/control/1": 50.0}, {"/gpu/0": 66.0}, False),
+        CoolingStep(
+            ("gpu",), {"/control/1": 50.0}, {"/gpu/0": 66.0}, False, steady=False
+        ),
     ],
-    everyday=TemperatureLog(1.0, {"/gpu/0": np.array([35.0, 35.5, 36.0])}),
+    everyday=TemperatureLog(
+        1.0,
+        {"/gpu/0": np.array([35.0, 35.5, 36.0])},
+        {"gpu": np.array([20.0, np.nan, 21.0])},
+    ),
     load_rises=[TemperatureLog(1.0, {"/gpu/0": np.array([36.0, 50.0])})],
+    notes=["Exhaust at 25 %: left out"],
 )
 
 
@@ -33,6 +41,11 @@ def same(one: TemperatureLog, other: TemperatureLog) -> bool:
         one.interval_s == other.interval_s
         and one.values.keys() == other.values.keys()
         and all(np.array_equal(one.values[k], other.values[k]) for k in one.values)
+        and one.power_w.keys() == other.power_w.keys()
+        and all(
+            np.array_equal(one.power_w[k], other.power_w[k], equal_nan=True)
+            for k in one.power_w
+        )
     )
 
 
@@ -43,6 +56,8 @@ def test_result_round_trip(tmp_path: Path) -> None:
     assert loaded.names == RESULT.names
     assert loaded.limits == RESULT.limits
     assert loaded.steps == RESULT.steps
+    assert loaded.notes == RESULT.notes
+    assert "NaN" not in path.read_text(encoding="utf-8")
     assert same(loaded.everyday, RESULT.everyday)
     assert len(loaded.load_rises) == 1
     assert same(loaded.load_rises[0], RESULT.load_rises[0])
@@ -64,6 +79,8 @@ def test_other_version_is_refused(tmp_path: Path) -> None:
         ("36.0, 50.0", "36.0, true"),
         ('"settled": true', '"settled": 1'),
         ('"everyday"', '"weekend"'),
+        ("20.0, null", '20.0, "off"'),
+        ('"identifier": "gpu", "value"', '"identifier": "ram", "value"'),
     ],
 )
 def test_damaged_result_is_refused(tmp_path: Path, good: str, bad: str) -> None:

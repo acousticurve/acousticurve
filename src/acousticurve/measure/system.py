@@ -9,6 +9,10 @@ _SYNCHRONIZE = 0x00100000
 _WAIT_TIMEOUT = 0x102
 _ES_CONTINUOUS = 0x80000000
 _ES_SYSTEM_REQUIRED = 0x1
+_PROCESS_TERMINATE = 0x1
+_PROCESS_SET_QUOTA = 0x100
+_JOB_EXTENDED_LIMITS = 9
+_JOB_KILL_ON_CLOSE = 0x2000
 
 
 class _MemoryStatus(ctypes.Structure):
@@ -18,6 +22,19 @@ class _MemoryStatus(ctypes.Structure):
         ("total", ctypes.c_uint64),
         ("available", ctypes.c_uint64),
         ("rest", ctypes.c_uint64 * 5),
+    )
+
+
+class _JobLimits(ctypes.Structure):
+    _fields_ = (
+        ("times", ctypes.c_int64 * 2),
+        ("flags", ctypes.c_uint32),
+        ("working_sets", ctypes.c_size_t * 2),
+        ("active_processes", ctypes.c_uint32),
+        ("affinity", ctypes.c_size_t),
+        ("priorities", ctypes.c_uint32 * 2),
+        ("transfers", ctypes.c_uint64 * 6),
+        ("memory", ctypes.c_size_t * 4),
     )
 
 
@@ -63,3 +80,27 @@ def keep_awake() -> None:
         ctypes.WinDLL("kernel32").SetThreadExecutionState(
             ctypes.c_uint32(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
         )
+
+
+def end_with_app(identifier: int) -> None:
+    """Windows ends that process when this one ends, however it ends.
+
+    For programs that are not ours; they do not look whether anybody still listens.
+    """
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        # Never closed: that Windows closes it for us is the whole point.
+        job = ctypes.c_void_p(kernel32.CreateJobObjectW(None, None))
+        limits = _JobLimits(flags=_JOB_KILL_ON_CLOSE)
+        kernel32.SetInformationJobObject(
+            job, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)
+        )
+        process = ctypes.c_void_p(
+            kernel32.OpenProcess(
+                _PROCESS_TERMINATE | _PROCESS_SET_QUOTA, False, identifier
+            )
+        )
+        kernel32.AssignProcessToJobObject(job, process)
+        kernel32.CloseHandle(process)
