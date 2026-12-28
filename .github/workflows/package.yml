@@ -31,7 +31,6 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false # nothing that another run saved goes into a release
-          python-version: "3.14" # uv cannot download the 3.14+gil of .python-version
       - name: The tag has to be the version, with release notes
         if: github.ref_type == 'tag'
         run: |

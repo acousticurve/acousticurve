@@ -21,7 +21,7 @@
 - Never commit audio, or the UMIK-1 calibration file. Raw audio is never saved by the app.
 - Nothing in this piece talks to FanControl or moves a fan.
 - **Lint, added by the owner 2026-12-28:** ruff and pyrefly at the LedFx repositories' strictest settings (`pyproject.toml`), on `src`, `tests` and `typings`, with no baseline, `noqa` or `type: ignore`. Every task ends with both clean. Libraries without types get a stub in `typings/`.
-- Linux tests: `uv run pytest`. Windows work happens in a copy at `E:\Build\acousticurve` (`/mnt/e/Build/acousticurve`), with `/mnt/e/scoop/shims/uv.exe`; never share the Linux `.venv`.
+- Linux tests: `uv run pytest`. Windows work happens in a copy on a Windows drive, with Windows' own uv; never share the Linux `.venv`.
 
 ## Review Focus
 
@@ -271,7 +271,7 @@ bad where residual >= bad_above_trend_db and excess >= tone_excess_db
 - CSV columns `fan,role,percent,rpm,wav`; `role` is `room`, `reference`, `step` or `repeat`; `rpm` may be blank. A fan with no `reference` uses the room. Read with `utf-8-sig`, skip blank lines.
 - `acousticurve analyse CSV --out PROFILE.json`: WAV paths are relative to the CSV. Prints a line per fan ("Exhaust: hums at 45-55 %" or "Exhaust: no humming speeds found") plus notes. User errors print one line to stderr and exit 2. With no arguments, `main` opens the window (Task 8).
 
-- [ ] **Step 1: Make the fixture.** `make_owner_fixture.py FOLDER OUT` reads `steps_robust.csv` (columns `group, level, rpm, wav`) and stores per recording: group, level, rpm (nan if blank), loudness level and spread, and `level_db` up to 8 kHz as float16. Run it on `the folder of the recordings`; expect 31 recordings and under 1 MB.
+- [ ] **Step 1: Make the fixture.** `make_owner_fixture.py FOLDER OUT` reads `steps_robust.csv` (columns `group, level, rpm, wav`) and stores per recording: group, level, rpm (nan if blank), loudness level and spread, and `level_db` up to 8 kHz as float16. Run it on the folder of the November recordings; expect 31 recordings and under 1 MB.
 - [ ] **Step 2: Write the failing tests.**
 
 ```python
@@ -305,7 +305,7 @@ def test_baselines_posing_as_a_sweep(owner):
 
 - [ ] **Step 1: Write the failing tests** against a fake `sd` patched over the module's lazy `_sd()`: only WASAPI inputs listed; exclusive refused falls back to shared; 48000 refused falls back to the default rate; everything refused raises `MicrophoneError` with the name; `finished_callback` without `stop()` sets `error`; samples at 1.0 report `clipped`. For calibration: a made-up file parses, 3 dB at 1 kHz lowers a 1 kHz tone by 3 dB, offsets are `None` for another microphone and for unconfirmed volume.
 - [ ] **Step 2:** Run; expect failures. **Step 3: Implement.** **Step 4:** Run `uv run pytest`; expect all passed.
-- [ ] **Step 5: Check on Windows.** Check E: has 5 GB free, copy the tree without `.venv` and `.git` to `/mnt/e/Build/acousticurve`, run `uv.exe sync` and `uv.exe run pytest` there; expect all passed. List inputs; expect the owner's microphone once. Do not open it here: exclusive mode can cut the microphone off from a call. Commit "Open microphones without Windows noise suppression".
+- [ ] **Step 5: Check on Windows.** Check the Windows drive has 5 GB free, copy the tree without `.venv` and `.git` there, run `uv.exe sync` and `uv.exe run pytest` there; expect all passed. List inputs; expect the owner's microphone once. Do not open it here: exclusive mode can cut the microphone off from a call. Commit "Open microphones without Windows noise suppression".
 
 ### Task 8: Live window
 
@@ -328,6 +328,6 @@ def test_baselines_posing_as_a_sweep(owner):
 
 - [ ] **Step 1: Write the failing test** for `self-check` on Linux (exit 0, "OK"); run; expect failure; implement; run; expect passed.
 - [ ] **Step 2: Write the PyInstaller spec** (one-folder, both programs sharing files, no UPX) and `build.ps1`: `uv sync`, `uv run pytest`, build, zip. It stops at the first failure.
-- [ ] **Step 3: Build** in `E:\Build\acousticurve`. Expect the zip.
+- [ ] **Step 3: Build** in the Windows copy. Expect the zip.
 - [ ] **Step 4: Check the zip.** Unzip into a new folder whose path contains a space. With `PATH` set to only `C:\Windows\System32`, run `acousticurve-cli.exe self-check`; expect "OK" and exit code 0. Run its `analyse` on a synthetic sweep; expect the same bad ranges as Linux. Start `AcoustiCurve.exe`; expect the window. Record the zip's size.
 - [ ] **Step 5:** Add to the README: unzip and run, the possible SmartScreen warning because the program is unsigned, and delete the folder to remove it. Commit "Package as a portable zip". Copy the zip to the owner's Downloads, then delete the build tree.
