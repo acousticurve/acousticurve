@@ -69,8 +69,9 @@ all.
 **Stop the test** ends it and gives your fans back. Fans that were finished are kept, and you can test the remaining ones
 later.
 
-If the test ends by itself, the page says "The test ended", why, and what to do next. Your fans are back then, or the
-page says that they are not.
+However a test ends, Results opens with what was measured so far. If it ended early, the page says why, what to do next,
+and that your fans are back, or that they are not. A fan that was not finished gets no verdict and is tested again from
+its start.
 
 ## Read the result
 
