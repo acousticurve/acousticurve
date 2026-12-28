@@ -809,6 +809,36 @@ def test_the_fans(rig: Rig) -> None:
     assert (empty.note, empty.enabled) == ("Tick at least one fan.", False)
 
 
+def test_says_that_a_water_coolers_pump_must_keep_running(rig: Rig) -> None:
+    """Nobody can see from a header's name whether a pump hangs on it."""
+    card = "/gpu-nvidia/0/control/1"
+    rig.link = OrdinaryLink(
+        Fan("a", "Exhaust", True, False),
+        Fan("c", "Radiator", True, False, for_cpu_cooler=True),
+        Fan("d", "CPU Fan", True, False, for_cpu_cooler=True),
+        Fan(card, "GPU Fan 1", True, False),
+    )
+    rig.connected()
+    session = rig.session
+    assert session.fans_page().pump_note == Message(
+        "unknown",
+        "Is your CPU cooled with water?",
+        "Then its pump must keep running: untick the fan that it is connected as. "
+        "That could be Radiator or CPU Fan.",
+    )
+    session.tick("c", False)
+    session.tick("d", False)
+    assert session.fans_page().pump_note == Message(
+        "none",
+        "",
+        "If your PC has a water cooler, its pump must keep running: untick the fan "
+        "that it is connected as.",
+    )
+    session.tick("a", False)
+    session.tick(card, True)
+    assert session.fans_page().pump_note is None
+
+
 def test_a_graphics_card_that_fancontrol_does_not_read(rig: Rig) -> None:
     unseen = "Your graphics card's fans are not shown."
     rig.link.gaps = [
@@ -890,6 +920,8 @@ def test_before_the_test(rig: Rig) -> None:
         "4 minutes each",
         "A few seconds",
     ]
+    assert page.steps[1].title == "The ticked fans stop for about 10 seconds"
+    assert page.steps[1].text.endswith("Fans you did not tick keep running.")
     assert page.steps[2].text == "Exhaust and Intake."
     assert page.next.label == "Start the sound test"
     assert page.next.note == "Start listening on the Microphone page first."

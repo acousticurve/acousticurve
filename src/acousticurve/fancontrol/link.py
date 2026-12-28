@@ -1,6 +1,7 @@
 """Test the user's fans through a running FanControl."""
 
 import json
+import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -51,6 +52,7 @@ _WHOLE_POWER = {
     "gpu": ("GPU Package", "GPU Power", "GPU PPT", "GPU Core"),
 }
 """What the power of a whole device is called, the best one first."""
+_CPU_COOLER = re.compile(r"cpu|\baio|water", re.IGNORECASE)
 _WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu", "D3D 3D": "gpu"}
 
 
@@ -364,6 +366,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
                 identifier in speed_sensors,
                 "pump" in f"{own_name} {name}".lower(),
                 stands_still_below(entry),
+                _CPU_COOLER.search(f"{own_name} {name}") is not None,
             )
         )
     unused = [

@@ -108,6 +108,16 @@ def test_a_pump_is_also_known_by_the_name_the_user_gave_it(tmp_path: Path) -> No
     assert fan.maybe_pump
 
 
+def test_a_pump_may_hang_on_a_header_for_the_processors_cooler(tmp_path: Path) -> None:
+    config = with_controls(control(EXHAUST, "Radiator"), control(FRONT, "My AIO"))
+    setup = Setup(tmp_path, config)
+    assert [f.for_cpu_cooler for f in setup.link.fans()] == [False, True]
+    for name in ("CPU Fan", "CPU Optional Fan", "AIO Fan", "Water Flow+"):
+        setup.fake.add(Sensor(EXHAUST, "Control", name, "Some Board", 30.0))
+        fan = setup.new_link().fans()[0]
+        assert (fan.name, fan.for_cpu_cooler) == ("Radiator", True), name
+
+
 UNPAIRED: dict[str, object] = {"Mode": 0, "Identifier": None}
 
 

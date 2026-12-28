@@ -343,7 +343,7 @@ class SoundTest:
         """The room, and the fans that ran on all the same."""
         self._tell(
             "room",
-            "All fans are off",
+            "The tested fans are off",
             "Hearing how quiet your room is. They start again in a few seconds.",
         )
         self._set(fans, 0)

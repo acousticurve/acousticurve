@@ -21,7 +21,7 @@ from ..measure.soundtest import estimate_seconds
 from ..units import TemperatureUnit, shows_fahrenheit
 from .heat import Obstacle, heat_rows, heat_text, obstacle
 from .pages import FanRow, FansPage, FansStatus, Message, Need, Next
-from .state import duration_text, number_of, unused_text
+from .state import duration_text, listed, number_of, unused_text
 from .worker import Worker
 
 type FanControlState = Literal["connecting", "connected", "missing"]
@@ -270,6 +270,7 @@ class Fans:
             warning,
             Next("Continue to the sound test", note, waits is None and count > 0),
             "fancontrol-settings" if found and _about_the_card(found) else "",
+            _about_the_pump(self.chosen),
         )
 
     def _rows(self, fans: Sequence[Fan]) -> tuple[FanRow, ...]:
@@ -308,6 +309,21 @@ def _not_listed(found: Found) -> str:
     """The headers that look unused, and what is to know about a graphics card's."""
     parts = (unused_text(found.unused), *_about_the_card(found))
     return " ".join(text for text in parts if text)
+
+
+def _about_the_pump(ticked: Sequence[Fan]) -> Message | None:
+    fans = [fan for fan in ticked if not is_graphics(fan.identifier)]
+    if not fans:
+        return None
+    must = "its pump must keep running: untick the fan that it is connected as."
+    likely = [fan.name for fan in fans if fan.for_cpu_cooler]
+    if not likely:
+        return Message("none", "", f"If your PC has a water cooler, {must}")
+    return Message(
+        "unknown",
+        "Is your CPU cooled with water?",
+        f"Then {must} That could be {listed(likely, 'or')}.",
+    )
 
 
 def _about_the_card(found: Found) -> list[str]:

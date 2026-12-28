@@ -138,7 +138,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: getattr(s.test_page().warning, "fact", ""),
         "The PC is busy: CPU at 98 %.",
     ),
-    "room": (lambda s: s.test_page().title, "All fans are off"),
+    "room": (lambda s: s.test_page().title, "The tested fans are off"),
     "running": (
         lambda s: (
             s.test_page().fans[0].message.text,

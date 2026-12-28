@@ -28,6 +28,8 @@ class Fan:
     """A pump header by name. Not tested or stopped unless the user calls it a fan."""
     stands_still_below: float = 0.0
     """Percent, from FanControl's calibration; 0 where there is none."""
+    for_cpu_cooler: bool = False
+    """By name. A water cooler's pump may hang on such a header, and nothing tells."""
 
 
 @dataclass(frozen=True)

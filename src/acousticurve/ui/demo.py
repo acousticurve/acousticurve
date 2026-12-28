@@ -101,7 +101,7 @@ class _DemoFan:
 
 
 _FANS = (
-    _DemoFan(Fan("demo/cpu", "CPU cooler", True, False), 1800, 38),
+    _DemoFan(Fan("demo/cpu", "CPU cooler", True, False, for_cpu_cooler=True), 1800, 38),
     _DemoFan(Fan("demo/rear", "Rear exhaust", True, False), 1500, 42, hums_at=(45, 55)),
     _DemoFan(
         Fan("demo/front", "Front intake", True, False), 1400, 35, second_fan=1.012
@@ -576,7 +576,7 @@ class DemoSession(Session):
         self._pc.pace = 0
         self.start_test()
         if state == "room":
-            yield lambda: self.test_page().title == "All fans are off"
+            yield lambda: self.test_page().title == "The tested fans are off"
             self._pc.pace = 1
             return
         if state == "ended":

@@ -703,8 +703,9 @@ def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
             "1 minute",
         ),
         StepOfTest(
-            f"All fans stop for about {room}",
-            "This is to hear how quiet your room is. Pumps keep running.",
+            f"The ticked fans stop for about {room}",
+            "This is to hear how quiet your room is. Fans you did not tick keep "
+            "running.",
             room,
         ),
         StepOfTest(
