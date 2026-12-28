@@ -129,6 +129,9 @@ def analyse_fan(
 
     bad = bad_steps(spectra, speeds, series, constants, th)
     fixed = fixed_tones(spectra, repeats, speeds, series, constants, th)
+    if not has_rpm:
+        # Heard at one speed only, it may as well be the fan's own.
+        fixed = [replace(t, confirmed=t.confirmed and len(t.steps) > 1) for t in fixed]
     for tone in fixed:
         if tone.confirmed:
             bad[list(tone.steps)] = True

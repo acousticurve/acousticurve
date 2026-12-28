@@ -139,16 +139,30 @@ def test_followed_series_are_kept() -> None:
     assert series.order == pytest.approx(9.0, abs=0.05)
 
 
-def test_confirmed_rattle_is_kept_and_bad() -> None:
+@pytest.mark.parametrize("hz", [700.0, 709.0, 990.0])
+def test_confirmed_rattle_is_kept_and_bad(hz: float) -> None:
+    """Also close to the 8th and on the 11th multiple of the fan's own 90 Hz."""
     steps: list[Step] = []
     for i, p in enumerate(PERCENTS.tolist()):
-        rattle = ((700.0, 2e-3),) if p == 40 else ()
+        rattle = ((hz, 2e-3),) if p == 40 else ()
         once, again = (recording(p * 15, seed, (), rattle) for seed in (i, 50 + i))
         steps.append(Step(p, p * 15, once, again))
     result = analyse_fan("Fan", None, steps, ROOM, ROOM)
     assert result.bad == [BadRange(40, 40, 600, 600)]
     (tone,) = result.fixed
     assert tone.confirmed and tone.steps == (6,)
+
+
+def test_single_tone_without_a_speed_signal_is_not_confirmed() -> None:
+    """At one speed only, nobody can tell a rattle from the fan's own tone."""
+    steps: list[Step] = []
+    for i, p in enumerate(PERCENTS.tolist()):
+        rattle = ((700.0, 2e-3),) if p == 40 else ()
+        once, again = (recording(p * 15, seed, (), rattle) for seed in (i, 50 + i))
+        steps.append(Step(p, None, once, again))
+    result = analyse_fan("Fan", None, steps, ROOM, ROOM)
+    assert result.bad == []
+    assert any(abs(t.freq_hz - 700) < 3 and not t.confirmed for t in result.fixed)
 
 
 def at_level(level_db: float, spread_db: float) -> Recording:

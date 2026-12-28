@@ -9,7 +9,7 @@ from scipy.stats import siegelslopes
 from .arrays import Bools, Floats
 from .spectrum import Spectrum
 from .thresholds import Thresholds
-from .tones import Series, belongs, find_tones, without
+from .tones import Series, Tone, belongs, find_tones, without
 
 _HARMONICS = 8
 _HIGHEST_HZ = 8000.0
@@ -78,9 +78,10 @@ def fixed_tones(
     seen: list[tuple[float, int]] = []
     unexplained: list[float] = []
     for i, (spec, rev) in enumerate(zip(steps, rev_per_s.tolist(), strict=True)):
-        for tone in without(find_tones(spec, th.tone_excess_db), constants, th):
+        tones = without(find_tones(spec, th.tone_excess_db), constants, th)
+        for tone in tones:
             seen.append((tone.freq_hz, i))
-            if not any(belongs(tone.freq_hz / rev, s.order) for s in series):
+            if not any(_is_own(tone, tones, s.order * rev, th) for s in series):
                 unexplained.append(tone.freq_hz)
     found: list[FixedTone] = []
     while unexplained:
@@ -120,13 +121,31 @@ def _sounds_in(spec: Spectrum | None, freq: float, th: Thresholds) -> bool:
     )
 
 
+def _is_own(tone: Tone, tones: Sequence[Tone], own_hz: float, th: Thresholds) -> bool:
+    """Whether a tone comes from the fan whose own tone is at own_hz."""
+    multiple = round(tone.freq_hz / own_hz)
+    if 1 <= multiple <= _HARMONICS and abs(
+        tone.freq_hz - multiple * own_hz
+    ) <= _near_hz(tone.freq_hz):
+        return True  # bad_steps judges it
+    if not belongs(tone.freq_hz, own_hz):
+        return False
+    # Near a multiple by chance? Nothing else judges it, so it must not be loud.
+    own = [t.excess_db for t in tones if round(t.freq_hz / own_hz) == 1]
+    return tone.excess_db < max(own, default=th.tone_excess_db) + th.bad_above_trend_db
+
+
+def _near_hz(freq: float) -> float:
+    return max(3.0, 0.01 * freq)
+
+
 def _level_at(
     spec: Spectrum, freq: float, constants: Sequence[float], others: Sequence[float]
 ) -> tuple[float, float]:
     """Level and excess of the strongest peak near freq; nan where it is hidden."""
     if freq > _HIGHEST_HZ:
         return np.nan, np.nan
-    near = abs(spec.freqs - freq) <= max(3.0, 0.01 * freq)
+    near = abs(spec.freqs - freq) <= _near_hz(freq)
     free = near.copy()
     for constant in constants:
         free &= abs(spec.freqs - constant) > _MASK_HZ
