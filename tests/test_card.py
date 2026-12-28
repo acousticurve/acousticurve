@@ -21,6 +21,7 @@ from shared_results import (
     result,
 )
 
+from acousticurve.measure.miccheck import ignored_text
 from acousticurve.measure.model import MicrophoneKind
 from acousticurve.ui.card import ADDRESS, LONGEST_TEXT, Card, cards, make_card
 from acousticurve.ui.results import judge
@@ -185,6 +186,15 @@ def test_a_reason_that_names_the_device_is_not_passed_on() -> None:
     why = "Anna's HD Webcam stopped. Was it unplugged?"
     card = make_card(ended(result(fan(CPU)), why, "microphone", begun(FRONT)))
     assert card.lead == "There was a problem with the microphone."
+
+
+def test_a_reason_that_names_a_fan_keeps_to_the_numbers() -> None:
+    why = ignored_text([FRONT])
+    named, numbered = cards(ended(result(), why, "microphone", waiting=[FRONT, CPU]))
+    assert FRONT in named.lead
+    for text in words(numbered):
+        assert FRONT not in text
+    assert numbered.lead == "None of 2 fans tested to the end."
 
 
 @pytest.mark.parametrize(

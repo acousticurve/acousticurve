@@ -428,7 +428,13 @@ def _numbered(result: SoundTestResult) -> Profile:
     if begun is not None:
         names = {f.identifier: f.name for f in remaining}
         begun = replace(begun, name=names.get(begun.identifier or "", "Fan"))
-    return replace(profile, fans=fans, remaining=remaining, unfinished=begun)
+    why = (profile.ended or "").casefold()
+    ended_by = profile.ended_by
+    if any(f.name.casefold() in why for f in [*profile.fans, *profile.remaining]):
+        ended_by = "fault"  # whose reason the picture leaves out
+    return replace(
+        profile, fans=fans, remaining=remaining, unfinished=begun, ended_by=ended_by
+    )
 
 
 def _tidied(profile: Profile) -> Profile:
