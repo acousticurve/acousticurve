@@ -3,6 +3,25 @@
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from threading import Event
+
+
+@dataclass
+class FakeClock:
+    """Takes the place of the module time, so that a busy PC cannot spoil a test."""
+
+    ends_at: float
+    over: Event = field(default_factory=Event)
+    """Set once the time is up."""
+    now: float = 0.0
+
+    def perf_counter(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        if self.now >= self.ends_at:
+            self.over.set()
 
 
 @dataclass
