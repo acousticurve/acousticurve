@@ -272,6 +272,8 @@ Rectangle {
                     width: rows.width
 
                     Rectangle {
+                        // Else it can fall between two pixels of the preview.
+                        antialiasing: true
                         color: shades.line
                         height: 2
                         width: parent.width
@@ -350,6 +352,7 @@ Rectangle {
             width: parent.width
 
             Rectangle {
+                antialiasing: true
                 color: shades.line
                 height: 2
                 width: parent.width
