@@ -1,0 +1,439 @@
+import json
+from pathlib import Path
+
+import pytest
+from fake_fancontrol import (
+    CPU,
+    DIMM,
+    EMPTY,
+    EXHAUST,
+    FRONT,
+    GPU,
+    PUMP,
+    FakeFanControl,
+    control,
+    user_config,
+)
+
+from acousticurve.fancontrol import link as link_module
+from acousticurve.fancontrol import restore
+from acousticurve.fancontrol.config import objects, section
+from acousticurve.fancontrol.link import FanControlLink, recover
+from acousticurve.fancontrol.model import FanControlError, FanLink
+from acousticurve.fancontrol.rpc import Sensor
+
+
+class FakeWatchdog:
+    """Stands in for the watchdog process, and notes what FanControl had loaded."""
+
+    def __init__(self, fake: FakeFanControl) -> None:
+        self._fake = fake
+        self.fails = False
+        self.running = False
+        self.loads_before: list[Path] = []
+
+    def start(self, state_file: Path) -> FakeWatchdog:
+        if self.fails:
+            raise FanControlError("The safety helper did not start.")
+        assert state_file.exists()
+        self.loads_before = self._fake.loads
+        self.running = True
+        return self
+
+    def stop(self) -> None:
+        self.running = False
+
+
+class Setup:
+    def __init__(self, folder: Path, config: dict[str, object] | None = None) -> None:
+        self.fake = FakeFanControl.with_config(folder / "theirs", config)
+        self.work = folder / "work"
+        self.watchdog = FakeWatchdog(self.fake)
+        self.link = FanControlLink(self.fake, self.work, self.watchdog.start)
+        self.before = self.fake.config.read_bytes()
+
+    def assert_given_back(self) -> None:
+        assert self.fake.current_config() == self.fake.config
+        assert self.fake.config.read_bytes() == self.before
+        assert list(self.work.iterdir()) == []
+        assert not self.watchdog.running
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    def skip(seconds: float) -> None: ...
+
+    monkeypatch.setattr(restore, "sleep", skip)
+
+
+@pytest.fixture
+def setup(tmp_path: Path) -> Setup:
+    return Setup(tmp_path)
+
+
+def with_controls(*controls: dict[str, object]) -> dict[str, object]:
+    config = user_config()
+    config["FanControl"] = {
+        **section(config, "FanControl"),
+        "Controls": list(controls),
+    }
+    return config
+
+
+def test_fans_in_use(setup: Setup) -> None:
+    link: FanLink = setup.link
+    fans = link.fans()
+    assert [f.identifier for f in fans] == [EXHAUST, FRONT, PUMP]
+    assert [f.name for f in fans] == ["Exhaust", "Front", "Cooler"]
+    # The front fans run on a curve but send no speed signal.
+    assert [f.has_speed_signal for f in fans] == [True, False, True]
+    assert [f.maybe_pump for f in fans] == [False, False, True]
+
+
+def test_a_pump_is_also_known_by_the_name_the_user_gave_it(tmp_path: Path) -> None:
+    config = with_controls(control(EXHAUST, "AIO pump"))
+    (fan,) = Setup(tmp_path, config).link.fans()
+    assert fan.maybe_pump
+
+
+UNPAIRED: dict[str, object] = {"Mode": 0, "Identifier": None}
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        control(EMPTY, "Old curve", Enable=False),
+        control(EMPTY, "Hidden", Enable=False, IsHidden=True),
+        control(EMPTY, "Not paired", Enable=False, PairedFanSensor=UNPAIRED),
+        control(EMPTY, "Null pair", Enable=False, PairedFanSensor=None),
+        control(EMPTY, "Nothing drives it", SelectedFanCurve=None),
+    ],
+)
+def test_unused_header(tmp_path: Path, entry: dict[str, object]) -> None:
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust"), entry))
+    # This config does not mention the other two.
+    setup.fake.remove(FRONT)
+    setup.fake.remove(PUMP)
+    (header,) = setup.link.unused_headers()
+    assert (header.identifier, header.name) == (EMPTY, "Fan #4")
+    assert EMPTY not in [f.identifier for f in setup.link.fans()]
+
+
+def test_a_turning_or_driven_header_is_in_use(setup: Setup) -> None:
+    assert [h.identifier for h in setup.link.unused_headers()] == [EMPTY]
+    setup.fake.set_value("/lpc/chip/0/fan/3", 600.0)
+    assert setup.link.unused_headers() == []
+    assert EMPTY in [f.identifier for f in setup.link.fans()]
+
+
+def test_an_idle_graphics_card_is_no_header(tmp_path: Path) -> None:
+    card = "/gpu-nvidia/0/control/0"
+    config = with_controls(control(card, "Card", Enable=False))
+    setup = Setup(tmp_path, config)
+    setup.fake.add(Sensor(card, "Control", "GPU Fan", "Some Card", 0.0))
+    assert setup.link.fans() == []
+    assert card not in [h.identifier for h in setup.link.unused_headers()]
+
+
+def test_temperatures_and_unit(tmp_path: Path) -> None:
+    config = user_config()
+    setup = Setup(tmp_path / "c", config)
+    assert [t.identifier for t in setup.link.temperatures()] == [CPU, DIMM]
+    assert not setup.link.uses_fahrenheit()
+    config["MainWindow"] = {"Fahrenheit": True}
+    assert Setup(tmp_path / "f", config).link.uses_fahrenheit()
+
+
+def test_read(setup: Setup) -> None:
+    readings = setup.link.read()
+    assert readings.rpm == {EXHAUST: 700.0, FRONT: None, PUMP: 2000.0}
+    assert readings.percent == {EXHAUST: 30.0, FRONT: 30.0, PUMP: 50.0}
+    assert readings.temperatures == {CPU: 45.0, DIMM: 42.0}
+
+
+def test_a_whole_test(setup: Setup) -> None:
+    link = setup.link
+    link.begin([EXHAUST, FRONT], 25)
+    assert link.read().percent == {EXHAUST: 25.0, FRONT: 25.0, PUMP: 50.0}
+    link.set_percent(EXHAUST, 100)
+    link.set_percent(FRONT, 0)
+    link.set_percent(EXHAUST, 45.04)
+    assert link.read().percent == {EXHAUST: 45.0, FRONT: 0.0, PUMP: 50.0}
+    # One load took over both fans, and moving them needed no other.
+    assert len(setup.fake.loads) == 1
+    assert setup.watchdog.running and setup.watchdog.loads_before == []
+    link.end()
+    setup.assert_given_back()
+    link.end()
+    assert len(setup.fake.loads) == 2
+
+
+def test_the_guard_raises_a_slow_fan(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 10)
+    setup.fake.set_value(DIMM, 65.0)
+    assert setup.link.read().percent[EXHAUST] == 50.0
+    setup.fake.set_value(CPU, 95.0)
+    assert setup.link.read().percent[EXHAUST] == 100.0
+
+
+def test_speed_files_never_change_length(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 5)
+    (file,) = setup.work.glob("*/*.sensor")
+    for percent, written in ((100, "100.0"), (0, "000.0"), (7.5, "007.5")):
+        setup.link.set_percent(EXHAUST, percent)
+        assert file.read_text(encoding="ascii") == written
+
+
+def test_the_app_can_test_again(setup: Setup) -> None:
+    for _ in range(2):
+        setup.link.begin([EXHAUST], 25)
+        with pytest.raises(FanControlError, match="already running"):
+            setup.link.begin([FRONT], 25)
+        setup.link.end()
+    setup.assert_given_back()
+
+
+@pytest.mark.parametrize(
+    ("sensor", "value", "message"),
+    [
+        (CPU, 80.0, r"Some CPU Core .* 80 °C"),
+        (DIMM, 60.5, r"Left memory .* 60 °C"),
+        (DIMM, None, r"Left memory"),
+    ],
+)
+def test_refuses_to_start_when_hot(
+    setup: Setup, sensor: str, value: float | None, message: str
+) -> None:
+    setup.fake.set_value(sensor, value)
+    with pytest.raises(FanControlError, match=message):
+        setup.link.begin([EXHAUST], 25)
+    assert setup.fake.loads == []
+
+
+def test_a_hot_sensor_is_named_in_the_users_unit(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, {**user_config(), "MainWindow": {"Fahrenheit": True}})
+    setup.fake.set_value(CPU, 85.0)
+    with pytest.raises(FanControlError, match="185 °F"):
+        setup.link.begin([EXHAUST], 25)
+
+
+def test_refuses_to_start_without_any_temperature(setup: Setup) -> None:
+    for sensor in (CPU, DIMM):
+        setup.fake.remove(sensor)
+    with pytest.raises(FanControlError, match="temperature"):
+        setup.link.begin([EXHAUST], 25)
+    assert setup.fake.loads == []
+
+
+def test_refuses_a_fan_it_does_not_know(setup: Setup) -> None:
+    for fans in ((), (EXHAUST, "/lpc/gone/control/0")):
+        with pytest.raises(FanControlError):
+            setup.link.begin(fans, 25)
+    setup.link.begin([EXHAUST], 25)
+    with pytest.raises(FanControlError):
+        setup.link.set_percent(FRONT, 30)
+    with pytest.raises(ValueError, match="percent"):
+        setup.link.set_percent(EXHAUST, 101)
+
+
+def test_no_load_without_a_watchdog(setup: Setup) -> None:
+    setup.watchdog.fails = True
+    with pytest.raises(FanControlError, match="safety helper"):
+        setup.link.begin([EXHAUST], 25)
+    assert setup.fake.loads == []
+    setup.assert_given_back()
+
+
+def test_load_refused(setup: Setup) -> None:
+    setup.fake.refuses = [True]
+    with pytest.raises(FanControlError, match="did not accept"):
+        setup.link.begin([EXHAUST], 25)
+    setup.assert_given_back()
+
+
+def test_load_that_does_nothing(setup: Setup) -> None:
+    setup.fake.load_is_lost = True
+    with pytest.raises(FanControlError, match="did not switch"):
+        setup.link.begin([EXHAUST], 25)
+    setup.assert_given_back()
+
+
+def test_connection_lost_while_loading(setup: Setup) -> None:
+    setup.fake.drops_on_load = True
+    with pytest.raises(FanControlError, match=r"mine\.json"):
+        setup.link.begin([EXHAUST], 25)
+    # The watchdog keeps trying, and so does the next end().
+    assert setup.watchdog.running
+    setup.fake.drops_on_load = False
+    setup.fake.answers = True
+    setup.link.end()
+    setup.assert_given_back()
+
+
+def test_connection_lost_during_the_test(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    setup.fake.answers = False
+    with pytest.raises(FanControlError, match="not answering"):
+        setup.link.read()
+    with pytest.raises(FanControlError, match=r"mine\.json"):
+        setup.link.end()
+    assert setup.watchdog.running
+    setup.fake.answers = True
+    setup.link.end()
+    setup.assert_given_back()
+
+
+def test_end_tries_again(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    setup.fake.refuses = [True, True]
+    setup.link.end()
+    setup.assert_given_back()
+
+
+def test_another_config_chosen_during_the_test_is_respected(
+    setup: Setup, tmp_path: Path
+) -> None:
+    other = tmp_path / "theirs" / "other.json"
+    other.write_bytes(setup.before)
+    setup.link.begin([EXHAUST], 25)
+    setup.fake.load_config(other)
+    with pytest.raises(FanControlError, match="another config"):
+        setup.link.read()
+    setup.link.end()
+    assert setup.fake.current_config() == other
+    assert list(setup.work.iterdir()) == []
+
+
+def helper_gives_back(setup: Setup) -> None:
+    state = restore.state_path(setup.work)
+    session = restore.load_session(state)
+    assert session is not None
+    restore.give_back(setup.fake, state, session)
+
+
+def test_a_watchdog_that_acts_before_the_load(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    load = setup.fake.load_config
+
+    def late(path: Path) -> None:
+        if not setup.fake.loads:
+            made = path.read_bytes()
+            helper_gives_back(setup)
+            path.parent.mkdir()
+            path.write_bytes(made)
+        load(path)
+
+    monkeypatch.setattr(setup.fake, "load_config", late)
+    with pytest.raises(FanControlError, match="given back"):
+        setup.link.begin([EXHAUST], 25)
+    setup.assert_given_back()
+
+
+def test_fans_given_back_by_the_watchdog(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    helper_gives_back(setup)
+    with pytest.raises(FanControlError, match="given back"):
+        setup.link.set_percent(EXHAUST, 50)
+    with pytest.raises(FanControlError, match="given back"):
+        setup.link.read()
+    loads = setup.fake.loads
+    setup.link.end()
+    assert setup.fake.loads == loads
+    setup.assert_given_back()
+
+
+def test_a_speed_file_in_use_is_tried_again(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([EXHAUST], 25)
+    opened = Path.open
+    failures = [PermissionError(), PermissionError()]
+
+    def busy(self: Path, mode: str, buffering: int) -> object:
+        if failures:
+            raise failures.pop()
+        return opened(self, mode, buffering)
+
+    monkeypatch.setattr(Path, "open", busy)
+    setup.link.set_percent(EXHAUST, 50)
+    monkeypatch.undo()
+    assert setup.link.read().percent[EXHAUST] == 50.0
+
+
+def connect_to(fake: FakeFanControl, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(link_module, "connect_rpc", lambda: fake)
+
+
+def test_recover_after_a_crash(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    connect_to(setup.fake, monkeypatch)
+    setup.link.begin([EXHAUST], 25)
+    setup.watchdog.stop()  # both processes are gone
+    assert recover(setup.work)
+    setup.assert_given_back()
+    assert not recover(setup.work)
+    assert len(setup.fake.loads) == 2
+
+
+def test_recover_after_a_crash_before_the_load(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect_to(setup.fake, monkeypatch)
+
+    def crash(path: Path) -> None:
+        raise KeyboardInterrupt
+
+    state = restore.state_path(setup.work)
+    with monkeypatch.context() as patch:
+        patch.setattr(setup.fake, "load_config", crash)
+        patch.setattr(link_module, "give_back", crash_give_back)
+        with pytest.raises(SystemExit):
+            setup.link.begin([EXHAUST], 25)
+    setup.watchdog.stop()
+    assert state.exists()
+    assert recover(setup.work)
+    # The user's config was still loaded, so loading it could only do harm.
+    assert setup.fake.loads == []
+    setup.assert_given_back()
+
+
+def crash_give_back(*args: object, **kwargs: object) -> None:
+    raise SystemExit
+
+
+def test_nothing_to_recover_needs_no_fancontrol(tmp_path: Path) -> None:
+    assert not recover(tmp_path)
+
+
+def test_begin_recovers_first(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    again = FanControlLink(setup.fake, setup.work, setup.watchdog.start)
+    again.begin([EXHAUST], 30)
+    again.end()
+    setup.assert_given_back()
+
+
+def test_a_leftover_test_config_is_never_taken_for_the_users(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    restore.state_path(setup.work).unlink()
+    again = FanControlLink(setup.fake, setup.work, setup.watchdog.start)
+    with pytest.raises(FanControlError, match="Choose your own config"):
+        again.begin([EXHAUST], 25)
+
+
+def test_a_config_that_cannot_be_read(setup: Setup) -> None:
+    setup.fake.config.write_text("{", encoding="utf-8")
+    with pytest.raises(FanControlError, match=r"mine\.json"):
+        setup.link.fans()
+    setup.fake.config.write_text(json.dumps({}), encoding="utf-8")
+    with pytest.raises(FanControlError, match=r"mine\.json"):
+        setup.link.fans()
+
+
+def test_the_test_config_is_a_full_copy(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    written = setup.fake.current_config().read_text(encoding="utf-8")
+    assert "grün" in written
+    controls = objects(section(json.loads(written), "FanControl")["Controls"])
+    assert len(controls) == 4
+    assert GPU not in written

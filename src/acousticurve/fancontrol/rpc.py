@@ -1,0 +1,31 @@
+"""The few calls FanControl's own connection has to offer."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Sensor:
+    identifier: str
+    kind: str
+    """FanControl's word for it, such as "Control", "Rpm" or "Temperature"."""
+    name: str
+    """The hardware's own name, not the one the user gave it."""
+    origin: str
+    value: float | None
+
+
+class Rpc(Protocol):
+    """Every method raises FanControlError when FanControl does not answer."""
+
+    def sensors(self) -> list[Sensor]:
+        """Everything FanControl knows, also what is hidden in its window."""
+        ...
+
+    def values(self, identifiers: Iterable[str]) -> dict[str, float | None]: ...
+
+    def current_config(self) -> Path: ...
+
+    def load_config(self, path: Path) -> None: ...

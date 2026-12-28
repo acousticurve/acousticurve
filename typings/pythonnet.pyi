@@ -1,0 +1,3 @@
+"""The part of pythonnet 3 that AcoustiCurve uses."""
+
+def load(runtime: str, *, runtime_config: str) -> None: ...

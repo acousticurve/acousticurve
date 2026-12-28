@@ -1,0 +1,304 @@
+"""Test the user's fans through a running FanControl."""
+
+import json
+import secrets
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from threading import RLock
+from typing import Protocol
+
+from . import watchdog
+from .config import objects, read_config, section, text
+from .dotnet import connect_rpc
+from .guards import GUARD_BAND_C, watched_temperatures
+from .model import Fan, FanControlError, Readings, Temperature, UnusedHeader
+from .restore import (
+    Session,
+    beat,
+    forget,
+    give_back,
+    load_session,
+    save_session,
+    state_path,
+    switched_to,
+    when_free,
+)
+from .rpc import Rpc, Sensor
+from .testconfig import make_test_config
+
+
+class _Watchdog(Protocol):
+    def stop(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class _Setup:
+    """What the user's config and FanControl's sensors say together."""
+
+    config: dict[str, object]
+    fans: list[Fan]
+    unused: list[UnusedHeader]
+    temperatures: list[Temperature]
+    speed_sensors: dict[str, str]
+    """Of the fans that have one."""
+    fahrenheit: bool
+
+
+@dataclass(frozen=True)
+class _Running:
+    session: Session
+    files: dict[str, Path]
+    watchdog: _Watchdog
+
+
+def connect(work_folder: Path) -> FanControlLink:
+    """work_folder is the app's own, for what a test needs while it runs."""
+    return FanControlLink(connect_rpc(), work_folder)
+
+
+def recover(work_folder: Path) -> bool:
+    """Give the fans back if the last test could not. True if there was one."""
+    state_file = state_path(work_folder.absolute())
+    session = load_session(state_file)
+    if session is None:
+        return False
+    give_back(connect_rpc(), state_file, session)
+    return True
+
+
+class FanControlLink:
+    """During a test, read() or set_percent() must be called at least once a minute:
+    without a sign of life the watchdog gives the fans back."""
+
+    def __init__(
+        self,
+        rpc: Rpc,
+        work_folder: Path,
+        start_watchdog: Callable[[Path], _Watchdog] = watchdog.start,
+    ) -> None:
+        self._rpc = rpc
+        self._work_folder = work_folder.absolute()
+        self._state_file = state_path(self._work_folder)
+        self._start_watchdog = start_watchdog
+        self._setup: _Setup | None = None
+        self._running: _Running | None = None
+        self._lock = RLock()  # closing the window may end a test that is starting
+
+    def fans(self) -> list[Fan]:
+        return self._look().fans
+
+    def unused_headers(self) -> list[UnusedHeader]:
+        return self._look().unused
+
+    def temperatures(self) -> list[Temperature]:
+        return self._look().temperatures
+
+    def uses_fahrenheit(self) -> bool:
+        return self._look().fahrenheit
+
+    def read(self) -> Readings:
+        setup = self._setup or self._look()
+        if self._running is not None:
+            beat(self._state_file)
+            self._check_config(self._running.session)
+        fans = [f.identifier for f in setup.fans]
+        temperatures = [t.identifier for t in setup.temperatures]
+        values = self._rpc.values([*fans, *setup.speed_sensors.values(), *temperatures])
+        return Readings(
+            {f: values.get(setup.speed_sensors.get(f, "")) for f in fans},
+            {f: values.get(f) for f in fans},
+            {t: values.get(t) for t in temperatures},
+        )
+
+    def begin(self, fans: Sequence[str], percent: float) -> None:
+        with self._lock:
+            if self._running is not None:
+                raise FanControlError("A test is already running.")
+            if (old := load_session(self._state_file)) is not None:
+                give_back(self._rpc, self._state_file, old)
+            setup = self._look()
+            known = {f.identifier for f in setup.fans}
+            if not fans or not known.issuperset(fans):
+                raise FanControlError("Choose the fans to test again.")
+            self._refuse_if_hot(setup)
+            self._running = self._prepare(setup, fans, percent)
+            try:
+                self._switch(self._running.session)
+            except BaseException:
+                self._finish(reload=True)
+                raise
+
+    def set_percent(self, fan: str, percent: float) -> None:
+        running = self._running
+        if running is None or fan not in running.files:
+            raise FanControlError("This fan is not being tested.")
+        speed = _speed(percent)
+        beat(self._state_file)
+        try:
+            when_free(lambda: _overwrite(running.files[fan], speed))
+        except OSError as error:
+            raise FanControlError("The fan's speed could not be set.") from error
+
+    def end(self) -> None:
+        with self._lock:
+            self._finish()
+
+    def _finish(self, *, reload: bool = False) -> None:
+        if self._running is None:
+            return
+        give_back(self._rpc, self._state_file, self._running.session, reload=reload)
+        self._running.watchdog.stop()
+        self._running = None
+
+    def _look(self) -> _Setup:
+        # During a test FanControl's own config is the test's.
+        if self._running is None or self._setup is None:
+            config = read_config(self._user_config())
+            self._setup = _understand(config, self._rpc.sensors())
+        return self._setup
+
+    def _user_config(self) -> Path:
+        path = self._rpc.current_config()
+        if path.is_relative_to(self._work_folder):
+            raise FanControlError(
+                "FanControl is still using the settings of an earlier test. "
+                "Choose your own config in FanControl, then try again."
+            )
+        return path
+
+    def _refuse_if_hot(self, setup: _Setup) -> None:
+        if not setup.temperatures:
+            raise FanControlError(
+                "FanControl shows no processor temperature, and your curves use no "
+                "other temperature, so the fans cannot be slowed safely."
+            )
+        values = self._rpc.values([t.identifier for t in setup.temperatures])
+        for temperature in setup.temperatures:
+            value = values.get(temperature.identifier)
+            if value is None:
+                raise FanControlError(
+                    f"{temperature.name} shows no temperature right now, "
+                    "so the fans cannot be slowed safely."
+                )
+            if value >= temperature.limit_c - GUARD_BAND_C:
+                shown = _in_unit(value, setup.fahrenheit)
+                raise FanControlError(
+                    f"{temperature.name} is at {shown}, too warm to slow the fans. "
+                    "Close what keeps your PC busy, let it cool down and try again."
+                )
+
+    def _prepare(self, setup: _Setup, fans: Sequence[str], percent: float) -> _Running:
+        speed = _speed(percent)
+        token = secrets.token_hex(4)
+        folder = self._work_folder / f"test-{token}"
+        session = Session(
+            self._user_config(), folder / f"acousticurve-test-{token}.json"
+        )
+        made = make_test_config(setup.config, fans, setup.temperatures, folder)
+        try:
+            folder.mkdir(parents=True)
+            for file in made.files.values():
+                file.write_bytes(speed)
+            session.test_config.write_text(
+                json.dumps(made.config, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            save_session(self._state_file, session)
+        except OSError as error:
+            forget(self._state_file, session)
+            raise FanControlError(
+                f"The test's files could not be written to {self._work_folder}."
+            ) from error
+        try:
+            helper = self._start_watchdog(self._state_file)
+        except BaseException:
+            forget(self._state_file, session)
+            raise
+        return _Running(session, made.files, helper)
+
+    def _switch(self, session: Session) -> None:
+        self._rpc.load_config(session.test_config)
+        if not switched_to(self._rpc, session.test_config):
+            raise FanControlError("FanControl did not switch to the test's settings.")
+        beat(self._state_file)
+
+    def _check_config(self, session: Session) -> None:
+        if self._rpc.current_config().name != session.test_config.name:
+            raise FanControlError(
+                "The test stopped, because FanControl switched to another config."
+            )
+
+
+def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
+    inner = section(config, "FanControl")
+    hardware = {s.identifier: s for s in sensors if s.kind == "Control"}
+    speeds = {s.identifier: s.value for s in sensors if s.kind == "Rpm"}
+    entries = {
+        identifier: entry
+        for entry in objects(inner.get("Controls"))
+        if (identifier := text(entry, "Identifier")) in hardware
+    }
+    fans: list[Fan] = []
+    speed_sensors: dict[str, str] = {}
+    for identifier, entry in entries.items():
+        if identifier is None or not _in_use(identifier, entry, speeds):
+            continue
+        paired = text(section(entry, "PairedFanSensor"), "Identifier")
+        if paired is not None and speeds.get(paired) is not None:
+            speed_sensors[identifier] = paired
+        own_name = hardware[identifier].name
+        name = text(entry, "NickName") or own_name
+        fans.append(
+            Fan(
+                identifier,
+                name,
+                identifier in speed_sensors,
+                "pump" in f"{own_name} {name}".lower(),
+            )
+        )
+    unused = [
+        UnusedHeader(identifier, sensor.name)
+        for identifier, sensor in hardware.items()
+        # Only the motherboard's: nothing can be plugged into a graphics card.
+        if identifier.startswith("/lpc/")
+        and not _in_use(identifier, entries.get(identifier, {}), speeds)
+    ]
+    return _Setup(
+        config,
+        fans,
+        unused,
+        watched_temperatures(config, sensors),
+        speed_sensors,
+        section(config, "MainWindow").get("Fahrenheit") is True,
+    )
+
+
+def _in_use(
+    identifier: str, entry: Mapping[str, object], speeds: Mapping[str, float | None]
+) -> bool:
+    """Something drives it or it turns. Either will do: some fans send no speed."""
+    driven = entry.get("ManualControl") is True or bool(
+        section(entry, "SelectedFanCurve")
+    )
+    if entry.get("Enable") is True and driven:
+        return True
+    paired = text(section(entry, "PairedFanSensor"), "Identifier")
+    return bool(speeds.get(paired or identifier.replace("/control/", "/fan/")))
+
+
+def _speed(percent: float) -> bytes:
+    """Always five characters, so that FanControl never reads a half-written number."""
+    if not 0 <= percent <= 100:
+        raise ValueError(f"{percent} is not a percent")
+    return f"{percent:05.1f}".encode("ascii")
+
+
+def _overwrite(path: Path, content: bytes) -> None:
+    with path.open("r+b", buffering=0) as file:
+        file.write(content)
+
+
+def _in_unit(celsius: float, fahrenheit: bool) -> str:
+    if fahrenheit:
+        return f"{celsius * 9 / 5 + 32:.0f} °F"
+    return f"{celsius:.0f} °C"
