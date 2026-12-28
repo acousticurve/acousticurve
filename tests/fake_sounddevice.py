@@ -78,12 +78,16 @@ class FakeSoundDevice:
         return self.streams[-1]
 
     def query_hostapis(self) -> list[dict[str, object]]:
-        return [{"name": "MME"}, {"name": "Windows WASAPI"}]
+        return [
+            {"name": "MME", "default_input_device": 1},
+            {"name": "Windows WASAPI", "default_input_device": 23},
+        ]
 
     def query_devices(self) -> list[dict[str, object]]:
         return [
             _device(1, "Desk Mic", 0, 1),
             _device(20, "Speakers", 1, 0),
+            _device(22, "Webcam", 1, 1),
             _device(23, "Desk Mic", 1, 1),
         ]
 

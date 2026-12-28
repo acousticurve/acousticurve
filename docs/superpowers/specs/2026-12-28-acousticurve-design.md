@@ -383,6 +383,65 @@ One go is slightly better, because the room and the microphone stay the same. It
   are missing. Each part's steps are compared with their own 100 % step, so a warmer room does not count as a warmer fan.
 - Everyday use is not recorded again.
 
+### 9.7 Noticing when something else disturbs a test **[owner, 2026-12-28]**
+
+FanControl's list has the processor's total usage and power, and every fan's rpm. The graphics card's power comes from
+FanControl or, if its sources are off, from nvidia-smi.
+
+**Sound test.** Another program matters when it changes the sound: fans the test does not control (graphics card, power
+supply, pump) speed up, or the graphics card starts to whine. So each recording also keeps processor usage and power,
+graphics power, and the rpm of every fan that is not being swept.
+
+- A recording is spoiled if one of those fans moved by over 5 % (and over 30 rpm) during it or since the fan's own
+  background recording, or if usage or power rose clearly above the level at that background. It is made again, like after
+  a noise, and after three tries it is kept with a note that says what moved. If the new level stays, the background is
+  recorded again instead.
+- Before the start: "The PC is busy: CPU at 98 %. Close heavy programs for a better result." It informs and does not block;
+  only warmth blocks.
+
+**Cooling test.** Heat that changes within a step is noticed already (power moves by over 25 %). A step whose heat is
+steady but different from its 100 % step was not. A step whose power differs by over 10 % is repeated once. If it differs
+again in the same way, that is the fan's own effect (a warm processor lowers its power): it is kept, and the result says
+so, since temperatures at different power do not compare directly. Otherwise it counts as disturbed. While waiting for the
+PC to cool down, a processor or card that is already busy is named before hours are spent.
+
+Both results keep these readings, so that a strange figure can be explained later.
+
+### 9.8 What FanControl's own settings mean for the tests **[owner, 2026-12-28]**
+
+The config that is loaded (`Sensors`, `Controls`) says what FanControl reads and how it treats each fan. AcoustiCurve
+reads it, **never changes it**, and speaks up only where a setting changes what a test can find.
+
+| Setting | What it does | What it means here |
+| --- | --- | --- |
+| Sources: CPU, Motherboard, Controller, Embedded EC | processor temperature and power; the mainboard's fans | needed; without them no test |
+| Sources: GPU (LibreHardwareMonitor), NvAPI, ADLX | the graphics card's temperature, load and fans; NvAPI and ADLX also control its fans | off: its fans cannot be tested or get a curve. On: on some PCs a busy card's driver stalls and FanControl stands still with it |
+| Memory, Storage | temperatures of RAM and drives | off: they cannot be protected or measured |
+| Storage update interval (1 minute) | how often drives are read | a drive's temperature is not "settled" just because it has not been read again |
+| 0 % hardware curve override (`ZeroRPMOverride`) | at 0 %, FanControl hands an NVIDIA card's fans back to the card, which can then stop them when it is cool. By hand they cannot go below 30 % | off: no curve for such a fan may contain 0 %. On or off: never 1 to 29 % |
+| Paired speed sensor | which rpm belongs to which fan | none: the app cannot see the fan settle or stop. Suggest pairing it if a sensor is free |
+| Calibration, start and stop % | the speeds at which the fan starts and stops, measured by FanControl | speeds below the stop value are silent: no need to record them |
+| Offset, minimum, maximum, step up and down | change what a curve asks for | set to neutral in the tests and in exported curves (done) |
+
+**Built for ordinary PCs.** **[owner, 2026-12-28]** The usual case is FanControl as it installs itself: its own sensor sources,
+a few mainboard fans, one graphics card or none. That case has to work without a question or a setting. The app has no code
+for a particular plugin, tool or mainboard. The PC it is developed on is unusual (plugins, own scripts, sources turned off) and is
+an example of what must not break the app, not of what to build for.
+
+- What FanControl does not show is left out, and said in one line if it changes a result. A missing value never stops the
+  sound test.
+- If the graphics sources are off, the line is: "Your graphics card's fans are not shown, because FanControl does not read the
+  card." **What this means** opens a page of the documentation, which also says why some people turn them off.
+- nvidia-smi is only a fallback for a value FanControl does not give, never required, and never waited for.
+- **A load has to warm what it loads.** When the processor's or graphics card's load starts, that part's temperature must
+  rise within a minute or two. If it does not, the reading cannot be trusted, wherever it comes from, and the cooling test
+  stops. This one rule covers dead sensors, wrong sensors and values that stand still.
+
+**Typical PCs in the tests.** Each part of the app that reads FanControl is tested with the same set of simulated PCs: AMD and
+Intel processors; NVIDIA, AMD and Intel graphics, and none; mainboards whose fans report rpm, and ones that do not; one fan;
+eight fans; a water cooler's pump; a laptop with no controllable fan; FanControl fresh from the installer, with no curves
+and default names; °F.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |

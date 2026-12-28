@@ -1,4 +1,6 @@
 import json
+import os
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -7,12 +9,22 @@ import pytest
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
+    CoolingTestPlan,
+    LeftOutStep,
     TemperatureLog,
 )
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 
 RESULT = CoolingResult(
-    names={"/amdcpu/0/temperature/2": "Core (Tctl/Tdie)", "/gpu/0": "GPU Core"},
+    plan=CoolingTestPlan(
+        ("/control/1", "/control/2"), (("cpu", "ram"), ("gpu",)), (20.0, 50.0), 60, 300
+    ),
+    fans={"/control/1": "Front", "/control/2": "Exhaust"},
+    names={
+        "/amdcpu/0/temperature/2": "Core (Tctl/Tdie)",
+        "/gpu/0": "GPU Core",
+        "/lpc/0": "Board",
+    },
     limits={"/amdcpu/0/temperature/2": 85.0, "/gpu/0": 80.5},
     steps=[
         CoolingStep(
@@ -21,6 +33,10 @@ RESULT = CoolingResult(
             {"/amdcpu/0/temperature/2": 71.25, "/gpu/0": 40.0},
             True,
             {"cpu": 141.5, "gpu": 22.0},
+            fan="/control/2",
+            asked=20.0,
+            power_change="own",
+            part=1,
         ),
         CoolingStep(
             ("gpu",), {"/control/1": 50.0}, {"/gpu/0": 66.0}, False, steady=False
@@ -32,6 +48,10 @@ RESULT = CoolingResult(
         {"gpu": np.array([20.0, np.nan, 21.0])},
     ),
     load_rises=[TemperatureLog(1.0, {"/gpu/0": np.array([36.0, 50.0])})],
+    left_out=[
+        LeftOutStep(("gpu",), "/control/2", 20.0, "too-warm", "/gpu/0"),
+        LeftOutStep(("cpu", "ram"), "/control/1", 50.0, "no-change"),
+    ],
     notes=["Exhaust at 25 %: left out"],
 )
 
@@ -53,6 +73,9 @@ def test_result_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "result.cooling.json"
     save_cooling(RESULT, path)
     loaded = load_cooling(path)
+    assert loaded.plan == RESULT.plan
+    assert loaded.left_out == RESULT.left_out
+    assert loaded.fans == RESULT.fans
     assert loaded.names == RESULT.names
     assert loaded.limits == RESULT.limits
     assert loaded.steps == RESULT.steps
@@ -64,11 +87,76 @@ def test_result_round_trip(tmp_path: Path) -> None:
     assert [p.name for p in tmp_path.iterdir()] == ["result.cooling.json"]
 
 
+def test_a_crash_while_saving_leaves_the_file_from_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "result.json"
+    save_cooling(RESULT, path)
+
+    def lose_power(descriptor: int) -> None:
+        raise OSError("the power went")
+
+    monkeypatch.setattr(os, "fsync", lose_power)
+    with pytest.raises(OSError, match="power"):
+        save_cooling(replace(RESULT, notes=["new"]), path)
+    assert load_cooling(path).notes == RESULT.notes
+    monkeypatch.undo()
+    save_cooling(replace(RESULT, notes=["new"]), path)
+    assert load_cooling(path).notes == ["new"]
+
+
 def test_other_version_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "result.json"
-    path.write_text(json.dumps({"format_version": 2}), encoding="utf-8")
-    with pytest.raises(ValueError, match="version 2"):
+    path.write_text(json.dumps({"format_version": 3}), encoding="utf-8")
+    with pytest.raises(ValueError, match="version 3"):
         load_cooling(path)
+
+
+def version_1(notes: list[str]) -> str:
+    """As the first version of the app wrote it."""
+    step = {
+        "loads": ["cpu"],
+        "percents": [
+            {"identifier": "/control/1", "value": 100.0},
+            {"identifier": "/control/2", "value": 25.0},
+        ],
+        "temperatures": [{"identifier": "/gpu/0", "value": 40.0}],
+        "settled": True,
+        "power_w": [{"identifier": "cpu", "value": 141.5}],
+        "steady": True,
+    }
+    log = {
+        "interval_s": 1.0,
+        "sensors": [{"identifier": "/gpu/0", "celsius": [35.0]}],
+        "power": list[object](),
+    }
+    return json.dumps(
+        {
+            "format_version": 1,
+            "temperatures": [
+                {"identifier": "/gpu/0", "name": "GPU Core", "limit_c": 80.5}
+            ],
+            "steps": [step],
+            "everyday": [log],
+            "load_rises": [log],
+            "notes": notes,
+        }
+    )
+
+
+def test_files_of_version_1_still_load(tmp_path: Path) -> None:
+    path = tmp_path / "old.json"
+    path.write_text(version_1([]), encoding="utf-8")
+    loaded = load_cooling(path)
+    assert loaded.steps[0].percents == {"/control/1": 100.0, "/control/2": 25.0}
+    assert (loaded.steps[0].fan, loaded.steps[0].asked) == ("/control/2", 25)
+    assert loaded.plan == CoolingTestPlan(("/control/1", "/control/2"), (("cpu",),))
+
+
+def test_an_old_file_of_a_stopped_test_may_miss_loads(tmp_path: Path) -> None:
+    path = tmp_path / "old.json"
+    path.write_text(version_1(["The test ended early. Stopped."]), encoding="utf-8")
+    assert set(load_cooling(path).plan.loads) == set(CoolingTestPlan.loads)
 
 
 @pytest.mark.parametrize(

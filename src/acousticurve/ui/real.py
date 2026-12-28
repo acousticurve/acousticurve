@@ -6,20 +6,33 @@ import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from zipfile import BadZipFile
 
 from ..audio.devices import InputDevice, list_inputs, refresh_inputs
 from ..audio.recorder import Recorder
+from ..dsp.spectrum import Spectrum
 from ..dsp.thresholds import Thresholds
 from ..fancontrol import link as fancontrol
+from ..fancontrol import single
 from ..fancontrol.model import FanLink
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
+from ..measure.power import NvidiaPower
 from ..measure.soundtest import SoundTest
 from ..paths import DataFolderError, data_folder
-from ..profile.store import save_profile
-from .services import LiveMicrophone, OnBlock, Services
+from ..profile.store import Profile, load_profile, load_spectra, save_profile
+from .services import LiveMicrophone, OnBlock, SavedResult, Services
+from .state import day_name
+
+_RESULTS = ("Results *.json", "sound-test-*.json")
+"""The second is how earlier versions named them."""
+
+_logger = logging.getLogger(__name__)
 
 
 def open_window() -> int:
+    if not single.claim():
+        _show_error("AcoustiCurve is already open.")
+        return 1
     from .window import run_window
 
     try:
@@ -37,7 +50,7 @@ def open_window() -> int:
     try:
         return run_window(real_services(folder))
     except Exception:
-        logging.getLogger(__name__).exception("The window stopped")
+        _logger.exception("The window stopped")
         _show_error(f"AcoustiCurve stopped. The reason is in {folder}.")
         return 1
 
@@ -56,7 +69,8 @@ def real_services(folder: Path) -> Services:
         open_microphone=_open_microphone,
         connect=connect,
         run_sound_test=_run_sound_test,
-        save_profile=lambda result: _save(result, folder),
+        save_profile=lambda result, path: _save(result, path, folder),
+        load_latest=lambda: _load_latest(folder),
         settings_path=folder / "settings.json",
     )
 
@@ -74,17 +88,47 @@ def _run_sound_test(
     on_progress: Callable[[Progress], None],
     cancelled: threading.Event,
 ) -> SoundTestResult:
-    return SoundTest(link, microphone, plan, Thresholds()).run(on_progress, cancelled)
+    test = SoundTest(link, microphone, plan, Thresholds(), graphics_power=NvidiaPower())
+    return test.run(on_progress, cancelled)
 
 
-def _save(result: SoundTestResult, folder: Path) -> Path:
-    name = f"sound-test-{datetime.now():%Y-%m-%d-%H%M}"
-    path, number = folder / f"{name}.json", 1
-    while path.exists():
-        number += 1
-        path = folder / f"{name}-{number}.json"
+def _save(result: SoundTestResult, path: Path | None, folder: Path) -> Path:
+    if path is None:
+        name = f"Results {day_name(_measured(result.profile) or datetime.now())}"
+        path, number = folder / f"{name}.json", 1
+        while path.exists():
+            number += 1
+            path = folder / f"{name} ({number}).json"
     save_profile(result.profile, result.spectra, path)
     return path
+
+
+def _load_latest(folder: Path) -> SavedResult | None:
+    found: list[tuple[datetime, Path, Profile]] = []
+    for path in (p for pattern in _RESULTS for p in folder.glob(pattern)):
+        try:
+            profile = load_profile(path)
+            saved = datetime.fromtimestamp(path.stat().st_mtime)
+        except (OSError, ValueError) as error:
+            _logger.warning("skipped a result: %s", error)
+        else:
+            found.append((_measured(profile) or saved, path, profile))
+    if not found:
+        return None
+    _, path, profile = max(found, key=lambda one: one[0])
+    spectra: dict[str, Spectrum] = {}
+    try:
+        spectra = load_spectra(path)
+    except (OSError, ValueError, KeyError, BadZipFile) as error:
+        _logger.warning("a result has lost its spectra: %s", error)
+    return SavedResult(SoundTestResult(profile, spectra), path)
+
+
+def _measured(profile: Profile) -> datetime | None:
+    try:
+        return datetime.fromisoformat(profile.measured or "")
+    except ValueError:
+        return None
 
 
 def _show_error(text: str) -> None:

@@ -1,0 +1,390 @@
+"""The microphone: which one, whether it hears, and what the window says about it."""
+
+import logging
+import threading
+from pathlib import Path
+from queue import SimpleQueue
+from typing import Literal
+
+from ..audio.calibration import Calibration, estimated_dba_offset, load_calibration
+from ..audio.devices import InputDevice
+from ..dsp.arrays import Floats
+from ..measure.model import MicrophoneCalibration, MicrophoneKind
+from .live import LevelMeter, LiveFrame, LiveView, level_fraction, make_frame
+from .pages import LivePage, Message, MicrophonePage, MicrophoneRow, Need, Next
+from .services import LiveMicrophone, Services
+from .state import advice, device_labels, guess_kind, is_virtual, listed, short_name
+from .worker import Action, Worker
+
+_LIVE_EVERY_S = 0.1
+_SHOWN_NAMES = 2
+
+_PLUG_IN = "Plug in a webcam or a headset, then press Refresh."
+_ONLY_VIRTUAL = (
+    "There are only virtual inputs, which other programs make. They can remove the "
+    f"hum you are looking for. {_PLUG_IN}"
+)
+_VIRTUAL = (
+    "Another program makes this sound and may remove the hum from it. "
+    "Choose a real microphone if you can."
+)
+_OFF = (
+    "Start listening, then tap the desk. Meanwhile, other programs may lose the "
+    "microphone."
+)
+_TAP = "Tap the desk. The bar should jump."
+_HEARS = "It hears you. The bar jumped when you tapped the desk."
+_SHARED = (
+    "It hears you. Windows may be filtering this microphone, so a steady hum can read "
+    "too low."
+)
+_SILENT = "No signal. Is the microphone muted?"
+_CLIPPED = "Too loud: lower the microphone's input level."
+_HAS_TO_HEAR = "The microphone has to hear something first."
+
+type MicrophoneState = Literal["off", "busy", "on"]
+
+_logger = logging.getLogger(__name__)
+
+
+class Microphones:
+    """Belongs to the window's thread, like the session."""
+
+    def __init__(self, services: Services, inbox: SimpleQueue[Action]) -> None:
+        self._services = services
+        self._inbox = inbox
+        self._worker = Worker("microphone", inbox)
+        self.state: MicrophoneState = "off"
+        self.running: LiveMicrophone | None = None
+        self.kind: MicrophoneKind | None = None
+        self.volume_confirmed = False
+        self._listed_once = False
+        self._devices: list[InputDevice] = []
+        self._device: InputDevice | None = None
+        self._error: str | None = None
+        self._calibration: Calibration | None = None
+        self._calibration_name: str | None = None
+
+        self._view: LiveView | None = None
+        self._live: LiveFrame | None = None
+        self._meter = LevelMeter()
+        self._closed = threading.Event()
+        self._listener = threading.Thread(target=self._listen, daemon=True)
+
+    def start(self) -> None:
+        self._listener.start()
+        self.state = "busy"
+        self._worker.submit(
+            self._services.list_microphones, self._listed, self._listing_failed
+        )
+
+    @property
+    def hears(self) -> bool:
+        return self._live is not None and not self._live.snapshot.silent
+
+    # What people do
+
+    def choose_kind(self, kind: MicrophoneKind) -> None:
+        self.kind = kind
+        if self._calibration is not None:
+            self._new_view()
+
+    def choose_device(self, index: int) -> None:
+        if self.state == "busy" or not 0 <= index < len(self._devices):
+            return
+        self._use(self._devices[index])
+        if self.state == "on":
+            self.switch_on()
+
+    def refresh(self) -> None:
+        if self.state == "busy":
+            return
+        old = self._let_go()
+
+        def refresh() -> list[InputDevice]:
+            if old is not None:
+                old.stop()
+            return self._services.refresh_microphones()
+
+        def refreshed(devices: list[InputDevice]) -> None:
+            self._listed(devices)
+            if old is not None and self._device and self._device.name == old.name:
+                self.switch_on()
+
+        self._worker.submit(refresh, refreshed, self._listing_failed)
+
+    def switch_on(self) -> None:
+        device = self._device
+        if self.state == "busy" or device is None:
+            return
+        old = self._let_go()
+
+        def reopen() -> LiveMicrophone:
+            if old is not None:
+                old.stop()
+            return self._services.open_microphone(device, self._hear)
+
+        self._worker.submit(reopen, self._opened, self._failed)
+
+    def switch_off(self) -> None:
+        if self.state != "on":
+            return
+        old = self._let_go()
+        if old is not None:
+            # One that is gone may not stop either, which is of no use to people.
+            self._worker.submit(old.stop, self._stopped, self._stopped)
+
+    def reset_peaks(self) -> None:
+        if self._view is not None:
+            self._view.reset_peaks()
+
+    def use_calibration(self, path: Path) -> bool:
+        try:
+            self._calibration = load_calibration(path)
+        except OSError, ValueError:
+            return False
+        self._calibration_name = path.name
+        self._new_view()
+        return True
+
+    # For the session
+
+    def watch(self, *, testing: bool) -> None:
+        """Notice a microphone that goes away. A running test has its own say on it."""
+        if self.running is None:
+            return
+        try:
+            error = self.running.error
+        except Exception:
+            _logger.exception("the microphone cannot be asked")
+            error = f"{short_name(self.running.name)} stopped. Was it unplugged?"
+        if error is not None:
+            if not testing:
+                self.switch_off()
+            self._error = error
+
+    def for_test(self) -> MicrophoneCalibration | None:
+        calibration = self._used_calibration()
+        if calibration is None or self._device is None:
+            return None
+        offset = estimated_dba_offset(
+            self._device.name, calibration, volume_confirmed=self.volume_confirmed
+        )
+        return MicrophoneCalibration(
+            self._calibration_name or "", calibration.correction_db, offset
+        )
+
+    def why_not_ready(self) -> str | None:
+        """What to do before a test can use the microphone; None when it can."""
+        if self.running is None:
+            return "Start listening on the Microphone page first."
+        if self._live is not None and self._live.snapshot.silent:
+            return _HAS_TO_HEAR
+        return None
+
+    def close(self, patience_s: float) -> None:
+        self._worker.finish(patience_s)
+        self._closed.set()
+        if self._listener.is_alive():
+            self._listener.join()
+
+    def let_go(self) -> None:
+        """At the very end, when nothing else uses it."""
+        if self.running is not None:
+            try:
+                self.running.stop()
+            except Exception:
+                _logger.exception("the microphone did not stop")
+            self.running = None
+
+    # What the window shows
+
+    def page(self) -> MicrophonePage:
+        labels = device_labels(self._devices)
+        rows = [
+            MicrophoneRow(i, label, guess_kind(d.name), d is self._device)
+            for i, (d, label) in enumerate(zip(self._devices, labels, strict=True))
+        ]
+        real = [not is_virtual(d.name) for d in self._devices]
+        note = ""
+        if not self.hears:
+            note = _HAS_TO_HEAR
+            if self.running is None:
+                note = "Start listening to check the microphone."
+            if self._device is None:
+                note = "Choose a microphone first."
+        meter = self._meter if self.hears else None
+        live = self._live if self.hears else None
+        return MicrophonePage(
+            tuple(r for r, is_real in zip(rows, real, strict=True) if is_real),
+            tuple(r for r, is_real in zip(rows, real, strict=True) if not is_real),
+            self.kind,
+            advice(self.kind),
+            self.state,
+            self._message(),
+            self._error is not None and self._device is not None,
+            None if live is None else level_fraction(live.snapshot.level_db),
+            None
+            if meter is None or meter.highest_db is None
+            else level_fraction(meter.highest_db),
+            self._calibration_name,
+            self.volume_confirmed,
+            Next("Choose the fans", note, self.hears),
+        )
+
+    def need(self) -> Need:
+        name = "A microphone"
+        if not self._listed_once and self._error is None:
+            return Need(name, Message("unknown", "", "Looking for microphones..."))
+        names = [
+            label
+            for device, label in zip(
+                self._devices, device_labels(self._devices), strict=True
+            )
+            if not is_virtual(device.name)
+        ]
+        if not names:
+            return Need(name, self._message())
+        if len(names) > _SHOWN_NAMES:
+            more = f"{len(names) - _SHOWN_NAMES} more"
+            text = f"{', '.join(names[:_SHOWN_NAMES])} and {more}"
+        else:
+            text = listed(names)
+        return Need(name, Message("good", "", text))
+
+    def live_page(self) -> LivePage:
+        message = None
+        if self._error is not None:
+            message = Message("problem", "", self._error)
+        frame = self._live
+        if frame is None:
+            return LivePage(self.state, message, (), (), (), (), (-120.0, 0.0), ())
+        if message is None and frame.snapshot.silent:
+            message = Message("problem", "", _SILENT)
+        return LivePage(
+            self.state,
+            message,
+            frame.freqs,
+            frame.live_db,
+            frame.peak_freqs,
+            frame.peak_db,
+            frame.limits,
+            tuple(
+                (t.freq_hz, f"{'' if i else 'Tone at '}{t.freq_hz:,.0f} Hz")
+                for i, t in enumerate(frame.snapshot.tones)
+            ),
+        )
+
+    def _message(self) -> Message:
+        if self._error is not None:
+            return Message("problem", "", self._error)
+        if self._device is None:
+            if not self._listed_once:
+                return Message("unknown", "", "Looking for microphones...")
+            if self._devices:
+                return Message("problem", "No real microphone found.", _ONLY_VIRTUAL)
+            return Message("problem", "No microphone found.", _PLUG_IN)
+        virtual = is_virtual(self._device.name)
+        if self.state == "busy":
+            return Message("unknown", "", "Starting the microphone...")
+        if self.running is None:
+            mark = "problem" if virtual else "unknown"
+            return Message(mark, "", _VIRTUAL if virtual else _OFF)
+        if self._live is not None and self._live.snapshot.silent:
+            return Message("problem", "", _SILENT)
+        if self._live is not None and self._live.snapshot.clipped:
+            return Message("problem", "", _CLIPPED)
+        if virtual:
+            return Message("problem", "", _VIRTUAL)
+        if not self._meter.tapped:
+            return Message("unknown", "", _TAP)
+        if self.running.mode == "shared":
+            return Message("problem", "", _SHARED)
+        return Message("good", "", _HEARS)
+
+    # What follows from the workers
+
+    def _listed(self, devices: list[InputDevice]) -> None:
+        self._devices = devices
+        self._listed_once = True
+        self.state = "off"
+        self._error = None
+        old = self._device
+        if old in devices:
+            return
+        same = [d for d in devices if old is not None and d.name == old.name]
+        real = [d for d in devices if not is_virtual(d.name)]
+        self._use(next(iter(same or real), None))
+
+    def _listing_failed(self, message: str) -> None:
+        self._listed_once = True
+        self._failed(message)
+
+    def _use(self, device: InputDevice | None) -> None:
+        """A new device gives a new guess, whatever people said about the old one."""
+        old, self._device = self._device, device
+        if device is None:
+            self.kind = None
+        elif old is None or old.name != device.name:
+            self.kind = guess_kind(device.name)
+
+    def _let_go(self) -> LiveMicrophone | None:
+        """Forget the microphone, for a worker to stop."""
+        old, self.running = self.running, None
+        self.state = "busy"
+        self._error = None
+        self._view = None
+        self._live = None
+        return old
+
+    def _opened(self, microphone: LiveMicrophone) -> None:
+        self.running = microphone
+        self.state = "on"
+        self._new_view()
+
+    def _stopped(self, _: str | None) -> None:
+        self.state = "off"
+
+    def _failed(self, message: str) -> None:
+        self.state = "off"
+        self._error = message
+
+    # Listening
+
+    def _used_calibration(self) -> Calibration | None:
+        return self._calibration if self.kind == "measurement" else None
+
+    def _new_view(self) -> None:
+        if self.running is None:
+            return
+        used = self._used_calibration()
+        self._live = None
+        self._meter = LevelMeter()
+        self._view = LiveView(
+            self.running.rate, None if used is None else used.correction_db
+        )
+
+    def _hear(self, samples: Floats, clipped: bool) -> None:
+        """On the audio library's thread."""
+        view = self._view
+        if view is not None:
+            view.add(samples, clipped)
+
+    def _listen(self) -> None:
+        """On a thread of its own, so that drawing never waits for a spectrum."""
+        earlier: LiveFrame | None = None
+        while not self._closed.wait(_LIVE_EVERY_S):
+            view = self._view
+            if view is None or (snapshot := view.snapshot()) is None:
+                earlier = None
+                continue
+            earlier = make_frame(snapshot, earlier)
+            self._show_live(view, earlier)
+
+    def _show_live(self, view: LiveView, frame: LiveFrame) -> None:
+        def show() -> None:
+            if view is self._view:
+                self._live = frame
+                self._meter.add(frame.snapshot.level_db)
+
+        self._inbox.put(show)

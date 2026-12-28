@@ -1,9 +1,10 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from itertools import groupby
 
 import numpy as np
 import pytest
-from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
+from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
 
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.cooling import (
@@ -16,6 +17,7 @@ from acousticurve.measure.cooling_model import (
     CoolingStep,
     CoolingTestPlan,
     HeatSource,
+    LeftOutStep,
 )
 
 LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
@@ -62,6 +64,11 @@ def step(result: CoolingResult, **percents: float) -> CoolingStep:
     return next(s for s in result.steps if s.percents == wanted)
 
 
+def messages(seen: Sequence[CoolingProgress]) -> list[str]:
+    """Each once, although they are told again as the minutes pass."""
+    return [text for text, _ in groupby(progress.message for progress in seen)]
+
+
 def later(pc: SimulatedPC, seconds: float, action: Callable[[], None]) -> None:
     pc.at[pc.now + seconds] = action
 
@@ -69,7 +76,7 @@ def later(pc: SimulatedPC, seconds: float, action: Callable[[], None]) -> None:
 def test_each_fan_is_measured_against_every_temperature() -> None:
     pc = SimulatedPC()
     result = run(pc, replace(PLAN, loads=(("cpu",), ("gpu", "ram"))))
-    assert len(result.steps) == 2 * (1 + 3 * 2 + 1)
+    assert len(result.steps) == 2 * (1 + 2 + 2 + 1 + 1)
     for one in result.steps:
         assert one.settled
         assert one.temperatures == pytest.approx(
@@ -86,15 +93,45 @@ def test_a_fan_that_cools_nothing_shows_no_difference() -> None:
     assert step(result, rear=25).temperatures["ram"] - full["ram"] > 3
 
 
+def test_a_fan_that_changes_nothing_when_slowest_needs_no_other_speed() -> None:
+    result = run(SimulatedPC(), replace(PLAN, percents=(75.0, 50.0, 25.0)))
+    assert [s.percents["floor"] for s in result.steps] == [100] * 7 + [25, 100]
+    assert list(result.left_out) == [
+        LeftOutStep(("cpu",), "floor", 50, "no-change"),
+        LeftOutStep(("cpu",), "floor", 75, "no-change"),
+    ]
+
+
+@pytest.mark.parametrize(("share", "steps"), [(0.03, 7), (0.06, 8)])
+def test_one_degree_is_a_change(share: float, steps: int) -> None:
+    """A quarter of the floor intake's air makes the processor 0.56 or 1.13 warmer."""
+    cpu = replace(PARTS["cpu"], fans={**PARTS["cpu"].fans, "floor": share})
+    result = run(SimulatedPC(parts={**PARTS, "cpu": cpu}))
+    assert len(result.steps) == steps
+
+
+def test_a_step_that_was_not_steady_does_not_tell_that_nothing_changed() -> None:
+    pc = SimulatedPC()
+    swinging(pc, "cpu", 90, 140, fan="floor")
+    assert len(run(pc).steps) == 8
+
+
+def test_a_speed_the_guard_held_tells_nothing_about_slower_ones() -> None:
+    result = run(SimulatedPC(guard_percent=60), replace(PLAN, percents=(25.0, 50, 75)))
+    skipped = {(left.fan, left.percent) for left in result.left_out}
+    assert skipped == {("floor", 75)}
+
+
 def test_order_of_a_whole_test() -> None:
     pc = SimulatedPC()
     run(pc)
     assert pc.events == [
+        *("begin 100", "end"),
         "begin 100",
         "start cpu",
         *("front 25", "front 50", "front 100"),
         *("rear 25", "rear 50", "rear 100"),
-        *("floor 25", "floor 50", "floor 100"),
+        *("floor 25", "floor 100"),
         "stop",
         "stop",
         "end",
@@ -104,7 +141,7 @@ def test_order_of_a_whole_test() -> None:
 def test_everyday_use_is_recorded_on_the_users_own_curves() -> None:
     pc = SimulatedPC()
     begun_after: list[bool] = []
-    pc.on_read = lambda: begun_after.append("begin 100" in pc.events)
+    pc.on_read = lambda: begun_after.append(pc.events.count("begin 100") == 2)
     result = run(pc)
     assert begun_after.index(True) in (60, 61)
     assert result.everyday.interval_s == 1.0
@@ -117,7 +154,7 @@ def test_everyday_recording_can_be_cut_short() -> None:
     later(pc, 100, test.skip_everyday)
     result = test.run(lambda progress: None, lambda: False)
     assert 98 <= len(result.everyday.values["cpu"]) <= 101
-    assert len(result.steps) == 8
+    assert len(result.steps) == 7
 
 
 def test_load_rise_starts_30_seconds_before_the_load() -> None:
@@ -159,7 +196,8 @@ def test_a_step_that_gets_too_warm_is_left_out() -> None:
     # 67 degrees with every fan at full speed, 74.5 with the exhaust at 25 %.
     result = run(pc, limits={**LIMITS, "cpu": 75})
     assert max(warm) == pytest.approx(73, abs=0.3)
-    assert len(result.steps) == 7
+    assert len(result.steps) == 6
+    assert LeftOutStep(("cpu",), "rear", 25, "too-warm", "cpu") in result.left_out
     assert all(s.percents["rear"] != 25 for s in result.steps)
     (note,) = result.notes
     assert "CPU load, Exhaust at 25 %" in note and "left out" in note
@@ -186,7 +224,7 @@ def test_too_warm_at_full_speed_stops_the_test() -> None:
     pc = SimulatedPC()
     with pytest.raises(CoolingTestError, match="CPU"):
         run(pc, limits={**LIMITS, "cpu": 60})
-    assert pc.events == ["begin 100", "start cpu", "stop", "end"]
+    assert pc.events[-4:] == ["begin 100", "start cpu", "stop", "end"]
 
 
 def test_still_too_warm_after_the_minute_stops_the_test() -> None:
@@ -198,6 +236,25 @@ def test_still_too_warm_after_the_minute_stops_the_test() -> None:
 
     pc.on_read = heat_wave
     assert "CPU" in fails(pc)
+    assert pc.events[-3:] == ["rear 100", "stop", "end"]
+
+
+def test_the_load_stops_when_a_part_still_warms_after_a_warm_step() -> None:
+    pc = SimulatedPC()
+    slow: list[bool] = []
+    warm: list[float] = []
+
+    def heat_wave() -> None:
+        if pc.percent["rear"] == 25:
+            slow.append(True)
+        elif slow and pc.active:
+            pc.room += 0.5
+            warm.append(sum(pc.heat["cpu"]) + pc.room)
+
+    pc.on_read = heat_wave
+    with pytest.raises(CoolingTestError, match="CPU"):
+        run(pc, limits={**LIMITS, "cpu": 75})
+    assert max(warm) < 75.5
     assert pc.events[-3:] == ["rear 100", "stop", "end"]
 
 
@@ -252,7 +309,7 @@ def test_fans_are_given_back_when_the_loads_do_not_stop(
         run(pc)
     assert pc.events[-1] == "end"
     assert caught.value.result is not None
-    assert len(caught.value.result.steps) == 8
+    assert len(caught.value.result.steps) == 7
 
 
 @pytest.mark.parametrize("seconds", [20, 75, 300, 700])
@@ -291,6 +348,52 @@ def test_fancontrols_limit_counts_where_the_user_gave_none() -> None:
     result = run(pc, limits={"cpu": 80})
     assert result.limits == {"cpu": 80, "gpu": 90, "ram": 90}
     assert pc.guard_limits == result.limits
+
+
+BOARD = Part("Board", {}, {}, {}, always=75, guarded=False)
+"""At 97 degrees, over FanControl's limit of 90."""
+
+
+def test_a_sensor_that_nobody_guards_is_only_measured() -> None:
+    result = run(SimulatedPC(parts={**PARTS, "board": BOARD}))
+    assert len(result.steps) == 7
+    assert result.names["board"] == "Board"
+    assert result.steps[0].temperatures["board"] == pytest.approx(97)
+    assert result.limits == LIMITS
+
+
+def test_a_limit_of_the_user_counts_also_without_a_guard() -> None:
+    pc = SimulatedPC(parts={**PARTS, "board": BOARD})
+    with pytest.raises(CoolingTestError, match="Board"):
+        run(pc, limits={**LIMITS, "board": 95})
+
+
+def test_a_sensor_that_nobody_guards_may_disappear() -> None:
+    pc = SimulatedPC(parts={**PARTS, "board": BOARD})
+    later(pc, 500, lambda: pc.missing.add("board"))
+    (note,) = run(pc).notes
+    assert note.startswith("Board ")
+
+
+def test_fans_that_would_stay_slow_after_a_restart_are_not_taken_over() -> None:
+    pc = SimulatedPC(can_cover_restart=False)
+    started = pc.now
+    error = stopped(pc)
+    assert "restart" in str(error) and error.result is None
+    assert pc.now - started < 1
+    assert not any(event.startswith("start") for event in pc.events)
+
+
+def test_a_restart_that_is_no_longer_covered_after_everyday_use() -> None:
+    pc = SimulatedPC()
+
+    def fill_up() -> None:
+        pc.can_cover_restart = False
+
+    later(pc, 30, fill_up)
+    error = stopped(pc)
+    assert "restart" in str(error) and error.result is not None
+    assert not any(event.startswith("start") for event in pc.events)
 
 
 def test_a_step_tells_the_speed_the_guard_held() -> None:
@@ -353,7 +456,7 @@ def test_nothing_is_kept_when_nothing_was_finished() -> None:
 
 def test_full_speed_is_not_measured_for_each_fan() -> None:
     result = run(SimulatedPC(), replace(PLAN, percents=(25.0, 50.0, 100.0)))
-    assert len(result.steps) == 8
+    assert len(result.steps) == 7
 
 
 def test_power_is_averaged_and_logged() -> None:
@@ -392,11 +495,13 @@ def test_unknown_power_is_a_gap_or_left_out() -> None:
     assert 8 <= np.count_nonzero(np.isnan(logged)) <= 10
 
 
-def swinging(pc: SimulatedPC, source: HeatSource, low: float, high: float) -> None:
-    """While the exhaust is at 25 %, this source changes every 40 seconds."""
+def swinging(
+    pc: SimulatedPC, source: HeatSource, low: float, high: float, fan: str = "rear"
+) -> None:
+    """While this fan is at 25 %, this source changes every 40 seconds."""
 
     def power(which: HeatSource) -> float:
-        if which == source and pc.percent["rear"] == 25:
+        if which == source and pc.percent[fan] == 25:
             return low if pc.now % 80 < 40 else high
         return pc.steady_power(which)
 
@@ -406,15 +511,11 @@ def swinging(pc: SimulatedPC, source: HeatSource, low: float, high: float) -> No
 def test_a_step_with_a_changing_load_is_repeated_once() -> None:
     pc = SimulatedPC()
     swinging(pc, "cpu", 90, 140)
-    seen: list[str] = []
-
-    def note_message(progress: CoolingProgress) -> None:
-        seen.append(progress.message)
-
-    result = build(pc).run(note_message, lambda: False)
-    assert len(result.steps) == 8
+    seen: list[CoolingProgress] = []
+    result = build(pc).run(seen.append, lambda: False)
+    assert len(result.steps) == 7
     assert [one.percents["rear"] for one in result.steps if not one.steady] == [25]
-    assert [message for message in seen if "again:" in message] == [
+    assert [text for text in messages(seen) if "again:" in text] == [
         "CPU load, Exhaust at 25 % again: the load changed"
     ]
     (note,) = result.notes
@@ -430,7 +531,7 @@ def test_a_steady_repeat_takes_the_place_of_the_first_try() -> None:
             pc.power = None
 
     result = build(pc).run(settle, lambda: False)
-    assert len(result.steps) == 8
+    assert len(result.steps) == 7
     assert all(one.steady for one in result.steps)
     assert not result.notes
 
@@ -471,7 +572,7 @@ def test_a_slow_reading_does_not_stretch_the_recording() -> None:
         pc.now += 10
 
     def watch() -> None:
-        if "begin 100" in pc.events:
+        if pc.events.count("begin 100") == 2:
             begun.append(pc.now)
 
     later(pc, 20, stall)
@@ -491,26 +592,28 @@ def test_progress_counts_the_steps() -> None:
     pc = SimulatedPC()
     seen: list[CoolingProgress] = []
     build(pc).run(seen.append, lambda: False)
-    assert [p.stage for p in seen if p.stage != "step"] == [
+    assert [stage for stage, _ in groupby(p.stage for p in seen)] == [
+        "checking",
         "everyday",
         "cool-down",
         "load-rise",
+        "step",
         "repeat",
         "restoring",
     ]
     assert {p.total for p in seen} == {8}
-    assert [p.done for p in seen if p.stage == "step"] == [1, 2, 3, 4, 5, 6]
+    assert sorted({p.done for p in seen if p.stage == "step"}) == [1, 2, 3, 4, 5]
     assert seen[-1].done == 8
-    messages = [p.message for p in seen]
-    assert "CPU load, Exhaust at 25 %" in messages
-    assert len(set(messages)) == len(messages)
+    told = messages(seen)
+    assert "CPU load, Exhaust at 25 %" in told
+    assert len(set(told)) == len(told)
 
 
 def test_progress_counts_down_everyday_use() -> None:
     pc = SimulatedPC()
     seen: list[CoolingProgress] = []
     build(pc, replace(PLAN, everyday_s=150)).run(seen.append, lambda: False)
-    everyday = [p.message for p in seen if p.stage == "everyday"]
+    everyday = [text for text in messages(seen) if "as usual" in text]
     assert len(everyday) == 3
     assert "3 minutes" in everyday[0]
     assert "1 minute" in everyday[-1] and "1 minutes" not in everyday[-1]

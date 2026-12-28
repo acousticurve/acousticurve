@@ -10,9 +10,22 @@ from typing import Literal, Protocol
 
 from ..dsp.arrays import Floats
 
+MATTERS_C = 1.0
+"""Smaller differences are within what a room does by itself."""
+
 type Load = Literal["cpu", "gpu", "ram"]
 type HeatSource = Literal["cpu", "gpu"]
 """What reports its power. Memory and voltage regulators usually do not."""
+_LOAD_NAMES: Mapping[Load, str] = {"cpu": "CPU", "gpu": "graphics", "ram": "memory"}
+
+ENDED_EARLY = "The test ended early."
+"""How a note on that begins."""
+
+
+def load_name(loads: Sequence[Load]) -> str:
+    """Such as "CPU, graphics and memory load"."""
+    *others, last = (_LOAD_NAMES[load] for load in loads)
+    return f"{', '.join(others)} and {last} load" if others else f"{last} load"
 
 
 class LoadRunner(Protocol):
@@ -82,18 +95,53 @@ class CoolingStep:
     """Averages like the temperatures; says how much heat they answer to."""
     steady: bool = True
     """False: the heat kept changing, in a second try as well."""
+    fan: str | None = None
+    """The one that was to run slower; None when all were to run at 100 %."""
+    asked: float = 100.0
+    """Its speed in the plan. The guard may have held it higher."""
+    power_change: PowerChange = "none"
+    part: int = 0
+    """Goes up each time a stopped test goes on. The room may be warmer then, so a step
+    is only compared with the 100 % steps of its own part."""
+
+
+type PowerChange = Literal["none", "own", "disturbed"]
+"""Whether the power was the same as in the 100 % step that a step is compared with. If
+not, either the fan did it, as a warm processor lowers its power. Or something else did,
+and then the step tells nothing about the fan."""
+
+type WhyLeftOut = Literal["too-warm", "no-change"]
+"""A temperature came close to its limit, so the speed is too slow. Or a slower speed
+changed nothing, so a faster one would not either."""
+
+
+@dataclass(frozen=True)
+class LeftOutStep:
+    """A speed that was planned and needs no measuring any more."""
+
+    loads: tuple[Load, ...]
+    fan: str
+    percent: float
+    why: WhyLeftOut
+    sensor: str | None = None
+    """The one that came close to its limit."""
 
 
 @dataclass(frozen=True)
 class CoolingResult:
+    plan: CoolingTestPlan
+    """With the loads that this PC can run. A stopped test has not all its steps."""
+    fans: Mapping[str, str]
+    """The names of the tested ones, when measured."""
     names: Mapping[str, str]
     """Of each sensor when measured. FanControl can renumber sensors in an update, so an
     identifier is only good while its name is still the same."""
     limits: Mapping[str, float]
-    """What the user wants each temperature to stay below."""
+    """What temperatures should stay below. Those without one were only measured."""
     steps: Sequence[CoolingStep]
     everyday: TemperatureLog
     load_rises: Sequence[TemperatureLog]
     """From just before a load starts until the temperatures have settled."""
+    left_out: Sequence[LeftOutStep] = ()
     notes: Sequence[str] = ()
     """For the user: what was left out or is less certain."""

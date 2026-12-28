@@ -1,6 +1,6 @@
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import override
@@ -13,14 +13,17 @@ from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.dsp.thresholds import Thresholds
+from acousticurve.measure.cooling_model import PowerMeter
 from acousticurve.measure.model import (
     Microphone,
+    MicrophoneCalibration,
     Progress,
     SoundTestError,
     SoundTestPlan,
     SoundTestResult,
 )
 from acousticurve.measure.soundtest import SoundTest, estimate_seconds
+from acousticurve.profile.store import FanToTest
 
 FEW = (30.0, 45.0, 60.0)
 CHECK, ROOM, BACKGROUND, FIRST_STEP = 0, 2, 3, 4
@@ -42,7 +45,9 @@ class PC:
             tuple(f.fan.identifier for f in self.fans), percents=self.percents
         )
 
-    def run(self, microphone: Microphone | None = None) -> SoundTestResult:
+    def run(
+        self, microphone: Microphone | None = None, meter: PowerMeter | None = None
+    ) -> SoundTestResult:
         test = SoundTest(
             self.link,
             microphone or self.microphone,
@@ -50,14 +55,28 @@ class PC:
             Thresholds(),
             self.clock,
             self.clock.sleep,
+            meter,
         )
         return test.run(self.progress.append, self.cancelled)
 
     def fails(self, microphone: Microphone | None = None) -> str:
+        return str(self.failure(microphone))
+
+    def failure(self, microphone: Microphone | None = None) -> SoundTestError:
         with pytest.raises(SoundTestError) as caught:
             self.run(microphone)
         assert self.link.ended == 1
-        return str(caught.value)
+        return caught.value
+
+    def cancel_in(self, fan: str, percent: float) -> None:
+        """Press Stop as soon as this fan is to be heard at this speed."""
+
+        def guard(asked_fan: str, asked: float) -> float:
+            if (asked_fan, asked) == (fan, percent):
+                self.cancelled.set()
+            return asked
+
+        self.link.guard = guard
 
     def speeds_heard(self, fan: str) -> list[int]:
         full = self.link.simulated[fan].full_rpm
@@ -113,7 +132,7 @@ def test_progress_only_moves_forward(whole: tuple[PC, SoundTestResult]) -> None:
     assert done == sorted(done)
     assert (done[0], done[-1]) == (0, 1)
     messages = [p.message for p in pc.progress]
-    assert "Exhaust at 45 %" in messages
+    assert "Listening to Exhaust at 45 %" in messages
     stages = list(dict.fromkeys(p.stage for p in pc.progress))
     assert stages == [
         "countdown",
@@ -213,10 +232,383 @@ def test_speed_the_guard_changes_is_left_out() -> None:
     assert "Left out 45 %: FanControl ran the fan at 60 % instead" in result.notes
 
 
-def test_two_changed_speeds_in_a_row_end_the_test() -> None:
+def test_two_changed_speeds_in_a_row_end_the_test_when_the_pc_is_warm() -> None:
     pc = PC([simulated_fan("Exhaust")])
-    pc.link.guard = lambda fan, percent: max(percent, 60) if percent > 25 else percent
-    assert "too warm" in pc.fails()
+
+    def guard(fan: str, percent: float) -> float:
+        if percent <= 25 or percent == 100:
+            return percent
+        pc.link.cpu_c = 82
+        return max(percent, 60)
+
+    pc.link.guard = guard
+    assert pc.fails() == (
+        "The test ended, because the CPU got too warm. Close heavy programs, "
+        "let the PC cool down and start again."
+    )
+
+
+def test_a_fan_that_runs_as_it_likes_ends_the_test() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.link.guard = lambda fan, percent: percent + 35 * (percent in (30, 45))
+    assert "ran Exhaust at another speed" in pc.fails()
+
+
+def test_speeds_below_a_fans_own_minimum_are_left_out() -> None:
+    card = simulated_fan("Card")
+    pc = PC([card, simulated_fan("Exhaust")], (20, 25, 30, 45, 60))
+    pc.link.guard = lambda fan, percent: max(percent, 30) if fan == "/card" else percent
+    first, second = pc.run().profile.fans
+    assert [s.percent for s in first.steps] == [30, 45, 60]
+    assert [s.percent for s in second.steps] == [20, 25, 30, 45, 60]
+    assert "Card does not run below 30 %, so 20 % and 25 % were left out" in first.notes
+
+
+def test_a_warm_part_without_a_guard_does_not_matter() -> None:
+    pc = PC([simulated_fan("Card")], (20, 25, 30, 45, 60))
+    pc.link.guard = lambda fan, percent: max(percent, 30)
+    pc.link.guarded = False
+    pc.link.cpu_c = 90
+    (result,) = pc.run().profile.fans
+    assert [s.percent for s in result.steps] == [30, 45, 60]
+
+
+def test_a_room_with_the_guard_at_work_is_recorded_again() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    microphone = WarmMicrophone(pc, {ROOM})
+    (result,) = pc.run(microphone).profile.fans
+    heard = [round(take["/exhaust"] / 15) for take in microphone.heard]
+    assert heard[ROOM : ROOM + 2] == [0, 0]
+    assert not any("did not stop" in note for note in result.notes)
+
+
+def test_a_pc_that_stays_warm_with_all_fans_off_ends_the_test() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    microphone = WarmMicrophone(pc, {ROOM, ROOM + 1, ROOM + 2})
+    assert "the CPU got too warm" in pc.fails(microphone)
+
+
+def test_a_background_with_the_guard_on_another_fan_is_recorded_again() -> None:
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
+    microphone = WarmMicrophone(pc, {BACKGROUND})
+    pc.run(microphone)
+    exhaust = [round(take["/exhaust"] / 15) for take in microphone.heard]
+    assert exhaust[BACKGROUND : BACKGROUND + 3] == [0, 0, 30]
+
+
+class WarmMicrophone(FakeMicrophone):
+    """The guard speeds the fans up while these takes are recorded."""
+
+    def __init__(self, pc: PC, takes: set[int]) -> None:
+        super().__init__(pc.link, pc.clock)
+        self._pc = pc
+        self._warm = takes
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        warm = self.takes in self._warm
+        sound = super().record(seconds)
+        self._pc.link.cpu_c = 82 if warm else 45
+        if warm:
+            for fan in self._pc.link.simulated.values():
+                fan.percent = max(fan.percent, 50)
+        return sound
+
+
+def pc_with_a_card(percents: tuple[float, ...] = FEW) -> tuple[PC, SimulatedFan]:
+    """Its fan has a loud blade tone, and nobody but the card sets it."""
+    pc = PC([simulated_fan("Exhaust")], percents)
+    card = simulated_fan("Card fan")
+    card.blades, card.full_rpm = 11, 2400
+    card.percent, card.rpm = 30, 720
+    card.hums_at = (0, 100)
+    pc.link.card = card
+    return pc, card
+
+
+def when_asked(pc: PC, percent: float, change: Callable[[], None]) -> None:
+    """Do this once, when the test first asks a fan for this percent."""
+    due = [change]
+
+    def guard(fan: str, asked: float) -> float:
+        if asked == percent and due:
+            due.pop()()
+        return asked
+
+    pc.link.guard = guard
+
+
+class BusyMicrophone(FakeMicrophone):
+    """Something else happens in the PC while these takes are recorded."""
+
+    def __init__(self, pc: PC, changes: Mapping[int, Callable[[], None]]) -> None:
+        super().__init__(pc.link, pc.clock)
+        self._changes = changes
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        self._changes.get(self.takes, lambda: None)()
+        return super().record(seconds)
+
+
+ALL = SoundTestPlan(()).percents
+
+
+@pytest.mark.parametrize("hums_at", [None, (50, 55)])
+def test_a_card_that_speeds_up_midway_neither_hums_nor_hides_one(
+    hums_at: tuple[float, float] | None,
+) -> None:
+    pc, card = pc_with_a_card(ALL)
+    pc.link.simulated["/exhaust"].hums_at = hums_at
+
+    def speed_up() -> None:
+        card.percent = 55
+
+    when_asked(pc, 50, speed_up)
+    profile = pc.run().profile
+    (result,) = profile.fans
+    found = [(b.low_percent, b.high_percent) for b in result.bad]
+    assert found == ([] if hums_at is None else [hums_at])
+    assert result.fixed == result.unavoidable == []
+    assert result.notes == []
+    backgrounds = [p for p in pc.progress if p.stage == "background"]
+    assert len(backgrounds) == 2, "one for each speed of the card"
+    assert backgrounds[1].detail == "Card fan changed its speed."
+    assert profile.surroundings["Exhaust/45"].fans["Card fan"].typical < 730
+    assert profile.surroundings["Exhaust/60"].fans["Card fan"].typical > 1300
+
+
+def test_a_card_that_speeds_up_for_a_moment_costs_one_take() -> None:
+    pc, card = pc_with_a_card()
+
+    def set_to(percent: float) -> Callable[[], None]:
+        return lambda: setattr(card, "percent", percent)
+
+    changes = {FIRST_STEP + 1: set_to(60), FIRST_STEP + 2: set_to(30)}
+    microphone = BusyMicrophone(pc, changes)
+    (result,) = pc.run(microphone).profile.fans
+    assert not any("Card" in note for note in result.notes)
+    (first, second) = [p for p in pc.progress if p.message.endswith("once more")]
+    assert first.message == "Listening to Exhaust at 45 %, once more"
+    assert first.detail == "Card fan changed its speed. This speed is recorded again."
+    assert second.percent == 45
+    assert len([p for p in pc.progress if p.stage == "background"]) == 1
+
+
+def test_a_card_that_never_rests_is_noted() -> None:
+    pc, card = pc_with_a_card()
+
+    def turn() -> None:
+        card.percent = 90 if card.percent == 30 else 30
+
+    takes = range(FIRST_STEP, FIRST_STEP + 3)
+    (result,) = pc.run(BusyMicrophone(pc, dict.fromkeys(takes, turn))).profile.fans
+    assert len(result.steps) == 3
+    assert not result.steps[0].steady
+    assert result.notes[0] == (
+        "Card fan changed its speed during the recording at 30 %"
+    )
+
+
+def test_a_card_that_changes_with_the_fans_off_is_heard_again() -> None:
+    pc, card = pc_with_a_card()
+
+    def speed_up() -> None:
+        card.percent = 60
+
+    (result,) = pc.run(BusyMicrophone(pc, {ROOM: speed_up})).profile.fans
+    assert any(p.message == "Card fan changed its speed" for p in pc.progress)
+    assert not any("room" in note for note in result.notes)
+
+
+def test_a_sensor_of_the_tested_fan_itself_is_no_other_fan() -> None:
+    """FanControl shows a header's speed also when nobody has paired the two."""
+    pc = PC([simulated_fan("Exhaust")])
+    pc.link.card = pc.link.simulated["/exhaust"]
+    (result,) = pc.run().profile.fans
+    assert not any("changed its speed" in note for note in result.notes)
+    assert not any("once more" in p.message for p in pc.progress)
+
+
+def test_a_graphics_card_at_work_is_noticed() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    meter = FakeMeter(20)
+
+    def play() -> None:
+        meter.now = 180
+
+    microphone = BusyMicrophone(pc, {FIRST_STEP + 1: play})
+    result = pc.run(microphone, meter)
+    backgrounds = [p.detail for p in pc.progress if p.stage == "background"]
+    assert backgrounds[1:] == ["The graphics card used more power."]
+    power = result.profile.surroundings
+    assert power["Exhaust/30"].power_w["gpu"].typical == 20
+    assert power["Exhaust/60"].power_w["gpu"].typical == 180
+    assert (meter.started, meter.stopped) == (1, 1)
+
+
+def test_the_meter_waits_for_the_fans() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    meter = FakeMeter(20)
+    meter.on_stop = lambda: at_stop.append(pc.link.ended)
+    at_stop: list[int] = []
+    pc.link.fails_at = 6
+    with pytest.raises(SoundTestError):
+        pc.run(meter=meter)
+    assert at_stop == [1]
+
+
+def test_fancontrols_own_power_needs_no_meter() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.link.power_w = {"gpu": 30.0}
+    meter = FakeMeter(200)
+    result = pc.run(meter=meter)
+    assert meter.started == 0
+    assert result.profile.surroundings["room"].power_w["gpu"].typical == 30
+
+
+class FakeMeter:
+    def __init__(self, watts: float) -> None:
+        self.now = watts
+        self.started = self.stopped = 0
+        self.on_stop: Callable[[], None] = lambda: None
+
+    def start(self) -> None:
+        self.started += 1
+
+    def watts(self) -> float | None:
+        return self.now if self.started else None
+
+    def stop(self) -> None:
+        self.stopped += 1
+        self.on_stop()
+
+
+def test_tells_how_loud_each_speed_was() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    profile = pc.run().profile
+    (result,) = profile.fans
+    heard = [p.heard for p in pc.progress if p.heard is not None]
+    assert [h.percent for h in heard] == [30, 45, 60]
+    assert not any(h.at_background for h in heard)
+    room = profile.room_db
+    assert room is not None
+    assert [h.above_room_db for h in heard] == pytest.approx(
+        [s.level_db - room for s in result.steps]
+    )
+    assert {p.fan for p in pc.progress if p.percent is not None} == {"/exhaust"}
+
+
+def test_says_why_a_speed_is_recorded_again() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.microphone.spoiled = {FIRST_STEP}
+    pc.run()
+    (again,) = [p for p in pc.progress if p.message.endswith("once more")]
+    assert again.message == "Listening to Exhaust at 30 %, once more"
+    assert again.detail == "There was a noise. This speed is recorded again."
+
+
+def test_stopping_keeps_the_fans_that_are_finished() -> None:
+    pc = PC([simulated_fan(name) for name in ("Exhaust", "Intake", "Top")])
+    pc.cancel_in("/intake", 45)
+    stopped = pc.failure()
+    assert str(stopped) == "You stopped the test."
+    assert stopped.fans_back
+    assert stopped.result is not None
+    profile = stopped.result.profile
+    assert [f.name for f in profile.fans] == ["Exhaust"]
+    assert profile.remaining == [
+        FanToTest("/intake", "Intake"),
+        FanToTest("/top", "Top"),
+    ]
+    assert "Exhaust/30" in stopped.result.spectra
+    assert not any(key.startswith("Intake") for key in stopped.result.spectra)
+    (finished,) = [p for p in pc.progress if p.finished is not None]
+    assert finished.finished == profile.fans[0]
+    assert finished.result is not None
+    assert finished.result.profile == profile
+
+
+def test_stopping_during_the_first_fan_leaves_no_result() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.cancel_in("/exhaust", 45)
+    assert pc.failure().result is None
+
+
+def test_fans_that_do_not_come_back_are_reported() -> None:
+    pc = PC([simulated_fan("Exhaust")])
+    pc.link.never_ends = True
+    failure = pc.failure()
+    assert not failure.fans_back
+    assert str(failure) == "Your fans are still on the test settings."
+    assert failure.result is not None
+
+
+def resumed(pc: PC, earlier: SoundTestResult) -> PC:
+    after = PC(pc.fans, pc.percents)
+    after.plan = replace(after.plan, earlier=earlier)
+    return after
+
+
+def stopped_result() -> tuple[PC, SoundTestResult]:
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
+    pc.cancel_in("/intake", 30)
+    result = pc.failure().result
+    assert result is not None
+    return pc, result
+
+
+def test_a_resumed_test_does_only_the_remaining_fans() -> None:
+    pc, earlier = stopped_result()
+    after = resumed(pc, earlier)
+    result = after.run()
+    exhaust, intake = after.speeds_heard("/exhaust"), after.speeds_heard("/intake")
+    assert exhaust == [25, 100, 0, 25, 25, 25, 25]
+    assert intake == [25, 100, 0, 0, 30, 45, 60]
+    assert result.profile.fans[0] == earlier.profile.fans[0]
+    assert [f.name for f in result.profile.fans] == ["Exhaust", "Intake"]
+    assert result.profile.remaining == []
+    assert result.profile.loudness_compares
+    assert result.profile.room_db == earlier.profile.room_db
+    assert set(earlier.spectra) < set(result.spectra)
+    assert after.progress[-1].done == after.progress[-1].total
+
+
+def test_a_resumed_test_notices_a_moved_microphone() -> None:
+    pc, earlier = stopped_result()
+    after = resumed(pc, earlier)
+    after.microphone.volume = 0.5
+    assert not after.run().profile.loudness_compares
+
+
+def test_stopping_a_resumed_test_at_once_loses_nothing() -> None:
+    pc, earlier = stopped_result()
+    after = resumed(pc, earlier)
+    after.cancelled.set()
+    assert after.failure().result == earlier
+
+
+def test_only_the_remaining_fans_take_time() -> None:
+    pc, earlier = stopped_result()
+    both, one = pc.plan, replace(pc.plan, fans=("/intake",))
+    assert estimate_seconds(replace(both, earlier=earlier)) == estimate_seconds(one)
+
+
+def test_uses_the_microphones_calibration() -> None:
+    plain, calibrated = PC([simulated_fan("Exhaust")]), PC([simulated_fan("Exhaust")])
+    calibrated.plan = replace(
+        calibrated.plan,
+        calibration=MicrophoneCalibration(
+            "umik.txt", lambda freqs: np.full_like(freqs, 6.0), 120.0
+        ),
+    )
+    before, after = plain.run().profile, calibrated.run().profile
+    assert after.calibration == "umik.txt"
+    assert after.dba_offset_db == 120
+    assert before.room_db is not None and after.room_db is not None
+    assert before.room_db - after.room_db == pytest.approx(6)
+    for one, other in zip(before.fans[0].steps, after.fans[0].steps, strict=True):
+        assert one.level_db - other.level_db == pytest.approx(6)
 
 
 def test_unconfirmed_tone_is_recorded_again() -> None:

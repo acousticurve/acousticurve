@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from test_curves_samples import (
     CPU,
+    FAN_NAMES,
     FRONT,
     GPU,
     NAMES,
@@ -31,6 +32,7 @@ from acousticurve.dsp.arrays import Floats
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
+    CoolingTestPlan,
     TemperatureLog,
 )
 
@@ -231,6 +233,8 @@ def measured() -> CoolingResult:
         for percents in settings
     ]
     return CoolingResult(
+        CoolingTestPlan(FANS, (("cpu", "gpu", "ram"),)),
+        FAN_NAMES,
         NAMES,
         LIMITS,
         steps,
@@ -251,7 +255,7 @@ def make_config(
             "FanCurves": [],
         }
     }
-    return export_config(plan, empty, NAMES)
+    return export_config(plan, empty, NAMES).config
 
 
 def without_averaging(config: Mapping[str, object]) -> dict[str, object]:

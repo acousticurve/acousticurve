@@ -44,10 +44,7 @@ class WindowError(RuntimeError):
 
 def run_window(services: Services) -> int:
     """Show the window until people close it. Returns the program's exit code."""
-    session: object = Session(services)
-    if not isinstance(session, Pages):
-        raise TypeError("Session has no pages for the window yet.")
-    return show_pages(session, services.settings_path.parent)
+    return show_pages(Session(services), services.settings_path.parent)
 
 
 def show_pages(pages: Pages, folder: Path) -> int:

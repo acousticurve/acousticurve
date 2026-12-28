@@ -1,6 +1,6 @@
 """Reading JSON files that may be damaged or from another version."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 
 class JsonObject:
@@ -10,6 +10,10 @@ class JsonObject:
         if not isinstance(value, dict):
             raise TypeError("expected an object")
         self._values: dict[object, object] = dict(value)
+
+    def filled(self, defaults: Mapping[str, object]) -> JsonObject:
+        """With these where the file has nothing, because it is from before them."""
+        return JsonObject({**defaults, **self._values})
 
     def _get(self, key: str) -> object:
         if key not in self._values:
@@ -51,6 +55,11 @@ class JsonObject:
         if not isinstance(value, list):
             raise TypeError(f"{key} is not a list")
         return list(value)
+
+    def named[T](self, key: str, read: Callable[[JsonObject], T]) -> dict[str, T]:
+        """An object of objects, whose keys are names."""
+        inner = JsonObject(self._get(key))
+        return {str(k): read(JsonObject(v)) for k, v in inner._values.items()}
 
     def many[T](self, key: str, read: Callable[[JsonObject], T]) -> list[T]:
         return [read(JsonObject(item)) for item in self.items(key)]

@@ -151,6 +151,32 @@ def test_reads_power_where_it_is_known(setup: Setup) -> None:
     assert link.read().power_w == {"cpu": 95.5, "gpu": 200.0}
 
 
+def test_reads_usage_where_it_is_known(setup: Setup) -> None:
+    add = setup.fake.add
+    assert setup.link.read().usage == {}
+    add(Sensor("/amdcpu/0/load/0", "UsagePercent", "CPU Total", "Some CPU", 12.0))
+    add(Sensor("/amdcpu/0/load/2", "UsagePercent", "CPU Core #1", "Some CPU", 90.0))
+    add(Sensor("/gpu-nvidia/0/load/0", "UsagePercent", "GPU Core", "Some Card", 97.0))
+    add(Sensor("/gpu-nvidia/0/load/1", "UsagePercent", "GPU Memory", "Some Card", 8.0))
+    link = setup.new_link()
+    assert link.read().usage == {"cpu": 12.0, "gpu": 97.0}
+
+
+def test_reads_the_fans_that_nobody_can_set(setup: Setup) -> None:
+    add = setup.fake.add
+    unused = {"Some Board Fan #4": 0.0}
+    assert setup.link.read().other_rpm == unused
+    add(Sensor("/gpu-nvidia/0/fan/1", "Rpm", "GPU Fan 1", "Some Card", 1200.0))
+    add(Sensor("/gpu-nvidia/0/fan/2", "Rpm", "GPU Fan 2", "Some Card", None))
+    add(Sensor("/psu/0/fan/0", "Rpm", "Fan", "Some Supply", 0.0))
+    link = setup.new_link()
+    assert link.read().other_rpm == unused | {
+        "Some Card GPU Fan 1": 1200.0,
+        "Some Card GPU Fan 2": None,
+        "Some Supply Fan": 0.0,
+    }
+
+
 def test_an_idle_graphics_card_is_no_header(tmp_path: Path) -> None:
     card = "/gpu-nvidia/0/control/0"
     config = with_controls(control(card, "Card", Enable=False))

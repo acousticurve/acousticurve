@@ -13,6 +13,10 @@ class FanControlError(Exception):
     """FanControl is not there, or did not do as asked. The text is for the user."""
 
 
+class WrongFanControlError(FanControlError):
+    """FanControl has to be installed or updated first."""
+
+
 @dataclass(frozen=True)
 class Fan:
     """One fan header; it may drive several fans."""
@@ -53,6 +57,10 @@ class Readings:
     temperatures: Mapping[str, float | None]
     power_w: Mapping[str, float | None] = field(default_factory=dict)
     """"cpu" and "gpu", where FanControl knows them."""
+    usage: Mapping[str, float | None] = field(default_factory=dict)
+    """Percent of all the "cpu" and "gpu" can do, where FanControl knows it."""
+    other_rpm: Mapping[str, float | None] = field(default_factory=dict)
+    """By name: the fans it shows but does not set, such as the graphics card's."""
 
 
 class FanLink(Protocol):
@@ -75,6 +83,11 @@ class FanLink(Protocol):
         """The unit the user chose in FanControl. Values here are always Celsius."""
         ...
 
+    @property
+    def restart_covered(self) -> bool:
+        """After begin: whether the fans also come back if the PC restarts."""
+        ...
+
     def read(self) -> Readings: ...
 
     def begin(self, fans: Sequence[str], percent: float) -> None:
@@ -92,11 +105,6 @@ class FanLink(Protocol):
 
 class LongTestLink(FanLink, Protocol):
     """What a test needs that runs for hours without anybody there."""
-
-    @property
-    def restart_covered(self) -> bool:
-        """After begin: whether the fans also come back if the PC restarts."""
-        ...
 
     def begin(
         self,
