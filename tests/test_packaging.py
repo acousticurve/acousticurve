@@ -1,8 +1,11 @@
 import runpy
 import subprocess
 import sys
+from html.parser import HTMLParser
 from importlib.metadata import distribution
 from pathlib import Path
+from typing import override
+from urllib.parse import unquote
 
 import PySide6
 import pytest
@@ -11,6 +14,7 @@ from acousticurve import cli
 
 PACKAGING = Path(__file__).parents[1] / "packaging"
 ENTRY = PACKAGING / "entry_window.py"
+OUR_FILES = "https://github.com/acousticurve/acousticurve/blob/main/"
 
 
 def finish(package: Path) -> None:
@@ -73,6 +77,49 @@ def test_the_package_has_the_help_as_pages_for_a_browser(tmp_path: Path) -> None
     assert "<title>FanControl's settings and your test</title>" in page
     assert "<table>" in page
     assert "src=" not in page  # nothing to fetch
+    assert not [entry for entry in (tmp_path / "docs").iterdir() if entry.is_dir()]
+
+
+class Page(HTMLParser):
+    def __init__(self, file: Path) -> None:
+        super().__init__()
+        self.ids: list[str] = []
+        self.links: list[str] = []
+        self.feed(file.read_text("utf-8"))
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if name == "id" and value:
+                self.ids.append(value)
+            elif name == "href" and value:
+                self.links.append(value)
+
+
+def test_every_link_in_the_help_leads_somewhere(tmp_path: Path) -> None:
+    finish(tmp_path)
+    pages = {file.name: Page(file) for file in (tmp_path / "docs").iterdir()}
+    dead: list[str] = []
+    between = 0
+    for name, page in pages.items():
+        assert len(page.ids) == len(set(page.ids))
+        for link in page.links:
+            if link.startswith(OUR_FILES):
+                inside = link.removeprefix(OUR_FILES).partition("#")[0]
+                found = (PACKAGING.parent / unquote(inside)).is_file()
+            elif link.startswith("https://"):
+                continue  # somebody else's page
+            else:
+                file, _, heading = link.partition("#")
+                other = pages.get(file or name)
+                found = other is not None and (
+                    not heading or unquote(heading) in other.ids
+                )
+                between += 1
+            if not found:
+                dead.append(f"{name}: {link}")
+    assert not dead
+    assert between
 
 
 @pytest.mark.parametrize(
