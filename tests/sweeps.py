@@ -1,0 +1,52 @@
+"""Simulated sweeps of one fan, and shorthand for analysing them."""
+
+from collections.abc import Mapping, Sequence
+from functools import cache
+
+import numpy as np
+from synth import RATE, fan_audio
+
+from acousticurve.dsp.arrays import Floats
+from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
+from acousticurve.dsp.thresholds import Thresholds
+from acousticurve.dsp.tones import Tone, constant_frequencies, find_tones, without
+
+TH = Thresholds()
+PERCENTS: Floats = np.arange(10.0, 101.0, 5.0)
+REV_PER_S: Floats = PERCENTS * 15 / 60
+"""The simulated fan does 1500 rpm at 100 %."""
+
+
+@cache
+def background() -> Spectrum:
+    return compute_spectrum(fan_audio(2, seed=99), RATE)
+
+
+def sweep(
+    bumps: Mapping[float, Mapping[int, float]] | None = None,
+    *,
+    offset: float = 0,
+    second_fan: bool = False,
+    constant: Sequence[tuple[float, float]] = (),
+    clicks: bool = False,
+) -> list[Spectrum]:
+    """bumps: {percent: {harmonic: extra dB}}; offset: percent added to the speed."""
+    return [
+        compute_spectrum(
+            fan_audio(
+                (percent + offset) * 15,
+                seed=i,
+                bumps=(bumps or {}).get(percent, {}),
+                second_fan=second_fan,
+                constant=constant,
+                clicks=clicks,
+            ),
+            RATE,
+        )
+        for i, percent in enumerate(PERCENTS.tolist())
+    ]
+
+
+def tones_of(specs: Sequence[Spectrum]) -> list[list[Tone]]:
+    constants = constant_frequencies(specs, [background()], TH)
+    return [without(find_tones(s, TH.tone_excess_db), constants, TH) for s in specs]
