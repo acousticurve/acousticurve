@@ -3,7 +3,7 @@
 import json
 import secrets
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import RLock
 from typing import Protocol
@@ -25,6 +25,7 @@ from .restore import (
     when_free,
 )
 from .rpc import Rpc, Sensor
+from .stall import StallWatch
 from .testconfig import make_test_config
 
 
@@ -50,6 +51,8 @@ class _Running:
     session: Session
     files: dict[str, Path]
     watchdog: _Watchdog
+    stall: StallWatch | None = None
+    """Only once the test config is loaded."""
 
 
 def connect(work_folder: Path) -> FanControlLink:
@@ -69,7 +72,11 @@ def recover(work_folder: Path) -> bool:
 
 class FanControlLink:
     """During a test, read() or set_percent() must be called at least once a minute:
-    without a sign of life the watchdog gives the fans back."""
+    without a sign of life the watchdog gives the fans back.
+
+    end() keeps trying for two minutes when FanControl does not answer, so a window
+    should not call it on its own thread.
+    """
 
     def __init__(
         self,
@@ -102,6 +109,9 @@ class FanControlLink:
         if self._running is not None:
             beat(self._state_file)
             self._check_config(self._running.session)
+            if self._running.stall is not None:
+                self._running.stall.look()
+                self._running.stall.check()
         fans = [f.identifier for f in setup.fans]
         temperatures = [t.identifier for t in setup.temperatures]
         values = self._rpc.values([*fans, *setup.speed_sensors.values(), *temperatures])
@@ -125,6 +135,7 @@ class FanControlLink:
             self._running = self._prepare(setup, fans, percent)
             try:
                 self._switch(self._running.session)
+                self._running = replace(self._running, stall=StallWatch(self._rpc))
             except BaseException:
                 self._finish(reload=True)
                 raise
@@ -135,6 +146,8 @@ class FanControlLink:
             raise FanControlError("This fan is not being tested.")
         speed = _speed(percent)
         beat(self._state_file)
+        if running.stall is not None:
+            running.stall.check()
         try:
             when_free(lambda: _overwrite(running.files[fan], speed))
         except OSError as error:
@@ -147,6 +160,8 @@ class FanControlLink:
     def _finish(self, *, reload: bool = False) -> None:
         if self._running is None:
             return
+        if self._running.stall is not None:
+            self._running.stall.stop()
         give_back(self._rpc, self._state_file, self._running.session, reload=reload)
         self._running.watchdog.stop()
         self._running = None

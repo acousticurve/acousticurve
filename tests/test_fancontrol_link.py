@@ -1,4 +1,6 @@
 import json
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -10,13 +12,15 @@ from fake_fancontrol import (
     FRONT,
     GPU,
     PUMP,
+    Clock,
     FakeFanControl,
     control,
+    graph,
     user_config,
 )
 
 from acousticurve.fancontrol import link as link_module
-from acousticurve.fancontrol import restore
+from acousticurve.fancontrol import restore, stall
 from acousticurve.fancontrol.config import objects, section
 from acousticurve.fancontrol.link import FanControlLink, recover
 from acousticurve.fancontrol.model import FanControlError, FanLink
@@ -60,10 +64,12 @@ class Setup:
 
 
 @pytest.fixture(autouse=True)
-def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
-    def skip(seconds: float) -> None: ...
-
-    monkeypatch.setattr(restore, "sleep", skip)
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(restore, "sleep", clock.sleep)
+    monkeypatch.setattr(restore, "monotonic", clock)
+    monkeypatch.setattr(stall, "monotonic", clock)
+    return clock
 
 
 @pytest.fixture
@@ -217,10 +223,12 @@ def test_a_hot_sensor_is_named_in_the_users_unit(tmp_path: Path) -> None:
         setup.link.begin([EXHAUST], 25)
 
 
-def test_refuses_to_start_without_any_temperature(setup: Setup) -> None:
+def test_refuses_to_start_without_any_temperature(tmp_path: Path) -> None:
+    fan = control(EXHAUST, "Exhaust", SelectedFanCurve=None, ManualControl=True)
+    setup = Setup(tmp_path, with_controls(fan))
     for sensor in (CPU, DIMM):
         setup.fake.remove(sensor)
-    with pytest.raises(FanControlError, match="temperature"):
+    with pytest.raises(FanControlError, match="no processor temperature"):
         setup.link.begin([EXHAUST], 25)
     assert setup.fake.loads == []
 
@@ -437,3 +445,86 @@ def test_the_test_config_is_a_full_copy(setup: Setup) -> None:
     controls = objects(section(json.loads(written), "FanControl")["Controls"])
     assert len(controls) == 4
     assert GPU not in written
+
+
+def test_a_sensor_that_a_fan_depends_on_is_missing(tmp_path: Path) -> None:
+    config = user_config()
+    inner = section(config, "FanControl")
+    plugin = "Some Plugin/virtual/1"
+    inner["FanCurves"] = [
+        *objects(inner["FanCurves"]),
+        graph("Card", plugin, "50,30", "80,100"),
+        {"Name": "Both", "SelectedFanCurves": [{"Name": "Quiet"}, {"Name": "Card"}]},
+    ]
+    config["FanControl"] = inner
+    assert plugin not in [
+        t.identifier for t in Setup(tmp_path / "a", config).link.temperatures()
+    ]
+    inner["Controls"] = [control(EXHAUST, "Exhaust", SelectedFanCurve={"Name": "Both"})]
+    setup = Setup(tmp_path / "b", config)
+    with pytest.raises(FanControlError, match=plugin):
+        setup.link.begin([EXHAUST], 25)
+    assert setup.fake.loads == []
+
+
+def test_fancontrol_stops_updating(setup: Setup, clock: Clock) -> None:
+    setup.link.begin([EXHAUST], 25)
+    for _ in range(30):
+        clock.now += 1
+        setup.link.read()
+    setup.fake.frozen = True
+    setup.link.read()
+    clock.now += 9
+    setup.link.read()
+    clock.now += 1
+    with pytest.raises(FanControlError, match="has stopped updating"):
+        setup.link.read()
+    # What was measured meanwhile is worthless, so the test does not go on.
+    setup.fake.frozen = False
+    with pytest.raises(FanControlError, match="has stopped updating"):
+        setup.link.read()
+    with pytest.raises(FanControlError, match="has stopped updating"):
+        setup.link.set_percent(EXHAUST, 50)
+    setup.link.end()
+    setup.assert_given_back()
+    setup.link.read()
+
+
+def test_a_stall_is_noticed_while_nobody_reads(
+    setup: Setup, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stall, "LOOK_EVERY_S", 0.001)
+    setup.link.begin([EXHAUST], 25)
+    setup.fake.frozen = True
+    looks = setup.fake.sensor_calls
+    wait_until(lambda: setup.fake.sensor_calls > looks + 2)
+    clock.now += 10
+    looks = setup.fake.sensor_calls
+    wait_until(lambda: setup.fake.sensor_calls > looks + 2)
+    setup.fake.frozen = False
+    with pytest.raises(FanControlError, match="has stopped updating"):
+        setup.link.read()
+    setup.link.end()
+    looks = setup.fake.sensor_calls
+    time.sleep(0.02)
+    assert setup.fake.sensor_calls == looks
+
+
+def wait_until(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 10
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.001)
+
+
+def test_end_keeps_trying_for_two_minutes(setup: Setup, clock: Clock) -> None:
+    setup.link.begin([EXHAUST], 25)
+    setup.fake.answers = False
+    start = clock.now
+
+    def come_back() -> None:
+        setup.fake.answers = clock.now > start + 110
+
+    clock.on_sleep = come_back
+    setup.link.end()
+    setup.assert_given_back()

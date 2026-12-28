@@ -122,6 +122,10 @@ def _take(control: Mapping[str, object], curve: str) -> dict[str, object]:
         "ManualControl": False,
         "SelectedFanCurve": {"Name": curve},
         "SelectedOffset": 0,
+        "SelectedStart": 0,
+        "SelectedStop": 0,
+        "MinimumPercent": 0,
+        "MaximumPercent": 100,
         "SelectedCommandStepUp": 100,
         "SelectedCommandStepDown": 100,
         # The third value marks a speed that FanControl should skip.

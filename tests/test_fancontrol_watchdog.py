@@ -1,11 +1,11 @@
+import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from fake_fancontrol import EXHAUST, FakeFanControl
+from fake_fancontrol import EXHAUST, Clock, FakeFanControl
 
 from acousticurve.fancontrol import restore, watchdog
 from acousticurve.fancontrol.model import FanControlError
@@ -14,27 +14,13 @@ from acousticurve.fancontrol.restore import Session, save_session, state_path
 TESTS = Path(__file__).parent
 
 
-class Clock:
-    """Time that passes only while something sleeps."""
-
-    def __init__(self) -> None:
-        self.now = 0.0
-        self.on_sleep: Callable[[], None] = lambda: None
-
-    def __call__(self) -> float:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.now += seconds
-        self.on_sleep()
-
-
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     clock = Clock()
     monkeypatch.setattr(watchdog, "monotonic", clock)
     monkeypatch.setattr(watchdog, "sleep", clock.sleep)
     monkeypatch.setattr(restore, "sleep", clock.sleep)
+    monkeypatch.setattr(restore, "monotonic", clock)
     return clock
 
 
@@ -168,7 +154,7 @@ def run_app(tmp_path: Path, then: str) -> subprocess.Popen[str]:
         [sys.executable, "-c", _APP, *arguments],
         stdout=subprocess.PIPE,
         text=True,
-        env={"PYTHONPATH": str(TESTS)},
+        env=os.environ | {"PYTHONPATH": str(TESTS)},
     )
 
 

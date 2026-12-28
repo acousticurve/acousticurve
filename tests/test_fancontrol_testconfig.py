@@ -62,7 +62,9 @@ def test_a_taken_fan_follows_its_file_at_once(tmp_path: Path) -> None:
     assert fan["SelectedOffset"] == 0
     assert fan["SelectedCommandStepUp"] == fan["SelectedCommandStepDown"] == 100
     assert fan["Calibration"] == [[1, 0, False], [50, 700, False], [100, 1400, False]]
-    assert fan["SelectedStop"] == 7
+    # The user's own limits must not lift a slow step or keep the fan from stopping.
+    assert (fan["MinimumPercent"], fan["MaximumPercent"]) == (0, 100)
+    assert (fan["SelectedStart"], fan["SelectedStop"]) == (0, 0)
 
     mix = curve_of(made.config, EXHAUST)
     assert mix["SelectedMixFunction"] == 0
@@ -130,19 +132,66 @@ def test_nested_custom_sensors_are_followed_to_the_hardware() -> None:
     assert found == {CPU, GPU, DIMM}
 
 
-def intel(number: int, name: str) -> Sensor:
-    return Sensor(f"/intelcpu/0/temperature/{number}", "Temperature", name, "CPU", 40.0)
+EMPTY_CONFIG: dict[str, object] = {"FanControl": {"FanCurves": []}}
+
+
+def cpu(number: int, name: str, value: float | None = 40.0) -> Sensor:
+    return Sensor(f"/intelcpu/0/temperature/{number}", "Temperature", name, "", value)
 
 
 def test_the_processor_is_watched_without_a_curve() -> None:
-    empty: dict[str, object] = {"FanControl": {"FanCurves": [], "CustomSensors": []}}
-    package = intel(9, "CPU Package")
-    cores = [intel(0, "CPU Core #1"), intel(1, "CPU Core #1 Distance to TjMax")]
-    whole = watched_temperatures(empty, [*cores, package])
-    assert [t.identifier for t in whole] == [package.identifier]
-    # A distance falls as the processor heats up, so it can guard nothing.
-    only_cores = watched_temperatures(empty, cores)
-    assert [t.identifier for t in only_cores] == [cores[0].identifier]
+    """By name, because FanControl's numbers change between versions."""
+    cores = [
+        cpu(0, "CPU Core #1", 41.0),
+        cpu(1, "CPU Core #2", 44.0),
+        cpu(2, "CPU Core #1 Distance to TjMax", 59.0),
+        cpu(3, "CPU Temperature Limit", 95.0),
+        cpu(4, "CPU Core #3", None),
+    ]
+    package = cpu(5, "CPU Package")
+    (whole,) = watched_temperatures(EMPTY_CONFIG, [*cores, package])
+    assert whole.identifier == package.identifier
+    (hottest,) = watched_temperatures(EMPTY_CONFIG, cores)
+    assert hottest.identifier == cores[1].identifier
+
+
+def test_fixed_values_are_not_temperatures() -> None:
+    names = (
+        "CPU Temperature Limit",
+        "Warning Temperature",
+        "Critical Temperature",
+        "Thermal Sensor High Limit",
+        "Thermal Sensor Critical Low Limit",
+        "Temperature Sensor Resolution",
+    )
+    fixed = [
+        Sensor(f"/x/0/temperature/{i}", "Temperature", name, "X", 50.0)
+        for i, name in enumerate(names)
+    ]
+    curves = [graph(s.name, s.identifier, "0,0") for s in fixed]
+    config: dict[str, object] = {"FanControl": {"FanCurves": curves}}
+    assert watched_temperatures(config, fixed) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "limit"),
+    [
+        ("CPU Temperature Limit", 95.0, 90.0),
+        ("CPU Temperature Limit", 85.0, 80.0),
+        ("CPU Temperature Limit", 105.0, 90.0),
+        ("CPU Temperature Limit", None, 90.0),
+        ("CPU Temperature Limit", 0.0, 90.0),
+        ("Warning Temperature", 82.0, 77.0),
+        ("Thermal Sensor High Limit", 55.0, 90.0),
+    ],
+)
+def test_a_device_may_have_a_lower_limit(
+    name: str, value: float | None, limit: float
+) -> None:
+    other = Sensor("/nvme/0/temperature/1", "Temperature", "Warning Temperature", "", 1)
+    known = [cpu(0, "CPU Package"), cpu(7, name, value), other]
+    (watched,) = watched_temperatures(EMPTY_CONFIG, known)
+    assert watched.limit_c == limit
 
 
 @pytest.mark.parametrize(
@@ -153,7 +202,7 @@ def test_the_processor_is_watched_without_a_curve() -> None:
         ("NVApiWrapper/0/temperature/0", 85.0),
         ("/memory/dimm/1/temperature/0", 70.0),
         ("/nvme/0/temperature/0", 80.0),
-        ("Some Plugin/1", 80.0),
+        ("Some Plugin/virtual/1", 80.0),
     ],
 )
 def test_limits(identifier: str, limit: float) -> None:

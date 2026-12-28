@@ -4,7 +4,7 @@ What it has loaded is kept in a file, so a second process sees the same FanContr
 """
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from itertools import pairwise
 from pathlib import Path
 
@@ -48,8 +48,8 @@ def control(identifier: str, name: str, **changes: object) -> dict[str, object]:
         },
         "SelectedStart": 16,
         "SelectedStop": 7,
-        "MinimumPercent": 0,
-        "MaximumPercent": 100,
+        "MinimumPercent": 20,
+        "MaximumPercent": 90,
         "SelectedCommandStepUp": 8,
         "SelectedCommandStepDown": 3,
         "ManualControlValue": 50,
@@ -118,8 +118,27 @@ def sensors() -> list[Sensor]:
     ]
 
 
+class Clock:
+    """Time that passes only while something sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.on_sleep: Callable[[], None] = lambda: None
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.on_sleep()
+
+
 class FakeFanControl:
     def __init__(self, folder: Path) -> None:
+        self._updates = 0
+        self.sensor_calls = 0
+        self.frozen = False
+        """It answers, but reads no sensor and moves no fan."""
         self.config = folder / "mine.json"
         self._log = folder / "loads.txt"
         self._sensors = {s.identifier: s for s in sensors()}
@@ -165,7 +184,10 @@ class FakeFanControl:
 
     def sensors(self) -> list[Sensor]:
         self._check()
-        return list(self._sensors.values())
+        self.sensor_calls += 1
+        self._updates += not self.frozen
+        clock = Sensor("/amdcpu/0/clock/1", "Frequency", "Core", "", self._updates)
+        return [*self._sensors.values(), clock]
 
     def values(self, identifiers: Iterable[str]) -> dict[str, float | None]:
         self._check()
@@ -204,7 +226,8 @@ class FakeFanControl:
         def temperature(identifier: str) -> float:
             if identifier in files:
                 return float(files[identifier].read_text(encoding="ascii"))
-            return self._sensors[identifier].value or 0.0
+            known = self._sensors.get(identifier)
+            return (known.value if known else None) or 0.0
 
         def follow(name: str) -> float:
             curve = curves[name]

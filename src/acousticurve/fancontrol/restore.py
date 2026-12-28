@@ -10,13 +10,14 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from time import sleep, time_ns
+from time import monotonic, sleep, time_ns
 
 from .config import as_object, text
 from .model import FanControlError
 from .rpc import Rpc
 
-_ATTEMPTS = 4
+_KEEP_TRYING_S = 120.0
+"""Longer than FanControl is known to stand still when a graphics driver hangs."""
 _SWITCH_CHECKS = 20
 _SWITCH_CHECK_S = 0.25
 
@@ -108,22 +109,24 @@ def give_back(
 ) -> None:
     """Load the user's config, unless FanControl has left the test config already.
 
-    reload is for a load that failed and may yet take effect.
+    reload is for a load that failed and may yet take effect. This may take two minutes
+    before it raises.
     """
     failure: FanControlError | None = None
-    for attempt in range(_ATTEMPTS):
-        if attempt:
-            sleep(1)
+    until = monotonic() + _KEEP_TRYING_S
+    while monotonic() < until:
         try:
             if reload or rpc.current_config().name == session.test_config.name:
                 rpc.load_config(session.user_config)
-                if not switched_to(rpc, session.user_config):
-                    continue
+                done = switched_to(rpc, session.user_config)
+            else:
+                done = True
         except FanControlError as error:
-            failure = error
-            continue
-        forget(state_file, session)
-        return
+            failure, done = error, False
+        if done:
+            forget(state_file, session)
+            return
+        sleep(1)
     raise FanControlError(
         "Your fans are still on the test settings, because FanControl did not switch "
         f"back. Open FanControl and choose your config {session.user_config.name}."
