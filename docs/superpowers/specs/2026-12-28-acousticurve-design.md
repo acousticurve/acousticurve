@@ -466,6 +466,33 @@ that the ticked fans stand still for minutes at a time, and that a water cooler'
 The rate at which a PC warms up without its fans is not known yet: an estimate is 3 to 4 °C a minute at 55 W with 1 kg of
 cooler. The log therefore gets every watched temperature at each flush and at each speed.
 
+### 9.10 Getting the sound right **[owner, 2026-12-28]**
+
+In the first real test an air conditioner ran and the microphone pointed at the owner's mouth. The microphone check could
+only say that it heard almost no difference. So the start of the sound test now judges the place and guides people:
+
+- **The fans standing out from the room count, not loudness.** The ticked fans are recorded at full speed (the flush) and
+  stopped (the room). What counts is the difference between the two in the pitches where fans sound, about 100 Hz to 5 kHz,
+  A-weighted, together with how many of the fans' tones can be followed.
+- **Air on the microphone counts against a place**, however loud it is. Moving air makes a strong, irregular rumble at the
+  lowest pitches, which comes and goes within fractions of a second; a fan's sound is steady and has tones. A place with
+  such a rumble at full speed, and without it when the fans stand still, is in the airflow: "Air is blowing on the
+  microphone. Move it to the side, out of the airflow." It can never be called good.
+- **A noisy room is told from a poor place.** When the room alone is steady and close to the fans, the page says that
+  something in the room is making a steady noise and gives examples to switch off. It does not claim to know what it is.
+- **Verdicts:** good (the test goes on by itself), usable (it goes on, and says which kind of fan may come out as "Not
+  clear"), not usable (the guide opens). Nobody with a good place sees an extra step.
+- **The guide:** the fans run at full speed while people move the microphone. A live bar shows how far the fans stand out
+  from the room just recorded, and a sentence says what to do next: closer, to the side, point it at the PC, out of the
+  air. Then **Check this place** stops the fans for 10 seconds and measures again, since the room sounds different in
+  another place. **Go on anyway** is offered when the fans are heard at least a little. The guide ends by itself after 10
+  minutes and gives the fans back.
+- **Where to begin:** about 30 cm from the case, beside it, not behind the exhaust and not in front of an intake, pointed at
+  the case. A webcam that cannot be moved is judged as it is.
+
+Thresholds come from November's recordings and simulated airflow first, and from real recordings beside and inside the
+airflow before they are trusted.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
