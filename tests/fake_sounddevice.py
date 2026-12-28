@@ -20,20 +20,27 @@ class FakeSettings:
 
 class Stream:
     def __init__(self, callback: Callback) -> None:
-        self.active = False
+        self._active = False
+        self.broken = False
         self._callback = callback
 
+    @property
+    def active(self) -> bool:
+        if self.broken:
+            raise PortAudioError("Unanticipated host error")
+        return self._active
+
     def start(self) -> None:
-        self.active = True
+        self._active = True
 
     def stop(self) -> None:
         self.unplug()
 
     def close(self) -> None:
-        self.active = False
+        self._active = False
 
     def unplug(self) -> None:
-        self.active = False
+        self._active = False
 
     def deliver(self, samples: NDArray[np.float32]) -> None:
         self._callback(samples, len(samples), None, None)
@@ -70,12 +77,16 @@ class FakeSoundDevice:
         return self.streams[-1]
 
     def query_hostapis(self) -> list[dict[str, object]]:
-        return [{"name": "MME"}, {"name": "Windows WASAPI"}]
+        return [
+            {"name": "MME", "default_input_device": 1},
+            {"name": "Windows WASAPI", "default_input_device": 23},
+        ]
 
     def query_devices(self) -> list[dict[str, object]]:
         return [
             _device(1, "Desk Mic", 0, 1),
             _device(20, "Speakers", 1, 0),
+            _device(22, "Webcam", 1, 1),
             _device(23, "Desk Mic", 1, 1),
         ]
 

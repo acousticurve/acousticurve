@@ -12,11 +12,15 @@ class InputDevice:
 
 
 def list_inputs() -> list[InputDevice]:
-    """Each microphone once, through WASAPI, Windows' own audio interface."""
+    """Each microphone once, through WASAPI, Windows' own audio interface.
+
+    The one that Windows uses by default comes first.
+    """
     import sounddevice as sd
 
-    interfaces = [api["name"] for api in sd.query_hostapis()]
-    return [
+    interfaces = sd.query_hostapis()
+    usual = [api["default_input_device"] for api in interfaces]
+    found = [
         InputDevice(
             device["index"],
             device["name"],
@@ -24,9 +28,10 @@ def list_inputs() -> list[InputDevice]:
             int(device["default_samplerate"]),
         )
         for device in sd.query_devices()
-        if interfaces[device["hostapi"]] == "Windows WASAPI"
+        if interfaces[device["hostapi"]]["name"] == "Windows WASAPI"
         and device["max_input_channels"] > 0
     ]
+    return sorted(found, key=lambda device: device.index not in usual)
 
 
 def refresh_inputs() -> list[InputDevice]:

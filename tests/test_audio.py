@@ -38,9 +38,14 @@ def install(
     return fake
 
 
-def test_lists_only_wasapi_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_lists_only_wasapi_inputs_with_windows_default_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     install(monkeypatch)
-    assert list_inputs() == [InputDevice(23, "Desk Mic", 1, 44100)]
+    assert list_inputs() == [
+        InputDevice(23, "Desk Mic", 1, 44100),
+        InputDevice(22, "Webcam", 1, 44100),
+    ]
 
 
 def test_refresh_restarts_the_library(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,6 +108,13 @@ def test_unplugging_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     setup.input.start()
     assert setup.input.error is None
     setup.sd.streams[0].unplug()
+    assert setup.input.error == "Desk Mic stopped. Was it unplugged?"
+
+
+def test_a_stream_that_cannot_be_asked_is_gone(monkeypatch: pytest.MonkeyPatch) -> None:
+    setup = Setup(install(monkeypatch, EXCLUSIVE))
+    setup.input.start()
+    setup.sd.streams[0].broken = True
     assert setup.input.error == "Desk Mic stopped. Was it unplugged?"
 
 
