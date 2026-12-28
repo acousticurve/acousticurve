@@ -22,7 +22,7 @@ them, and the FanControl config that came out of it. One PC, so a starting point
 
 ## How the good config is built
 
-Fifteen curves for five fan groups, in a pattern the app can produce:
+Fifteen curves for four fan groups (the RAM fan runs at a fixed speed), in a pattern the app can produce:
 
 - **A helper curve per fan and temperature** ("Front intakes from GPU"), joined by a Max curve ("Front intakes
   (highest)"). Each helper stays readable, and the most demanding temperature wins.
