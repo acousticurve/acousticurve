@@ -38,6 +38,25 @@ _SWITCH_OFF = (
     "Switch off noise removal and automatic volume in the maker's app, if the "
     "microphone has one."
 )
+NO_SOUND = "There is no sound from the microphone. Is it muted?"
+TOO_LOUD = (
+    "The fans are too loud for the microphone. Move it a little further away, or "
+    "turn its volume down in Windows' sound settings."
+)
+
+
+@dataclass(frozen=True)
+class MicrophoneFaults:
+    """What a quiet and a loud recording show about the microphone itself."""
+
+    silent: bool
+    """In both recordings."""
+    goes_silent: bool
+    """In one of them."""
+    clipped: bool
+    fades: bool
+    cutoff_hz: float | None
+    """It hears nothing above this."""
 
 
 @dataclass(frozen=True)
@@ -60,25 +79,17 @@ def check_microphone(
     """
     quiet, loud = (measure_loudness(x, rate).level_db for x in (hold, full))
     _logger.info("Microphone check: %.1f dB slow, %.1f dB at full speed", quiet, loud)
-    if max(quiet, loud) < _NO_SIGNAL_DB:
-        return _stop("There is no sound from the microphone. Is it muted?")
-    if min(quiet, loud) < _NO_SIGNAL_DB:
-        return _stop(
-            f"The microphone goes silent when the sound is steady. {_electronics(kind)}"
-        )
-    clipped = any(
-        np.count_nonzero(np.abs(x) >= _CLIPPED) >= _FEWEST_CLIPPED for x in (hold, full)
-    )
-    too_loud = (
-        "The fans are too loud for the microphone. Move it a little further away, or "
-        "turn its volume down in Windows' sound settings."
-    )
+    faults = find_faults(hold, full, rate)
+    if faults.silent:
+        return _stop(NO_SOUND)
+    if faults.goes_silent:
+        return _stop(goes_silent_text(kind))
     if loud - quiet < _LEAST_RISE_DB:
-        if clipped:
-            return _stop(too_loud)
+        if faults.clipped:
+            return _stop(TOO_LOUD)
         if ignoring:
-            return _stop(_ignored(ignoring))
-        place = _PLACE.get(kind, _PLACE_ANY)
+            return _stop(ignored_text(ignoring))
+        place = closer_text(kind)
         advice = place if kind == "measurement" else f"{place} {_SWITCH_OFF}"
         return _stop(
             "The microphone hears almost no difference between slow and full speed. "
@@ -87,26 +98,57 @@ def check_microphone(
         )
 
     warnings: list[str] = []
-    if clipped:
-        warnings.append(too_loud)
-    if any(_fades(x, rate) for x in (hold, full)):
-        warnings.append(
-            "The microphone lets steady sounds fade, so fans may seem quieter than "
-            f"they are. {_electronics(kind)}"
-        )
-    if (cutoff := _cutoff_hz(compute_spectrum(full, rate))) is not None:
-        warnings.append(
-            f"The microphone hears nothing above about {cutoff / 1000:.0f} kHz, so "
-            f"high whines may be missed.{_narrow_advice(kind)}"
-        )
+    if faults.clipped:
+        warnings.append(TOO_LOUD)
+    if faults.fades:
+        warnings.append(fades_text(kind))
+    if faults.cutoff_hz is not None:
+        warnings.append(cutoff_text(faults.cutoff_hz, kind))
     return MicrophoneCheck(tuple(warnings), usable=True)
+
+
+def find_faults(quiet: Floats, loud: Floats, rate: int) -> MicrophoneFaults:
+    both = (quiet, loud)
+    silent = [measure_loudness(x, rate).level_db < _NO_SIGNAL_DB for x in both]
+    if any(silent):
+        return MicrophoneFaults(all(silent), not all(silent), False, False, None)
+    clipped = [np.count_nonzero(np.abs(x) >= _CLIPPED) >= _FEWEST_CLIPPED for x in both]
+    return MicrophoneFaults(
+        silent=False,
+        goes_silent=False,
+        clipped=any(clipped),
+        fades=any(_fades(x, rate) for x in both),
+        cutoff_hz=_cutoff_hz(compute_spectrum(loud, rate)),
+    )
+
+
+def goes_silent_text(kind: MicrophoneKind) -> str:
+    return f"The microphone goes silent when the sound is steady. {_electronics(kind)}"
+
+
+def fades_text(kind: MicrophoneKind) -> str:
+    return (
+        "The microphone lets steady sounds fade, so fans may seem quieter than "
+        f"they are. {_electronics(kind)}"
+    )
+
+
+def cutoff_text(cutoff_hz: float, kind: MicrophoneKind) -> str:
+    return (
+        f"The microphone hears nothing above about {cutoff_hz / 1000:.0f} kHz, so "
+        f"high whines may be missed.{_narrow_advice(kind)}"
+    )
+
+
+def closer_text(kind: MicrophoneKind) -> str:
+    return _PLACE.get(kind, _PLACE_ANY)
 
 
 def _stop(reason: str) -> MicrophoneCheck:
     return MicrophoneCheck((reason,), usable=False)
 
 
-def _ignored(names: Sequence[str]) -> str:
+def ignored_text(names: Sequence[str]) -> str:
     its, this, it = ("its speed", "this fan", "it")
     if len(names) > 1:
         its, this, it = ("their speeds", "these fans", "them")
