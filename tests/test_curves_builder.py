@@ -334,6 +334,41 @@ def test_fans_missing_from_a_test_stay_on_the_users_curve() -> None:
     assert any("Floor intake" in note for note in made.notes)
 
 
+CARD_FAN = "/gpu-nvidia/0/control/1"
+
+
+@pytest.mark.parametrize("fan", [CARD_FAN, "NVApiWrapper/0-AD104-A/control/0"])
+@pytest.mark.parametrize("override", [True, False])
+def test_a_graphics_cards_fan_never_runs_below_30_percent(
+    fan: str, override: bool
+) -> None:
+    def warm(percents: Mapping[str, float]) -> dict[str, float]:
+        return {GPU: 60 + warmer(percents[fan], 10)}
+
+    percents = (0, *range(20, 101, 5))
+    heard = replace(sound(FRONT, percents=percents[1:]), identifier=fan)
+    stopped = replace(heard.steps[0], percent=0, rpm=None, level_db=-90)
+    heard = replace(heard, steps=[stopped, *heard.steps])
+    sources = {
+        name: {"ZeroRPMOverride": override}
+        for name in ("LibreHardwareMonitorSettings", "NvAPIWrapperSettings")
+    }
+    result = cooling(one_at_a_time(warm, (fan,)), {GPU: 85})
+    made = build_plan(profile(heard), result, {"Sensors": sources})
+    (planned,) = made.fans
+    assert planned.quiet_percent == 30
+    speeds = [y for c in made.curves if isinstance(c, GraphCurve) for _, y in c.points]
+    assert min(speeds) == 30
+
+
+def test_a_graphics_cards_fan_heard_only_below_30_percent() -> None:
+    heard = replace(sound(FRONT, percents=(20, 25)), identifier=CARD_FAN)
+    steps = one_at_a_time(lambda p: {GPU: 60.0}, (CARD_FAN, REAR))
+    made = build_plan(profile(heard, sound(REAR)), cooling(steps, {GPU: 85}), {})
+    assert [fan.identifier for fan in made.fans] == [REAR]
+    assert any("Front intakes" in note for note in made.notes)
+
+
 EVERYTHING: tuple[Load, ...] = ("cpu", "gpu", "ram")
 
 
