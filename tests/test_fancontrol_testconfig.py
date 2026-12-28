@@ -1,5 +1,7 @@
 import copy
 import json
+import math
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -15,11 +17,13 @@ from fake_fancontrol import (
 )
 
 from acousticurve.fancontrol.config import objects, section
-from acousticurve.fancontrol.guards import limit_for, watched_temperatures
-from acousticurve.fancontrol.model import Temperature
+from acousticurve.fancontrol.guards import limit_for, list_temperatures, with_limits
+from acousticurve.fancontrol.model import FanControlError, Temperature
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.fancontrol.testconfig import make_test_config
 
+EMPTY_CONFIG: dict[str, object] = {"FanControl": {"FanCurves": []}}
+DRIVE = "/nvme/0/temperature/0"
 GUARDS = [Temperature(CPU, "Processor", 90.0), Temperature(DIMM, "Memory", 70.0)]
 
 
@@ -106,10 +110,90 @@ def test_the_config_can_be_written_as_json(tmp_path: Path) -> None:
     assert json.loads(json.dumps(made.config)) == made.config
 
 
-def test_guards_are_the_sensors_under_the_curves_and_the_processor() -> None:
-    watched = watched_temperatures(user_config(), sensors())
-    assert [(t.identifier, t.limit_c) for t in watched] == [(CPU, 90.0), (DIMM, 70.0)]
-    assert [t.name for t in watched] == ["Some CPU Core (Tctl/Tdie)", "Left memory"]
+def guarded(
+    config: dict[str, object], known: Sequence[Sensor]
+) -> dict[str, Temperature]:
+    return {t.identifier: t for t in list_temperatures(config, known) if t.guarded}
+
+
+def test_guards_are_the_processor_the_graphics_card_and_what_curves_use() -> None:
+    found = guarded(user_config(), sensors()).values()
+    assert [(t.identifier, t.limit_c) for t in found] == [
+        (CPU, 90.0),
+        (GPU, 85.0),
+        (DIMM, 70.0),
+    ]
+    assert [t.name for t in found] == [
+        "Some CPU Core (Tctl/Tdie)",
+        "Some Card GPU Core",
+        "Left memory",
+    ]
+
+
+def test_every_real_temperature_is_listed_but_not_guarded() -> None:
+    drive = Sensor("/nvme/0/temperature/0", "Temperature", "Composite", "Disk", 45.0)
+    asleep = Sensor("/hdd/0/temperature/0", "Temperature", "Temperature", "Disk", None)
+    unreal = [
+        Sensor("/nvme/0/temperature/9", "Temperature", "Warning Temperature", "", 82.0),
+        Sensor("/lpc/chip/0/temperature/5", "Temperature", "Nothing", "", 127.0),
+        Sensor("/lpc/chip/0/temperature/6", "Temperature", "Nothing", "", -55.0),
+    ]
+    listed = list_temperatures(user_config(), [*sensors(), drive, asleep, *unreal])
+    # Slow CPU is the user's own sensor on top of the processor's.
+    assert [t.identifier for t in listed if not t.guarded] == [
+        drive.identifier,
+        asleep.identifier,
+    ]
+
+
+def card(identifier: str, name: str, value: float | None = 50.0) -> Sensor:
+    return Sensor(identifier, "Temperature", name, "Some Card", value)
+
+
+@pytest.mark.parametrize(
+    "whole",
+    [
+        card("/gpu-amd/0/temperature/0", "GPU Core"),
+        card("/gpu-nvidia/0/temperature/0", "GPU Core", None),
+        card("NVApiWrapper/0/temperature/0", "GPU"),
+        card("Some Plugin/virtual/1", "GPU Temperature"),
+    ],
+)
+def test_a_graphics_card_is_guarded_without_a_curve(whole: Sensor) -> None:
+    hot_spot = card(f"{whole.identifier}1", "GPU Hot Spot", 70.0)
+    (found,) = guarded(EMPTY_CONFIG, [hot_spot, whole]).values()
+    assert (found.identifier, found.limit_c) == (whole.identifier, 85.0)
+    (found,) = guarded(EMPTY_CONFIG, [hot_spot]).values()
+    assert (found.identifier, found.limit_c) == (hot_spot.identifier, 100.0)
+
+
+def test_each_graphics_card_is_guarded() -> None:
+    cards = [
+        card(f"/gpu-{kind}/temperature/0", "GPU Core") for kind in ("amd/0", "nvidia/0")
+    ]
+    assert list(guarded(EMPTY_CONFIG, cards)) == [c.identifier for c in cards]
+
+
+def test_the_users_limits_only_make_guards_stricter() -> None:
+    listed = [
+        *GUARDS,
+        Temperature("drive", "Drive", 80.0, guarded=False),
+        Temperature("board", "Board", 80.0, guarded=False),
+    ]
+    limits = {CPU: 75.0, DIMM: 95.0, "drive": 60.0, "board": 80.0}
+    guards = with_limits(listed, limits)
+    assert [(g.identifier, g.limit_c) for g in guards] == [
+        (CPU, 75.0),
+        (DIMM, 70.0),
+        ("drive", 60.0),
+    ]
+    assert with_limits(listed, {}) == GUARDS
+    assert with_limits(GUARDS, {CPU: math.nan}) == GUARDS
+
+
+def test_a_limit_for_an_unknown_temperature_is_refused() -> None:
+    with pytest.raises(FanControlError, match="no longer shows"):
+        with_limits(GUARDS, {"gone": 60.0})
 
 
 def test_nested_custom_sensors_are_followed_to_the_hardware() -> None:
@@ -120,7 +204,7 @@ def test_nested_custom_sensors_are_followed_to_the_hardware() -> None:
             "Identifier": "Mix/Both",
             "SelectedSensors": [{"Identifier": "Time/Card"}, {"Identifier": DIMM}],
         },
-        {"Identifier": "Time/Card", "SelectedTempSource": {"Identifier": GPU}},
+        {"Identifier": "Time/Card", "SelectedTempSource": {"Identifier": DRIVE}},
         {"Identifier": "Mix/Loop", "SelectedSensors": [{"Identifier": "Mix/Loop"}]},
     ]
     inner["FanCurves"] = [
@@ -128,11 +212,8 @@ def test_nested_custom_sensors_are_followed_to_the_hardware() -> None:
         graph("B", "Mix/Loop", "0,0"),
     ]
     config["FanControl"] = inner
-    found = {t.identifier for t in watched_temperatures(config, sensors())}
-    assert found == {CPU, GPU, DIMM}
-
-
-EMPTY_CONFIG: dict[str, object] = {"FanControl": {"FanCurves": []}}
+    drive = Sensor(DRIVE, "Temperature", "Composite", "Disk", 45.0)
+    assert set(guarded(config, [*sensors(), drive])) == {CPU, GPU, DIMM, DRIVE}
 
 
 def cpu(number: int, name: str, value: float | None = 40.0) -> Sensor:
@@ -149,10 +230,8 @@ def test_the_processor_is_watched_without_a_curve() -> None:
         cpu(4, "CPU Core #3", None),
     ]
     package = cpu(5, "CPU Package")
-    (whole,) = watched_temperatures(EMPTY_CONFIG, [*cores, package])
-    assert whole.identifier == package.identifier
-    (hottest,) = watched_temperatures(EMPTY_CONFIG, cores)
-    assert hottest.identifier == cores[1].identifier
+    assert list(guarded(EMPTY_CONFIG, [*cores, package])) == [package.identifier]
+    assert list(guarded(EMPTY_CONFIG, cores)) == [cores[1].identifier]
 
 
 def test_fixed_values_are_not_temperatures() -> None:
@@ -170,7 +249,7 @@ def test_fixed_values_are_not_temperatures() -> None:
     ]
     curves = [graph(s.name, s.identifier, "0,0") for s in fixed]
     config: dict[str, object] = {"FanControl": {"FanCurves": curves}}
-    assert watched_temperatures(config, fixed) == []
+    assert list_temperatures(config, fixed) == []
 
 
 @pytest.mark.parametrize(
@@ -190,7 +269,7 @@ def test_a_device_may_have_a_lower_limit(
 ) -> None:
     other = Sensor("/nvme/0/temperature/1", "Temperature", "Warning Temperature", "", 1)
     known = [cpu(0, "CPU Package"), cpu(7, name, value), other]
-    (watched,) = watched_temperatures(EMPTY_CONFIG, known)
+    (watched,) = list_temperatures(EMPTY_CONFIG, known)
     assert watched.limit_c == limit
 
 

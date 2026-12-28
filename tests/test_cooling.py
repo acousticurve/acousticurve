@@ -337,8 +337,10 @@ def test_a_temperature_without_a_value_is_left_out_unless_it_has_a_limit() -> No
 
 
 def test_fancontrols_limit_counts_where_the_user_gave_none() -> None:
-    result = run(SimulatedPC(), limits={"cpu": 80})
+    pc = SimulatedPC()
+    result = run(pc, limits={"cpu": 80})
     assert result.limits == {"cpu": 80, "gpu": 90, "ram": 90}
+    assert pc.guard_limits == result.limits
 
 
 def test_a_step_tells_the_speed_the_guard_held() -> None:
