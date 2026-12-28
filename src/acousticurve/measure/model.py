@@ -17,8 +17,16 @@ level the volume or remove steady noise; that cannot be switched off from here, 
 noticed. "built-in" is a laptop's or monitor's own."""
 
 type Stage = Literal[
-    "countdown", "microphone", "room", "background", "step", "repeat", "restoring"
+    "countdown",
+    "microphone",
+    "flush",
+    "room",
+    "background",
+    "step",
+    "repeat",
+    "restoring",
 ]
+"""flush: the ticked fans run at full speed, to cool the PC."""
 
 
 class SoundTestError(Exception):
@@ -30,12 +38,15 @@ class SoundTestError(Exception):
         result: SoundTestResult | None = None,
         *,
         fans_back: bool = True,
+        by_microphone: bool = False,
     ) -> None:
         super().__init__(text)
         self.result = result
         """The fans that were finished before; None if there were none."""
         self.fans_back = fans_back
         """Whether every fan is on the user's own config again."""
+        self.by_microphone = by_microphone
+        """Whether the microphone is what to look at next."""
 
 
 class Microphone(Protocol):
@@ -66,7 +77,8 @@ class SoundTestPlan:
     microphone_kind: MicrophoneKind = "unknown"
     percents: tuple[float, ...] = tuple(float(p) for p in range(20, 101, 5))
     hold_percent: float = 25.0
-    """The other tested fans run at this while one is swept."""
+    """The other tested fans stand still while one is swept. On a PC that gets too warm
+    for that they run at this."""
     countdown_s: int = 5
     room_s: float = 10.0
     record_s: float = 8.0

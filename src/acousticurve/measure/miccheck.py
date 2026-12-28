@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -45,29 +45,34 @@ class MicrophoneCheck:
     warnings: tuple[str, ...]
     """For the user, with advice. Only the reason to stop when it is not usable."""
     usable: bool
+    fans_at_fault: bool = False
+    """It is not usable, but no other microphone would do better."""
 
 
 def check_microphone(
-    hold: Floats,
+    room: Floats,
     full: Floats,
     rate: int,
     kind: MicrophoneKind,
     ignoring: Sequence[str] = (),
 ) -> MicrophoneCheck:
-    """hold: the fans at their quiet speed. full: the same fans at full speed.
+    """room: the ticked fans off, as far as they stop. full: at full speed.
 
     ignoring: the names of those whose speed signal shows that they stayed as they were.
     """
-    quiet, loud = (measure_loudness(x, rate).level_db for x in (hold, full))
-    _logger.info("Microphone check: %.1f dB slow, %.1f dB at full speed", quiet, loud)
+    quiet, loud = (measure_loudness(x, rate).level_db for x in (room, full))
+    _logger.info(
+        "Microphone check: %.1f dB with the fans off, %.1f dB at full speed",
+        quiet,
+        loud,
+    )
     if max(quiet, loud) < _NO_SIGNAL_DB:
         return _stop("There is no sound from the microphone. Is it muted?")
     if min(quiet, loud) < _NO_SIGNAL_DB:
-        return _stop(
-            f"The microphone goes silent when the sound is steady. {_electronics(kind)}"
-        )
+        when = "the sound is steady" if loud < quiet else "there is little to hear"
+        return _stop(f"The microphone goes silent when {when}. {_electronics(kind)}")
     clipped = any(
-        np.count_nonzero(np.abs(x) >= _CLIPPED) >= _FEWEST_CLIPPED for x in (hold, full)
+        np.count_nonzero(np.abs(x) >= _CLIPPED) >= _FEWEST_CLIPPED for x in (room, full)
     )
     too_loud = (
         "The fans are too loud for the microphone. Move it a little further away, or "
@@ -77,11 +82,14 @@ def check_microphone(
         if clipped:
             return _stop(too_loud)
         if ignoring:
-            return _stop(_ignored(ignoring))
+            return replace(_stop(_ignored(ignoring)), fans_at_fault=True)
         place = _PLACE.get(kind, _PLACE_ANY)
         advice = place if kind == "measurement" else f"{place} {_SWITCH_OFF}"
         return _stop(
-            "The microphone hears almost no difference between slow and full speed. "
+            "The microphone hears almost no difference when the ticked fans run at "
+            f"full speed. With the fans off: {quiet:.1f} dB. "
+            f"At full speed: {loud:.1f} dB. "
+            f"At least {_LEAST_RISE_DB:g} dB more than with them off is needed. "
             "The ticked fans may be quieter than your room: wait until it is quieter, "
             f"or tick a louder fan too. {advice}"
         )
@@ -89,7 +97,8 @@ def check_microphone(
     warnings: list[str] = []
     if clipped:
         warnings.append(too_loud)
-    if any(_fades(x, rate) for x in (hold, full)):
+    # Not the room, which may well get quieter by itself.
+    if _fades(full, rate):
         warnings.append(
             "The microphone lets steady sounds fade, so fans may seem quieter than "
             f"they are. {_electronics(kind)}"

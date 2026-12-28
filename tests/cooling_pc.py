@@ -170,7 +170,10 @@ class SimulatedPC:
         fans: Sequence[str],
         percent: float,
         limits: Mapping[str, float] | None = None,
+        *,
+        hold_others: bool = False,
     ) -> None:
+        assert not hold_others, "their speed belongs to what is measured"
         self.events.append(f"begin {percent:.0f}")
         self.guard_limits = dict(limits or {})
         self.restart_covered = self.can_cover_restart

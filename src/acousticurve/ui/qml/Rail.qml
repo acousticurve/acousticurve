@@ -75,6 +75,7 @@ Rectangle {
                     done: step.state === "done"
                     enabled: step.enabled ?? false
                     low: rail.low
+                    running: step.running ?? false
                     text: step.label ?? ""
                     width: steps.width
 

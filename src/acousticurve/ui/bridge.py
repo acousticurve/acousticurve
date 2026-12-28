@@ -228,7 +228,10 @@ def _share(pages: Pages) -> float:
 
 
 def _outcome(pages: Pages) -> tuple[str, str]:
-    message = pages.test_page().message
+    page = pages.test_page()
+    message = page.message
+    if message is not None and page.ended:
+        return page.title, f"{message.fact} {message.text}"
     if message is not None:
         return message.fact, message.text
     results = pages.results_page()

@@ -70,6 +70,7 @@ type DemoState = Literal[
     "stopped",
     "stopped-early",
     "ended",
+    "ended-microphone",
     "not-back",
     "results",
     "no-hum",
@@ -148,6 +149,8 @@ class DemoPc:
     microphones: Sequence[InputDevice] = _REAL + _VIRTUAL
     muted: bool = False
     filtered: bool = False
+    deaf: bool = False
+    """The microphone hears nothing of the fans."""
     unplugged: bool = False
     gives_back: bool = True
     """Whether FanControl switches back at the end of a test."""
@@ -209,7 +212,9 @@ class _DemoLink:
             {"Graphics card fan": 0.0},
         )
 
-    def begin(self, fans: Sequence[str], percent: float) -> None:
+    def begin(
+        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+    ) -> None:
         self._pc.taken = dict.fromkeys(fans, percent)
 
     def set_percent(self, fan: str, percent: float) -> None:
@@ -293,7 +298,10 @@ class _DemoMicrophone:
     def record(self, seconds: float) -> tuple[Floats, int]:
         self._pc.sleep(seconds)
         count = int(seconds * _RATE)
-        return self._recorded.render(count, self._pc.percents()), _RATE
+        percents = self._pc.percents()
+        if self._pc.deaf:
+            percents = dict.fromkeys(percents, 0.0)
+        return self._recorded.render(count, percents), _RATE
 
     def stop(self) -> None:
         self._stop.set()
@@ -487,6 +495,8 @@ class DemoSession(Session):
                 pc.muted = True
             case "filtered":
                 pc.filtered = True
+            case "ended-microphone":
+                pc.deaf = True
             case "results" | "fan-hums" | "fan-pulses" | "fan-fine":
                 latest = result
             case "no-hum":
@@ -555,6 +565,7 @@ class DemoSession(Session):
                 | "stopped"
                 | "stopped-early"
                 | "ended"
+                | "ended-microphone"
                 | "not-back"
             ):
                 yield from self._listen()
@@ -584,6 +595,9 @@ class DemoSession(Session):
             self._pc.cpu_c = 84
             yield lambda: not self.testing
             self._pc.cpu_c = 45
+            return
+        if state == "ended-microphone":
+            yield lambda: not self.testing
             return
         fan = "CPU cooler" if state == "stopped-early" else "Rear exhaust"
         yield lambda: self.test_page().title == f"Listening to {fan} at 50 %"

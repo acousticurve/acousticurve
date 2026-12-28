@@ -130,7 +130,7 @@ def test_lists_of_words() -> None:
 
 @pytest.mark.parametrize(
     ("fans", "text"),
-    [(1, "about 5 minutes"), (4, "about 18 minutes"), (6, "about 26 minutes")],
+    [(1, "about 5 minutes"), (4, "about 20 minutes"), (6, "about 30 minutes")],
 )
 def test_durations(fans: int, text: str) -> None:
     plan = SoundTestPlan(tuple(str(i) for i in range(fans)))

@@ -32,7 +32,7 @@ from acousticurve.measure.model import (
 )
 from acousticurve.profile.store import FanToTest, Profile
 from acousticurve.settings import Settings, load_settings
-from acousticurve.ui.pages import Message, Page, Pages
+from acousticurve.ui.pages import Message, Next, Page, Pages
 from acousticurve.ui.services import LiveMicrophone, OnBlock, SavedResult, Services
 from acousticurve.ui.session import Session
 
@@ -117,7 +117,9 @@ class FakeLink:
             usage=self.usage,
         )
 
-    def begin(self, fans: Sequence[str], percent: float) -> None: ...
+    def begin(
+        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+    ) -> None: ...
 
     def set_percent(self, fan: str, percent: float) -> None: ...
 
@@ -802,7 +804,7 @@ def test_the_fans(rig: Rig) -> None:
     assert page.unused == "Not listed, because it looks unused: System Fan #2."
     assert [h.name for h in page.heat] == ["CPU", "Graphics card"]
     assert page.next.label == "Continue to the sound test"
-    assert page.next.note == "2 fans, about 9 minutes"
+    assert page.next.note == "2 fans, about 10 minutes"
     rig.session.tick("a", False)
     rig.session.tick("b", False)
     empty = rig.session.fans_page().next
@@ -876,6 +878,7 @@ def test_the_rail_shows_what_is_done(rig: Rig) -> None:
     ]
     assert [s.state for s in session.rail()] == ["current", *["later"] * 4]
     assert all(s.enabled for s in session.rail())
+    assert not any(s.running for s in session.rail())
     rig.listen()
     session.show("test")
     states = [s.state for s in session.rail()]
@@ -913,16 +916,19 @@ def test_before_the_test(rig: Rig) -> None:
     page = rig.session.test_page()
     assert not page.running
     assert page.title == "What happens in the sound test"
-    assert page.text == "It takes about 9 minutes for 2 fans, and works by itself."
+    assert page.text == "It takes about 10 minutes for 2 fans, and works by itself."
     assert [s.time for s in page.steps] == [
         "1 minute",
-        "10 seconds",
-        "4 minutes each",
+        "Most of the test",
+        "5 minutes each",
         "A few seconds",
     ]
-    assert page.steps[1].title == "The ticked fans stop for about 10 seconds"
-    assert page.steps[1].text.endswith("Fans you did not tick keep running.")
-    assert page.steps[2].text == "Exhaust and Intake."
+    assert page.steps[1].title == "Then they stand still for minutes at a time"
+    assert page.steps[1].text == (
+        "A water cooler's pump must not be one of them. Fans you did not tick keep "
+        "running."
+    )
+    assert page.steps[2].text.startswith("Exhaust and Intake. In between, all of them")
     assert page.next.label == "Start the sound test"
     assert page.next.note == "Start listening on the Microphone page first."
     assert not page.next.enabled
@@ -1049,11 +1055,63 @@ def test_a_test_that_ends_by_itself(rig: Rig) -> None:
     text = "The test ended, because the CPU got too warm. Close heavy programs."
     rig.finish(SoundTestError(text))
     assert rig.session.page == "test"
-    assert rig.session.test_page().message == Message(
+    page = rig.session.test_page()
+    assert (page.title, page.ended, page.steps) == ("The test ended", True, ())
+    assert page.message == Message(
         "problem",
         "The test ended, because the CPU got too warm.",
         f"{BACK} Close heavy programs.",
     )
+    assert (page.next, page.again) == (Next("Start again"), "")
+
+
+DEAF = "The microphone hears almost no difference. Put the webcam closer to the PC."
+
+
+def test_after_a_test_that_heard_nothing_the_microphone_is_next(rig: Rig) -> None:
+    rig.begin_test()
+    session = rig.session
+    rig.finish(SoundTestError(DEAF, by_microphone=True))
+    page = session.test_page()
+    assert page.title == "The test ended"
+    assert page.message == Message(
+        "problem",
+        "The microphone hears almost no difference.",
+        f"{BACK} Put the webcam closer to the PC.",
+    )
+    assert page.next == Next("Go to the Microphone page")
+    assert page.again == "Start again"
+    for other in ("results", "live", "test"):
+        session.show(other)
+    assert session.test_page() == page, "the reason is still there"
+
+    session.show_next()
+    assert session.page == "microphone"
+    session.show_next()
+    session.show_next()
+    afresh = session.test_page()
+    assert session.page == "test"
+    assert (afresh.ended, afresh.message, len(afresh.steps)) == (False, None, 4)
+    session.show_next()
+    assert session.testing
+
+
+def test_a_test_that_heard_nothing_can_start_again_at_once(rig: Rig) -> None:
+    rig.begin_test()
+    rig.finish(SoundTestError(DEAF, by_microphone=True))
+    rig.session.start_test()
+    assert rig.session.testing
+    rig.until(lambda: "Exhaust" in rig.session.test_page().title)
+    assert rig.session.test_page().message is None
+
+
+def test_after_the_heat_the_test_waits_for_a_cooler_pc(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.cpu_c = 84
+    rig.finish(SoundTestError("The test ended, because the CPU got too warm. Wait."))
+    rig.until(lambda: not rig.session.test_page().next.enabled)
+    page = rig.session.test_page()
+    assert page.next.label == "Start again" and "below 75 °C" in page.next.note
 
 
 def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
@@ -1065,6 +1123,11 @@ def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
     assert message is not None
     assert message.fact == "Your fans are still on the test settings."
     assert message.text.startswith("Open FanControl. A small helper goes on trying")
+    page = rig.session.test_page()
+    assert (page.title, page.next.label) == ("The test ended", "Go to the Start page")
+    rig.session.show_next()
+    assert rig.session.page == "start"
+    assert rig.session.fans_left == message, "until they are back"
     assert rig.session.status().lamp == "lost"
     assert rig.session.results_page().rows != ()
 
@@ -1110,6 +1173,10 @@ def test_nothing_changes_under_a_running_test(rig: Rig) -> None:
     session = rig.session
     enabled = [s.page for s in session.rail() if s.enabled]
     assert enabled == ["test"]
+    for page_open in ("test", "live"):
+        session.show(page_open)
+        assert [s.page for s in session.rail() if s.running] == ["test"]
+    session.show("test")
     session.show("start")
     session.back()
     assert session.page == "test"

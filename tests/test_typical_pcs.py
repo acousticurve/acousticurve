@@ -25,7 +25,12 @@ from acousticurve.measure.cooling import (
     CoolingTestError,
 )
 from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan, Load
-from acousticurve.measure.model import Progress, SoundTestError, SoundTestPlan
+from acousticurve.measure.model import (
+    Progress,
+    SoundTestError,
+    SoundTestPlan,
+    Stage,
+)
 from acousticurve.measure.soundtest import SoundTest
 from acousticurve.ui.heat import obstacle
 
@@ -204,18 +209,20 @@ def test_the_log_tells_the_story_of_a_sound_test(
     order = [
         "The test's config is loaded in place of mine.json",
         "Checking your microphone",
-        "Microphone check: ",
+        "Cooling your PC",
+        "Flush of ",
         "The tested fans are off",
-        "Listening without Front",
-        "Front reached: 20 % 260 rpm, 30 % 390 rpm",
+        "Microphone check: ",
+        "Front at 20 %: 260 rpm; AMD Ryzen 7 7700X Core (Tctl/Tdie) 48.0 °C",
         "Front is finished: hums at 50 %",
-        "40 % left out, it ran at 60 %",
+        "Listening without ",
+        " at 40 %: left out, it ran at 60 %",
         "Giving your fans back",
         "The user's own config mine.json is loaded again",
     ]
     found = [story.find(text) for text in order]
     assert -1 not in found and found == sorted(found), story
-    assert len(lines) < 30
+    assert len(lines) < 50
 
 
 @pytest.mark.parametrize("pc", UNPROTECTED_PCS, ids=named)
@@ -232,22 +239,31 @@ def test_no_test_without_a_processor_temperature(pc: TypicalPC, tmp_path: Path) 
     assert running.fake.loads == []
 
 
-@pytest.mark.parametrize("shown", [None, 0.0, 127.0])
+@pytest.mark.parametrize(
+    ("stage", "shown"),
+    [
+        ("microphone", None),
+        ("flush", 0.0),
+        ("room", 127.0),
+        ("step", None),
+        ("background", 0.0),
+    ],
+)
 def test_a_processor_temperature_lost_midway_ends_the_sound_test(
-    shown: float | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    stage: Stage, shown: float | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pc = replace(TYPICAL_PCS[0], heats={})
     running = RunningPC(pc, tmp_path)
     monkeypatch.setattr(stall, "monotonic", running.clock)
 
     def lose(progress: Progress) -> None:
-        if progress.stage == "background":
+        if progress.stage == stage:
             running.fake.set_value(TCTL, shown)
 
     test = SoundTest(
         running.link,
         running,
-        SoundTestPlan(tuple(pc.fans[:1])),
+        SoundTestPlan(tuple(pc.fans[:2]), percents=(30, 50, 70)),
         Thresholds(),
         running.clock,
         running.sleep,
@@ -256,6 +272,44 @@ def test_a_processor_temperature_lost_midway_ends_the_sound_test(
     with pytest.raises(SoundTestError, match="no longer shows a CPU") as ended:
         test.run(lose, Event())
     assert ended.value.fans_back
+    assert running.fake.current_config() == running.fake.config
+
+
+def test_unticked_fans_neither_slow_down_nor_spoil_a_sound_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The processor gets warm for a while, and its fan follows the user's curve."""
+    pc = replace(TYPICAL_PCS[0], heats={})
+    front, processor, rear = pc.fans[:3]
+    running = RunningPC(pc, tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    shown: list[float] = []
+
+    def look(progress: Progress) -> None:
+        warm = progress.percent is not None and 40 <= progress.percent <= 50
+        celsius = 68.0 if warm else 48.0
+        running.fake.set_value(TCTL, celsius)
+        percent = running.link.read().percent[processor] or 0.0
+        curve = 30 + max(celsius - 50, 0) * 70 / 35
+        assert percent >= curve - 0.1, "never slower than the user's curve"
+        if progress.stage == "step":
+            shown.append(percent)
+
+    plan = SoundTestPlan((front, rear), percents=(20, 30, 40, 50, 60, 70, 80))
+    test = SoundTest(
+        running.link,
+        running,
+        plan,
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    result = test.run(look, Event())
+    assert shown == sorted(shown) and round(shown[-1]) == 66
+    for fan in result.profile.fans:
+        assert len(fan.steps) == 7
+        assert not any("changed its speed" in note for note in fan.notes)
     assert running.fake.current_config() == running.fake.config
 
 

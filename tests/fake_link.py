@@ -56,6 +56,19 @@ class SimulatedFan:
         return self.rpm / self.full_rpm * 100
 
 
+@dataclass(frozen=True)
+class Heat:
+    """A processor that warms its cooler, which all the fans together cool."""
+
+    watts: float = 55
+    joules_per_c: float = 900
+    room_c: float = 25
+    still_w_per_c: float = 0.3
+    """Without any fan."""
+    fans_w_per_c: float = 2.5
+    """More with all of them at full speed."""
+
+
 class FakeLink:
     """FanControl, with a clock that only moves when the test does."""
 
@@ -65,6 +78,7 @@ class FakeLink:
         """What a fan really gets when it is asked for a percent."""
         self.commands: list[tuple[float, str, float]] = []
         self.begun: tuple[tuple[str, ...], float] | None = None
+        self.holds_others = False
         self.ended = 0
         self.fails_at: int | None = None
         """The command that finds FanControl gone."""
@@ -79,6 +93,10 @@ class FakeLink:
         self.power_w: dict[str, float | None] = {}
         self.cpu_c = 45.0
         """The guard starts at 80."""
+        self.heat: Heat | None = None
+        """Without it, the processor stays as warm as it is."""
+        self.warmest_c = 0.0
+        self._asked: dict[str, float] = {}
         self.read_at: list[float] = []
         self._clock = clock
         self._time = clock.now
@@ -122,8 +140,11 @@ class FakeLink:
     def restart_covered(self) -> bool:
         return True
 
-    def begin(self, fans: Sequence[str], percent: float) -> None:
+    def begin(
+        self, fans: Sequence[str], percent: float, *, hold_others: bool = False
+    ) -> None:
         self.begun = (tuple(fans), percent)
+        self.holds_others = hold_others
         for fan in fans:
             self.set_percent(fan, percent)
 
@@ -154,7 +175,9 @@ class FakeLink:
                 self._time += _TICK_S
                 while self._pending and self._pending[0][0] <= self._time:
                     _, fan, percent = self._pending.pop(0)
-                    self.simulated[fan].percent = percent
+                    self.simulated[fan].percent = self._asked[fan] = percent
+                if self.heat is not None:
+                    self._warm(self.heat)
                 for f in self.turning():
                     percent = max(f.percent, 15) if f.never_stops else f.percent
                     target = percent / 100 * f.full_rpm
@@ -163,6 +186,17 @@ class FakeLink:
                     f.rpm += (target - f.rpm) * (1 - math.exp(-_TICK_S / _INERTIA_S))
                     if target == 0 and f.rpm < _SLOWEST_RPM:
                         f.rpm = 0
+
+    def _warm(self, heat: Heat) -> None:
+        turning = [f.speed_percent / 100 for f in self.turning()]
+        cooling = heat.still_w_per_c
+        cooling += heat.fans_w_per_c * sum(turning) / len(turning)
+        lost_w = cooling * (self.cpu_c - heat.room_c)
+        self.cpu_c += (heat.watts - lost_w) / heat.joules_per_c * _TICK_S
+        self.warmest_c = max(self.warmest_c, self.cpu_c)
+        guard = min(max((self.cpu_c - 80) * 10, 0), 100)
+        for fan, asked in self._asked.items():
+            self.simulated[fan].percent = max(asked, guard)
 
 
 class FakeMicrophone:

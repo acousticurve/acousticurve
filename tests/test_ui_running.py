@@ -13,14 +13,14 @@ from acousticurve.measure.model import (
     SoundTestResult,
     Stage,
 )
-from acousticurve.measure.soundtest import fan_seconds, start_seconds
+from acousticurve.measure.soundtest import fan_shares, start_seconds
 from acousticurve.profile.store import Profile
 from acousticurve.ui.pages import Message
 from acousticurve.ui.running import RunningTest
 
 PLAN = SoundTestPlan(("a", "b"))
 NAMES = {"a": "Rear exhaust", "b": "Front intake"}
-TOTAL = 3 + 2 * 18
+TOTAL = 3 + 17 + 18
 
 
 class Clock:
@@ -53,16 +53,18 @@ class Run:
             self.minutes.append(self.test.minutes_left())
 
     def start(self) -> None:
-        for stage in ("countdown", "microphone", "room"):
+        for stage in ("countdown", "flush", "room"):
             self.say(stage)
             self.wait(start_seconds(PLAN) / 3)
         self.done = 3
 
     def sweep(self, fan: str, speeds: int = 17) -> None:
-        self.say("background", fan)
-        unit = fan_seconds(PLAN) / 18
-        self.wait(unit)
-        self.done += 1
+        first, later = fan_shares(PLAN)
+        if self.done > 3:
+            self.say("flush", fan)
+            self.wait(later.seconds - first.seconds)
+            self.done += 1
+        unit = first.seconds / 17
         for percent in PLAN.percents[:speeds]:
             told = Progress("step", "Listening", 0, TOTAL, fan=fan, percent=percent)
             self.tell(told)
@@ -127,13 +129,25 @@ def test_says_what_happens_now() -> None:
     assert rear.strip.bars[5].height == pytest.approx(9 / 24)
 
 
+def test_a_flush_belongs_to_the_fan_that_comes_next() -> None:
+    run = Run()
+    run.start()
+    run.sweep("a")
+    assert [p.done for p in run.test.parts()] == [1, 1, 0]
+    run.say("flush", "b")
+    assert run.test.parts()[2].current
+    assert run.test.fans(None)[1].message.text == "At full speed, to cool your PC"
+    run.say("background", "b")
+    assert run.test.fans(None)[1].message.text == "Off, to hear everything else"
+
+
 def test_parts_fill_up() -> None:
     run = Run()
     run.start()
     run.sweep("a", 8)
     room, rear, front = run.test.parts()
     assert (room.done, room.current) == (1, False)
-    assert rear.current and rear.done == pytest.approx(0.5)
+    assert rear.current and rear.done == pytest.approx(8 / 17)
     assert (front.done, front.current) == (0, False)
 
 
@@ -176,7 +190,7 @@ def test_minutes_left_only_go_down(pace: float) -> None:
     shown = [m for m in run.minutes if m is not None]
     assert len(shown) == len(run.minutes)
     assert all(0 <= a - b <= 1 for a, b in pairwise(shown))
-    whole = 2 * fan_seconds(PLAN) / 60
+    whole = sum(share.seconds for share in fan_shares(PLAN)) / 60
     assert shown[0] == pytest.approx(whole, abs=1)
     assert shown[-1] == 1
     halfway = shown[len(shown) // 2]

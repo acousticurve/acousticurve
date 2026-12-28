@@ -5,12 +5,10 @@ from collections.abc import Callable, Mapping
 
 from ..fancontrol.model import Readings
 from ..measure.model import Heard, Progress, SoundTestPlan
-from ..measure.soundtest import fan_seconds, start_seconds
+from ..measure.soundtest import START_UNITS, fan_shares, start_seconds
 from .pages import Bar, FanInTest, Message, PartOfTest, Strip
 from .results import LEAST_TOP_DB, fan_strip, judge, loudest_db, quiet_room_db
 
-_ROOM_UNITS = 3
-"""What the progress counts before the first fan: the microphone twice, the room."""
 _TRUST_PLAN_S = 180.0
 """The plan's word counts for as much as this long measured."""
 
@@ -24,8 +22,9 @@ class RunningTest:
         self._names = names
         self._clock = clock
         self._fans = plan.still_to_test
-        self._units = 1 + len(plan.percents)
-        """What the progress counts for each fan: the background and every speed."""
+        self._shares = fan_shares(plan)
+        self._done = 0
+        """As the progress counts, which begins again with the first fan."""
         self._now: Progress | None = None
         self._heard: dict[str, dict[float, Heard]] = {f: {} for f in self._fans}
         self._profile = None if plan.earlier is None else plan.earlier.profile
@@ -39,7 +38,8 @@ class RunningTest:
             self._heard[progress.fan][progress.heard.percent] = progress.heard
         if progress.result is not None:
             self._profile = progress.result.profile
-        self._estimate(progress.done - _ROOM_UNITS)
+        self._done = progress.done - START_UNITS
+        self._estimate()
 
     @property
     def title(self) -> str:
@@ -69,11 +69,11 @@ class RunningTest:
         return self._minutes
 
     def parts(self) -> tuple[PartOfTest, ...]:
-        room_s, fan_s = start_seconds(self._plan), fan_seconds(self._plan)
-        total_s = room_s + fan_s * len(self._fans)
+        room_s = start_seconds(self._plan)
+        total_s = room_s + sum(share.seconds for share in self._shares)
         done = 0 if self._now is None else self._now.done
         room = PartOfTest(
-            "Room", room_s / total_s, min(done / _ROOM_UNITS, 1.0), done < _ROOM_UNITS
+            "Room", room_s / total_s, min(done / START_UNITS, 1.0), done < START_UNITS
         )
         current = None if self._now is None else self._now.fan
         return (
@@ -81,28 +81,43 @@ class RunningTest:
             *(
                 PartOfTest(
                     self._names[fan],
-                    fan_s / total_s,
-                    min(max((done - _ROOM_UNITS) / self._units - i, 0.0), 1.0),
+                    share.seconds / total_s,
+                    done,
                     fan == current,
                 )
-                for i, fan in enumerate(self._fans)
+                for fan, share, done in zip(
+                    self._fans, self._shares, self._done_of_fans(), strict=True
+                )
             ),
         )
 
     def fans(self, readings: Readings | None) -> tuple[FanInTest, ...]:
         return tuple(self._fan(fan, readings) for fan in self._plan.fans)
 
-    def _estimate(self, done: int) -> None:
-        """done: units of the fans' part."""
-        if done < 0 or (done == 0 and self._now is not None and self._now.fan is None):
+    def _done_of_fans(self) -> list[float]:
+        """Of each, from 0 to 1."""
+        left = self._done
+        done: list[float] = []
+        for share in self._shares:
+            done.append(min(max(left / share.units, 0.0), 1.0))
+            left -= share.units
+        return done
+
+    def _estimate(self) -> None:
+        if self._done < 0:
+            return
+        if self._done == 0 and self._now is not None and self._now.fan is None:
             return
         now = self._clock()
         if self._fans_since is None:
             self._fans_since = now
-        unit_s = fan_seconds(self._plan) / self._units
-        left_s = (len(self._fans) * self._units - done) * unit_s
+        planned_s = sum(
+            share.seconds * done
+            for share, done in zip(self._shares, self._done_of_fans(), strict=True)
+        )
+        left_s = sum(share.seconds for share in self._shares) - planned_s
         measured_s = now - self._fans_since
-        pace = (measured_s + _TRUST_PLAN_S) / (done * unit_s + _TRUST_PLAN_S)
+        pace = (measured_s + _TRUST_PLAN_S) / (planned_s + _TRUST_PLAN_S)
         self._ends_at = now + left_s * pace
 
     def _fan(self, fan: str, readings: Readings | None) -> FanInTest:
@@ -153,6 +168,8 @@ class RunningTest:
 
 
 def _speed_text(now: Progress, readings: Readings | None) -> str:
+    if now.stage == "flush":
+        return "At full speed, to cool your PC"
     if now.percent is None or now.fan is None:
         return "Off, to hear everything else"
     rpm = None if readings is None else readings.rpm.get(now.fan)
