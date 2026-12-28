@@ -29,6 +29,8 @@ type CoolingStage = Literal[
 
 _FULL = 100.0
 _MARGIN_C = 2.0
+_STILL_RISING_C = 1.0
+"""Warmer than this in the minute at full speed, and the fans do not help."""
 _FULL_SPEED_S = 60
 _BEFORE_LOAD_S = 30
 _LONGEST_COOL_DOWN_S = 300
@@ -336,9 +338,19 @@ class CoolingTest:
     def _recover(self, sensor: str) -> None:
         self._tell("step", f"{sensor} is getting warm: all fans at 100 % for a minute")
         self._set_fans({})
+        most: dict[str, float] = {}
+        for hot, value in self._latest.items():
+            limit = self._limits[hot]
+            most[hot] = min(max(value, limit - _MARGIN_C) + _STILL_RISING_C, limit)
         recording = Recording(self._names)
         while recording.step_length < _FULL_SPEED_S:
             self._read_into(recording)
+            for hot, value in self._latest.items():
+                if value >= most[hot]:
+                    raise _StoppedError(
+                        f"{self._names[hot]} kept getting warmer with every tested "
+                        "fan at full speed, so the test stopped."
+                    )
         self._check_limits()
 
     def _note_drift(self, name: str, first: CoolingStep, last: CoolingStep) -> None:

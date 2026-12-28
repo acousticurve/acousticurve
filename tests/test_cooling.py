@@ -201,6 +201,25 @@ def test_still_too_warm_after_the_minute_stops_the_test() -> None:
     assert pc.events[-3:] == ["rear 100", "stop", "end"]
 
 
+def test_the_load_stops_when_a_part_still_warms_after_a_warm_step() -> None:
+    pc = SimulatedPC()
+    slow: list[bool] = []
+    warm: list[float] = []
+
+    def heat_wave() -> None:
+        if pc.percent["rear"] == 25:
+            slow.append(True)
+        elif slow and pc.active:
+            pc.room += 0.5
+            warm.append(sum(pc.heat["cpu"]) + pc.room)
+
+    pc.on_read = heat_wave
+    with pytest.raises(CoolingTestError, match="CPU"):
+        run(pc, limits={**LIMITS, "cpu": 75})
+    assert max(warm) < 75.5
+    assert pc.events[-3:] == ["rear 100", "stop", "end"]
+
+
 def test_a_load_that_dies_stops_the_test() -> None:
     pc = SimulatedPC()
 
