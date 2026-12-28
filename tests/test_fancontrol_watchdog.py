@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
-from fake_fancontrol import EXHAUST, Clock, FakeFanControl
+from fake_fancontrol import EXHAUST, Clock, FakeFanControl, FakeStartup
 
 from acousticurve.fancontrol import restore, watchdog
 from acousticurve.fancontrol.model import FanControlError
@@ -36,19 +36,28 @@ def fake(tmp_path: Path) -> FakeFanControl:
     return fake
 
 
+@pytest.fixture
+def startup() -> FakeStartup:
+    """Holds what the test has put there."""
+    startup = FakeStartup()
+    startup.add("restore")
+    return startup
+
+
 def test_restores_once_when_the_app_is_gone(
-    tmp_path: Path, fake: FakeFanControl, clock: Clock
+    tmp_path: Path, fake: FakeFanControl, clock: Clock, startup: FakeStartup
 ) -> None:
     state = state_path(tmp_path / "work")
-    assert watchdog.watch(state, lambda: clock.now >= 5, fake) == 0
+    assert watchdog.watch(state, lambda: clock.now >= 5, fake, startup) == 0
     assert fake.loads[1:] == [fake.config]
     assert clock.now < 10
-    assert watchdog.watch(state, lambda: True, fake) == 0
+    assert startup.command is None
+    assert watchdog.watch(state, lambda: True, fake, startup) == 0
     assert len(fake.loads) == 2
 
 
 def test_restores_when_the_app_hangs(
-    tmp_path: Path, fake: FakeFanControl, clock: Clock
+    tmp_path: Path, fake: FakeFanControl, clock: Clock, startup: FakeStartup
 ) -> None:
     state = state_path(tmp_path / "work")
 
@@ -57,24 +66,24 @@ def test_restores_when_the_app_hangs(
             restore.beat(state)
 
     clock.on_sleep = work_for_two_minutes
-    assert watchdog.watch(state, lambda: False, fake) == 0
+    assert watchdog.watch(state, lambda: False, fake, startup) == 0
     assert fake.current_config() == fake.config
     assert 175 <= clock.now <= 185
 
 
 def test_leaves_quietly_after_a_normal_end(
-    tmp_path: Path, fake: FakeFanControl, clock: Clock
+    tmp_path: Path, fake: FakeFanControl, clock: Clock, startup: FakeStartup
 ) -> None:
     state = state_path(tmp_path / "work")
     session = restore.load_session(state)
     assert session is not None
-    restore.give_back(fake, state, session)
-    assert watchdog.watch(state, lambda: True, fake) == 0
+    restore.give_back(fake, state, session, startup)
+    assert watchdog.watch(state, lambda: True, fake, startup) == 0
     assert fake.loads[1:] == [fake.config]
 
 
 def test_waits_for_fancontrol_to_come_back(
-    tmp_path: Path, fake: FakeFanControl, clock: Clock
+    tmp_path: Path, fake: FakeFanControl, clock: Clock, startup: FakeStartup
 ) -> None:
     fake.answers = False
 
@@ -82,17 +91,19 @@ def test_waits_for_fancontrol_to_come_back(
         fake.answers = clock.now > 100
 
     clock.on_sleep = come_back
-    assert watchdog.watch(state_path(tmp_path / "work"), lambda: True, fake) == 0
+    assert (
+        watchdog.watch(state_path(tmp_path / "work"), lambda: True, fake, startup) == 0
+    )
     assert fake.current_config() == fake.config
 
 
 def test_gives_up_in_the_end_and_leaves_it_to_the_next_start(
-    tmp_path: Path, fake: FakeFanControl, clock: Clock
+    tmp_path: Path, fake: FakeFanControl, clock: Clock, startup: FakeStartup
 ) -> None:
     fake.answers = False
     state = state_path(tmp_path / "work")
-    assert watchdog.watch(state, lambda: True, fake) == 1
-    assert state.exists()
+    assert watchdog.watch(state, lambda: True, fake, startup) == 1
+    assert state.exists() and startup.command is not None
 
 
 def test_main_needs_fancontrol(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -126,20 +137,21 @@ def test_a_watchdog_that_cannot_start(
 _WATCHDOG = """
 import sys
 from pathlib import Path
-from fake_fancontrol import FakeFanControl
+from fake_fancontrol import FakeFanControl, FakeStartup
 from acousticurve.fancontrol import watchdog
+watchdog.RunKey = FakeStartup
 watchdog.connect_rpc = lambda: FakeFanControl(Path(sys.argv[2]))
 raise SystemExit(watchdog.main([sys.argv[1]]))
 """
 _APP = """
 import sys, time
 from pathlib import Path
-from fake_fancontrol import EXHAUST, FakeFanControl
+from fake_fancontrol import EXHAUST, FakeFanControl, FakeStartup
 from acousticurve.fancontrol import watchdog
 from acousticurve.fancontrol.link import FanControlLink
 theirs, work, code, then = sys.argv[1:]
 watchdog.command = lambda state: [sys.executable, "-c", code, str(state), theirs]
-link = FanControlLink(FakeFanControl(Path(theirs)), Path(work))
+link = FanControlLink(FakeFanControl(Path(theirs)), Path(work), FakeStartup())
 link.begin([EXHAUST], 25)
 if then == "end":
     link.end()

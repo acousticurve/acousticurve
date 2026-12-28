@@ -9,10 +9,10 @@ from pathlib import Path
 from threading import RLock
 from typing import Protocol
 
-from . import watchdog
+from . import restart, watchdog
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
-from .guards import GUARD_BAND_C, watched_temperatures
+from .guards import GUARD_BAND_C, list_temperatures, with_limits
 from .model import Fan, FanControlError, Readings, Temperature, UnusedHeader
 from .restore import (
     Session,
@@ -27,6 +27,7 @@ from .restore import (
 )
 from .rpc import Rpc, Sensor
 from .stall import StallWatch
+from .startup import RunKey, Startup
 from .testconfig import make_test_config
 
 _WHOLE_DEVICE = re.compile(r"(CPU |GPU )?Package")
@@ -62,7 +63,7 @@ class _Running:
 
 def connect(work_folder: Path) -> FanControlLink:
     """work_folder is the app's own, for what a test needs while it runs."""
-    return FanControlLink(connect_rpc(), work_folder)
+    return FanControlLink(connect_rpc(), work_folder, RunKey())
 
 
 def recover(work_folder: Path) -> bool:
@@ -71,7 +72,7 @@ def recover(work_folder: Path) -> bool:
     session = load_session(state_file)
     if session is None:
         return False
-    give_back(connect_rpc(), state_file, session)
+    give_back(connect_rpc(), state_file, session, RunKey())
     return True
 
 
@@ -87,15 +88,22 @@ class FanControlLink:
         self,
         rpc: Rpc,
         work_folder: Path,
+        startup: Startup,
         start_watchdog: Callable[[Path], _Watchdog] = watchdog.start,
     ) -> None:
         self._rpc = rpc
         self._work_folder = work_folder.absolute()
         self._state_file = state_path(self._work_folder)
+        self._startup = startup
         self._start_watchdog = start_watchdog
+        self._restart_covered = False
         self._setup: _Setup | None = None
         self._running: _Running | None = None
         self._lock = RLock()  # closing the window may end a test that is starting
+
+    @property
+    def restart_covered(self) -> bool:
+        return self._restart_covered
 
     def fans(self) -> list[Fan]:
         return self._look().fans
@@ -130,18 +138,24 @@ class FanControlLink:
             {source: values.get(sensor) for source, sensor in power.items()},
         )
 
-    def begin(self, fans: Sequence[str], percent: float) -> None:
+    def begin(
+        self,
+        fans: Sequence[str],
+        percent: float,
+        limits: Mapping[str, float] | None = None,
+    ) -> None:
         with self._lock:
             if self._running is not None:
                 raise FanControlError("A test is already running.")
             if (old := load_session(self._state_file)) is not None:
-                give_back(self._rpc, self._state_file, old)
+                give_back(self._rpc, self._state_file, old, self._startup)
             setup = self._look()
             known = {f.identifier for f in setup.fans}
             if not fans or not known.issuperset(fans):
                 raise FanControlError("Choose the fans to test again.")
-            self._refuse_if_hot(setup)
-            self._running = self._prepare(setup, fans, percent)
+            guards = with_limits(setup.temperatures, limits or {})
+            self._refuse_if_hot(guards, setup.fahrenheit)
+            self._running = self._prepare(setup.config, fans, percent, guards)
             try:
                 self._switch(self._running.session)
                 self._running = replace(self._running, stall=StallWatch(self._rpc))
@@ -171,7 +185,13 @@ class FanControlLink:
             return
         if self._running.stall is not None:
             self._running.stall.stop()
-        give_back(self._rpc, self._state_file, self._running.session, reload=reload)
+        give_back(
+            self._rpc,
+            self._state_file,
+            self._running.session,
+            self._startup,
+            reload=reload,
+        )
         self._running.watchdog.stop()
         self._running = None
 
@@ -191,14 +211,14 @@ class FanControlLink:
             )
         return path
 
-    def _refuse_if_hot(self, setup: _Setup) -> None:
-        if not setup.temperatures:
+    def _refuse_if_hot(self, guards: Sequence[Temperature], fahrenheit: bool) -> None:
+        if not guards:
             raise FanControlError(
-                "FanControl shows no processor temperature, and your curves use no "
-                "other temperature, so the fans cannot be slowed safely."
+                "FanControl shows no processor or graphics card temperature, and your "
+                "curves use no other temperature, so the fans cannot be slowed safely."
             )
-        values = self._rpc.values([t.identifier for t in setup.temperatures])
-        for temperature in setup.temperatures:
+        values = self._rpc.values([t.identifier for t in guards])
+        for temperature in guards:
             value = values.get(temperature.identifier)
             if value is None:
                 raise FanControlError(
@@ -206,20 +226,26 @@ class FanControlLink:
                     "so the fans cannot be slowed safely."
                 )
             if value >= temperature.limit_c - GUARD_BAND_C:
-                shown = _in_unit(value, setup.fahrenheit)
+                shown = _in_unit(value, fahrenheit)
                 raise FanControlError(
                     f"{temperature.name} is at {shown}, too warm to slow the fans. "
                     "Close what keeps your PC busy, let it cool down and try again."
                 )
 
-    def _prepare(self, setup: _Setup, fans: Sequence[str], percent: float) -> _Running:
+    def _prepare(
+        self,
+        config: Mapping[str, object],
+        fans: Sequence[str],
+        percent: float,
+        guards: Sequence[Temperature],
+    ) -> _Running:
         speed = _speed(percent)
         token = secrets.token_hex(4)
         folder = self._work_folder / f"test-{token}"
         session = Session(
             self._user_config(), folder / f"acousticurve-test-{token}.json"
         )
-        made = make_test_config(setup.config, fans, setup.temperatures, folder)
+        made = make_test_config(config, fans, guards, folder)
         try:
             folder.mkdir(parents=True)
             for file in made.files.values():
@@ -229,14 +255,15 @@ class FanControlLink:
             )
             save_session(self._state_file, session)
         except OSError as error:
-            forget(self._state_file, session)
+            forget(self._state_file, session, self._startup)
             raise FanControlError(
                 f"The test's files could not be written to {self._work_folder}."
             ) from error
+        self._restart_covered = restart.prepare(self._state_file, self._startup)
         try:
             helper = self._start_watchdog(self._state_file)
         except BaseException:
-            forget(self._state_file, session)
+            forget(self._state_file, session, self._startup)
             raise
         return _Running(session, made.files, helper)
 
@@ -291,7 +318,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
         config,
         fans,
         unused,
-        watched_temperatures(config, sensors),
+        list_temperatures(config, sensors),
         speed_sensors,
         _power_sensors(sensors),
         section(config, "MainWindow").get("Fahrenheit") is True,

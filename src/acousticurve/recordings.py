@@ -109,6 +109,8 @@ def _read_row(number: int, cells: dict[str, str], path: Path) -> _Row:
         if percent is None and role in ("step", "repeat"):
             raise ValueError("percent is missing")
         wav = cells.get("wav", "")
+        if not wav:
+            raise ValueError("wav is missing")
         samples, rate = read_wav(path.parent / wav)
         try:
             recording = record(samples, rate)
@@ -120,6 +122,8 @@ def _read_row(number: int, cells: dict[str, str], path: Path) -> _Row:
         )
     except FileNotFoundError as error:
         raise ValueError(f"row {number}: there is no file {cells['wav']}") from error
+    except OSError as error:
+        raise ValueError(f"row {number}: {cells['wav']!r} cannot be read") from error
     except ValueError as error:
         raise ValueError(f"row {number}: {error}") from error
 

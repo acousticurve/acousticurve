@@ -58,6 +58,9 @@ class SimulatedPC:
     missing: set[str] = field(default_factory=set)
     """Temperatures that show nothing."""
     events: list[str] = field(default_factory=list)
+    restart_covered: bool = True
+    guard_limits: dict[str, float] = field(default_factory=dict)
+    """What the test asked FanControl to guard."""
     at: dict[float, Callable[[], None]] = field(default_factory=dict)
     """What happens when the clock passes a time."""
     on_read: Callable[[], None] = lambda: None
@@ -123,8 +126,14 @@ class SimulatedPC:
             return 300.0 if "gpu" in self.active else 15.0
         return 140.0 if "cpu" in self.active else 40.0
 
-    def begin(self, fans: Sequence[str], percent: float) -> None:
+    def begin(
+        self,
+        fans: Sequence[str],
+        percent: float,
+        limits: Mapping[str, float] | None = None,
+    ) -> None:
         self.events.append(f"begin {percent:.0f}")
+        self.guard_limits = dict(limits or {})
         for fan in fans:
             self.percent[fan] = percent
 
