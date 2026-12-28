@@ -472,9 +472,11 @@ fans that were there when it was given; another one asks again.
 
 Two connectors can also run alike without FanControl knowing. So every speed that FanControl shows is watched, by its number
 where nobody paired it, rather too many than too few. If one that turned stands still for 10 s, the test ends if it could be
-a pump or a CPU cooler by name. For any other, the ticked fans run at full speed: if it turns again with them, the test
-ends; if not, it stopped by itself, the test goes on without watching it, and a note says so. A second sensor that shows
-the same rpm as a ticked fan is the same fan.
+a pump by name; names of a CPU cooler count too unless people have said that air cools the CPU. For any other, the ticked
+fans run at full speed: if it turns again with them, the test ends; if not, it stopped by itself, the test goes on without
+watching it, and a note says so. Two cases cannot be told from a second fan on the same connector, and get a note: a sensor
+that shows the same rpm as a ticked fan before the test and at full speed, as boards show one fan through two chips; and,
+for a ticked fan that nobody paired, a sensor that rose with it at the start while the one with its number did not.
 
 **Giving back** (second safety review, 2026-12-28). A fan turns at speeds at which it does not start, so the user's config
 can leave a fan still that stood still in the test. On every path, the files that set the tested fans' speeds say 100 %

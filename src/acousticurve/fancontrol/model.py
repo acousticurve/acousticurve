@@ -148,6 +148,9 @@ class Readings:
     with them, or if this takes more than a minute."""
     stopped_by_themselves: tuple[str, ...] = ()
     """Those that did not turn then. Nobody watches them any more."""
+    went_along: tuple[str, ...] = ()
+    """Those that got slower and faster with a tested fan, but may just show its speed.
+    Nobody watches them any more either."""
 
 
 class FanLink(Protocol):
@@ -187,6 +190,7 @@ class FanLink(Protocol):
         percent: float,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: Event | None = None,
     ) -> None:
         """Take over these fans at this speed. All others stay on the user's curves.
@@ -197,6 +201,9 @@ class FanLink(Protocol):
         hold_others: once a curve has sped one of the others up, it stays that fast.
         Never slower than its curve, and nothing changes for one that could be a pump,
         has no curve or is set by hand.
+
+        air_cooled: that no water cools the processor. Else an unticked fan with a name
+        such as "CPU Fan" ends the test when it stands still, as it could be a pump.
 
         cancelled: starting takes seconds. If this is set meanwhile, no fan is taken and
         FanControlError is raised.
@@ -230,6 +237,7 @@ class LongTestLink(FanLink, Protocol):
         limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: Event | None = None,
     ) -> None:
         """limits: the user's own, by temperature. They can only make the guard

@@ -239,6 +239,7 @@ class _DemoLink:
         percent: float,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: threading.Event | None = None,
     ) -> None:
         self._pc.taken = dict.fromkeys(fans, percent)

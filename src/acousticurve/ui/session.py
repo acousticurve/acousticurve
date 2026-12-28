@@ -484,6 +484,7 @@ class Session:
             self._microphones.kind or "unknown",
             calibration=self._microphones.for_test(),
             wishes=self._wishes,
+            air_cooled=self._fans.air_cooled,
         )
 
     def _remaining(self) -> tuple[str, ...]:
@@ -944,9 +945,16 @@ class _SharedLink:
         percent: float,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: threading.Event | None = None,
     ) -> None:
-        self._link.begin(fans, percent, hold_others=hold_others, cancelled=cancelled)
+        self._link.begin(
+            fans,
+            percent,
+            hold_others=hold_others,
+            air_cooled=air_cooled,
+            cancelled=cancelled,
+        )
 
     def set_percent(self, fan: str, percent: float) -> None:
         self._link.set_percent(fan, percent)

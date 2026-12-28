@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
-from typing import override
+from typing import Literal, override
 
 import numpy as np
 import pytest
@@ -130,6 +130,7 @@ class FakeLink:
         percent: float,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: threading.Event | None = None,
     ) -> None: ...
 
@@ -932,6 +933,19 @@ def test_with_water_no_fan_is_ticked(rig: Rig) -> None:
     assert ticked(session) == ["1"] and session.fans_page().next.enabled
 
 
+@pytest.mark.parametrize(("water", "air"), [("no", True), ("yes", False)])
+def test_the_sound_test_hears_what_cools_the_cpu(
+    rig: Rig, water: Literal["no", "yes"], air: bool
+) -> None:
+    rig.connected(answer=False)
+    rig.session.answer_water(water)
+    rig.session.tick("a", True)
+    rig.listen()
+    rig.session.start_test()
+    rig.until(lambda: rig.plan is not None)
+    assert rig.plan is not None and rig.plan.air_cooled is air
+
+
 def test_the_answer_is_remembered_and_can_be_changed(rig: Rig) -> None:
     answered = Settings(water_cooled=False, water_fans=("1", "2", "p"))
     save_settings(answered, rig.folder / "settings.json")
@@ -1104,7 +1118,7 @@ def test_a_test_from_start_to_saved(rig: Rig) -> None:
     status = session.status()
     assert (status.lamp, status.text) == ("test", "Under test")
     assert status.detail == "CPU 45 °C · Graphics 40 °C"
-    assert rig.plan == SoundTestPlan(("a", "b"), "webcam")
+    assert rig.plan == SoundTestPlan(("a", "b"), "webcam", air_cooled=True)
 
     rig.finish_fan(result_with(EXHAUST, remaining=["b"]))
     rig.until(lambda: len(rig.saved) == 1)

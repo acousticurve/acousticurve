@@ -516,7 +516,13 @@ class SoundTest:
         chosen = [f.identifier for f in fans]
         self._looked_at = None
         try:
-            self._link.begin(chosen, 100, hold_others=True, cancelled=self._cancelled)
+            self._link.begin(
+                chosen,
+                100,
+                hold_others=True,
+                air_cooled=self._plan.air_cooled,
+                cancelled=self._cancelled,
+            )
         except FanControlError:
             self._check_cancelled()
             raise
@@ -1074,14 +1080,21 @@ class SoundTest:
 
     def _new_let_be(self) -> list[str]:
         """What to say of fans that are not in the test, each once."""
-        names = self._read().stopped_by_themselves
-        new = [name for name in names if name not in self._let_be]
+        now = self._read()
+        told = {
+            name: f"{name} stood still for a while, also when the ticked fans ran at "
+            "full speed. It is not ticked, so the test went on without watching it"
+            for name in now.stopped_by_themselves
+        }
+        told |= {
+            name: f"{name} is not ticked, but got slower and faster together with a "
+            "ticked fan. FanControl may show that fan's speed under this name, or the "
+            "two run together"
+            for name in now.went_along
+        }
+        new = [name for name in told if name not in self._let_be]
         self._let_be += new
-        return [
-            f"{name} stood still for a while, also when the ticked fans ran at full "
-            "speed. It is not ticked, so the test went on without watching it"
-            for name in new
-        ]
+        return [told[name] for name in new]
 
     def _may_stand(self, fan: Fan) -> bool:
         """Without a speed signal, a fan can have stopped at any slow speed."""

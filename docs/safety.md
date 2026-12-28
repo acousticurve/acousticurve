@@ -93,9 +93,15 @@ it follows, the test does not start and says what to change.
 every speed that FanControl shows, also one that is not paired with a fan. If one that you did not tick turned before the
 test and stands still for 10 seconds, it depends on its name:
 
-- **It could be a pump or a CPU cooler**, because "pump", "CPU", "AIO" or "water" is in its name: the test ends.
+- **It could be a pump**, because "pump" is in its name: the test ends. If you have not said that air cools your CPU, the
+  same goes for "CPU", "AIO", "water", "liquid" and "cooler".
 - **Any other** may have stopped by itself, as some mainboards do with a cool fan. All ticked fans then run at full speed.
   If it turns again with them, the test ends. If not, the test goes on without watching it, and the result says so.
+
+**In two cases the app cannot tell a second fan from a ticked one**, so the test goes on, and the result says so. One is a
+speed that is always the same as a ticked fan's: some mainboards show one fan twice. The other is a ticked fan that is not
+paired with its speed in FanControl: the app then takes a speed that rises with it at the start for its own. If your CPU is
+cooled with water, pair all fans in FanControl first.
 
 A fan that its own curve stops is left alone, but not a pump. Without a speed signal, nothing of this can be noticed. A
 graphics card's fans are left out, because the card stops them by itself.

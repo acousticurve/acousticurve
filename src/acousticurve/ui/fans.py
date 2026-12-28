@@ -215,6 +215,11 @@ class Fans:
             return []
         return [f for f in self.found.fans if self._is_ticked(f)]
 
+    @property
+    def air_cooled(self) -> bool:
+        """The processor, as people have said."""
+        return self._water() == "no"
+
     def obstacle(self) -> Obstacle | None:
         """What about the temperatures keeps a test from starting."""
         if self.found is None:

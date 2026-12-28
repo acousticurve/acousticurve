@@ -357,6 +357,46 @@ def test_an_unticked_pump_that_stops_with_a_ticked_fan_ends_the_test(
     setup.assert_given_back()
 
 
+def test_a_pump_by_name_ends_the_test_also_on_a_cpu_cooled_with_air(
+    setup: Setup, clock: Clock
+) -> None:
+    setup.link.begin([EXHAUST], 0, air_cooled=True)
+    setup.fake.set_value(PUMP_SPEED, 0.0)
+    with pytest.raises(FanControlError, match="Cooler stood still"):
+        look_for(setup, clock, 10)
+
+
+def test_a_cpu_fan_that_fancontrol_only_shows_may_be_a_pump(
+    tmp_path: Path, clock: Clock
+) -> None:
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust")))
+    setup.fake.add(Sensor("/ec/fan/0", "Rpm", "CPU Fan", "Some Board", 900.0))
+    setup.link.begin([EXHAUST], 0)
+    setup.fake.set_value("/ec/fan/0", 0.0)
+    with pytest.raises(FanControlError, match="CPU Fan stood still"):
+        look_for(setup, clock, 10)
+
+
+def test_a_wrong_number_does_not_hide_the_fan_that_has_the_sensor(
+    tmp_path: Path, clock: Clock
+) -> None:
+    """The ticked fan's speed is shown as the hub's; what has its number is watched."""
+    config = with_controls(control(EXHAUST, "Exhaust", PairedFanSensor=UNPAIRED))
+    setup = Setup(tmp_path, config)
+    hub = "/usb/hub/fan/0"
+    setup.fake.add(Sensor(hub, "Rpm", "Fan 1", "Some Hub", 700.0))
+    setup.link.begin([EXHAUST], 100)
+    setup.fake.set_value(hub, 1400.0)
+    look_for(setup, clock, 15)
+    setup.link.set_percent(EXHAUST, 0)
+    setup.fake.set_value(hub, 0.0)
+    look_for(setup, clock, 100)
+    assert setup.link.read().standing == ()
+    setup.fake.set_value("/lpc/chip/0/fan/0", 0.0)
+    look_for(setup, clock, 10)
+    assert setup.link.read().standing == ("Some Board Fan #1",)
+
+
 def test_a_pump_that_fancontrol_only_shows_is_watched_too(
     tmp_path: Path, clock: Clock
 ) -> None:

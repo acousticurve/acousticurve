@@ -96,6 +96,9 @@ class SoundTestPlan:
     """A result with at least one finished fan to go on with. These are not tested
     again; the one that was being tested begins afresh."""
 
+    air_cooled: bool = False
+    """People have said that no water cools the processor."""
+
     wishes: SimpleQueue[Wish] | None = field(default=None, compare=False)
     """None where nobody can press anything. The test then ends if the microphone hears
     too little, rather than help to find a better place."""

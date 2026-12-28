@@ -892,12 +892,15 @@ def test_a_fan_on_a_ticked_fans_connector_ends_the_test(
 
 
 @pytest.mark.parametrize(
-    ("share", "ends"), [(1.0, False), (0.6, True)], ids=["the same fan", "another"]
+    ("share", "ends"),
+    [(1.0, False), (0.95, True), (0.6, True)],
+    ids=["the same speed", "almost", "another"],
 )
 def test_a_speed_that_nothing_in_fancontrol_drives_is_watched_too(
     share: float, ends: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Some boards show a fan twice, through two of their chips."""
+    """Some boards show a fan twice, through two of their chips. Nothing tells that from
+    a second, equal fan on the same connector, so a note says so."""
     pc = replace(TYPICAL_PCS[0], heats={})
     running = RunningPC(pc, tmp_path)
     monkeypatch.setattr(stall, "monotonic", running.clock)
@@ -918,7 +921,87 @@ def test_a_speed_that_nothing_in_fancontrol_drives_is_watched_too(
         return
     profile = test.run(lambda progress: None, Event()).profile
     assert [len(fan.steps) for fan in profile.fans] == [6, 6]
-    assert not any("Hub" in note for fan in profile.fans for note in fan.notes)
+    (note,) = [n for fan in profile.fans for n in fan.notes if "Hub" in n]
+    assert note == (
+        "Some Hub Fan 4 is not ticked, but got slower and faster together with a "
+        "ticked fan. FanControl may show that fan's speed under this name, or the two "
+        "run together"
+    )
+
+
+@pytest.mark.parametrize("air_cooled", [True, False])
+def test_the_answer_about_water_decides_about_a_cpu_fan_that_rests(
+    air_cooled: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pc = replace(TYPICAL_PCS[0], heats={})
+    running = RunningPC(pc, tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    front, cpu = pc.fans[:2]
+
+    def look(progress: Progress) -> None:
+        if progress.percent == 50:
+            running.board_stops = {cpu}
+
+    plan = SoundTestPlan((front,), percents=(30, 40, 50, 60, 70), air_cooled=air_cooled)
+    test = SoundTest(
+        running.link,
+        running,
+        plan,
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    if not air_cooled:
+        with pytest.raises(SoundTestError, match="CPU Fan stood still"):
+            test.run(look, Event())
+        return
+    (fan,) = test.run(look, Event()).profile.fans
+    assert len(fan.steps) == 5
+    assert [n for n in fan.notes if n.startswith("CPU Fan stood still for a while")]
+
+
+@pytest.mark.parametrize("along", [False, True])
+def test_sensors_with_other_numbers_than_their_fans_end_no_good_test(
+    along: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody paired them. Full speed at the start shows whose sensor is whose."""
+    pc = replace(TYPICAL_PCS[0], heats={})
+    config = json.loads(json.dumps(pc.config))
+    for one in config["FanControl"]["Controls"]:
+        one["PairedFanSensor"] = None
+    running = RunningPC(replace(pc, config=config), tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    front, _, rear = pc.fans[:3]
+    if along:
+        running.along = {rear: front}
+    one, other = (fan.replace("/control/", "/fan/") for fan in (front, rear))
+    turn = running.fake.on_look
+
+    def crossed(percents: Mapping[str, float | None]) -> None:
+        turn(percents)
+        speeds = running.fake.known(one), running.fake.known(other)
+        running.fake.set_value(one, speeds[1])
+        running.fake.set_value(other, speeds[0])
+
+    running.fake.on_look = crossed
+    test = SoundTest(
+        running.link,
+        running,
+        SoundTestPlan((front,), percents=(30, 40, 50, 60, 70)),
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    if along:
+        with pytest.raises(SoundTestError, match="stood still.*pair them"):
+            test.run(lambda progress: None, Event())
+        return
+    (fan,) = test.run(lambda progress: None, Event()).profile.fans
+    assert len(fan.steps) == 5
+    (note,) = [n for n in fan.notes if "not ticked" in n]
+    assert note.startswith("Rear is not ticked, but got slower and faster")
 
 
 (FOLLOWERS,) = [pc for pc in TYPICAL_PCS if "follow" in pc.name]

@@ -154,6 +154,7 @@ class FakeLink:
         percent: float,
         *,
         hold_others: bool = False,
+        air_cooled: bool = False,
         cancelled: threading.Event | None = None,
     ) -> None:
         self.begun = (tuple(fans), percent)
