@@ -118,6 +118,26 @@ def sensors() -> list[Sensor]:
     ]
 
 
+class FakeStartup:
+    """Stands in for the list in the registry of what starts at sign-in."""
+
+    def __init__(self) -> None:
+        self.command: str | None = None
+        self.fails = False
+
+    def add(self, command: str) -> None:
+        self._check()
+        self.command = command
+
+    def remove(self) -> None:
+        self._check()
+        self.command = None
+
+    def _check(self) -> None:
+        if self.fails:
+            raise PermissionError(13, "Access is denied")
+
+
 class Clock:
     """Time that passes only while something sleeps."""
 
