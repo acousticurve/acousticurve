@@ -4,6 +4,7 @@ from typing import override
 
 import pytest
 from demo_states import session_in, until
+from PySide6.QtCore import QTimer
 
 from acousticurve.ui.bridge import Bridge
 from acousticurve.ui.demo import DemoSession
@@ -124,6 +125,21 @@ def test_a_fault_ends_the_window_once_and_is_kept(tmp_path: Path) -> None:
     bridge.tick()
     assert ends == [True]
     assert isinstance(bridge.error, RuntimeError)
+
+
+def test_a_fault_at_the_start_leaves_no_timer_running(tmp_path: Path) -> None:
+    """Python may delete the bridge from another thread, where a running timer of Qt
+    outlives it and ends the program."""
+
+    class Faulty(DemoSession):
+        @override
+        def start(self) -> None:
+            raise RuntimeError("broken")
+
+    bridge = Bridge(Faulty(tmp_path))
+    bridge.run()
+    assert isinstance(bridge.error, RuntimeError)
+    assert [t.isActive() for t in bridge.findChildren(QTimer)] == [False]
 
 
 def test_the_window_stays_until_the_fans_are_back(reach: Reach) -> None:

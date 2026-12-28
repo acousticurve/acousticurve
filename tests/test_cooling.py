@@ -177,6 +177,18 @@ def test_a_step_ends_when_its_time_is_up() -> None:
     assert len(result.load_rises[0].values["cpu"]) == 230
 
 
+def test_a_drive_that_is_seldom_read_keeps_a_step_going() -> None:
+    drive = Part("Drive", {}, {"cpu": 6}, {}, guarded=False, read_every_s=120)
+    pc = SimulatedPC(parts={**PARTS, "drive": drive})
+    for one in run(pc).steps:
+        assert one.settled
+        assert one.temperatures["drive"] == pytest.approx(
+            pc.steady(one.loads, one.percents)["drive"], abs=0.4
+        )
+    never = SimulatedPC(parts={**PARTS, "drive": replace(drive, read_every_s=3600)})
+    assert not any(one.settled for one in run(never).steps)
+
+
 def test_loads_would_end_by_themselves_only_after_the_test() -> None:
     pc = SimulatedPC(cooler_s=900)
     result = run(pc, replace(PLAN, longest_step_s=200))

@@ -23,6 +23,8 @@ acousticurve = "acousticurve.cli:main"
 
 [dependency-groups]
 dev = [
+    "markdown-it-py>=4",
+    "packaging>=25",
     "prek>=0.6.2",
     "pyrefly==1.5.3",
     "pytest>=9",

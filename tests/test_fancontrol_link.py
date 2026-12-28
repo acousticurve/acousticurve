@@ -22,7 +22,7 @@ from fake_fancontrol import (
 
 from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restore, stall
-from acousticurve.fancontrol.config import objects, section
+from acousticurve.fancontrol.config import objects, section, text
 from acousticurve.fancontrol.link import FanControlLink, recover
 from acousticurve.fancontrol.model import FanControlError, FanLink, LongTestLink
 from acousticurve.fancontrol.rpc import Sensor
@@ -177,12 +177,13 @@ def test_reads_the_fans_that_nobody_can_set(setup: Setup) -> None:
     }
 
 
-def test_an_idle_graphics_card_is_no_header(tmp_path: Path) -> None:
+def test_an_idle_graphics_cards_fan_is_no_header(tmp_path: Path) -> None:
     card = "/gpu-nvidia/0/control/0"
     config = with_controls(control(card, "Card", Enable=False))
     setup = Setup(tmp_path, config)
     setup.fake.add(Sensor(card, "Control", "GPU Fan", "Some Card", 0.0))
-    assert setup.link.fans() == []
+    # Unlike a header, it cannot be empty.
+    assert [f.identifier for f in setup.link.fans()] == [card]
     assert card not in [h.identifier for h in setup.link.unused_headers()]
 
 
@@ -271,7 +272,7 @@ def test_the_app_can_test_again(setup: Setup) -> None:
     [
         (CPU, 80.0, r"Some CPU Core .* 80 °C"),
         (DIMM, 60.5, r"Left memory .* 60 °C"),
-        (DIMM, None, r"Left memory"),
+        (CPU, None, "The CPU shows no temperature"),
     ],
 )
 def test_refuses_to_start_when_hot(
@@ -281,6 +282,49 @@ def test_refuses_to_start_when_hot(
     with pytest.raises(FanControlError, match=message):
         setup.link.begin([EXHAUST], 25)
     assert setup.fake.loads == []
+
+
+@pytest.mark.parametrize("asleep", [GPU, DIMM])
+def test_a_temperature_without_a_value_does_not_stop_a_test(
+    setup: Setup, asleep: str
+) -> None:
+    setup.fake.set_value(asleep, None)
+    setup.link.begin([EXHAUST], 10)
+    written = setup.fake.current_config().read_text(encoding="utf-8")
+    inner = section(json.loads(written), "FanControl")
+    guards = [c for c in objects(inner["FanCurves"]) if "guard" in str(c["Name"])]
+    guarded = [
+        text(section(guard, "SelectedTempSource"), "Identifier") for guard in guards
+    ]
+    assert CPU in guarded and asleep not in guarded
+    setup.fake.set_value(CPU, 90.0)
+    assert setup.link.read().percent[EXHAUST] == 100.0
+
+
+def test_a_card_that_wakes_up_too_warm_ends_the_test(setup: Setup) -> None:
+    setup.fake.set_value(GPU, None)
+    setup.link.begin([EXHAUST], 10)
+    setup.fake.set_value(GPU, 74.0)
+    assert setup.link.read().temperatures[GPU] == 74.0
+    setup.fake.set_value(GPU, 75.0)
+    with pytest.raises(FanControlError, match="the graphics card got too warm"):
+        setup.link.read()
+    setup.link.end()
+    setup.assert_given_back()
+
+
+def test_the_speed_of_a_card_in_the_test_is_nothing_else(tmp_path: Path) -> None:
+    card = "/gpu-nvidia/0/control/1"
+    setup = Setup(
+        tmp_path,
+        with_controls(control(card, "Card", Enable=False, PairedFanSensor=None)),
+    )
+    setup.fake.add(Sensor(card, "Control", "GPU Fan 1", "Some Card", 0.0))
+    speed = card.replace("/control/", "/fan/")
+    setup.fake.add(Sensor(speed, "Rpm", "GPU Fan 1", "Some Card", 900.0))
+    assert setup.link.read().other_rpm["Some Card GPU Fan 1"] == 900.0
+    setup.link.begin([card], 40)
+    assert "Some Card GPU Fan 1" not in setup.link.read().other_rpm
 
 
 def test_a_hot_sensor_is_named_in_the_users_unit(tmp_path: Path) -> None:
@@ -536,6 +580,22 @@ def test_a_config_that_cannot_be_read(setup: Setup) -> None:
         setup.link.fans()
 
 
+def test_a_config_that_was_never_saved(setup: Setup) -> None:
+    setup.fake.config.unlink()
+    with pytest.raises(FanControlError, match="not saved its settings yet"):
+        setup.link.fans()
+
+
+def test_below_which_speed_a_fan_stands_still(tmp_path: Path) -> None:
+    calibration = [[1, 0, False], [10, 290, False], [100, 1400, False]]
+    config = with_controls(
+        control(EXHAUST, "Exhaust", Calibration=calibration),
+        control(FRONT, "Front", Calibration=[]),
+    )
+    fans = Setup(tmp_path, config).link.fans()
+    assert [fan.stands_still_below for fan in fans] == [7, 0]
+
+
 def test_the_test_config_is_a_full_copy(setup: Setup) -> None:
     setup.link.begin([EXHAUST], 25)
     written = setup.fake.current_config().read_text(encoding="utf-8")
@@ -559,9 +619,9 @@ def test_a_sensor_that_a_fan_depends_on_is_missing(tmp_path: Path) -> None:
     ]
     inner["Controls"] = [control(EXHAUST, "Exhaust", SelectedFanCurve={"Name": "Both"})]
     setup = Setup(tmp_path / "b", config)
-    with pytest.raises(FanControlError, match=plugin):
-        setup.link.begin([EXHAUST], 25)
-    assert setup.fake.loads == []
+    assert plugin in [t.identifier for t in setup.link.temperatures()]
+    setup.link.begin([EXHAUST], 25)
+    assert setup.link.read().percent[EXHAUST] == 25.0
 
 
 def test_fancontrol_stops_updating(setup: Setup, clock: Clock) -> None:

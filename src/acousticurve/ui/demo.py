@@ -28,6 +28,7 @@ from ..fancontrol.model import (
     Fan,
     FanControlError,
     FanLink,
+    Finding,
     Readings,
     Temperature,
     UnusedHeader,
@@ -180,6 +181,9 @@ class _DemoLink:
 
     def temperatures(self) -> list[Temperature]:
         return [t for t, _ in self._pc.temperatures]
+
+    def findings(self) -> list[Finding]:
+        return []
 
     def uses_fahrenheit(self) -> bool:
         return False

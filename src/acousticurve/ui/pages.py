@@ -150,9 +150,12 @@ class FansPage:
     fans: tuple[FanRow, ...]
     maybe_pumps: tuple[FanRow, ...]
     unused: str
+    """Which fans are not listed, and why. Can be empty."""
     heat: tuple[HeatRow, ...]
     warning: Message | None
     next: Next
+    explained_in: str = ""
+    """The page of docs/ that "What this means" opens, about `unused`."""
 
 
 @dataclass(frozen=True)

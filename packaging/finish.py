@@ -1,4 +1,4 @@
-"""The last step of a package: add the licences, and refuse what must not be in it.
+"""The last step of a package: add licences and help, refuse what must not be in it.
 
 Run by build.ps1 with the folder that PyInstaller made.
 """
@@ -8,6 +8,7 @@ import sys
 from importlib.metadata import Distribution, distribution, version
 from pathlib import Path
 
+from markdown_it import MarkdownIt
 from packaging.requirements import Requirement
 from PySide6.QtCore import qVersion
 
@@ -26,6 +27,7 @@ def main(package: Path) -> int:
         print(f"FanControl's libraries must not be in the package: {foreign}")
         return 1
     write_licences(package / "licences")
+    write_help(package / "docs")
     return 0
 
 
@@ -59,6 +61,18 @@ def write_licences(folder: Path) -> None:
             ):
                 place = folder / "libraries" / library.name / file.name
                 copy(Path(str(file.locate())), place)
+
+
+def write_help(folder: Path) -> None:
+    """As HTML, because most PCs have nothing that opens a Markdown file."""
+    folder.mkdir(parents=True, exist_ok=True)
+    frame = (HERE / "help.html").read_text(encoding="utf-8")
+    for file in (HERE.parent / "docs").glob("*.md"):
+        text = file.read_text(encoding="utf-8")
+        title = text.partition("\n")[0].removeprefix("# ")
+        body = MarkdownIt("commonmark").enable("table").render(text)
+        page = frame.replace("TITLE", title).replace("BODY", body)
+        (folder / f"{file.stem}.html").write_text(page, encoding="utf-8")
 
 
 def libraries(name: str, seen: set[str]) -> list[Distribution]:

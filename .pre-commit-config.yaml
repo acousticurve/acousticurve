@@ -30,3 +30,15 @@ repos:
         language: system
         types_or: [python, pyi, toml]
         pass_filenames: false
+      - id: qmllint
+        name: qmllint
+        entry: uv run --frozen pyside6-qmllint --max-warnings 0 -i src/acousticurve/ui/qml/qmldir
+        language: system
+        files: \.qml$
+        require_serial: true
+      - id: qmlformat
+        name: qmlformat
+        entry: uv run --frozen pyside6-qmlformat --inplace
+        language: system
+        files: \.qml$
+        require_serial: true

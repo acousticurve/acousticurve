@@ -6,7 +6,7 @@ own connection stays behind this interface.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 class FanControlError(Exception):
@@ -26,6 +26,8 @@ class Fan:
     has_speed_signal: bool
     maybe_pump: bool
     """A pump header by name. Not tested or stopped unless the user calls it a fan."""
+    stands_still_below: float = 0.0
+    """Percent, from FanControl's calibration; 0 where there is none."""
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,31 @@ class Temperature:
     """The guard has the fans at full speed here, and starts 10 degrees below."""
     guarded: bool = True
     """If not, it is only there to be measured, and the limit is a sensible default."""
+    read_every_s: float = 1.0
+    """FanControl reads drives less often than the rest."""
+
+
+@dataclass(frozen=True)
+class Finding:
+    """Something that FanControl's settings keep a test from finding."""
+
+    about: Literal[
+        "card-fans",
+        "card-temperature",
+        "card-stop",
+        "board-fans",
+        "processor",
+        "memory",
+        "drives",
+        "speed-sensor",
+    ]
+    cannot: Literal["test", "protect", "judge"]
+    """Test a fan, keep a temperature under its limit, or judge as well as usual."""
+    text: str
+    """For the user."""
+    settings: tuple[str, ...]
+    """As FanControl's config calls them."""
+    fans: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -77,6 +104,10 @@ class FanLink(Protocol):
 
     def temperatures(self) -> list[Temperature]:
         """All real ones; the guard watches those that say so."""
+        ...
+
+    def findings(self) -> list[Finding]:
+        """What the user's settings in FanControl keep a test from finding."""
         ...
 
     def uses_fahrenheit(self) -> bool:

@@ -123,6 +123,7 @@ Window {
 
         FansPage {
             actions: window.actions
+            desktop: window.desktop
             shown: window.shown
         }
     }

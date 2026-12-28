@@ -1,5 +1,6 @@
-"""How much power an NVIDIA graphics card uses, from its own tool."""
+"""What an NVIDIA graphics card says of itself, for when FanControl does not."""
 
+import math
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,8 @@ from . import system
 
 _EVERY_MS = 2000
 _OLDEST_S = 10.0
+_ASKED = ("power.draw", "temperature.gpu", "fan.speed", "utilization.gpu")
+_WATTS, _CELSIUS, _FAN, _LOAD = _ASKED
 
 
 class NvidiaPower:
@@ -25,8 +28,8 @@ class NvidiaPower:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._process: subprocess.Popen[str] | None = None
-        self._latest: tuple[float, float] | None = None
-        """When it came, and the watts."""
+        self._latest: dict[str, tuple[float, float]] = {}
+        """When each value came, and the value."""
 
     def start(self) -> None:
         """Does nothing without an NVIDIA card."""
@@ -54,10 +57,16 @@ class NvidiaPower:
             ).start()
 
     def watts(self) -> float | None:
-        latest = self._latest
-        if latest is None or self._clock() - latest[0] > _OLDEST_S:
-            return None
-        return latest[1]
+        return self._recent(_WATTS)
+
+    def temperature_c(self) -> float | None:
+        return self._recent(_CELSIUS)
+
+    def fan_percent(self) -> float | None:
+        return self._recent(_FAN)
+
+    def load_percent(self) -> float | None:
+        return self._recent(_LOAD)
 
     def stop(self) -> None:
         process, self._process = self._process, None
@@ -67,12 +76,20 @@ class NvidiaPower:
             with suppress(subprocess.TimeoutExpired):
                 process.wait(1)
 
+    def _recent(self, what: str) -> float | None:
+        came, value = self._latest.get(what, (-math.inf, 0.0))
+        return None if self._clock() - came > _OLDEST_S else value
+
     def _follow(self, output: IO[str]) -> None:
         with output:
             for line in output:
-                # Cards that do not measure it say "[N/A]".
-                with suppress(ValueError):
-                    self._latest = (self._clock(), float(line))
+                values = line.split(",")
+                if len(values) != len(_ASKED):
+                    continue
+                for what, value in zip(_ASKED, values, strict=True):
+                    # Cards that do not measure it say "[N/A]".
+                    with suppress(ValueError):
+                        self._latest[what] = (self._clock(), float(value))
 
 
 def _command() -> list[str] | None:
@@ -82,7 +99,7 @@ def _command() -> list[str] | None:
     return [
         program,
         "--id=0",  # like FanControl's, the first card's
-        "--query-gpu=power.draw",
+        f"--query-gpu={','.join(_ASKED)}",
         "--format=csv,noheader,nounits",
         "-lms",
         str(_EVERY_MS),

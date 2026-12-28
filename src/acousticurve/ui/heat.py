@@ -6,8 +6,8 @@ from dataclasses import dataclass
 
 from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import (
-    NO_TEMPERATURE,
     Part,
+    nothing_to_watch,
     part_of,
     starts_below_c,
     too_warm,
@@ -86,14 +86,8 @@ def obstacle(
     """By the test's own rule. warm_for_s: how long it has been too warm already."""
     if now is None:
         return None
-    if not temperatures:
-        return _no_reading(NO_TEMPERATURE)
-    for temperature in temperatures:
-        if _value(temperature, now) is None:
-            return _no_reading(
-                f"{_start(part_of(temperature))} shows no temperature right now, "
-                "so the fans cannot be slowed safely."
-            )
+    if (why := nothing_to_watch(temperatures, now.temperatures)) is not None:
+        return _no_reading(why)
     worst = max(temperatures, key=lambda t: _nearness(t, now))
     if not too_warm(worst, _value(worst, now)):
         return None

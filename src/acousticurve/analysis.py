@@ -1,7 +1,7 @@
 """One fan's recordings in, its loudness and bad speeds out."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -70,6 +70,8 @@ class FanResult:
     unavoidable: list[FixedTone]
     """Heard at most speeds, so no speed avoids them."""
     notes: list[str]
+    silent: list[float] = field(default_factory=list)
+    """Percents at which the fan is known to stand still, so nobody recorded them."""
 
 
 def record(

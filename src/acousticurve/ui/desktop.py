@@ -10,6 +10,9 @@ from PySide6.QtCore import QObject, QUrl, Slot
 from PySide6.QtGui import QDesktopServices
 
 ICON = Path(__file__).with_name("acousticurve.ico")
+_PACKAGED: bool = getattr(sys, "frozen", False)
+_ROOT = Path(sys.executable).parent if _PACKAGED else Path(__file__).parents[3]
+"""Where the licences and the docs are."""
 _FANCONTROL = "https://github.com/Rem0o/FanControl.Releases"
 
 
@@ -35,17 +38,16 @@ class Desktop(QObject):
 
     @Slot()
     def show_licences(self) -> None:
-        _open(licences_folder())
+        _open(_ROOT / "licences" if _PACKAGED else _ROOT)
+
+    @Slot(str)
+    def show_help(self, page: str) -> None:
+        """page: the name of a file in docs/, without its ending."""
+        _open(_ROOT / "docs" / f"{page}{'.html' if _PACKAGED else '.md'}")
 
     @Slot()
     def get_fancontrol(self) -> None:
         QDesktopServices.openUrl(QUrl(_FANCONTROL))
-
-
-def licences_folder() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent / "licences"
-    return Path(__file__).parents[3]
 
 
 def has_direct3d() -> bool:
@@ -63,8 +65,8 @@ def has_direct3d() -> bool:
     )
 
 
-def _open(folder: Path) -> None:
-    QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder.resolve())))
+def _open(place: Path) -> None:
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(place.resolve())))
 
 
 class Taskbar:

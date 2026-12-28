@@ -18,6 +18,7 @@ from acousticurve.fancontrol.model import (
     Fan,
     FanControlError,
     FanLink,
+    Finding,
     Readings,
     Temperature,
     UnusedHeader,
@@ -79,6 +80,7 @@ class FakeLink:
         self.restart_covered = True
         self.cpu_c: float | None = 45.0
         self.usage: dict[str, float | None] = {}
+        self.gaps: list[Finding] = []
         self.reads = 0
 
     def fans(self) -> list[Fan]:
@@ -97,6 +99,9 @@ class FakeLink:
             Temperature(GPU, "Some Card GPU Core", 80),
             Temperature("/lpc/x/temperature/1", "Board", 80, guarded=False),
         ]
+
+    def findings(self) -> list[Finding]:
+        return self.gaps
 
     def uses_fahrenheit(self) -> bool:
         return False
@@ -766,6 +771,18 @@ def test_the_fans(rig: Rig) -> None:
     rig.session.tick("b", False)
     empty = rig.session.fans_page().next
     assert (empty.note, empty.enabled) == ("Tick at least one fan.", False)
+
+
+def test_a_graphics_card_that_fancontrol_does_not_read(rig: Rig) -> None:
+    unseen = "Your graphics card's fans are not shown."
+    rig.link.gaps = [
+        Finding("card-fans", "test", unseen, ("GPU",)),
+        Finding("memory", "protect", "Something else.", ("Memory",)),
+    ]
+    rig.connected()
+    assert rig.session.fans_page().unused == (
+        f"Not listed, because it looks unused: System Fan #2. {unseen}"
+    )
 
 
 def test_the_unit_and_the_colours_are_remembered(rig: Rig) -> None:

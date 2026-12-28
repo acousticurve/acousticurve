@@ -7,6 +7,7 @@ PageFrame {
 
     required property var shown
     required property var actions
+    required property var desktop
     readonly property var fans: shown.fans
     readonly property var groups: [...new Set(fans.heat.map(part => part.group))]
 
@@ -135,13 +136,26 @@ PageFrame {
                 width: parent.width
             }
 
-            Small {
+            Column {
                 bottomPadding: Theme.px(10)
-                text: page.fans.unused
+                spacing: Theme.px(4)
                 topPadding: Theme.px(10)
-                visible: text !== ""
+                visible: page.fans.unused !== ""
                 width: parent.width - 2 * Theme.px(16)
                 x: Theme.px(16)
+
+                Small {
+                    text: page.fans.unused
+                    width: parent.width
+                }
+
+                LinkButton {
+                    sign: "right"
+                    text: "What this means"
+                    visible: page.fans.explained_in !== ""
+
+                    onClicked: page.desktop.show_help(page.fans.explained_in)
+                }
             }
         }
     }

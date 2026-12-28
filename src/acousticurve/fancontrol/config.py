@@ -10,6 +10,11 @@ from .model import FanControlError
 def read_config(path: Path) -> dict[str, object]:
     try:
         config = as_object(json.loads(path.read_text(encoding="utf-8-sig")))
+    except FileNotFoundError as error:
+        raise FanControlError(
+            "FanControl has not saved its settings yet. Save them once in FanControl, "
+            "then try again."
+        ) from error
     except (OSError, ValueError) as error:
         raise FanControlError(
             f"Your FanControl config {path.name} could not be read."

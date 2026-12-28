@@ -2,8 +2,11 @@
 
 from pathlib import Path, PurePath
 
+from PyInstaller.utils.hooks import copy_metadata
+
 HERE = Path(SPECPATH)
 UI = HERE.parent / "src" / "acousticurve" / "ui"
+ICON = UI / "acousticurve.ico"
 WINDOW, CLI = "entry_window", "entry_cli"
 
 # PyInstaller takes all of Qt that is installed. These are the parts the window uses.
@@ -29,7 +32,7 @@ QT_LIBRARIES = {
     "Qt6QuickShapes",
     "Qt6QuickTemplates2",
 }
-QT_PLUGINS = {"platforms/qwindows.dll"}
+QT_PLUGINS = {"imageformats/qico.dll", "platforms/qwindows.dll"}
 QML_MODULES = {
     "Qt/labs/folderlistmodel",
     "QtQml",
@@ -70,7 +73,11 @@ def is_used(entry):
 
 analysis = Analysis(
     [str(HERE / f"{WINDOW}.py"), str(HERE / f"{CLI}.py")],
-    datas=[(str(UI / "qml"), "acousticurve/ui/qml")],
+    datas=[
+        (str(UI / "qml"), "acousticurve/ui/qml"),
+        (str(ICON), "acousticurve/ui"),
+        *copy_metadata("acousticurve"),
+    ],
     # The self check imports these by name, which PyInstaller cannot see.
     hiddenimports=["sounddevice", "wgpu", "pythonnet", "clr"],
     # Leave numpy and scipy whole: scipy does not load without even numpy.f2py.
@@ -90,6 +97,7 @@ def program(name, other, console):
         exclude_binaries=True,
         name=name,
         console=console,
+        icon=str(ICON),
         upx=False,
     )
 

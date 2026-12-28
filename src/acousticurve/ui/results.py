@@ -225,6 +225,7 @@ def fan_page(profile: Profile, index: int, unused: Sequence[UnusedHeader]) -> Fa
     notes = _notes(fan, judged)
     if profile.mode == "shared":
         notes.append(Message("problem", "", _FILTERED))
+    room = ["0.0", ""] if profile.dba_offset_db is None else ["0.0", "", ""]
     header = ["Speed", "Turns per minute", "dB above the room", "Hums"]
     if profile.dba_offset_db is not None:
         header.append("dB(A), estimated")
@@ -232,17 +233,24 @@ def fan_page(profile: Profile, index: int, unused: Sequence[UnusedHeader]) -> Fa
         judged.title,
         judged.text,
         tuple(_actions(fan, judged, unused)),
-        tuple(
-            ChartPoint(s.percent, _above(s, room_db), s.rpm, _state(s, judged.hums))
-            for s in heard
+        (
+            *(ChartPoint(p, 0.0, 0.0, "hidden") for p in fan.silent),
+            *(
+                ChartPoint(s.percent, _above(s, room_db), s.rpm, _state(s, judged.hums))
+                for s in heard
+            ),
         ),
         tuple(_shaded(one, percents) for one in judged.hums),
         f"Hums {ranges_text(judged.hums)}" if len(judged.hums) == 1 else "Hums",
         math.ceil(loudest_db(profile) / 6) * 6.0,
         tuple(notes),
         tuple(header),
-        tuple(
-            _table_row(s, room_db, judged.hums, profile.dba_offset_db) for s in heard
+        (
+            *((f"{p:g} %", "0", *room) for p in fan.silent),
+            *(
+                _table_row(s, room_db, judged.hums, profile.dba_offset_db)
+                for s in heard
+            ),
         ),
     )
 
@@ -254,7 +262,7 @@ def fan_strip(
     judged = judge(fan)
     steps = {s.percent: s for s in fan.steps if s.level_db > _NO_SIGNAL_DB}
     bars = tuple(
-        Bar(p, 0.0, "waiting")
+        Bar(p, 0.0, "hidden" if p in fan.silent else "waiting")
         if (step := steps.get(p)) is None
         else Bar(p, _above(step, room_db) / top_db, _state(step, judged.hums))
         for p in percents
@@ -264,7 +272,11 @@ def fan_strip(
 
 
 def all_percents(profile: Profile) -> list[float]:
-    return sorted({s.percent for fan in profile.fans for s in fan.steps})
+    return sorted(
+        {s.percent for fan in profile.fans for s in fan.steps}.union(
+            *(fan.silent for fan in profile.fans)
+        )
+    )
 
 
 def quiet_room_db(profile: Profile) -> float:

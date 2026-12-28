@@ -51,13 +51,32 @@ def wait_for(condition: Callable[[], bool]) -> None:
 def test_latest_value_until_it_is_ten_seconds_old(
     monkeypatch: pytest.MonkeyPatch, clock: Clock, meter: NvidiaPower
 ) -> None:
-    shows(monkeypatch, "39.17", "[N/A]", "346.07")
+    shows(
+        monkeypatch,
+        "39.17, 40, 0, 2",
+        "[N/A], 41, [N/A], [Not Supported]",
+        "346.07, 63.5, 48, 99",
+    )
     meter.start()
     wait_for(lambda: meter.watts() == 346.07)
     clock.now += 10
     assert meter.watts() == 346.07
+    assert meter.temperature_c() == 63.5
+    assert meter.fan_percent() == 48
+    assert meter.load_percent() == 99
     clock.now += 0.1
-    assert meter.watts() is None
+    assert meter.watts() is meter.temperature_c() is None
+    assert meter.fan_percent() is meter.load_percent() is None
+
+
+def test_a_card_that_does_not_measure_everything(
+    monkeypatch: pytest.MonkeyPatch, meter: NvidiaPower
+) -> None:
+    shows(monkeypatch, "Unable to determine", "[N/A], 41, [N/A], 7")
+    meter.start()
+    wait_for(lambda: meter.temperature_c() == 41)
+    assert meter.load_percent() == 7
+    assert meter.watts() is meter.fan_percent() is None
 
 
 def test_nothing_before_the_first_value(
@@ -93,7 +112,7 @@ def test_one_query_that_keeps_running(monkeypatch: pytest.MonkeyPatch) -> None:
     assert power._command() == [
         "C:/nvidia-smi.exe",
         "--id=0",
-        "--query-gpu=power.draw",
+        "--query-gpu=power.draw,temperature.gpu,fan.speed,utilization.gpu",
         "--format=csv,noheader,nounits",
         "-lms",
         "2000",

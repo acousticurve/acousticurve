@@ -1,5 +1,6 @@
 """Readings once a second, and whether they have stopped changing."""
 
+import math
 from collections.abc import Collection, Iterable, Mapping
 
 import numpy as np
@@ -10,6 +11,8 @@ from .cooling_model import HeatSource, TemperatureLog
 INTERVAL_S = 1.0
 WINDOW = 120
 """Readings that must be steady, and that are averaged."""
+_OFTEN_S = 10.0
+"""Sensors read less often repeat their last value for a while."""
 _STEADY_PER_MINUTE = 0.1
 _STEADY_POWER = 0.25
 _PARTS = 4
@@ -19,11 +22,21 @@ _PARTS = 4
 class Recording:
     """Values by sensor, one of each a second."""
 
-    def __init__(self, sensors: Iterable[str]) -> None:
+    def __init__(
+        self,
+        sensors: Iterable[str],
+        read_every_s: Mapping[str, float] | None = None,
+    ) -> None:
+        """read_every_s: where it is not every second."""
         self._values: dict[str, list[float]] = {sensor: [] for sensor in sensors}
         self._power: dict[HeatSource, list[float]] = {"cpu": [], "gpu": []}
         self._length = 0
         self._step_start = 0
+        self._seldom = {
+            sensor: every
+            for sensor, every in (read_every_s or {}).items()
+            if sensor in self._values and every > _OFTEN_S
+        }
 
     def add(
         self, values: Mapping[str, float], power: Mapping[HeatSource, float | None]
@@ -48,8 +61,38 @@ class Recording:
             return False
         seconds = np.arange(WINDOW) * INTERVAL_S
         seconds -= seconds.mean()
-        per_minute = 60 * (seconds @ self._latest().T) / (seconds @ seconds)
-        return bool(np.all(np.abs(per_minute) < _STEADY_PER_MINUTE))
+        often = [sensor not in self._seldom for sensor in self._values]
+        per_minute = 60 * (seconds @ self._latest()[often].T) / (seconds @ seconds)
+        return bool(np.all(np.abs(per_minute) < _STEADY_PER_MINUTE)) and all(
+            self._seldom_settled(sensor, every)
+            for sensor, every in self._seldom.items()
+        )
+
+    def _seldom_settled(self, sensor: str, every_s: float) -> bool:
+        """By two different readings, both of this step."""
+        apart = 2 * round(every_s / INTERVAL_S)
+        if self.step_length <= apart:
+            return False
+        seen = self._values[sensor]
+        moved = abs(seen[-1] - seen[-1 - apart])
+        return moved < _STEADY_PER_MINUTE * apart * INTERVAL_S / 60
+
+    def around_start(
+        self, sensor: str, before: int, latest: int
+    ) -> tuple[list[float], list[float]]:
+        """This many values from just before the step, and its latest ones."""
+        seen, start = self._values[sensor], self._step_start
+        return seen[max(start - before, 0) : start], seen[start:][-latest:]
+
+    def power_around_start(
+        self, source: HeatSource, before: int, latest: int
+    ) -> tuple[float | None, float | None]:
+        """Averages; None where it was not known."""
+        seen, start = self._power[source], self._step_start
+        parts = seen[max(start - before, 0) : start], seen[start:][-latest:]
+        known = [[w for w in part if not math.isnan(w)] for part in parts]
+        old, new = (sum(part) / len(part) if part else None for part in known)
+        return old, new
 
     def averages(self) -> dict[str, float]:
         means = self._latest().mean(axis=1)

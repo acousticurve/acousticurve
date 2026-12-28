@@ -1,7 +1,6 @@
 """Test the user's fans through a running FanControl."""
 
 import json
-import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -13,8 +12,17 @@ from typing import Protocol
 from . import restart, watchdog
 from .config import objects, read_config, section, text
 from .dotnet import connect_rpc
+from .findings import find_gaps
 from .guards import list_temperatures, with_limits
-from .model import Fan, FanControlError, Readings, Temperature, UnusedHeader
+from .model import (
+    Fan,
+    FanControlError,
+    Finding,
+    Readings,
+    Temperature,
+    UnusedHeader,
+)
+from .options import is_graphics, stands_still_below
 from .restore import (
     Session,
     beat,
@@ -30,10 +38,14 @@ from .rpc import Rpc, Sensor
 from .stall import StallWatch
 from .startup import RunKey, Startup
 from .testconfig import make_test_config
-from .warmth import NO_TEMPERATURE, too_warm
+from .warmth import ended_by_heat, nothing_to_watch, too_warm
 
-_WHOLE_DEVICE = re.compile(r"(CPU |GPU )?Package")
-_WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu"}
+_WHOLE_POWER = {
+    "cpu": ("CPU Package", "Package"),
+    "gpu": ("GPU Package", "GPU Power", "GPU PPT", "GPU Core"),
+}
+"""What the power of a whole device is called, the best one first."""
+_WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu", "D3D 3D": "gpu"}
 
 
 class _Watchdog(Protocol):
@@ -50,12 +62,13 @@ class _Setup:
     temperatures: list[Temperature]
     speed_sensors: dict[str, str]
     """Of the fans that have one."""
-    power_sensors: dict[str, str]
-    """Of the processor and graphics card, where FanControl has one."""
+    power_sensors: dict[str, list[str]]
+    """Of the processor and the graphics cards, where FanControl has them. Many
+    processors have graphics of their own, so there can be two."""
     usage_sensors: dict[str, list[str]]
-    """The same; a PC can have two graphics cards."""
     other_speeds: dict[str, str]
     """By name, the sensors of fans that are not among the fans above."""
+    findings: list[Finding]
     fahrenheit: bool
 
 
@@ -64,6 +77,8 @@ class _Running:
     session: Session
     files: dict[str, Path]
     watchdog: _Watchdog
+    asleep: Sequence[Temperature] = ()
+    """They showed nothing at the start, so FanControl does not guard them."""
     stall: StallWatch | None = None
     """Only once the test config is loaded."""
 
@@ -121,6 +136,9 @@ class FanControlLink:
     def temperatures(self) -> list[Temperature]:
         return self._look().temperatures
 
+    def findings(self) -> list[Finding]:
+        return self._look().findings
+
     def uses_fahrenheit(self) -> bool:
         return self._look().fahrenheit
 
@@ -140,24 +158,27 @@ class FanControlLink:
                 *fans,
                 *setup.speed_sensors.values(),
                 *temperatures,
-                *power.values(),
-                *chain.from_iterable(usage.values()),
+                *chain.from_iterable([*power.values(), *usage.values()]),
                 *setup.other_speeds.values(),
             ]
         )
+        tested: set[str] = set()
+        if self._running is not None:
+            tested = {_own_speed(fan) for fan in self._running.files}
+            for temperature in self._running.asleep:
+                if too_warm(temperature, values.get(temperature.identifier)):
+                    raise FanControlError(ended_by_heat(temperature))
         return Readings(
             {f: values.get(setup.speed_sensors.get(f, "")) for f in fans},
             {f: values.get(f) for f in fans},
             {t: values.get(t) for t in temperatures},
-            {source: values.get(sensor) for source, sensor in power.items()},
+            {source: _highest(values, found) for source, found in power.items()},
+            {source: _highest(values, found) for source, found in usage.items()},
             {
-                source: max(
-                    (v for s in found if (v := values.get(s)) is not None),
-                    default=None,
-                )
-                for source, found in usage.items()
+                name: values.get(sensor)
+                for name, sensor in setup.other_speeds.items()
+                if sensor not in tested
             },
-            {name: values.get(sensor) for name, sensor in setup.other_speeds.items()},
         )
 
     def begin(
@@ -176,8 +197,13 @@ class FanControlLink:
             if not fans or not known.issuperset(fans):
                 raise FanControlError("Choose the fans to test again.")
             guards = with_limits(setup.temperatures, limits or {})
-            self._refuse_if_hot(guards, setup.fahrenheit)
-            self._running = self._prepare(setup.config, fans, percent, guards)
+            values = self._rpc.values([t.identifier for t in guards])
+            _refuse_if_hot(guards, values, setup.fahrenheit)
+            # Nobody knows what a guard on a sensor without a value does.
+            asleep = [t for t in guards if values.get(t.identifier) is None]
+            awake = [t for t in guards if t not in asleep]
+            running = self._prepare(setup.config, fans, percent, awake)
+            self._running = replace(running, asleep=asleep)
             try:
                 self._switch(self._running.session)
                 self._running = replace(self._running, stall=StallWatch(self._rpc))
@@ -233,24 +259,6 @@ class FanControlLink:
             )
         return path
 
-    def _refuse_if_hot(self, guards: Sequence[Temperature], fahrenheit: bool) -> None:
-        if not guards:
-            raise FanControlError(NO_TEMPERATURE)
-        values = self._rpc.values([t.identifier for t in guards])
-        for temperature in guards:
-            value = values.get(temperature.identifier)
-            if value is None:
-                raise FanControlError(
-                    f"{temperature.name} shows no temperature right now, "
-                    "so the fans cannot be slowed safely."
-                )
-            if too_warm(temperature, value):
-                shown = _in_unit(value, fahrenheit)
-                raise FanControlError(
-                    f"{temperature.name} is at {shown}, too warm to slow the fans. "
-                    "Close what keeps your PC busy, let it cool down and try again."
-                )
-
     def _prepare(
         self,
         config: Mapping[str, object],
@@ -299,6 +307,30 @@ class FanControlLink:
             )
 
 
+def _refuse_if_hot(
+    guards: Sequence[Temperature],
+    values: Mapping[str, float | None],
+    fahrenheit: bool,
+) -> None:
+    if (why := nothing_to_watch(guards, values)) is not None:
+        raise FanControlError(why)
+    for temperature in guards:
+        value = values.get(temperature.identifier)
+        if value is not None and too_warm(temperature, value):
+            shown = _in_unit(value, fahrenheit)
+            raise FanControlError(
+                f"{temperature.name} is at {shown}, too warm to slow the fans. "
+                "Close what keeps your PC busy, let it cool down and try again."
+            )
+
+
+def _highest(
+    values: Mapping[str, float | None], sensors: Sequence[str]
+) -> float | None:
+    known = [v for sensor in sensors if (v := values.get(sensor)) is not None]
+    return max(known, default=None)
+
+
 def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
     inner = section(config, "FanControl")
     hardware = {s.identifier: s for s in sensors if s.kind == "Control"}
@@ -324,6 +356,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
                 name,
                 identifier in speed_sensors,
                 "pump" in f"{own_name} {name}".lower(),
+                stands_still_below(entry),
             )
         )
     unused = [
@@ -333,28 +366,38 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
         if identifier.startswith("/lpc/")
         and not _in_use(identifier, entries.get(identifier, {}), speeds)
     ]
+    temperatures = list_temperatures(config, sensors)
     return _Setup(
         config,
         fans,
         unused,
-        list_temperatures(config, sensors),
+        temperatures,
         speed_sensors,
         _power_sensors(sensors),
         _usage_sensors(sensors),
         _other_speeds(sensors, fans, speed_sensors),
+        find_gaps(config, sensors, fans, temperatures),
         section(config, "MainWindow").get("Fahrenheit") is True,
     )
 
 
-def _power_sensors(sensors: Sequence[Sensor]) -> dict[str, str]:
-    """The first processor's and graphics card's own, all of its parts together."""
-    found: dict[str, str] = {}
-    for sensor in sensors:
-        if sensor.kind != "Power" or not _WHOLE_DEVICE.fullmatch(sensor.name):
-            continue
-        source = "gpu" if "gpu" in sensor.identifier.lower() else "cpu"
-        found.setdefault(source, sensor.identifier)
-    return dict(sorted(found.items()))
+def _power_sensors(sensors: Sequence[Sensor]) -> dict[str, list[str]]:
+    """One for each processor and graphics card: all of its parts together."""
+    found: dict[str, list[str]] = {}
+    for source, names in _WHOLE_POWER.items():
+        best: dict[str, Sensor] = {}
+        for sensor in sensors:
+            if sensor.kind != "Power" or sensor.name not in names:
+                continue
+            if is_graphics(sensor.identifier) != (source == "gpu"):
+                continue
+            device = sensor.identifier.rpartition("/")[0]
+            rival = best.setdefault(device, sensor)
+            if names.index(sensor.name) < names.index(rival.name):
+                best[device] = sensor
+        if best:
+            found[source] = [sensor.identifier for sensor in best.values()]
+    return found
 
 
 def _usage_sensors(sensors: Sequence[Sensor]) -> dict[str, list[str]]:
@@ -369,8 +412,10 @@ def _usage_sensors(sensors: Sequence[Sensor]) -> dict[str, list[str]]:
 def _other_speeds(
     sensors: Sequence[Sensor], fans: Sequence[Fan], speed_sensors: Mapping[str, str]
 ) -> dict[str, str]:
-    """Without the sensor that most likely belongs to a fan nobody paired with one."""
-    known = {speed_sensors.get(f.identifier, _own_speed(f.identifier)) for f in fans}
+    """Without the sensor that most likely belongs to a fan nobody paired with one. A
+    graphics card's stays, because the card speeds it up by itself."""
+    known = {*speed_sensors.values()}
+    known |= {_own_speed(i) for f in fans if not is_graphics(i := f.identifier)}
     return {
         f"{s.origin} {s.name}".strip(): s.identifier
         for s in sensors
@@ -385,7 +430,10 @@ def _own_speed(identifier: str) -> str:
 def _in_use(
     identifier: str, entry: Mapping[str, object], speeds: Mapping[str, float | None]
 ) -> bool:
-    """Something drives it or it turns. Either will do: some fans send no speed."""
+    """Something drives it or it turns. Either will do: some fans send no speed. And
+    unlike a header, a graphics card's fan is always there, although it often rests."""
+    if is_graphics(identifier):
+        return True
     driven = entry.get("ManualControl") is True or bool(
         section(entry, "SelectedFanCurve")
     )

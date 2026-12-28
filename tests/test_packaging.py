@@ -57,6 +57,14 @@ def test_the_package_has_the_licences(tmp_path: Path) -> None:
     assert "pytest" not in libraries
 
 
+def test_the_package_has_the_help_as_pages_for_a_browser(tmp_path: Path) -> None:
+    finish(tmp_path)
+    page = (tmp_path / "docs" / "fancontrol-settings.html").read_text("utf-8")
+    assert "<title>FanControl's settings and your test</title>" in page
+    assert "<table>" in page
+    assert "src=" not in page  # nothing to fetch
+
+
 @pytest.mark.parametrize(
     "library", ("FanControl.IPC.dll", "Grpc.Core.Api.dll", "Google.Protobuf.DLL")
 )

@@ -67,8 +67,8 @@ class Bridge(QObject):
         self._refresh()
 
     def run(self) -> None:
-        self._do(self._pages.start)
         self._timer.start()
+        self._do(self._pages.start)
 
     def tick(self) -> None:
         self._do(self._pages.pump)

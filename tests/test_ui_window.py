@@ -289,6 +289,18 @@ def test_settings_opens_the_folder_and_the_licences(
     assert [address.partition(":")[0] for address in web] == ["file", "file"]
 
 
+def test_a_card_that_fancontrol_does_not_read_is_explained(
+    opened: Open, web: list[str]
+) -> None:
+    window = opened("many-fans")
+    window.tab_to("What this means")
+    window.press(Qt.Key.Key_Return)
+    (page,) = web
+    assert Path(QUrl(page).toLocalFile()).name == "fancontrol-settings.md"
+    assert Path(QUrl(page).toLocalFile()).exists()
+    assert "What this means" not in opened("fans").names()
+
+
 def test_parts_of_an_unknown_kind_have_a_heading(opened: Open) -> None:
     assert opened("many-fans").names().count("Others") == 1
     assert "Others" not in opened("fans").names()

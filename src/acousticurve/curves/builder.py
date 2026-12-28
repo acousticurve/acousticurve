@@ -1,8 +1,10 @@
 """From the sound test and the cooling test to a set of curves."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 from ..analysis import FanResult
+from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
 from ..measure.cooling_model import CoolingResult, load_name
 from ..profile.store import Profile
 from .effects import MATTERS_C, CoolingModel, Effect
@@ -131,11 +133,18 @@ def build_plan(
     )
 
 
+def _that_it_can_run(fan: FanResult) -> FanResult:
+    """An older result can have speeds that the fan did not really run at."""
+    if fan.identifier is None or not is_nvidia(fan.identifier):
+        return fan
+    return replace(fan, steps=[s for s in fan.steps if s.percent >= NVIDIA_SLOWEST])
+
+
 def _measured_fans(
     profile: Profile, model: CoolingModel, notes: list[str]
 ) -> dict[str, FanResult]:
     fans: dict[str, FanResult] = {}
-    for fan in profile.fans:
+    for fan in map(_that_it_can_run, profile.fans):
         if fan.identifier is not None and fan.identifier in model.fans and fan.steps:
             fans[fan.identifier] = fan
         else:
