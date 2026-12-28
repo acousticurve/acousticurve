@@ -14,7 +14,7 @@ from .dsp.arrays import Floats
 _logger = logging.getLogger(__name__)
 
 _LIBRARIES = ("numpy", "scipy")
-_WINDOWS_LIBRARIES = ("sounddevice", "dearpygui.dearpygui", "clr")
+_WINDOWS_LIBRARIES = ("sounddevice", "dearpygui.dearpygui", "wgpu", "clr")
 """Importing clr starts .NET, so nothing else in this process can choose which .NET."""
 
 _RATE = 48000

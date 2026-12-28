@@ -7,12 +7,19 @@ from queue import SimpleQueue
 
 from ..audio.capture import MicrophoneError
 from ..fancontrol.model import FanControlError
+from ..measure.cooling import CoolingTestError
 from ..measure.model import SoundTestError
 
 type Action = Callable[[], None]
 
 _logger = logging.getLogger(__name__)
-_FOR_THE_USER = (FanControlError, MicrophoneError, SoundTestError, OSError)
+_FOR_THE_USER = (
+    CoolingTestError,
+    FanControlError,
+    MicrophoneError,
+    SoundTestError,
+    OSError,
+)
 """Their texts can be shown as they are."""
 
 

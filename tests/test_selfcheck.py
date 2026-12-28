@@ -18,7 +18,7 @@ def windows(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pretended, with stand-ins for what only Windows has."""
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setitem(sys.modules, "sounddevice", FakeSoundDevice(set()))
-    for name in ("dearpygui", "dearpygui.dearpygui", "pythonnet", "clr"):
+    for name in ("dearpygui", "dearpygui.dearpygui", "wgpu", "pythonnet", "clr"):
         monkeypatch.setitem(sys.modules, name, ModuleType(name))
 
 
@@ -36,6 +36,7 @@ def test_on_windows_it_lists_microphones(capsys: pytest.CaptureFixture[str]) -> 
     assert self_check() == 0
     out = capsys.readouterr().out
     assert "sounddevice" in out and "dearpygui" in out and "clr" in out
+    assert "wgpu" in out
     assert "Desk Mic" in out
 
 

@@ -8,7 +8,7 @@ WINDOW, CLI = "entry_window", "entry_cli"
 analysis = Analysis(
     [str(HERE / f"{WINDOW}.py"), str(HERE / f"{CLI}.py")],
     # The self check imports these by name, which PyInstaller cannot see.
-    hiddenimports=["sounddevice", "dearpygui.dearpygui", "pythonnet", "clr"],
+    hiddenimports=["sounddevice", "dearpygui.dearpygui", "wgpu", "pythonnet", "clr"],
     # Leave numpy and scipy whole: scipy does not load without even numpy.f2py.
     excludes=["_pytest", "pip", "pytest", "setuptools", "tkinter"],
 )
