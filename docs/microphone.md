@@ -37,6 +37,7 @@ At the start of a sound test the fans run slowly, then at full speed. The app co
 | --- | --- |
 | No sound at all | The test stops. The microphone may be muted. |
 | Hardly any difference | The test stops. Move the microphone closer, and switch off noise removal and automatic volume. |
+| Hardly any difference, and a fan's own signal shows that it kept its speed | The test stops and names the fan. FanControl could not set it. |
 | The fans are too loud for it | The test stops, or goes on with a warning. Move the microphone away a little, or turn its volume down in Windows. |
 | Steady sound fades away | It goes on with a warning. Something is removing noise, so fans may seem quieter than they are. |
 | Nothing above a certain pitch | It goes on with a warning. High whines may be missed. |

@@ -47,26 +47,31 @@ Do not delete the AcoustiCurve folder until your fans are back. [How your fans s
 
 ## What to send back
 
-Send it to whoever gave you the app, or use the bug report form of the repository, which everybody can read.
+Send it to whoever gave you the app, or open an issue in the repository, which everybody can read.
 
-- Your Windows version: press Windows+R and type `winver`.
-- Your FanControl version.
 - Mainboard, processor and graphics card, and whether you have a water cooler.
 - Which microphone, and where it was.
-- **The log, always**, also when all went well or no test got to its end. It shows what happened, and the messages you saw.
+- **Both logs, always**, also when all went well or no test got to its end. If there are older ones, whose names end in
+  `.1`, send them too.
 - **Both files of each result**, the `.json` and the `.spectra.npz`. If the app got a fan wrong, the second one lets us find
   out why.
+- If the app never reached FanControl, its version. Otherwise the log has it, and your Windows version too.
 
-All three are in the `data` folder beside the program. In the app, **Settings** has **Show folder**, which opens it.
+All the files are in the `data` folder beside the program. In the app, **Settings** has **Show folder**, which opens it.
 
 | File in `data` | What is in it |
 | --- | --- |
 | `Results <day>.json` | When you tested. The names of your fans and of the microphone. For each speed: rpm, loudness, tones and hums. How busy the processor and graphics card were, their power, and the speeds of other fans. |
 | `Results <day>.spectra.npz` | The average loudness at each pitch, for each recording. No sound can be played from it. |
-| `acousticurve.log` | Versions, your fans, the stages of each test and how it ended, the messages you saw, and faults of the program. User names and folder paths are left out. |
+| `acousticurve.log` | Versions of AcoustiCurve, Windows and FanControl. The names of your fans, temperatures, microphone and FanControl config. The stages of each test, what was found and how it ended, the warnings you saw, and faults of the program. |
+| `acousticurve-helper.log` | What the small helper did that gives your fans back if the app cannot. It is there after your first test. |
 
-There are no recordings in any of them. The first and the last open in Notepad, so you can read them before you send them.
-Look at the names of your fans and your microphone: one may carry your own name, if you or Windows gave it that.
+There are no recordings in any of them. All but the `.npz` open in Notepad, so please look through them before you send
+them.
+
+The logs show only the file name of a path, without its folders, and `<user>` in place of your Windows user name. A user
+name of one or two letters is taken out of paths only. **Other names stay as they are**, in the logs and in the results. If
+your microphone, a fan or your config is called after you, your name can be in them.
 
 ## Questions
 
