@@ -124,6 +124,16 @@ def test_pulsing_fans_are_steady_and_reported() -> None:
     assert choose_background([pulsing], TH) is pulsing
 
 
+def test_pulse_of_a_background_tone_is_not_the_fans() -> None:
+    time = np.arange(8 * RATE) / RATE
+    hum = 0.01 * (np.sin(2 * np.pi * 120 * time) + np.sin(2 * np.pi * 122 * time))
+    room = record(fan_audio(2, seed=99) + hum, RATE)
+    assert room.pulses != ()
+    step = Step(50, 750, record(fan_audio(750, seed=8) + hum, RATE))
+    (result,) = analyse_fan("Fan", None, [step], room, room).steps
+    assert result.pulses == []
+
+
 def test_followed_series_are_kept() -> None:
     (series,) = analyse({}).series
     assert series.order == pytest.approx(9.0, abs=0.05)

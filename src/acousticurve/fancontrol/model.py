@@ -1,0 +1,70 @@
+"""What the rest of the app may ask of FanControl.
+
+Tests and the demo use a stand-in with the same methods, and a change in FanControl's
+own connection stays behind this interface.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class FanControlError(Exception):
+    """FanControl is not there, or did not do as asked. The text is for the user."""
+
+
+@dataclass(frozen=True)
+class Fan:
+    """One fan header; it may drive several fans."""
+
+    identifier: str
+    name: str
+    has_speed_signal: bool
+    maybe_pump: bool
+    """A pump header by name. Not tested or stopped unless the user calls it a fan."""
+
+
+@dataclass(frozen=True)
+class Temperature:
+    identifier: str
+    name: str
+    limit_c: float
+    """The guard has the fans at full speed here, and starts 10 degrees below."""
+
+
+@dataclass(frozen=True)
+class Readings:
+    """Latest values by identifier; None where FanControl has none."""
+
+    rpm: Mapping[str, float | None]
+    """By the identifier of the fan, not of its speed sensor."""
+    percent: Mapping[str, float | None]
+    temperatures: Mapping[str, float | None]
+
+
+class FanLink(Protocol):
+    def fans(self) -> list[Fan]:
+        """The headers FanControl can set and that are in use."""
+        ...
+
+    def temperatures(self) -> list[Temperature]:
+        """The ones the guard watches."""
+        ...
+
+    def uses_fahrenheit(self) -> bool:
+        """The unit the user chose in FanControl. Values here are always Celsius."""
+        ...
+
+    def read(self) -> Readings: ...
+
+    def begin(self, fans: Sequence[str], percent: float) -> None:
+        """Take over these fans at this speed. All others stay on the user's curves."""
+        ...
+
+    def set_percent(self, fan: str, percent: float) -> None:
+        """Takes effect within about 1.5 s. The guard may hold the fan higher."""
+        ...
+
+    def end(self) -> None:
+        """Give every fan back to the user's own config. Safe to call twice."""
+        ...

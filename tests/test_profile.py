@@ -33,7 +33,7 @@ FAN = FanResult(
     unavoidable=[FixedTone(440, (0,), True)],
     notes=["The recording at 50 % was unsteady"],
 )
-PROFILE = Profile("Desktop Microphone", "exclusive", None, [FAN])
+PROFILE = Profile("Desktop Microphone", "webcam", "exclusive", None, [FAN])
 SPECTRA = {"Exhaust/45": Spectrum(np.arange(3.0), np.array([-90.0, -80.0, -85.0]))}
 
 

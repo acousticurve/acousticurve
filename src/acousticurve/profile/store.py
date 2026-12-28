@@ -24,6 +24,8 @@ FORMAT_VERSION = 1
 @dataclass(frozen=True)
 class Profile:
     microphone: str
+    microphone_kind: str
+    """What the user says it is: a MicrophoneKind, or "unknown"."""
     mode: str
     """How the microphone was opened: "exclusive", "shared" or "file"."""
     calibration: str | None
@@ -55,6 +57,7 @@ def load_profile(path: Path) -> Profile:
             raise ValueError(f"it has format version {version}, not {FORMAT_VERSION}")
         return Profile(
             data.text("microphone"),
+            data.text("microphone_kind"),
             data.text("mode"),
             data.optional_text("calibration"),
             data.many("fans", _fan),

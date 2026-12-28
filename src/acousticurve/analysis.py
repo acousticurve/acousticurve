@@ -8,7 +8,7 @@ import numpy as np
 from .dsp.arrays import Bools, Floats
 from .dsp.badspeeds import BadRange, FixedTone, bad_steps, fixed_tones, merge_ranges
 from .dsp.loudness import Loudness, above_background, is_steady, measure_loudness
-from .dsp.pulsing import Pulse, find_pulse
+from .dsp.pulsing import Pulse, find_pulses
 from .dsp.spectrum import Correction, Spectrum, compute_spectrum
 from .dsp.thresholds import Thresholds
 from .dsp.tones import (
@@ -73,14 +73,11 @@ def record(
 ) -> Recording:
     th = Thresholds()
     spectrum = compute_spectrum(samples, rate, correction_db)
-    pulses = [
-        find_pulse(samples, rate, tone.freq_hz, th)
-        for tone in find_tones(spectrum, th.tone_excess_db)
-    ]
+    pulses = find_pulses(samples, rate, find_tones(spectrum, th.tone_excess_db), th)
     return Recording(
         spectrum,
         measure_loudness(samples, rate, correction_db),
-        tuple(p for p in pulses if p is not None),
+        tuple(pulses),
     )
 
 
@@ -150,6 +147,7 @@ def _step_result(
     loudness = step.recording.loudness
     level, hidden = above_background(loudness.level_db, reference.level_db, th)
     tones = find_tones(step.recording.spectrum, th.tone_excess_db)
+    own = without(tones, constants, th)
     return StepResult(
         step.percent,
         step.rpm,
@@ -157,8 +155,8 @@ def _step_result(
         loudness.spread_db,
         hidden,
         is_unspoiled(step.recording, th),
-        without(tones, constants, th),
-        list(step.recording.pulses),
+        own,
+        [p for p in step.recording.pulses if any(p.freq_hz == t.freq_hz for t in own)],
     )
 
 

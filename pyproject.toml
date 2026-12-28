@@ -44,6 +44,9 @@ extend-exclude = ["docs/superpowers"] # code samples there are laid out by hand
 # syntax, an annotation on everything, and no f-strings in logging calls.
 extend-select = ["E", "F", "W", "I", "N", "UP", "ANN", "G004"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/fake_sounddevice.py" = ["N802"] # it copies the library's own names
+
 [tool.pyrefly]
 # Complete annotations and no unsafe use of Any, as in LedFx, with audio-hotplug's
 # extra checks. There is no baseline: every error is fixed.

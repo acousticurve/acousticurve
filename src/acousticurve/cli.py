@@ -48,7 +48,7 @@ def _analyse(csv: Path, out: Path) -> None:
         spectra[f"{sweep.name}/reference"] = sweep.reference.spectrum
         for step in sweep.steps:
             spectra[f"{sweep.name}/{step.percent:g}"] = step.recording.spectrum
-    save_profile(Profile("recordings", "file", None, fans), spectra, out)
+    save_profile(Profile("recordings", "unknown", "file", None, fans), spectra, out)
     for fan in fans:
         print(describe(fan))
 

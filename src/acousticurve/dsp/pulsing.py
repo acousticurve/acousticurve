@@ -1,17 +1,22 @@
 """Pulsing: a tone that swells and fades because two fans turn at almost one speed."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.signal import fftconvolve
 
 from .arrays import Floats
 from .thresholds import Thresholds
+from .tones import Tone
 
 _ENVELOPE_RATE = 32
 """Envelope values per second: enough for pulses up to 10 a second."""
 _FEWEST_SWELLS = 4
 """Fewer than this in a recording may be a chance drift."""
 _FASTEST_HZ = 10.0
+_REACH_HZ = 12.0
+"""Tones closer than this cannot be told apart by their envelopes."""
 _DEEPEST_DB = 40.0
 
 
@@ -22,6 +27,22 @@ class Pulse:
     """Swells a second: blade count times the difference in turns a second."""
     depth_db: float
     """From the quietest to the loudest moment."""
+
+
+def find_pulses(
+    samples: Floats, rate: int, tones: Sequence[Tone], th: Thresholds
+) -> list[Pulse]:
+    """The pulses of these tones, each credited to the loudest tone around it."""
+    loudest = [
+        t
+        for t in tones
+        if not any(
+            other.level_db > t.level_db and abs(other.freq_hz - t.freq_hz) <= _REACH_HZ
+            for other in tones
+        )
+    ]
+    pulses = [find_pulse(samples, rate, t.freq_hz, th) for t in loudest]
+    return [p for p in pulses if p is not None]
 
 
 def find_pulse(
@@ -60,8 +81,8 @@ def _envelope(samples: Floats, rate: int, freq_hz: float) -> Floats:
     """The strength over time of what sounds within about 15 Hz of a frequency."""
     time = np.arange(len(samples)) / rate
     shifted = samples * np.exp(-2j * np.pi * freq_hz * time)
-    size = rate // _ENVELOPE_RATE
-    count = len(shifted) // size
-    blocks = shifted[: count * size].reshape(count, size)
-    envelope: Floats = np.abs(blocks.mean(axis=1))
+    # A Hann-shaped average, because a plain one lets loud tones far away through.
+    weights = np.hanning(3 * rate // _ENVELOPE_RATE)
+    smooth = fftconvolve(shifted, weights / np.sum(weights), mode="valid")
+    envelope: Floats = np.abs(smooth[:: rate // _ENVELOPE_RATE])
     return envelope
