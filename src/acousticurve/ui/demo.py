@@ -86,6 +86,12 @@ type DemoState = Literal[
     "live",
     "live-off",
     "settings",
+    "share",
+    "share-several",
+    "share-no-hum",
+    "share-not-clear",
+    "share-unfinished",
+    "share-ended",
     "report",
     "report-logs",
     "report-saved",
@@ -536,7 +542,7 @@ class DemoSession(Session):
                 pc.muted = True
             case "filtered":
                 pc.filtered = True
-            case "ended-microphone":
+            case "ended-microphone" | "share-ended":
                 pc.deaf = True
             case "place" | "place-good":
                 pc.far_db = _FAR_DB
@@ -545,12 +551,22 @@ class DemoSession(Session):
                 | "fan-hums"
                 | "fan-pulses"
                 | "fan-fine"
+                | "share-several"
                 | "report"
                 | "report-saved"
                 | "report-failed"
             ):
                 latest = result
-            case "no-hum":
+            case "share":
+                cpu, rear, front, *_ = result.profile.fans
+                usual = [cpu, rear, front, _made_up(_FANS[3], _QUIET, 30)]
+                latest = replace(result, profile=replace(result.profile, fans=usual))
+            case "share-not-clear":
+                covered = [
+                    _made_up(fan, [db / 2 for db in _QUIET], 75) for fan in _FANS[:4]
+                ]
+                latest = replace(result, profile=replace(result.profile, fans=covered))
+            case "no-hum" | "share-no-hum":
                 fine = [
                     _made_up(fan, levels, 30)
                     for fan, levels in zip(
@@ -558,7 +574,7 @@ class DemoSession(Session):
                     )
                 ]
                 latest = replace(result, profile=replace(result.profile, fans=fine))
-            case "unfinished":
+            case "unfinished" | "share-unfinished":
                 latest = _only(result, "CPU cooler", "Rear exhaust")
             case _:
                 pass
@@ -637,6 +653,18 @@ class DemoSession(Session):
             ):
                 yield from self._listen()
                 yield from self._run_to(state)
+            case "share-ended":
+                yield from self._listen()
+                yield from self._run_to("ended-microphone")
+                self.open_share()
+            case (
+                "share"
+                | "share-several"
+                | "share-no-hum"
+                | "share-not-clear"
+                | "share-unfinished"
+            ):
+                self.open_share()
             case _:
                 pass
 

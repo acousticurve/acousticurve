@@ -156,6 +156,14 @@ class Bridge(QObject):
         self._do(self._pages.save_result)
 
     @Slot()
+    def open_share(self) -> None:
+        self._do(self._pages.open_share)
+
+    @Slot()
+    def close_share(self) -> None:
+        self._do(self._pages.close_share)
+
+    @Slot()
     def open_report(self) -> None:
         self._do(self._pages.open_report)
 
@@ -228,6 +236,7 @@ class Bridge(QObject):
         self._show("unit", pages.temperature_unit)
         self._show("status", pages.status())
         self._show("rail", pages.rail())
+        self._show("sharing", pages.share_panel())
         self._show("report", pages.report_panel())
         name = "microphone" if pages.page == "settings" else pages.page
         self._show(name, self._read[name]())
@@ -249,7 +258,7 @@ class Bridge(QObject):
             if kind not in self._logged:
                 self._logged.add(kind)
                 _logger.warning("Shown: %s", fault)
-        self.shown.insert(name, _plain(value))
+        self.shown.insert(name, plain_value(value))
         self.changed.emit(name)
 
 
@@ -285,10 +294,10 @@ def _faults(value: object) -> Iterator[str]:
             yield from _faults(item)
 
 
-def _plain(value: object) -> object:
+def plain_value(value: object) -> object:
     """Dataclasses as the maps and lists that QML knows."""
     if is_dataclass(value):
-        return {f.name: _plain(getattr(value, f.name)) for f in fields(value)}
+        return {f.name: plain_value(getattr(value, f.name)) for f in fields(value)}
     if isinstance(value, tuple):
-        return [_plain(item) for item in value]
+        return [plain_value(item) for item in value]
     return value

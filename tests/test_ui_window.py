@@ -1,5 +1,8 @@
 import logging
+import os
 import shutil
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -428,6 +431,170 @@ def test_settings_opens_the_folder_and_the_licences(
     assert [address.partition(":")[0] for address in web] == ["file", "file"]
 
 
+def save_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rather than in the real folder of whoever runs the tests."""
+
+    def folder_of(_: object) -> str:
+        return str(folder)
+
+    places = SimpleNamespace(
+        StandardLocation=QStandardPaths.StandardLocation, writableLocation=folder_of
+    )
+    monkeypatch.setattr(desktop_module, "QStandardPaths", places)
+
+
+def preview(window: Opened) -> QQuickItem:
+    return next(i for i in window.items() if spoken(i).startswith("Picture: "))
+
+
+def test_a_result_is_shared_with_the_keyboard_alone(
+    opened: Open, application: QGuiApplication
+) -> None:
+    window = opened("results")
+    window.tab_to("Share")
+    window.press(Qt.Key.Key_Return)
+    assert window.focused() == "Copy picture"
+    stops: list[str] = []
+    while "Copy picture" not in stops:
+        window.press(Qt.Key.Key_Tab)
+        stops.append(window.focused())
+    assert stops == [
+        "Save picture",
+        "Copy as text",
+        "Save a report",
+        "Close",
+        "Show fan names",
+        "Colours of the picture",
+        "Copy picture",
+    ], "and never the page behind it"
+    window.press(Qt.Key.Key_Return)
+    wait(200)
+    assert "Copied. Paste it into Discord, Reddit or a mail." in window.names()
+    image = application.clipboard().image()
+    assert (image.width(), image.height()) == (1080, 1080)
+    assert not image.hasAlphaChannel()
+    window.tab_to("Copy as text")
+    window.press(Qt.Key.Key_Return)
+    named, numbered = window.session.share_panel().cards
+    assert application.clipboard().text() == named.text
+    window.tab_to("Show fan names")
+    window.press(Qt.Key.Key_Space)
+    assert spoken(preview(window)) == f"Picture: {numbered.text}"
+    assert not any(name.startswith("Copied.") for name in window.names())
+    window.tab_to("Copy as text")
+    window.press(Qt.Key.Key_Return)
+    assert application.clipboard().text() == numbered.text
+    window.press(Qt.Key.Key_Escape)
+    assert not window.session.share_panel().is_open
+    assert window.session.page == "results"
+    assert window.focused() == "Share"
+
+
+@pytest.mark.parametrize("scaling", ["1.25", "1.5", "1.75", "2.5"])
+def test_the_picture_has_one_size_on_every_screen(scaling: str) -> None:
+    test = f"{__file__}::{test_a_result_is_shared_with_the_keyboard_alone.__name__}"
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "-o", "addopts="]
+    ran = subprocess.run(
+        [*command, "-p", "no:cacheprovider", test],
+        env=os.environ | {"QT_SCALE_FACTOR": scaling},
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stdout
+
+
+def test_the_picture_begins_with_the_colours_of_the_window(
+    opened: Open, application: QGuiApplication
+) -> None:
+    window = opened("results")
+
+    def copied() -> str:
+        window.click("Copy picture")
+        wait(200)
+        return application.clipboard().image().pixelColor(20, 20).name()
+
+    for colours, canvas in (("dark", "#12181a"), ("light", "#f5f8f8")):
+        window.bridge.choose_colours(colours)
+        window.click("Share")
+        assert copied() == canvas
+        window.click("Close")
+    window.click("Share")
+    window.tab_to("Colours of the picture")
+    window.press(Qt.Key.Key_Up)
+    assert copied() == "#12181a"
+    assert window.bridge.shown.value("dark") is False
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_the_picture_is_saved_where_people_say(
+    opened: Open,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    web: list[str],
+    there: bool,
+) -> None:
+    pictures = tmp_path / "Pictures"
+    if there:
+        pictures.mkdir()
+    save_in(pictures, monkeypatch)
+    window = opened("results")
+    window.click("Share")
+    window.click("Save picture")
+    (dialog,) = [
+        one
+        for item in window.items()
+        if isinstance(one := item.property("item"), QObject)
+        and not isinstance(one, QQuickItem)
+    ]
+    assert QMetaObject.invokeMethod(dialog, "accept")
+    wait(300)
+    names = window.names()
+    if not there:
+        said = "It was not saved. It could not be written in Pictures."
+        assert any(name.startswith(said) for name in names)
+        assert "Open folder" not in names
+        return
+    assert "Saved. AcoustiCurve result.png is in Pictures." in names
+    assert QImage(str(pictures / "AcoustiCurve result.png")).width() == 1080
+    again = Desktop(Path()).place_for_picture().fileName()
+    assert again == "AcoustiCurve result (2).png"
+    monkeypatch.setattr(sys, "platform", "linux")  # no Explorer on somebody's screen
+    window.click("Open folder")
+    assert [Path(QUrl(one).toLocalFile()) for one in web] == [pictures]
+
+
+@pytest.mark.parametrize("size", [(900, 640), (1600, 1000)])
+@pytest.mark.parametrize("text_scale", [1.0, 2.25])
+def test_the_panel_fits_and_all_of_it_can_be_reached(
+    opened: Open, size: tuple[int, int], text_scale: float
+) -> None:
+    window = opened("share-several")
+    window.view.resize(*size)
+    window.bridge.shown.insert("text_scale", text_scale)
+    wait(50)
+    for name in (
+        "Show fan names",
+        "Copy picture",
+        "Copy as text",
+        "Save a report",
+        "Close",
+    ):
+        window.tab_to(name)
+        item = window.find(name)
+        area = item.mapRectToScene(item.boundingRect())
+        assert area.left() >= 0 and area.top() >= 0, name
+        assert area.right() <= size[0] and area.bottom() <= size[1], name
+
+
+def test_there_is_nothing_to_share_before_something_was_measured(opened: Open) -> None:
+    window = opened("stopped-early")
+    assert "Share" not in window.names()
+    window.session.open_share()
+    assert not window.session.share_panel().is_open
+
+
 @pytest.mark.parametrize("state", ["results", "stopped-early", "settings"])
 def test_a_report_can_be_saved_with_the_keyboard_alone(
     opened: Open,
@@ -438,15 +605,11 @@ def test_a_report_can_be_saved_with_the_keyboard_alone(
 ) -> None:
     downloads = tmp_path / "Downloads"
     downloads.mkdir()
-
-    def folder_of(_: object) -> str:
-        return str(downloads)
-
-    places = SimpleNamespace(
-        StandardLocation=QStandardPaths.StandardLocation, writableLocation=folder_of
-    )
-    monkeypatch.setattr(desktop_module, "QStandardPaths", places)
+    save_in(downloads, monkeypatch)
     window = opened(state)
+    if state == "results":
+        window.tab_to("Share")
+        window.press(Qt.Key.Key_Return)
     window.tab_to("Save a report")
     window.press(Qt.Key.Key_Return)
     assert window.focused() == "Choose where to save it"
@@ -470,11 +633,12 @@ def test_a_report_can_be_saved_with_the_keyboard_alone(
     another = Desktop(Path()).in_downloads(name).fileName()
     assert another == name.replace(".zip", " (2).zip")
     assert window.focused() == "Open folder"
+    monkeypatch.setattr(sys, "platform", "linux")  # no Explorer on somebody's screen
     window.press(Qt.Key.Key_Return)
     assert len(web) == 1 and web[0].startswith("file:")
     window.press(Qt.Key.Key_Escape)
     assert window.session.report_panel().state == "closed"
-    assert window.focused() == "Save a report"
+    assert window.focused() == ("Share" if state == "results" else "Save a report")
 
 
 def test_a_card_that_fancontrol_does_not_read_is_explained(

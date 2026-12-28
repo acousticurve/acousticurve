@@ -66,6 +66,8 @@ class Judgement:
     """From and to, in percent."""
     avoidable: bool = True
     """False for a hum that is there at nearly every speed."""
+    reason: str = ""
+    """Why it is not clear, where that takes only a few words."""
 
 
 def judge(fan: FanResult) -> Judgement:
@@ -98,13 +100,16 @@ def judge(fan: FanResult) -> Judgement:
         title = f"{_TOO_FEW} if {fan.name} hums"
         return Judgement("unknown", title, text, _TOO_FEW, [])
     if not fan.followed:
+        reason = "it shows no speed"
         text = (
             "FanControl shows no speed for this fan, and its sound does not tell. "
             "Pair its speed sensor in FanControl if it has one, then test it again."
         )
         if any(s.rpm for s in fan.steps):
+            reason = "a faint tone at some speeds"
             text = "A faint tone at some speeds may be a hum or its usual sound."
     elif _mostly_hidden(fan):
+        reason = "the room was louder at most speeds"
         text = (
             "The room was louder than this fan at most speeds, so a hum can be missed."
         )
@@ -112,7 +117,7 @@ def judge(fan: FanResult) -> Judgement:
         title, text = f"{fan.name} does not hum", "Every speed is fine."
         return Judgement("fine", title, text, "No hum at any speed", [])
     title = f"Not clear if {fan.name} hums"
-    return Judgement("unknown", title, text, "Not clear if it hums", [])
+    return Judgement("unknown", title, text, "Not clear if it hums", [], reason=reason)
 
 
 def _mostly_hidden(fan: FanResult) -> bool:

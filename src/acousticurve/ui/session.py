@@ -33,6 +33,7 @@ from ..measure.model import (
 from ..measure.soundtest import estimate_seconds, fan_shares
 from ..settings import Settings, load_settings, save_settings
 from ..units import TemperatureUnit
+from .card import cards
 from .fans import Fans
 from .microphones import Microphones
 from .pages import (
@@ -48,6 +49,7 @@ from .pages import (
     RailStep,
     ReportPanel,
     ResultsPage,
+    SharePanel,
     SoundCurves,
     SoundTestPage,
     StartPage,
@@ -162,6 +164,9 @@ class Session:
         self._saved_file: Path | None = None
         self._curves: tuple[SoundTestResult, SoundCurves | None] | None = None
         """Of this result, as drawing asks 30 times a second."""
+        self._sharing = False
+        self._cards: tuple[SoundTestResult, SharePanel] | None = None
+        """The same for its pictures."""
 
     def start(self) -> None:
         self._settings = load_settings(self._services.settings_path)
@@ -258,6 +263,7 @@ class Session:
     def _go(self, page: Page) -> None:
         if self.page not in ("live", "settings"):
             self._came_from = self.page
+        self._sharing = False
         self.page = page
         if page in ("start", "microphone", "fans") and not self._fans_lost:
             self._nothing = None
@@ -670,6 +676,20 @@ class Session:
         found = self._fans.found
         unused = () if found is None else found.unused
         return fan_page(result.profile, self._fan_shown, unused)
+
+    def share_panel(self) -> SharePanel:
+        result = self._result
+        if result is None or self._nothing is not None:
+            return SharePanel()
+        if self._cards is None or self._cards[0] is not result:
+            self._cards = result, SharePanel(cards=cards(result))
+        return replace(self._cards[1], is_open=self._sharing)
+
+    def open_share(self) -> None:
+        self._sharing = self.page == "results" and bool(self.share_panel().cards)
+
+    def close_share(self) -> None:
+        self._sharing = False
 
     def save_result(self) -> None:
         if self._result is not None and self._can_save:
