@@ -56,10 +56,13 @@ PageFrame {
         visible: page.fans.warning ? true : false
     }
 
-    Notice {
+    CoolerQuestion {
         message: page.fans.pump_note ?? page.nothing
         visible: page.fans.pump_note ? true : false
+        water: page.fans.water
         width: parent.width
+
+        onAnswered: water => page.actions.answer_water(water)
     }
 
     Gap {

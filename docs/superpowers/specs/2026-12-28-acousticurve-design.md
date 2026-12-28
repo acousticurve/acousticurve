@@ -465,6 +465,9 @@ follows a ticked fan**, by a sync, a mix or a sensor made from it, would stop wi
 had at the start, a possible pump too. If that speed is unknown, or the app cannot tell what the fan follows, the test does
 not start.
 
+A pump can hang on a header with any name. One that speaks of a CPU cooler ("CPU", "AIO", "water", "liquid", "cooler") is
+ticked only once the person has said on the Fans page that the CPU is cooled with air.
+
 Two connectors can also run alike without FanControl knowing. So every speed that FanControl shows is watched, by its number
 where nobody paired it, rather too many than too few. If one that turned stands still for 10 s, the test ends if it could be
 a pump or a CPU cooler by name. For any other, the ticked fans run at full speed: if it turns again with them, the test

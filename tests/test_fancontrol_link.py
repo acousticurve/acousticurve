@@ -120,7 +120,15 @@ def test_a_pump_may_hang_on_a_header_for_the_processors_cooler(tmp_path: Path) -
     config = with_controls(control(EXHAUST, "Radiator"), control(FRONT, "My AIO"))
     setup = Setup(tmp_path, config)
     assert [f.for_cpu_cooler for f in setup.link.fans()] == [False, True]
-    for name in ("CPU Fan", "CPU Optional Fan", "AIO Fan", "Water Flow+"):
+    names = (
+        "CPU Fan",
+        "CPU Optional Fan",
+        "AIO Fan",
+        "Water Flow+",
+        "Liquid",
+        "Cooler",
+    )
+    for name in names:
         setup.fake.add(Sensor(EXHAUST, "Control", name, "Some Board", 30.0))
         fan = setup.new_link().fans()[0]
         assert (fan.name, fan.for_cpu_cooler) == ("Radiator", True), name
@@ -340,9 +348,6 @@ def test_a_pump_that_fancontrol_only_shows_is_watched_too(
     setup.fake.set_value("/usb/cooler/fan/0", 0.0)
     with pytest.raises(FanControlError, match="Some Cooler Pump stood still"):
         look_for(setup, clock, 10)
-
-
-UNPAIRED = {"Mode": 0, "Identifier": None}
 
 
 @pytest.mark.parametrize("name", ["Cooler pump", "CPU Fan", "AIO"])

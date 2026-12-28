@@ -86,6 +86,7 @@ PRESSES: tuple[
         lambda s: s.fans_page().maybe_pumps[0].ticked,
         True,
     ),
+    ("fans", lambda b: b.answer_water("no"), lambda s: s.fans_page().water, "no"),
     ("results", lambda b: b.show_fan(1), lambda s: s.page, "fan"),
     ("unfinished", Bridge.resume_test, lambda s: s.page, "microphone"),
     ("settings", lambda b: b.choose_colours("light"), lambda s: s.colours, "light"),

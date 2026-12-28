@@ -19,10 +19,11 @@ Whole sound tests have hardly been run on real fans yet, so stay at the PC while
 - If one of these temperatures is within 10 °C of its limit, the test does not start either.
 - A second small program, the [safety helper](#the-safety-helper), has to be running and connected to FanControl. If it
   does not start, neither does the test.
-- Anything with "pump" in its name is not ticked. The app cannot recognise a pump by anything else. A water cooler's pump
-  can be on a connector called "CPU Fan", for example, and is then ticked like a fan. The Fans page reminds you that a
-  water cooler's pump must keep running, and asks "Is your CPU cooled with water?" if a ticked name looks like it. Untick
-  the pump.
+- Anything with "pump" in its name is not ticked. The app cannot recognise a pump by anything else.
+- A water cooler's pump can be on a connector called "CPU Fan", for example. So a fan with "CPU", "AIO", "water", "liquid"
+  or "cooler" in its name is not ticked before you have answered on the Fans page: "Is your CPU cooled with water?" With
+  air, it is ticked. With water, it stays unticked. The app remembers your answer, and you can change it there.
+- A pump on a connector with any other name, such as "Fan #3", **is ticked like a fan**. Only you can know that. Untick it.
 
 ## During the test
 

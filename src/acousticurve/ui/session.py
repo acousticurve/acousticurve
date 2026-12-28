@@ -56,6 +56,7 @@ from .pages import (
     SoundTestPage,
     StartPage,
     StepOfTest,
+    Water,
 )
 from .report import Report
 from .results import (
@@ -179,6 +180,7 @@ class Session:
     def start(self) -> None:
         self._settings = load_settings(self._services.settings_path)
         self._fans.unit = self._settings.temperature_unit
+        self._fans.answer_water(self._settings.water_cooled)
         if self._settings.calibration_file is not None:
             self._use_calibration(Path(self._settings.calibration_file))
         self._file_worker.submit(
@@ -362,6 +364,14 @@ class Session:
     def tick(self, identifier: str, ticked: bool) -> None:
         if not self.testing:
             self._fans.tick(identifier, ticked)
+
+    def answer_water(self, water: Water) -> None:
+        if self.testing:
+            return
+        cooled = {"yes": True, "no": False}.get(water)
+        self._fans.answer_water(cooled)
+        self._remember(replace(self._settings, water_cooled=cooled))
+        _logger.info("CPU cooled with water: %s", water)
 
     # The sound test
 

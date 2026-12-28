@@ -22,7 +22,7 @@ from ..measure.model import SoundTestPlan
 from ..measure.soundtest import estimate_seconds
 from ..units import TemperatureUnit, format_temperature, shows_fahrenheit
 from .heat import Obstacle, heat_rows, heat_text, obstacle
-from .pages import FanRow, FansPage, FansStatus, Message, Need, Next
+from .pages import FanRow, FansPage, FansStatus, Message, Need, Next, Water
 from .results import split_reason
 from .state import duration_text, listed, number_of, unused_text
 from .worker import Worker
@@ -76,6 +76,8 @@ class Fans:
         self._message = ""
         self._needs_install = False
         self._ticks: dict[str, bool] = {}
+        self._water_cooled: bool | None = None
+        """What people said of their CPU's cooler. None before they did."""
         self._reading = False
         self._next_reading = 0.0
         self._connecting = 0
@@ -134,6 +136,19 @@ class Fans:
 
     def tick(self, identifier: str, ticked: bool) -> None:
         self._ticks[identifier] = ticked
+
+    def answer_water(self, cooled: bool | None) -> None:
+        """This decides anew about the fans that it is about, also about those that
+        people have ticked by hand before."""
+        self._water_cooled = cooled
+        for fan in self._cooler_fans():
+            self._ticks.pop(fan.identifier, None)
+
+    def _cooler_fans(self) -> list[Fan]:
+        """Those that a water cooler's pump may hang on, by their names."""
+        if self.found is None:
+            return []
+        return [f for f in self.found.fans if _is_for_cooler(f)]
 
     def lose(self, message: str) -> None:
         _logger.warning("FanControl is lost: %s", message)
@@ -317,7 +332,8 @@ class Fans:
             warning,
             Next("Continue to the sound test", note, waits is None and count > 0),
             "fancontrol-settings" if found and _about_the_card(found) else "",
-            _about_the_pump(self.chosen),
+            self._about_the_pump(),
+            self._water(),
         )
 
     def _rows(self, fans: Sequence[Fan]) -> tuple[FanRow, ...]:
@@ -338,7 +354,53 @@ class Fans:
         """A graphics card holds or drives its fans as it likes, also when all others
         are off. That hides the others' hums, so testing them is the user's choice."""
         at_first = not fan.maybe_pump and not is_graphics(fan.identifier)
+        if _is_for_cooler(fan):
+            at_first = self._water_cooled is False
         return self._ticks.get(fan.identifier, at_first)
+
+    def _water(self) -> Water:
+        if not self._cooler_fans():
+            return ""
+        match self._water_cooled:
+            case None:
+                return "ask"
+            case True:
+                return "yes"
+            case False:
+                return "no"
+
+    def _about_the_pump(self) -> Message | None:
+        names = [fan.name for fan in self._cooler_fans()]
+        one = len(names) == 1
+        match self._water():
+            case "ask":
+                so = "it is" if one else "these are"
+                return Message(
+                    "unknown",
+                    "Is your CPU cooled with water?",
+                    "Its pump would have to keep running, and could be connected as "
+                    f"{listed(names, 'or')}. So {so} not ticked yet.",
+                )
+            case "yes":
+                were = "was" if one else "were"
+                return Message(
+                    "none",
+                    "Your CPU is cooled with water.",
+                    f"So {listed(names)} {were} left unticked, as the pump may be "
+                    "connected there. Tick a radiator's fan only if you are sure that "
+                    "the pump is on another connector.",
+                )
+            case "no":
+                return Message("none", "Your CPU is cooled with air.", "")
+            case "":
+                if all(is_graphics(fan.identifier) for fan in self.chosen):
+                    return None
+                return Message(
+                    "none",
+                    "",
+                    "If your PC has a water cooler, its pump must keep running: untick "
+                    "the fan that it is connected as.",
+                )
 
     @property
     def fahrenheit(self) -> bool:
@@ -374,19 +436,9 @@ def _not_listed(found: Found) -> str:
     return " ".join(text for text in parts if text)
 
 
-def _about_the_pump(ticked: Sequence[Fan]) -> Message | None:
-    fans = [fan for fan in ticked if not is_graphics(fan.identifier)]
-    if not fans:
-        return None
-    must = "its pump must keep running: untick the fan that it is connected as."
-    likely = [fan.name for fan in fans if fan.for_cpu_cooler]
-    if not likely:
-        return Message("none", "", f"If your PC has a water cooler, {must}")
-    return Message(
-        "unknown",
-        "Is your CPU cooled with water?",
-        f"Then {must} That could be {listed(likely, 'or')}.",
-    )
+def _is_for_cooler(fan: Fan) -> bool:
+    """And not one that is left out as a possible pump anyway."""
+    return fan.for_cpu_cooler and not fan.maybe_pump and not is_graphics(fan.identifier)
 
 
 def _about_the_card(found: Found) -> list[str]:

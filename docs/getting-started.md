@@ -37,8 +37,11 @@ More in [Choose and place a microphone](microphone.md).
 
 Most fans are ticked already. Anything with "pump" in its name is not, and neither are a graphics card's fans ([why](fancontrol-settings.md)).
 
-**If you have a water cooler, find out which connector its pump is on, and leave that one unticked.** It can have an
-ordinary name, such as "CPU Fan", and is then ticked. A pump has to keep running, and the Fans page reminds you of it.
+**Is your CPU cooled with water?** The page asks this if a fan's name speaks of the CPU or a cooler, because the pump may be
+connected there. With air, that fan is ticked too. With water, it stays unticked.
+
+**If you have a water cooler, find out which connector its pump is on, and leave that one unticked.** It can also have an
+ordinary name, such as "Fan #3", and is then ticked. A pump has to keep running.
 
 <!-- Screenshot: Fans page, four fans ticked, one possible pump. -->
 

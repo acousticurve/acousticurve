@@ -56,7 +56,7 @@ from .warmth import (
     why_unprotected,
 )
 
-_CPU_COOLER = re.compile(r"cpu|\baio|water", re.IGNORECASE)
+_CPU_COOLER = re.compile(r"cpu|\baio|water|liquid|cooler", re.IGNORECASE)
 _logger = logging.getLogger(__name__)
 
 

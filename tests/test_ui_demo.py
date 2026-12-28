@@ -14,6 +14,7 @@ from acousticurve.measure.model import (
     SoundTestPlan,
     SoundTestResult,
 )
+from acousticurve.settings import Settings, save_settings
 from acousticurve.ui.demo import DemoPc, DemoSession, DemoState, demo_services, main
 from acousticurve.ui.services import LiveMicrophone
 from acousticurve.ui.session import Session
@@ -47,6 +48,7 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         return services.run_sound_test(link, microphone, short, on_progress, cancelled)
 
     session = Session(replace(services, run_sound_test=quick_test), pc.clock)
+    save_settings(Settings(water_cooled=False), services.settings_path)
     try:
         session.start()
         until(session, lambda: session.fans_page().fans != (), 5)
@@ -163,7 +165,18 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "filtered": (lambda s: "filtering" in s.microphone_page().message.text, True),
     "measurement": (lambda s: s.microphone_page().kind, "measurement"),
     "unplugged": (lambda s: s.microphone_page().can_retry, True),
-    "fans": (lambda s: s.fans_page().next.note, "4 fans, about 20 minutes"),
+    "fans": (
+        lambda s: (s.fans_page().water, s.fans_page().next.note),
+        ("ask", "3 fans, about 15 minutes"),
+    ),
+    "fans-air": (
+        lambda s: (s.fans_page().water, s.fans_page().next.note),
+        ("no", "4 fans, about 20 minutes"),
+    ),
+    "fans-water": (
+        lambda s: (s.fans_page().water, s.fans_page().next.note),
+        ("yes", "3 fans, about 15 minutes"),
+    ),
     "fans-warm": (lambda s: s.fans_page().warning is not None, True),
     "fans-none": (lambda s: s.fans_page().next.enabled, False),
     "ordinary-fans": (
