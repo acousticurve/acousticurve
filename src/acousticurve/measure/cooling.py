@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from threading import Event
 from typing import Literal
 
+from ..fancontrol.guards import is_memory
 from ..fancontrol.model import FanControlError, LongTestLink, Readings
 from ..fancontrol.warmth import part_of
 from .cooling_heat import (
@@ -118,7 +119,8 @@ class CoolingTest:
         graphics_power: PowerMeter | None = None,
         earlier: CoolingResult | None = None,
     ) -> None:
-        """Guarded temperatures without a limit here keep the one of FanControl's guard.
+        """Guarded temperatures without a limit here keep the one of FanControl's guard,
+        and the memory gets its usual one, as the test heats it.
 
         All others are only measured.
 
@@ -275,7 +277,7 @@ class CoolingTest:
                 self._names[sensor] = temperature.name
                 self._latest[sensor] = value
                 self._read_every_s[sensor] = temperature.read_every_s
-                if temperature.guarded:
+                if temperature.guarded or is_memory(sensor):
                     self._limits.setdefault(sensor, temperature.limit_c)
                     if source is not None:
                         self._heated_by[sensor] = source

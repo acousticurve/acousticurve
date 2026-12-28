@@ -16,13 +16,14 @@ GUARD_BAND_C = 10.0
 _CPU = re.compile(r"(amd|intel)cpu", re.IGNORECASE)
 _WHOLE_CPU = re.compile(r"CPU Package|Core \(T")
 _GPU = re.compile(r"gpu|nvapi|adlx", re.IGNORECASE)
+_MEMORY = re.compile(r"memory|dimm", re.IGNORECASE)
 _WHOLE_GPU = re.compile(r"GPU( Core| Temperature)?$", re.IGNORECASE)
 _LIMITS_C = (
     # These parts of a graphics card run hotter than the chip as a whole.
     (re.compile(r"gpu.*(hot ?spot|junction|memory)", re.IGNORECASE), 100.0),
     (_GPU, 85.0),
     (_CPU, 90.0),
-    (re.compile(r"memory|dimm", re.IGNORECASE), 70.0),
+    (_MEMORY, 70.0),
 )
 _OTHER_LIMIT_C = 80.0
 _HOTTEST_POSSIBLE_C = 120.0
@@ -40,6 +41,11 @@ def is_believable(value: float | None) -> bool:
     """A header without a sensor often shows a number like 127 or -55, and a processor
     that FanControl may not read shows 0."""
     return value is not None and 0 < value < _HOTTEST_POSSIBLE_C
+
+
+def is_memory(identifier: str) -> bool:
+    """The PC's own, not that of a graphics card."""
+    return bool(_MEMORY.search(identifier)) and not _GPU.search(identifier)
 
 
 def limit_for(identifier: str, name: str = "") -> float:
@@ -109,8 +115,8 @@ def with_limits(
 ) -> list[Temperature]:
     """The guards of a test, with the user's own limits where those are lower.
 
-    A lower limit also adds a guard. One that is not lower adds none: the cooling test
-    passes a limit for every temperature, also where the user gave none.
+    A lower limit also adds a guard. One that is not lower adds none, as the cooling
+    test can pass one for every temperature. But it heats the memory, so that gets one.
     """
     if limits.keys() - {t.identifier for t in temperatures}:
         raise FanControlError(
@@ -123,7 +129,9 @@ def with_limits(
     return [
         replace(new, guarded=True)
         for old, new in zip(temperatures, lowered, strict=True)
-        if old.guarded or new.limit_c < old.limit_c
+        if old.guarded
+        or new.limit_c < old.limit_c
+        or (is_memory(old.identifier) and old.identifier in limits)
     ]
 
 
