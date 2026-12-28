@@ -150,6 +150,6 @@ that say the same. The app sends nothing by itself.
 - **No hum found** means that this microphone, in this room, heard none. Where the room is louder than the fan, a quiet
   hum can be missed. If that is so at most speeds, the app says that it is not clear.
 - If something seems wrong, test that fan again. A real hum comes back at the same speeds.
-- The rule that decides what is a hum is new and has only been checked on simulated fans and a few recordings. Trust
-  your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong. **Share**, then **Save a report**, makes
-  one zip file with the result and the logs, for somebody who helps you.
+- The rule that decides what is a hum is new and has only been checked on simulated fans and the fans of one real PC.
+  Trust your ears over the app, and [report](problems.md#report-a-problem) what it gets wrong. **Share**, then **Save a
+  report**, makes one zip file with the result and the logs, for somebody who helps you.

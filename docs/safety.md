@@ -3,9 +3,11 @@
 A test makes the ticked fans **stand still for minutes at a time**, while one after the other runs from slow to fast.
 This page says what keeps the PC cool meanwhile, and what happens when something goes wrong.
 
-These protections are tested with a simulated FanControl. One was also tried on a real PC, before the app was built:
-after the program that set a fan's speed had been ended, FanControl still sped the fan up on a simulated hot reading.
-Whole sound tests have hardly been run on real fans yet, so stay at the PC while one runs.
+These protections are tested with a simulated FanControl. Some were also tried on one real PC: the fans came back within
+seconds after **Stop**, after closing the window, after ending the app in Task Manager, and after ending the app and its
+helper and opening the app again. FanControl also still sped a fan up on a simulated hot reading after the program that
+set its speed had been ended. What happens if FanControl itself closes during a test was not tried on real fans. Whole
+sound tests have run on that one PC only, so stay at yours while one runs.
 
 ## Before the test
 

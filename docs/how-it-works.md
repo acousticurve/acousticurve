@@ -96,8 +96,8 @@ If the fan ran at fewer than five different speeds, the app says that there were
 
 ## How this is checked
 
-Only with simulated fans and a few recordings of real ones, not yet with full tests of real fans. The simulated fans
-come in 16 kinds: some keep one speed over part of the range, some rise faster or slower than the percent, some start
+With simulated fans, a few recordings, and full tests on one real PC with four fans. There, two tests in a row agreed on
+the loudest hum, but the one in the quieter room found more. The simulated fans come in 16 kinds: some keep one speed over part of the range, some rise faster or slower than the percent, some start
 late, and some are two fans on one connector. Each is tried with and without a reported speed. In these tests a hum of
 15 dB at one speed is found every time, and none is found where there is none.
 

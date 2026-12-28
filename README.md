@@ -9,8 +9,8 @@ how the fan is mounted. That is why nobody can look it up, and why it has to be 
 
 <!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
-**Status:** 0.0.1 is the first version. So far it has been tested almost only with simulated fans, so expect rough edges
-and stay at the PC while it tests. [Try the first version](docs/testing-0.0.1.md) takes you through it step by step.
+**Status:** 0.0.1 is the first version. So far it has been tested with simulated fans and on a single real PC, so expect
+rough edges and stay at the PC while it tests. [Try the first version](docs/testing-0.0.1.md) takes you through it step by step.
 
 ## What you need
 
