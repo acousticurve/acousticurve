@@ -30,7 +30,7 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         "format_version": FORMAT_VERSION,
         "plan": [asdict(result.plan)],
         "temperatures": [
-            {"identifier": sensor, "name": name, "limit_c": result.limits[sensor]}
+            {"identifier": sensor, "name": name, "limit_c": result.limits.get(sensor)}
             for sensor, name in result.names.items()
         ],
         "steps": [
@@ -65,7 +65,7 @@ def load_cooling(path: Path) -> CoolingResult:
             lambda item: (
                 item.text("identifier"),
                 item.text("name"),
-                item.number("limit_c"),
+                item.optional_number("limit_c"),
             ),
         )
         (everyday,) = data.many("everyday", _log)
@@ -79,7 +79,7 @@ def load_cooling(path: Path) -> CoolingResult:
         return CoolingResult(
             plan,
             {sensor: name for sensor, name, _ in sensors},
-            {sensor: limit for sensor, _, limit in sensors},
+            {sensor: limit for sensor, _, limit in sensors if limit is not None},
             steps,
             everyday,
             data.many("load_rises", _log),

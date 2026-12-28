@@ -29,7 +29,7 @@ from .power import NvidiaPower
 from .settling import INTERVAL_S, Recording
 
 type CoolingStage = Literal[
-    "everyday", "cool-down", "load-rise", "step", "repeat", "restoring"
+    "checking", "everyday", "cool-down", "load-rise", "step", "repeat", "restoring"
 ]
 
 _FULL = 100.0
@@ -94,7 +94,10 @@ class CoolingTest:
         sleep: Callable[[float], None] = time.sleep,
         graphics_power: PowerMeter | None = None,
     ) -> None:
-        """Temperatures without a limit here keep the one FanControl's guard has."""
+        """Guarded temperatures without a limit here keep the one of FanControl's guard.
+
+        All others are only measured.
+        """
         self._link = link
         self._loads = loads
         self._plan = plan
@@ -153,12 +156,26 @@ class CoolingTest:
 
     def _measure(self) -> None:
         self._prepare()
+        # Nobody should learn after half an hour that the test cannot start.
+        self._tell("checking", "Checking that your fans are safe during the test")
+        self._take_over()
+        self._link.end()
         self._everyday = self._record_everyday()
-        self._link.begin(self._plan.fans, _FULL, self._limits)
+        self._take_over()
         self._percents = dict.fromkeys(self._plan.fans, _FULL)
         self._due = self._clock()
         for loads in self._plan.loads:
             self._test_loads(loads)
+
+    def _take_over(self) -> None:
+        self._link.begin(self._plan.fans, _FULL, self._limits)
+        if not self._link.restart_covered:
+            raise _StoppedError(
+                "If the PC restarted during this long test, your fans might stay slow, "
+                "so the test did not start. This can happen when the folder of "
+                "AcoustiCurve has a long path. Please move it to a shorter one, such "
+                "as C:\\AcoustiCurve, and try again."
+            )
 
     def _result(self) -> CoolingResult:
         return CoolingResult(
@@ -197,7 +214,8 @@ class CoolingTest:
             if value is not None:
                 self._names[sensor] = temperature.name
                 self._latest[sensor] = value
-                self._limits.setdefault(sensor, temperature.limit_c)
+                if temperature.guarded:
+                    self._limits.setdefault(sensor, temperature.limit_c)
         if not self._names:
             raise _StoppedError("FanControl shows no temperatures.")
         if self._limits.keys() - self._names.keys():
@@ -381,14 +399,14 @@ class CoolingTest:
         self._tell("step", f"{sensor} is getting warm: all fans at 100 % for a minute")
         self._set_fans({})
         most: dict[str, float] = {}
-        for hot, value in self._latest.items():
-            limit = self._limits[hot]
-            most[hot] = min(max(value, limit - _MARGIN_C) + _STILL_RISING_C, limit)
+        for hot, limit in self._limits.items():
+            start = max(self._latest[hot], limit - _MARGIN_C)
+            most[hot] = min(start + _STILL_RISING_C, limit)
         recording = Recording(self._names)
         while recording.step_length < _FULL_SPEED_S:
             self._read_into(recording)
-            for hot, value in self._latest.items():
-                if value >= most[hot]:
+            for hot, highest in most.items():
+                if self._latest[hot] >= highest:
                     raise _StoppedError(
                         f"{self._names[hot]} kept getting warmer with every tested "
                         "fan at full speed, so the test stopped."
@@ -415,8 +433,8 @@ class CoolingTest:
                 self._percents[fan] = wanted[fan]
 
     def _check_limits(self) -> None:
-        for sensor, value in self._latest.items():
-            if value < self._limits[sensor] - _MARGIN_C:
+        for sensor, limit in self._limits.items():
+            if self._latest[sensor] < limit - _MARGIN_C:
                 continue
             if min(self._percents.values()) < _FULL:
                 raise _TooWarmError(sensor)
@@ -455,13 +473,24 @@ class CoolingTest:
                 self._missed[sensor] = 0
                 continue
             self._missed[sensor] += 1
-            if self._missed[sensor] > _LONGEST_GAP_S:
+            if self._missed[sensor] <= _LONGEST_GAP_S:
+                continue
+            if sensor not in self._limits:
+                self._note(
+                    f"{name} stopped showing a value, so do not rely on what was "
+                    "measured there."
+                )
+            else:
                 raise _StoppedError(
                     f"FanControl no longer shows a value for {name}, so the test "
                     "stopped."
                 )
         recording.add(self._latest, self._power(readings))
         return readings
+
+    def _note(self, text: str) -> None:
+        if text not in self._notes:
+            self._notes.append(text)
 
     def _power(self, readings: Readings) -> dict[HeatSource, float | None]:
         graphics = _number(readings.power_w.get("gpu"))

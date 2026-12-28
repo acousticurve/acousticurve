@@ -21,6 +21,9 @@ class Part:
     """Degrees the cooler is above the room with every fan at full speed."""
     fans: Mapping[str, float]
     """Part of the cooler's rise that is added when this fan stops."""
+    always: float = 0.0
+    """Degrees above the room, whatever the PC does."""
+    guarded: bool = True
 
     def aims(self, loads: Sequence[Load], percent: Mapping[str, float]) -> list[float]:
         slower = sum(
@@ -58,7 +61,8 @@ class SimulatedPC:
     missing: set[str] = field(default_factory=set)
     """Temperatures that show nothing."""
     events: list[str] = field(default_factory=list)
-    restart_covered: bool = True
+    can_cover_restart: bool = True
+    restart_covered: bool = False
     guard_limits: dict[str, float] = field(default_factory=dict)
     """What the test asked FanControl to guard."""
     at: dict[float, Callable[[], None]] = field(default_factory=dict)
@@ -93,7 +97,7 @@ class SimulatedPC:
     ) -> dict[str, float]:
         """Where the temperatures end up."""
         return {
-            key: self.room + sum(part.aims(loads, percent))
+            key: self.room + part.always + sum(part.aims(loads, percent))
             for key, part in self.parts.items()
         }
 
@@ -106,7 +110,10 @@ class SimulatedPC:
         return []
 
     def temperatures(self) -> list[Temperature]:
-        return [Temperature(key, part.name, 90) for key, part in self.parts.items()]
+        return [
+            Temperature(key, part.name, 90, part.guarded)
+            for key, part in self.parts.items()
+        ]
 
     def uses_fahrenheit(self) -> bool:
         return False
@@ -114,7 +121,9 @@ class SimulatedPC:
     def read(self) -> Readings:
         self.on_read()
         temperatures = {
-            key: None if key in self.missing else self.room + sum(heat)
+            key: None
+            if key in self.missing
+            else self.room + self.parts[key].always + sum(heat)
             for key, heat in self.heat.items()
         }
         shown = self.power or self.steady_power
@@ -134,6 +143,7 @@ class SimulatedPC:
     ) -> None:
         self.events.append(f"begin {percent:.0f}")
         self.guard_limits = dict(limits or {})
+        self.restart_covered = self.can_cover_restart
         for fan in fans:
             self.percent[fan] = percent
 

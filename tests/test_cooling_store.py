@@ -17,7 +17,11 @@ RESULT = CoolingResult(
     plan=CoolingTestPlan(
         ("/control/1", "/control/2"), (("cpu", "ram"), ("gpu",)), (20.0, 50.0), 60, 300
     ),
-    names={"/amdcpu/0/temperature/2": "Core (Tctl/Tdie)", "/gpu/0": "GPU Core"},
+    names={
+        "/amdcpu/0/temperature/2": "Core (Tctl/Tdie)",
+        "/gpu/0": "GPU Core",
+        "/lpc/0": "Board",
+    },
     limits={"/amdcpu/0/temperature/2": 85.0, "/gpu/0": 80.5},
     steps=[
         CoolingStep(

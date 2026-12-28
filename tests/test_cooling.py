@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
+from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
 
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.cooling import (
@@ -120,6 +120,7 @@ def test_order_of_a_whole_test() -> None:
     pc = SimulatedPC()
     run(pc)
     assert pc.events == [
+        *("begin 100", "end"),
         "begin 100",
         "start cpu",
         *("front 25", "front 50", "front 100"),
@@ -134,7 +135,7 @@ def test_order_of_a_whole_test() -> None:
 def test_everyday_use_is_recorded_on_the_users_own_curves() -> None:
     pc = SimulatedPC()
     begun_after: list[bool] = []
-    pc.on_read = lambda: begun_after.append("begin 100" in pc.events)
+    pc.on_read = lambda: begun_after.append(pc.events.count("begin 100") == 2)
     result = run(pc)
     assert begun_after.index(True) in (60, 61)
     assert result.everyday.interval_s == 1.0
@@ -217,7 +218,7 @@ def test_too_warm_at_full_speed_stops_the_test() -> None:
     pc = SimulatedPC()
     with pytest.raises(CoolingTestError, match="CPU"):
         run(pc, limits={**LIMITS, "cpu": 60})
-    assert pc.events == ["begin 100", "start cpu", "stop", "end"]
+    assert pc.events[-4:] == ["begin 100", "start cpu", "stop", "end"]
 
 
 def test_still_too_warm_after_the_minute_stops_the_test() -> None:
@@ -341,6 +342,52 @@ def test_fancontrols_limit_counts_where_the_user_gave_none() -> None:
     result = run(pc, limits={"cpu": 80})
     assert result.limits == {"cpu": 80, "gpu": 90, "ram": 90}
     assert pc.guard_limits == result.limits
+
+
+BOARD = Part("Board", {}, {}, {}, always=75, guarded=False)
+"""At 97 degrees, over FanControl's limit of 90."""
+
+
+def test_a_sensor_that_nobody_guards_is_only_measured() -> None:
+    result = run(SimulatedPC(parts={**PARTS, "board": BOARD}))
+    assert len(result.steps) == 7
+    assert result.names["board"] == "Board"
+    assert result.steps[0].temperatures["board"] == pytest.approx(97)
+    assert result.limits == LIMITS
+
+
+def test_a_limit_of_the_user_counts_also_without_a_guard() -> None:
+    pc = SimulatedPC(parts={**PARTS, "board": BOARD})
+    with pytest.raises(CoolingTestError, match="Board"):
+        run(pc, limits={**LIMITS, "board": 95})
+
+
+def test_a_sensor_that_nobody_guards_may_disappear() -> None:
+    pc = SimulatedPC(parts={**PARTS, "board": BOARD})
+    later(pc, 500, lambda: pc.missing.add("board"))
+    (note,) = run(pc).notes
+    assert note.startswith("Board ")
+
+
+def test_fans_that_would_stay_slow_after_a_restart_are_not_taken_over() -> None:
+    pc = SimulatedPC(can_cover_restart=False)
+    started = pc.now
+    error = stopped(pc)
+    assert "restart" in str(error) and error.result is None
+    assert pc.now - started < 1
+    assert not any(event.startswith("start") for event in pc.events)
+
+
+def test_a_restart_that_is_no_longer_covered_after_everyday_use() -> None:
+    pc = SimulatedPC()
+
+    def fill_up() -> None:
+        pc.can_cover_restart = False
+
+    later(pc, 30, fill_up)
+    error = stopped(pc)
+    assert "restart" in str(error) and error.result is not None
+    assert not any(event.startswith("start") for event in pc.events)
 
 
 def test_a_step_tells_the_speed_the_guard_held() -> None:
@@ -523,7 +570,7 @@ def test_a_slow_reading_does_not_stretch_the_recording() -> None:
         pc.now += 10
 
     def watch() -> None:
-        if "begin 100" in pc.events:
+        if pc.events.count("begin 100") == 2:
             begun.append(pc.now)
 
     later(pc, 20, stall)
@@ -544,6 +591,7 @@ def test_progress_counts_the_steps() -> None:
     seen: list[CoolingProgress] = []
     build(pc).run(seen.append, lambda: False)
     assert [p.stage for p in seen if p.stage != "step"] == [
+        "checking",
         "everyday",
         "cool-down",
         "load-rise",

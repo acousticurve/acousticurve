@@ -122,7 +122,7 @@ class CoolingResult:
     """Of each sensor when measured. FanControl can renumber sensors in an update, so an
     identifier is only good while its name is still the same."""
     limits: Mapping[str, float]
-    """What the user wants each temperature to stay below."""
+    """What temperatures should stay below. Those without one were only measured."""
     steps: Sequence[CoolingStep]
     everyday: TemperatureLog
     load_rises: Sequence[TemperatureLog]
