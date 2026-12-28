@@ -9,6 +9,11 @@ PageFrame {
     required property var actions
     required property var desktop
     readonly property var fans: shown.fans
+    readonly property var nothing: ({
+            "mark": "none",
+            "fact": "",
+            "text": ""
+        })
     readonly property var groups: [...new Set(fans.heat.map(part => part.group))]
 
     goBack: () => actions.back()
@@ -34,7 +39,7 @@ PageFrame {
     }
 
     Lead {
-        text: "The ones that are certainly fans are ticked."
+        text: "Each ticked fan stops for a moment, then runs from slow to fast."
     }
 
     Gap {
@@ -42,11 +47,7 @@ PageFrame {
     }
 
     Notice {
-        message: page.fans.warning ?? ({
-                "mark": "none",
-                "fact": "",
-                "text": ""
-            })
+        message: page.fans.warning ?? page.nothing
         visible: page.fans.warning ? true : false
         width: parent.width
     }
@@ -54,6 +55,17 @@ PageFrame {
     Gap {
         size: 16
         visible: page.fans.warning ? true : false
+    }
+
+    Notice {
+        message: page.fans.pump_note ?? page.nothing
+        visible: page.fans.pump_note ? true : false
+        width: parent.width
+    }
+
+    Gap {
+        size: 16
+        visible: page.fans.pump_note ? true : false
     }
 
     Panel {

@@ -76,7 +76,7 @@ def test_one_graphics_source_is_enough(find: Find) -> None:
 @pytest.mark.parametrize(
     ("source", "device", "subject", "cannot"),
     [
-        ("CPU", "/intelcpu", "processor", "protect"),
+        ("CPU", "/intelcpu", "processor", "test"),
         ("Memory", "/memory", "memory", "protect"),
         ("Storage", "/nvme", "drives", "protect"),
         ("Motherboard", "/lpc", "board-fans", "test"),

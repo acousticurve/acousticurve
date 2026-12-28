@@ -6,11 +6,12 @@ from dataclasses import dataclass
 
 from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import (
+    NO_CPU_HELP,
     Part,
-    nothing_to_watch,
     part_of,
     starts_below_c,
     too_warm,
+    why_unprotected,
 )
 from ..units import format_temperature
 from .pages import HeatRow
@@ -31,6 +32,8 @@ class Obstacle:
     help: str
     note: str
     """For beside a button that waits."""
+    can_retry: bool = False
+    """It goes only after a change in FanControl and a new look at it."""
 
 
 def heat_rows(
@@ -86,8 +89,11 @@ def obstacle(
     """By the test's own rule. warm_for_s: how long it has been too warm already."""
     if now is None:
         return None
-    if (why := nothing_to_watch(temperatures, now.temperatures)) is not None:
-        return _no_reading(why)
+    if (why := why_unprotected(temperatures, now.temperatures)) is not None:
+        note = "The test needs the CPU's temperature."
+        return Obstacle(
+            "No CPU temperature", why, NO_CPU_HELP, "", note, can_retry=True
+        )
     worst = max(temperatures, key=lambda t: _nearness(t, now))
     if not too_warm(worst, _value(worst, now)):
         return None
@@ -102,16 +108,6 @@ def obstacle(
         "Close games and other heavy programs, then wait a few minutes."
         + (busy if warm_for_s >= _LONG_S else ""),
         f"You can start once {part.in_text} is below {below}.",
-    )
-
-
-def _no_reading(text: str) -> Obstacle:
-    return Obstacle(
-        "No temperature to watch",
-        "",
-        text,
-        "",
-        "The test needs a temperature to watch.",
     )
 
 

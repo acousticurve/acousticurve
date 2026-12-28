@@ -1,7 +1,8 @@
 """Hands the pages to QML, and what people press back to the session."""
 
 import logging
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterator
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from PySide6.QtQml import QQmlPropertyMap
 
 from ..measure.model import MicrophoneKind
 from ..units import TemperatureUnit
-from .pages import Colours, Page, Pages
+from .pages import Colours, Message, Page, Pages
 from .state import KINDS
 
 _EVERY_MS = 33
@@ -58,6 +59,8 @@ class Bridge(QObject):
             "live": pages.live_page,
         }
         self._known: dict[str, object] = {}
+        self._logged: set[str] = set()
+        """Faults that were shown, without their numbers, which keep changing."""
         self._ended = False
         self._timer = QTimer(self)
         self._timer.setInterval(_EVERY_MS)
@@ -153,9 +156,11 @@ class Bridge(QObject):
     def choose_colours(self, colours: str) -> None:
         self._do(lambda: self._pages.choose_colours(_one_of(_COLOURS, colours)))
 
-    @Slot()
-    def ask_to_close(self) -> None:
+    @Slot(result=bool)
+    def ask_to_close(self) -> bool:
+        """Whether the window can go now."""
         self._do(self._pages.ask_to_close)
+        return self._ended
 
     def _do(self, action: Callable[[], None]) -> None:
         """Qt would only print an exception; here it closes the window, and the
@@ -185,8 +190,14 @@ class Bridge(QObject):
         pages = self._pages
         tested = self.test_share is not None
         self.test_share = _share(pages) if pages.testing else None
+        if tested != pages.testing:
+            self._logged.clear()
         self._show("share", self.test_share)
-        self._show("problem", pages.problem or "")
+        problem = pages.problem or ""
+        if problem and problem != self._known.get("problem"):
+            _logger.warning("Shown: %s", problem)
+        self._show("problem", problem)
+        self._show("fans_left", pages.fans_left)
         self._show("closing", pages.closing)
         self._show("testing", pages.testing)
         self._show("colours", pages.colours)
@@ -203,6 +214,11 @@ class Bridge(QObject):
         if name in self._known and self._known[name] == value:
             return
         self._known[name] = value
+        for fault in _faults(value):
+            kind = re.sub(r"\d+", "", fault)
+            if kind not in self._logged:
+                self._logged.add(kind)
+                _logger.warning("Shown: %s", fault)
         self.shown.insert(name, _plain(value))
         self.changed.emit(name)
 
@@ -222,6 +238,19 @@ def _outcome(pages: Pages) -> tuple[str, str]:
 def _one_of[T: str](choices: tuple[T, ...], answer: str) -> T:
     """QML has only strings."""
     return next(choice for choice in choices if choice == answer)
+
+
+def _faults(value: object) -> Iterator[str]:
+    """What a page shows with the sign of a warning."""
+    if isinstance(value, Message):
+        if value.mark == "problem":
+            yield f"{value.fact} {value.text}".strip()
+    elif is_dataclass(value):
+        for field in fields(value):
+            yield from _faults(getattr(value, field.name))
+    elif isinstance(value, tuple):
+        for item in value:
+            yield from _faults(item)
 
 
 def _plain(value: object) -> object:

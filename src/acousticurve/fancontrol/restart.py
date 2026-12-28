@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 from time import monotonic, sleep
 
+from ..log import log_to
 from . import watchdog
 from .dotnet import connect_rpc
 from .model import FanControlError
@@ -41,7 +42,9 @@ def prepare(state_file: Path, startup: Startup) -> bool:
 
 def main(argv: Sequence[str]) -> int:
     """The process that Windows starts. The only argument is the state file."""
-    return restore(_home() / argv[0], connect_rpc, RunKey())
+    state_file = _home() / argv[0]
+    with log_to(watchdog.helper_log(state_file)):
+        return restore(state_file, connect_rpc, RunKey())
 
 
 def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> int:
@@ -50,10 +53,13 @@ def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> i
     try:
         session = load_session(state_file)
         if session is None:
+            _logger.info("After the sign-in: no test was interrupted")
             startup.remove()
             return 0
-    except FanControlError, OSError:
+    except (FanControlError, OSError) as error:
+        _logger.warning("After the sign-in: %s", error)
         return 1
+    _logger.info("After the sign-in: a test was interrupted")
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
         with suppress(FanControlError):
@@ -65,6 +71,7 @@ def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> i
                 give_back(rpc, state_file, session, startup)
                 return 0
         sleep(5)
+    _logger.warning("FanControl did not answer; the next sign-in tries again")
     return 1
 
 

@@ -104,9 +104,9 @@ def _temperatures(
         found.append(
             Finding(
                 "processor",
-                "protect",
-                "The tests cannot watch your processor's temperature, because "
-                "FanControl does not read the processor.",
+                "test",
+                "No test can start, because FanControl does not read your processor's "
+                "temperature.",
                 ("CPU",),
             )
         )

@@ -1,23 +1,33 @@
 """Every part that reads FanControl, on the same set of typical PCs."""
 
+import logging
 import math
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 
 import pytest
 from cooling_pc import FakeMeter
 from fake_fancontrol import Clock
 from running_pc import RunningPC
 from test_curves_samples import FRONT, profile, sound
-from typical_pcs import TYPICAL_PCS, TypicalPC
+from typical_pcs import TCTL, TYPICAL_PCS, UNPROTECTED_PCS, TypicalPC
 
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.export import export_config
+from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.fancontrol import restore, stall
 from acousticurve.fancontrol.config import read_config
 from acousticurve.fancontrol.model import FanControlError
-from acousticurve.measure.cooling import CoolingTest, CoolingTestError
+from acousticurve.measure.cooling import (
+    CoolingProgress,
+    CoolingTest,
+    CoolingTestError,
+)
 from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan, Load
+from acousticurve.measure.model import Progress, SoundTestError, SoundTestPlan
+from acousticurve.measure.soundtest import SoundTest
+from acousticurve.ui.heat import obstacle
 
 WITH_FANS = [pc for pc in TYPICAL_PCS if pc.fans]
 
@@ -142,7 +152,9 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
     assert [*result.notes] == left_out
     assert len(left_out) == len(pc.heats.keys() & {"cpu", "gpu"} - awake)
     shown = {s for s, v in with_fans.link.read().temperatures.items() if v is not None}
-    assert set(result.limits) == {*pc.guards} & shown
+    memory = {s for s in shown if s.startswith("/memory/")}
+    assert set(result.limits) == ({*pc.guards} & shown) | memory
+    assert all(result.limits[module] == 70 for module in memory)
     warmest = {s: max(step.temperatures[s] for step in result.steps) for s in shown}
     for load in possible:
         guards = [g for g in result.limits if g.startswith(pc.heats[load[0]])]
@@ -164,8 +176,110 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
         percent = percents[fan.identifier]
         assert percent is not None and percent >= fan.quiet_percent
         for guard in result.limits:
-            after.fake.set_value(guard, pc.guards[guard])
+            after.fake.set_value(guard, result.limits[guard])
         assert math.isclose(after.link.read().percent[fan.identifier] or 0, 100)
+
+
+def test_the_log_tells_the_story_of_a_sound_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    pc = replace(TYPICAL_PCS[0], heats={})
+    front, processor = pc.fans[:2]
+    running = RunningPC(pc, tmp_path, hums={front: 50.0})
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+    gets = running.fake.gets
+    running.fake.gets = lambda fan, percent: (
+        60.0 if (fan, percent) == (processor, 40) else gets(fan, percent)
+    )
+    percents = tuple(float(p) for p in range(20, 101, 10))
+    plan = SoundTestPlan((front, processor), percents=percents)
+    meter = FakeMeter(None)
+    test = SoundTest(
+        running.link, running, plan, Thresholds(), running.clock, running.sleep, meter
+    )
+    test.run(lambda progress: None, Event())
+    lines = [record.getMessage() for record in caplog.records]
+    story = "\n".join(lines)
+    order = [
+        "The test's config is loaded in place of mine.json",
+        "Checking your microphone",
+        "Microphone check: ",
+        "The tested fans are off",
+        "Listening without Front",
+        "Front reached: 20 % 260 rpm, 30 % 390 rpm",
+        "Front is finished: hums at 50 %",
+        "40 % left out, it ran at 60 %",
+        "Giving your fans back",
+        "The user's own config mine.json is loaded again",
+    ]
+    found = [story.find(text) for text in order]
+    assert -1 not in found and found == sorted(found), story
+    assert len(lines) < 30
+
+
+@pytest.mark.parametrize("pc", UNPROTECTED_PCS, ids=named)
+def test_no_test_without_a_processor_temperature(pc: TypicalPC, tmp_path: Path) -> None:
+    running = RunningPC(pc, tmp_path)
+    link, fans = running.link, tuple(pc.fans[:2])
+    guards = [t for t in link.temperatures() if t.guarded]
+    found = obstacle(guards, link.read(), False, 0)
+    assert found is not None and "CPU temperature" in found.fact
+    with pytest.raises(FanControlError, match="CPU temperature"):
+        link.begin(fans, 25)
+    with pytest.raises(CoolingTestError, match="CPU temperature"):
+        cooling_test(running, CoolingTestPlan(fans, (("gpu",),), everyday_s=10))
+    assert running.fake.loads == []
+
+
+@pytest.mark.parametrize("shown", [None, 0.0, 127.0])
+def test_a_processor_temperature_lost_midway_ends_the_sound_test(
+    shown: float | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pc = replace(TYPICAL_PCS[0], heats={})
+    running = RunningPC(pc, tmp_path)
+    monkeypatch.setattr(stall, "monotonic", running.clock)
+
+    def lose(progress: Progress) -> None:
+        if progress.stage == "background":
+            running.fake.set_value(TCTL, shown)
+
+    test = SoundTest(
+        running.link,
+        running,
+        SoundTestPlan(tuple(pc.fans[:1])),
+        Thresholds(),
+        running.clock,
+        running.sleep,
+        FakeMeter(None),
+    )
+    with pytest.raises(SoundTestError, match="no longer shows a CPU") as ended:
+        test.run(lose, Event())
+    assert ended.value.fans_back
+    assert running.fake.current_config() == running.fake.config
+
+
+def test_the_memory_is_guarded_while_the_cooling_test_heats_it(tmp_path: Path) -> None:
+    """Also when none of the user's curves uses its temperature."""
+    module = "/memory/dimm/1/temperature/0"
+    running = RunningPC(TYPICAL_PCS[0], tmp_path)
+    fan = running.pc.fans[0]
+    assert module not in running.pc.guards
+    plan = CoolingTestPlan((fan,), (("cpu", "ram"),), (25.0,), everyday_s=0)
+    began: list[float] = []
+
+    def look(progress: CoolingProgress) -> None:
+        if progress.stage == "step" and not began:
+            running.fake.set_value(module, 69.0)
+            began.append(running.link.read().percent[fan] or 0)
+            running.fake.set_value(module, 39.0)
+
+    test = CoolingTest(
+        running.link, running, plan, {}, running.clock, running.sleep, FakeMeter(None)
+    )
+    result = test.run(look, lambda: False)
+    assert result.limits[module] == 70
+    assert began and began[0] >= 90
 
 
 def test_a_laptop_has_nothing_to_test(tmp_path: Path) -> None:

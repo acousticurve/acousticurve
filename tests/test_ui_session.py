@@ -521,6 +521,42 @@ def test_a_temperature_that_goes_missing_keeps_the_test_from_starting(
     assert not rig.session.test_page().next.enabled
 
 
+class NoProcessorLink(FakeLink):
+    """FanControl's source for the processor is off."""
+
+    @override
+    def temperatures(self) -> list[Temperature]:
+        return [Temperature(GPU, "Some Card GPU Core", 80)]
+
+
+def test_without_a_processor_temperature_it_says_what_to_do(rig: Rig) -> None:
+    rig.link = NoProcessorLink()
+    rig.ready()
+    session = rig.session
+    fact = "FanControl shows no CPU temperature."
+    start = session.start_page()
+    need = start.needs[2]
+    assert (need.message.mark, need.message.fact) == ("problem", fact)
+    assert "the source CPU is switched on" in need.message.text
+    assert need.button == "try-again"
+    assert start.next.note == "The test needs the CPU's temperature."
+    warning = session.fans_page().warning
+    assert warning is not None and warning.fact == fact
+    assert warning.text == (
+        f"{need.message.text} Then press Try again on the Start page."
+    )
+    assert session.status().too_warm == "No CPU temperature"
+    begin = session.test_page().next
+    assert (begin.note, begin.enabled) == (start.next.note, False)
+    session.start_test()
+    assert not session.testing
+
+    rig.link = FakeLink()
+    session.connect()
+    rig.until(lambda: session.test_page().next.enabled)
+    assert session.fans_page().warning is None
+
+
 # The microphone
 
 
@@ -773,6 +809,36 @@ def test_the_fans(rig: Rig) -> None:
     assert (empty.note, empty.enabled) == ("Tick at least one fan.", False)
 
 
+def test_says_that_a_water_coolers_pump_must_keep_running(rig: Rig) -> None:
+    """Nobody can see from a header's name whether a pump hangs on it."""
+    card = "/gpu-nvidia/0/control/1"
+    rig.link = OrdinaryLink(
+        Fan("a", "Exhaust", True, False),
+        Fan("c", "Radiator", True, False, for_cpu_cooler=True),
+        Fan("d", "CPU Fan", True, False, for_cpu_cooler=True),
+        Fan(card, "GPU Fan 1", True, False),
+    )
+    rig.connected()
+    session = rig.session
+    assert session.fans_page().pump_note == Message(
+        "unknown",
+        "Is your CPU cooled with water?",
+        "Then its pump must keep running: untick the fan that it is connected as. "
+        "That could be Radiator or CPU Fan.",
+    )
+    session.tick("c", False)
+    session.tick("d", False)
+    assert session.fans_page().pump_note == Message(
+        "none",
+        "",
+        "If your PC has a water cooler, its pump must keep running: untick the fan "
+        "that it is connected as.",
+    )
+    session.tick("a", False)
+    session.tick(card, True)
+    assert session.fans_page().pump_note is None
+
+
 def test_a_graphics_card_that_fancontrol_does_not_read(rig: Rig) -> None:
     unseen = "Your graphics card's fans are not shown."
     rig.link.gaps = [
@@ -854,6 +920,8 @@ def test_before_the_test(rig: Rig) -> None:
         "4 minutes each",
         "A few seconds",
     ]
+    assert page.steps[1].title == "The ticked fans stop for about 10 seconds"
+    assert page.steps[1].text.endswith("Fans you did not tick keep running.")
     assert page.steps[2].text == "Exhaust and Intake."
     assert page.next.label == "Start the sound test"
     assert page.next.note == "Start listening on the Microphone page first."
@@ -994,9 +1062,9 @@ def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
     whole = result_with(EXHAUST, INTAKE)
     rig.finish(SoundTestError(text, whole, fans_back=False))
     message = rig.session.test_page().message
-    assert message == Message(
-        "problem", "Your fans are still on the test settings.", "Open FanControl."
-    )
+    assert message is not None
+    assert message.fact == "Your fans are still on the test settings."
+    assert message.text.startswith("Open FanControl. A small helper goes on trying")
     assert rig.session.status().lamp == "lost"
     assert rig.session.results_page().rows != ()
 
@@ -1123,6 +1191,54 @@ def test_closing_waits_for_the_fans(rig: Rig) -> None:
     assert not rig.session.can_close
     rig.until(lambda: rig.session.can_close)
     assert rig.cancelled.is_set()
+
+
+LEFT = Message(
+    "problem",
+    "Your fans are still on the test settings.",
+    "Help. A small helper goes on trying for about 10 minutes, also after you close "
+    "this window.",
+)
+
+
+def test_closing_says_that_the_fans_did_not_come_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    session = rig.session
+    session.ask_to_close()
+    session.ask_to_close()  # still waiting for the fans, so this does not count
+    rig.finish(ZeroDivisionError("oops"))
+    assert session.closing
+    assert session.fans_left == LEFT
+    assert not session.can_close
+    session.pump()
+    assert not session.can_close
+    session.ask_to_close()
+    assert session.can_close
+
+
+def test_closing_later_says_once_more_that_the_fans_are_not_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.finish(ZeroDivisionError("oops"))
+    session = rig.session
+    assert session.test_page().message == session.fans_left == LEFT
+    session.ask_to_close()
+    assert not session.can_close
+    session.ask_to_close()
+    assert session.can_close
+
+
+def test_connecting_again_gives_the_fans_back(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.finish(ZeroDivisionError("oops"))
+    rig.session.connect()
+    rig.until(lambda: rig.session.status().lamp == "own")
+    assert rig.session.fans_left is None
+    assert rig.session.test_page().message == Message("good", "", BACK)
+    rig.session.ask_to_close()
+    assert rig.session.can_close
 
 
 def test_a_window_that_is_gone_still_waits_for_the_fans_and_saves(rig: Rig) -> None:

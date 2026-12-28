@@ -108,6 +108,16 @@ def test_a_pump_is_also_known_by_the_name_the_user_gave_it(tmp_path: Path) -> No
     assert fan.maybe_pump
 
 
+def test_a_pump_may_hang_on_a_header_for_the_processors_cooler(tmp_path: Path) -> None:
+    config = with_controls(control(EXHAUST, "Radiator"), control(FRONT, "My AIO"))
+    setup = Setup(tmp_path, config)
+    assert [f.for_cpu_cooler for f in setup.link.fans()] == [False, True]
+    for name in ("CPU Fan", "CPU Optional Fan", "AIO Fan", "Water Flow+"):
+        setup.fake.add(Sensor(EXHAUST, "Control", name, "Some Board", 30.0))
+        fan = setup.new_link().fans()[0]
+        assert (fan.name, fan.for_cpu_cooler) == ("Radiator", True), name
+
+
 UNPAIRED: dict[str, object] = {"Mode": 0, "Identifier": None}
 
 
@@ -272,7 +282,8 @@ def test_the_app_can_test_again(setup: Setup) -> None:
     [
         (CPU, 80.0, r"Some CPU Core .* 80 °C"),
         (DIMM, 60.5, r"Left memory .* 60 °C"),
-        (CPU, None, "The CPU shows no temperature"),
+        (CPU, None, "shows no CPU temperature"),
+        (CPU, 0.0, "CPU temperature that cannot be right"),
     ],
 )
 def test_refuses_to_start_when_hot(
@@ -313,6 +324,39 @@ def test_a_card_that_wakes_up_too_warm_ends_the_test(setup: Setup) -> None:
     setup.assert_given_back()
 
 
+@pytest.mark.parametrize("shown", [None, 0.0, 127.0, "gone"])
+def test_a_processor_temperature_that_is_lost_ends_the_test(
+    setup: Setup, clock: Clock, shown: float | str | None
+) -> None:
+    setup.link.begin([EXHAUST], 10)
+    if isinstance(shown, str):
+        setup.fake.remove(CPU)
+    else:
+        setup.fake.set_value(CPU, shown)
+    clock.now += 9
+    setup.link.read()
+    clock.now += 1
+    with pytest.raises(FanControlError, match="no longer shows a CPU temperature"):
+        setup.link.read()
+    with pytest.raises(FanControlError, match="no longer shows a CPU temperature"):
+        setup.link.set_percent(EXHAUST, 50)
+    setup.link.end()
+    setup.assert_given_back()
+
+
+def test_a_short_gap_in_the_processors_temperature_does_not_matter(
+    setup: Setup, clock: Clock
+) -> None:
+    setup.link.begin([EXHAUST], 10)
+    for _ in range(5):
+        setup.fake.set_value(CPU, None)
+        clock.now += 9
+        setup.link.read()
+        setup.fake.set_value(CPU, 45.0)
+        clock.now += 1
+        setup.link.read()
+
+
 def test_the_speed_of_a_card_in_the_test_is_nothing_else(tmp_path: Path) -> None:
     card = "/gpu-nvidia/0/control/1"
     setup = Setup(
@@ -339,7 +383,7 @@ def test_refuses_to_start_without_any_temperature(tmp_path: Path) -> None:
     setup = Setup(tmp_path, with_controls(fan))
     for sensor in (CPU, GPU, DIMM):
         setup.fake.remove(sensor)
-    with pytest.raises(FanControlError, match="no processor or graphics card"):
+    with pytest.raises(FanControlError, match="no CPU temperature.* source CPU"):
         setup.link.begin([EXHAUST], 25)
     assert setup.fake.loads == []
 

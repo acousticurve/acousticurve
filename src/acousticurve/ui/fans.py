@@ -1,5 +1,6 @@
 """FanControl: whether it is there, its fans and temperatures, and who has the fans."""
 
+import logging
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -18,10 +19,10 @@ from ..fancontrol.options import is_graphics
 from ..measure.disturbance import busy_with, spreads
 from ..measure.model import SoundTestPlan
 from ..measure.soundtest import estimate_seconds
-from ..units import TemperatureUnit, shows_fahrenheit
+from ..units import TemperatureUnit, format_temperature, shows_fahrenheit
 from .heat import Obstacle, heat_rows, heat_text, obstacle
 from .pages import FanRow, FansPage, FansStatus, Message, Need, Next
-from .state import duration_text, number_of, unused_text
+from .state import duration_text, listed, number_of, unused_text
 from .worker import Worker
 
 type FanControlState = Literal["connecting", "connected", "missing"]
@@ -30,6 +31,8 @@ _CARD = (
     "Graphics card fans are not ticked at first: the card may not let them stop, and "
     "then other fans are harder to hear."
 )
+_logger = logging.getLogger(__name__)
+
 _READ_EVERY_S = 1.0
 _BUSY_READINGS = 5
 """Opening this window keeps a PC busy for a moment, which does not count."""
@@ -103,6 +106,7 @@ class Fans:
         self._ticks[identifier] = ticked
 
     def lose(self, message: str) -> None:
+        _logger.warning("FanControl is lost: %s", message)
         self._state = "missing"
         self._message = message
         self.found = None
@@ -129,7 +133,16 @@ class Fans:
         self._worker.submit(found.link.read, show, lost)
 
     def show(self, readings: Readings) -> None:
-        self.readings = readings
+        first, self.readings = self.readings is None, readings
+        if first and self.found is not None:
+            for temperature in self.found.temperatures:
+                shown = readings.temperatures.get(temperature.identifier)
+                _logger.info(
+                    "Temperature: %s %s, limit %s",
+                    temperature.name,
+                    format_temperature(shown, fahrenheit=False),
+                    format_temperature(temperature.limit_c, fahrenheit=False),
+                )
         self._usage.append(readings.usage)
         self._next_reading = self._clock() + _READ_EVERY_S
         if self.obstacle() is None:
@@ -171,7 +184,10 @@ class Fans:
         found = self.obstacle()
         if found is None:
             return None
-        return Message("problem", found.fact, f"{found.text} {found.help}".strip())
+        help_text = found.help
+        if found.can_retry:
+            help_text = "Then press Try again on the Start page."
+        return Message("problem", found.fact, f"{found.text} {help_text}")
 
     def busy(self) -> Message | None:
         """Other programs at work, which a test can do without. It only informs."""
@@ -235,7 +251,8 @@ class Fans:
         in_the_way = self.obstacle()
         if in_the_way is not None:
             message = Message("problem", in_the_way.fact, in_the_way.text)
-            return running, Need(cool, message, in_the_way.help)
+            button = "try-again" if in_the_way.can_retry else ""
+            return running, Need(cool, message, in_the_way.help, button)
         if self.readings is None:
             return running, Need(
                 cool, Message("unknown", "", "Reading the temperatures...")
@@ -266,6 +283,7 @@ class Fans:
             warning,
             Next("Continue to the sound test", note, waits is None and count > 0),
             "fancontrol-settings" if found and _about_the_card(found) else "",
+            _about_the_pump(self.chosen),
         )
 
     def _rows(self, fans: Sequence[Fan]) -> tuple[FanRow, ...]:
@@ -295,15 +313,46 @@ class Fans:
 
     def _connected(self, found: Found) -> None:
         self.found = found
+        self._log(found)
         self._state = "connected"
         self._message = ""
         self._next_reading = 0.0
+
+    def _log(self, found: Found) -> None:
+        for fan in found.fans:
+            about = {
+                "no speed signal": not fan.has_speed_signal,
+                "could be a pump": fan.maybe_pump,
+                "ticked": self._is_ticked(fan),
+            }
+            _logger.info(
+                "Fan: %s", ", ".join([fan.name, *(a for a in about if about[a])])
+            )
+        if found.unused:
+            _logger.info(unused_text(found.unused))
+        for finding in found.findings:
+            _logger.info(finding.text)
 
 
 def _not_listed(found: Found) -> str:
     """The headers that look unused, and what is to know about a graphics card's."""
     parts = (unused_text(found.unused), *_about_the_card(found))
     return " ".join(text for text in parts if text)
+
+
+def _about_the_pump(ticked: Sequence[Fan]) -> Message | None:
+    fans = [fan for fan in ticked if not is_graphics(fan.identifier)]
+    if not fans:
+        return None
+    must = "its pump must keep running: untick the fan that it is connected as."
+    likely = [fan.name for fan in fans if fan.for_cpu_cooler]
+    if not likely:
+        return Message("none", "", f"If your PC has a water cooler, {must}")
+    return Message(
+        "unknown",
+        "Is your CPU cooled with water?",
+        f"Then {must} That could be {listed(likely, 'or')}.",
+    )
 
 
 def _about_the_card(found: Found) -> list[str]:

@@ -1,5 +1,6 @@
 """The sound test: every fan through its speeds, while the microphone listens."""
 
+import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -62,8 +63,12 @@ _SAME_SPEED = 1.0
 _MOST_REPEATS = 6
 _MOST_BACKGROUNDS = 6
 """For one fan, while others in the PC keep changing their speed."""
+_FASTER = 1.1
+"""A fan that turns less than this much faster at 100 % has ignored the command."""
 _CHANGED_DB = 3.0
 """More than the same fans differ between two recordings with nothing moved."""
+
+_logger = logging.getLogger(__name__)
 
 _TYPICAL_SETTLE_S = 6.0
 _TYPICAL_STOP_S = 6.0
@@ -212,6 +217,19 @@ class SoundTest:
             result = self._sweep(fan, [f for f in fans if f is not fan], room)
             result = replace(result, notes=[*notes, *result.notes])
             self._finished.append(result)
+            hums = [
+                " to ".join(
+                    dict.fromkeys(f"{p:g}" for p in (b.low_percent, b.high_percent))
+                )
+                for b in result.bad
+            ]
+            _logger.info(
+                "%s is finished: %s",
+                fan.name,
+                ". ".join(
+                    [f"hums at {in_a_row(hums)} %" if hums else "no hum", *result.notes]
+                ),
+            )
             self._tell(
                 "step",
                 f"{fan.name} is finished",
@@ -279,17 +297,22 @@ class SoundTest:
         checking = "Checking your microphone"
         self._tell("microphone", checking, "The fans get loud once.")
         self._settle(fans)
+        slow = self._link.read()
         quiet, _, before = self._listen(self._plan.record_s, fans)
         self._done += 1
         self._tell("microphone", checking, "The fans are at full speed. That is loud.")
         self._set(fans, 100)
         self._settle(fans)
+        fast = self._link.read()
         loud, rate, after = self._listen(self._plan.record_s, fans)
         self._done += 1
         self._linked = faster_fans(after, before)
         self._quiet = before
         kind = self._plan.microphone_kind
-        check = self._watched(lambda: check_microphone(quiet, loud, rate, kind))
+        ignoring = [f.name for f in fans if _ignores(f, slow, fast)]
+        check = self._watched(
+            lambda: check_microphone(quiet, loud, rate, kind, ignoring)
+        )
         if not check.usable:
             raise SoundTestError(" ".join(check.warnings))
         self._full_speed_db = measure_loudness(loud, rate, self._correction).level_db
@@ -343,7 +366,7 @@ class SoundTest:
         """The room, and the fans that ran on all the same."""
         self._tell(
             "room",
-            "All fans are off",
+            "The tested fans are off",
             "Hearing how quiet your room is. They start again in a few seconds.",
         )
         self._set(fans, 0)
@@ -376,20 +399,23 @@ class SoundTest:
             message = f"{fan.name} stands still at {percent:g} %"
             heard = Heard(percent, 0.0, at_background=True)
             self._tell("step", message, fan=fan, percent=percent, heard=heard)
-        for percent in self._plan.percents:
-            if percent in silent:
-                continue
-            message = f"Listening to {fan.name} at {percent:g} %"
-            step = self._step(fan, percent, "step", message)
-            while step is None:
-                self._renew_background(fan, others, notes)
+        try:
+            for percent in self._plan.percents:
+                if percent in silent:
+                    continue
+                message = f"Listening to {fan.name} at {percent:g} %"
                 step = self._step(fan, percent, "step", message)
-            self._done += 1
-            if isinstance(step, Step):
-                steps.append(step)
-                self._tell_loudness(fan, step, message, reference, room)
-            else:
-                left_out.append(step)
+                while step is None:
+                    self._renew_background(fan, others, notes)
+                    step = self._step(fan, percent, "step", message)
+                self._done += 1
+                if isinstance(step, Step):
+                    steps.append(step)
+                    self._tell_loudness(fan, step, message, reference, room)
+                else:
+                    left_out.append(step)
+        finally:
+            _log_speeds(fan, steps, left_out)
         notes += _left_out_notes(fan, left_out)
 
         def analyse() -> FanResult:
@@ -716,6 +742,9 @@ class SoundTest:
         finished: FanResult | None = None,
         result: SoundTestResult | None = None,
     ) -> None:
+        # The speeds have a line of their own at the end of each fan.
+        if stage != "countdown" and (stage != "step" or detail):
+            _logger.info("%s", f"{message}. {detail}".strip())
         self._on_progress(
             Progress(
                 stage,
@@ -734,6 +763,16 @@ class SoundTest:
 
 def _too_warm_error(temperature: Temperature) -> _TooWarmError:
     return _TooWarmError(ended_by_heat(temperature))
+
+
+def _log_speeds(fan: Fan, steps: Sequence[Step], left_out: Sequence[_LeftOut]) -> None:
+    reached = {
+        s.percent: "" if s.rpm is None else f" {s.rpm:.0f} rpm" for s in steps
+    } | {s.percent: f" left out, it ran at {s.got:.0f} %" for s in left_out}
+    speeds = ", ".join(
+        f"{percent:g} %{reached[percent]}" for percent in sorted(reached)
+    )
+    _logger.info("%s reached: %s", fan.name, speeds or "no speed")
 
 
 def _left_out_notes(fan: Fan, left_out: Sequence[_LeftOut]) -> list[str]:
@@ -773,6 +812,11 @@ def _near(one: float | None, other: float | None) -> bool:
 
 def _rpm(fan: Fan, readings: Readings) -> float | None:
     return readings.rpm.get(fan.identifier) if fan.has_speed_signal else None
+
+
+def _ignores(fan: Fan, slow: Readings, fast: Readings) -> bool:
+    before, after = _rpm(fan, slow), _rpm(fan, fast)
+    return before is not None and after is not None and after < _FASTER * before + 1
 
 
 def _to_repeat(result: FanResult, th: Thresholds) -> list[int]:

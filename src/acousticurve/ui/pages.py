@@ -156,6 +156,8 @@ class FansPage:
     next: Next
     explained_in: str = ""
     """The page of docs/ that "What this means" opens, about `unused`."""
+    pump_note: Message | None = None
+    """That a water cooler's pump may hang on one of the ticked fans."""
 
 
 @dataclass(frozen=True)
@@ -284,6 +286,11 @@ class Pages(Protocol):
     def closing(self) -> bool: ...
     @property
     def can_close(self) -> bool: ...
+    @property
+    def fans_left(self) -> Message | None:
+        """Set while the fans did not come back after a test."""
+        ...
+
     @property
     def testing(self) -> bool: ...
     @property

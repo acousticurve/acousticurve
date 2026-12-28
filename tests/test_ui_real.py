@@ -1,10 +1,14 @@
 import os
+import platform
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 import pytest
+from demo_states import until
 from fake_sounddevice import FakeSoundDevice
+from PySide6.QtGui import QGuiApplication
 
 from acousticurve.audio.devices import InputDevice
 from acousticurve.dsp.arrays import Floats
@@ -13,7 +17,11 @@ from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.profile.store import Profile, load_profile, save_profile
+from acousticurve.ui.bridge import Bridge
+from acousticurve.ui.demo import DemoPc, demo_services
 from acousticurve.ui.real import open_window, real_services
+from acousticurve.ui.services import Services
+from acousticurve.ui.session import Session
 
 MIC = InputDevice(23, "Desk Mic", 1, 48000)
 
@@ -112,6 +120,79 @@ def test_a_second_copy_does_not_start(
     monkeypatch.setattr(sys, "platform", "linux")
     assert open_window() == 1
     assert "AcoustiCurve is already open." in capsys.readouterr().err
+
+
+def test_a_fault_in_the_window_does_not_hide_that_the_fans_are_not_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    pc = DemoPc(pace=0, gives_back=False)
+
+    def services(folder: Path) -> Services:
+        return demo_services(folder, pc=pc)
+
+    def broken_window(session: Session, folder: Path) -> int:
+        session.start()
+        until(session, lambda: session.microphone_page().state == "off")
+        session.start_microphone()
+        until(session, lambda: session.test_page().next.enabled)
+        session.start_test()
+        session.close()
+        raise RuntimeError("No graphics")
+
+    monkeypatch.setattr("acousticurve.fancontrol.single.claim", lambda: True)
+    monkeypatch.setattr("acousticurve.ui.real.data_folder", lambda: tmp_path)
+    monkeypatch.setattr("acousticurve.ui.real.real_services", services)
+    monkeypatch.setattr("acousticurve.ui.window.show_pages", broken_window)
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert open_window() == 1
+    shown = capsys.readouterr().err
+    assert "Your fans are still on the test settings" in shown
+    assert "choose your config" in shown and "AcoustiCurve stopped" in shown
+
+
+def test_the_log_says_what_people_saw(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, application: QGuiApplication
+) -> None:
+    pc = DemoPc(pace=0)
+
+    def services(folder: Path) -> Services:
+        return demo_services(folder, pc=pc)
+
+    def window(session: Session, folder: Path) -> int:
+        bridge = Bridge(session)
+        session.start()
+        until(session, lambda: session.microphone_page().state == "off", bridge.tick)
+        session.tick("demo/top", False)
+        session.start_microphone()
+        until(session, lambda: session.test_page().next.enabled, bridge.tick)
+        session.start_test()
+        until(session, lambda: "CPU" in session.test_page().title, bridge.tick)
+        pc.cpu_c = 84
+        until(session, lambda: not session.testing, bridge.tick)
+        bridge.tick()
+        session.close()
+        return 0
+
+    monkeypatch.setattr("acousticurve.fancontrol.single.claim", lambda: True)
+    monkeypatch.setattr("acousticurve.ui.real.data_folder", lambda: tmp_path)
+    monkeypatch.setattr("acousticurve.ui.real.real_services", services)
+    monkeypatch.setattr("acousticurve.ui.window.show_pages", window)
+    assert open_window() == 0
+    log = (tmp_path / "acousticurve.log").read_text(encoding="utf-8")
+    for text in (
+        f"AcoustiCurve {version('acousticurve')} on {platform.platform()}",
+        "Fan: CPU cooler, ticked",
+        "Fan: AIO pump, could be a pump",
+        "Fan: Chassis Fan 4, no speed signal, could be a pump",
+        "Temperature: CPU package 45 °C, limit 85 °C",
+        "Microphone: HD Webcam, webcam, exclusive, 48000 Hz",
+        "Sound test of CPU cooler, Rear exhaust and Front intake, webcam",
+        "Checking your microphone",
+        "The sound test ended: The test ended, because the CPU got too warm.",
+        "Shown: The test ended, because the CPU got too warm.",
+    ):
+        assert text in log, log
+    assert str(tmp_path) not in log
 
 
 def test_settings_are_in_the_data_folder(tmp_path: Path) -> None:
