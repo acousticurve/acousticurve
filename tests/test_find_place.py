@@ -1,5 +1,6 @@
 """The guide to a better place for the microphone, inside a whole sound test."""
 
+import math
 from collections.abc import Callable
 from queue import SimpleQueue
 
@@ -7,6 +8,7 @@ import pytest
 from fake_link import simulated_fan
 from test_soundtest import PC
 
+from acousticurve.measure import soundtest
 from acousticurve.measure.model import Place, Progress, SoundTestError, Wish
 from acousticurve.measure.soundtest import estimate_seconds
 
@@ -54,7 +56,9 @@ def outcome_of(pc: PC, person: Person) -> str:
 
 
 @pytest.fixture
-def pc() -> PC:
+def pc(monkeypatch: pytest.MonkeyPatch) -> PC:
+    # The clock jumps here for minutes in which people move the microphone.
+    monkeypatch.setattr(soundtest, "_SLEPT_S", math.inf)
     pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
     pc.microphone.near = FAR
     return pc

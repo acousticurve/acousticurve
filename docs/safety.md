@@ -67,6 +67,8 @@ run at full speed meanwhile, for up to 10 minutes, and stop for about half a min
 protections on this page go on, and so do **Stop the test** and closing the window. Without a better place, the test ends
 after the 10 minutes and your own config comes back. This time does not count towards the limit of the whole test.
 
+Windows does not go to sleep by itself while a test runs. If the PC slept all the same, for example because somebody
+closed a laptop, the test ends when it wakes up and says so.
 The app also watches FanControl. If FanControl's readings have not changed for 10 seconds, its guard may be standing
 still too, so the test stops. It also stops if a guarded temperature is lost for 10 seconds, because FanControl then
 leaves its guard out. Only a graphics card may lose it: one that was cool and idle, which Windows can switch off.

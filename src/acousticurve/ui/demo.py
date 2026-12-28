@@ -188,9 +188,6 @@ class DemoPc:
     def clock(self) -> float:
         return time.monotonic() + self._skipped_s
 
-    def skip(self, seconds: float) -> None:
-        self._skipped_s += seconds
-
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds * self.pace)
         self._skipped_s += seconds * (1 - self.pace)
@@ -706,7 +703,6 @@ class DemoSession(Session):
             return
         if state == "ended-microphone":
             yield lambda: self.test_page().place is not None
-            self._pc.skip(600)
             yield lambda: not self.testing
             return
         if state in ("place", "place-good"):

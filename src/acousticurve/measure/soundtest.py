@@ -36,6 +36,7 @@ from ..fancontrol.model import (
 from ..fancontrol.options import is_graphics
 from ..fancontrol.warmth import ended_by_heat, starts_below_c, too_warm
 from ..profile.store import FanToTest, HeatAtEnd, Profile
+from . import system
 from .cooling_model import PowerMeter
 from .disturbance import (
     Surroundings,
@@ -128,6 +129,13 @@ _TOO_LONG = (
     "The test ended, because it took three times as long as planned. Heat, noise or "
     "other fans that change their speed made it record much again. Close heavy "
     "programs, then test the fans that are left."
+)
+
+_SLEPT_S = 30.0
+"""Much longer than any single wait of a test."""
+_SLEPT = (
+    "The test ended, because the PC slept or stopped for a while. Switch off sleep in "
+    "Windows' power settings, then start again."
 )
 
 _logger = logging.getLogger(__name__)
@@ -280,6 +288,8 @@ class SoundTest:
         self._short_flushes = 0
         """That bought too few speeds, since the others last changed how they turn."""
         self._began_at: float | None = None
+        self._looked_at: float | None = None
+        """None while the fans are taken over or given back, which can take long."""
         self._planned_s = estimate_seconds(plan)
         self._in_vain = 0
         """How often in a row the guard acted before a speed was measured."""
@@ -307,12 +317,16 @@ class SoundTest:
         self._cancelled = cancelled
         why: FanControlError | MicrophoneError | SoundTestError | None = None
         lost: FanControlError | None = None
+        system.keep_awake()
         try:
             self._run()
         except (FanControlError, MicrophoneError, SoundTestError) as error:
-            why = error
+            # After a sleep, everything else that has a limit is over as well.
+            why = SoundTestError(_SLEPT) if self._slept() else error
         finally:
+            self._looked_at = None
             lost = self._give_back()
+            system.let_sleep()
             if self._meter is not None and self._metered:
                 self._meter.stop()
         result = self._result(why)
@@ -500,6 +514,7 @@ class SoundTest:
         """Take the fans, cool the PC, and hear the fans at full speed and the room."""
         everyday = self._around([self._read()], fans)
         chosen = [f.identifier for f in fans]
+        self._looked_at = None
         try:
             self._link.begin(chosen, 100, hold_others=True, cancelled=self._cancelled)
         except FanControlError:
@@ -1183,10 +1198,18 @@ class SoundTest:
     def _look(self, check: Callable[[Readings], None] = lambda readings: None) -> None:
         """Reading fails when FanControl hangs, and with it the guard on the heat."""
         self._check_cancelled()
+        if self._slept():
+            raise SoundTestError(_SLEPT)
+        self._looked_at = self._clock()
         if self._took() > _TOO_SLOW:
             raise SoundTestError(_TOO_LONG)
         if self._asked:
             check(self._read())
+
+    def _slept(self) -> bool:
+        """The clock goes on while Windows sleeps."""
+        last = self._looked_at
+        return last is not None and self._clock() - last > _SLEPT_S
 
     def _took(self) -> float:
         """Until now, in times of the estimate."""

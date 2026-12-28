@@ -481,6 +481,9 @@ config is loaded, and the rpm is compared with that before the test for 10 s. A 
 more try, then the app names it. When the user chose another config meanwhile, nothing is loaded, but the rpm is looked at.
 For the same reason, a fan that stands still gets 3 s at full speed before a speed below 60 % is measured.
 
+**Sleep.** Windows is told not to sleep during a test. If more than 30 s are missing between two looks, the PC slept or
+stood still: the test ends and gives that as its reason, not one of the limits that are over by then as well.
+
 The heat limits and guards are never relaxed, and there is no expert switch that does so. Before the test the page says
 that the ticked fans stand still for minutes at a time, and that a water cooler's pump must not be among them.
 
