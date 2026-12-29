@@ -1385,8 +1385,7 @@ def test_a_refusal_names_the_users_own_limit_if_that_is_the_reason(
         setup.link.begin([EXHAUST], 100, {GPU: 48})
     assert str(refused.value) == (
         "Some Card GPU Core is at 40 °C. You set its limit to 48 °C, so the test can "
-        "only start below 38 °C. Let the PC cool down or set a higher limit, then try "
-        "again."
+        "only start below 38 °C. Let the PC cool down, then try again."
     )
     setup.fake.set_value(GPU, 80.0)
     with pytest.raises(TooWarmError, match="too hot to slow the fans down"):

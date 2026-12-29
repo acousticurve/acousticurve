@@ -19,7 +19,7 @@ from acousticurve.fancontrol.model import (
 )
 from acousticurve.measure.cooling import CoolingProgress, CoolingTestError
 from acousticurve.measure.cooling_model import CoolingResult
-from acousticurve.profile.store import HeatAtEnd, Profile
+from acousticurve.profile.store import Profile
 from acousticurve.ui.services import (
     CoolingServices,
     CoolingSetup,
@@ -120,9 +120,7 @@ class _Run:
         why = why or rig.why
         if why or lost or still or rig.trouble:
             text = " ".join(t for t in (lost, still, rig.trouble, why) if t)
-            raise CoolingTestError(
-                text, rig.measured, ended=why, still=still, heat=rig.heat
-            )
+            raise CoolingTestError(text, rig.measured, ended=why, still=still)
         assert rig.measured is not None
         return rig.measured
 
@@ -145,7 +143,6 @@ class CoolingRig(Rig):
         self.let_go = threading.Event()
         self.measured: CoolingResult | None = None
         self.why = self.trouble = ""
-        self.heat: list[HeatAtEnd] = []
         self.crash: Exception | None = None
         self.skipped = False
         self.battery = False

@@ -606,8 +606,8 @@ def _refuse_unless_safe(
                 below = _in_unit(starts_below_c(temperature), fahrenheit)
                 text = (
                     f"{temperature.name} is at {shown}. You set its limit to {limit}, "
-                    f"so the test can only start below {below}. Let the PC cool down "
-                    "or set a higher limit, then try again."
+                    f"so the test can only start below {below}. Let the PC cool down, "
+                    "then try again."
                 )
             raise TooWarmError(text, temperature, value)
 

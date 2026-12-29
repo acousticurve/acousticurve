@@ -85,7 +85,7 @@ def test_a_step_is_compared_with_full_speed_in_its_own_part_of_the_test() -> Non
 @pytest.mark.parametrize(
     ("steps", "title"),
     [
-        ((EXHAUST, INTAKE), "One of your 2 fans makes a difference"),
+        ((EXHAUST, INTAKE), "1 of your 2 fans makes a difference"),
         ((EXHAUST, slower("b", {GPU: 3})), "All 2 fans make a difference"),
         (
             (slower("a", {}), INTAKE),
@@ -112,13 +112,11 @@ def test_the_speeds_together_are_only_claimed_once_they_were_tried() -> None:
     partly = replace(CHECKED, limits=limits, names=names)
     text = checked_message(partly, fahrenheit=False).text
     assert text.endswith("There was no reading of SSD.")
-    note = "The new speeds are not confirmed: too close. Set a higher limit."
+    note = "The new speeds are not confirmed: with them, CPU Package was too warm."
     failed = replace(CHECKED, checked={}, notes=[note])
     assert is_unconfirmed(failed) and not is_unconfirmed(CHECKED)
-    assert checked_message(failed, fahrenheit=False) == Message(
-        "problem",
-        "The new speeds are not confirmed: too close.",
-        "Set a higher limit.",
+    assert checked_message(failed, fahrenheit=False, advice="Do this.") == Message(
+        "problem", note, "Do this."
     )
     assert notes(failed) == ()
 

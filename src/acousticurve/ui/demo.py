@@ -791,6 +791,9 @@ class DemoSession(Session):
             self.choose_cooling_test("full")
         elif state in ("cooling-everyday", "cooling-soon"):
             self.record_everyday(True)
+        elif state == "cooling-check-failed":
+            # Below the highest that the page allows, so it can be changed.
+            self.set_limit("GPU", 77)
         yield from self._run_cooling_to(state)
 
     def _run_cooling_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:

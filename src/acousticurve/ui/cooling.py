@@ -9,8 +9,8 @@ from pathlib import Path
 from queue import SimpleQueue
 from typing import Literal
 
-from ..fancontrol.model import Fan, Readings
-from ..measure.cooling import CoolingProgress, CoolingTestError
+from ..fancontrol.model import Fan, Readings, Temperature
+from ..measure.cooling import NEAR_LIMIT, CoolingProgress, CoolingTestError
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.cooling_resume import open_steps
 from ..measure.cooling_time import (
@@ -21,6 +21,13 @@ from ..measure.cooling_time import (
 )
 from ..measure.heat_history import HeatHistory
 from ..profile.store import Profile
+from .cooling_advice import (
+    can_rise,
+    heat_advice,
+    limits_help,
+    too_close,
+    unconfirmed_advice,
+)
 from .cooling_limits import BELOW_PROTECTION_C, PartLimits
 from .cooling_results import (
     answer,
@@ -90,8 +97,6 @@ class CoolingEnded:
     trouble: str = ""
     """What went wrong besides, such as that the load did not stop. Not what became of
     the fans."""
-    too_hot: bool = False
-    """A part came too close to its limit, which ended the test."""
     lost: str = ""
     """Why the fans are not back; empty if they are."""
     still: str = ""
@@ -133,8 +138,6 @@ class Cooling:
         """Where the result is. While a test runs, only its thread looks here."""
         self._path_before: Path | None = None
         """The same before the latest test began."""
-        self._too_hot = False
-        """That was the reason in this window."""
         self._why = ""
         """How the latest test in this window ended, if that was early."""
         self._nothing = False
@@ -424,9 +427,7 @@ class Cooling:
             rest = str(error)
             for known in (link.lost, error.still, error.ended):
                 rest = rest.replace(known, "", 1) if known else rest
-            ended = CoolingEnded(
-                error.result, error.ended, " ".join(rest.split()), bool(error.heat)
-            )
+            ended = CoolingEnded(error.result, error.ended, " ".join(rest.split()))
         except Exception as error:
             _logger.exception("the cooling test failed")
             ended = CoolingEnded(
@@ -456,7 +457,7 @@ class Cooling:
                 self.result = result
                 self._save_error = error
                 if not error and path is not None:
-                    self._measured = f"Saved as {path.stem}."
+                    self._measured = "Measured today"
 
             self._inbox.put(show)
 
@@ -489,7 +490,6 @@ class Cooling:
             "" if not ended.lost else " The fan settings are not restored.",
         )
         self._why, self._trouble = ended.why, ended.trouble
-        self._too_hot = ended.too_hot
         if ended.result is not None:
             self.result = ended.result
         elif running is not None and running.result is not None:
@@ -529,7 +529,10 @@ class Cooling:
             title=ended_title(self._why),
             text="Nothing was measured.",
             next=self._way_from_nothing().next,
-            messages=(*messages, *how_it_ended(self._why, back=back)),
+            messages=(
+                *messages,
+                *how_it_ended(self._with_advice(self._why, None), back=back),
+            ),
         )
 
     def _after(
@@ -541,7 +544,8 @@ class Cooling:
         whole = is_whole(result)
         if why and not (whole and result.checked):
             title, text = ended_title(why), ""
-            messages += how_it_ended(why, back=back if self._why else "")
+            said = self._with_advice(why, result)
+            messages += how_it_ended(said, back=back if self._why else "")
         elif not whole:
             title, text = "The test is not finished", ""
         else:
@@ -549,7 +553,10 @@ class Cooling:
         if self._trouble:
             messages.append(Message("problem", "", self._trouble))
         if whole:
-            messages.append(checked_message(result, fahrenheit=fahrenheit))
+            advice = unconfirmed_advice(result, self._shown, fahrenheit=fahrenheit)
+            messages.append(
+                checked_message(result, fahrenheit=fahrenheit, advice=advice)
+            )
         if self._save_error:
             messages.append(
                 Message("problem", "This result could not be saved.", self._save_error)
@@ -568,6 +575,23 @@ class Cooling:
             heat_title=heat_title,
             measured=self._measured,
         )
+
+    @property
+    def _shown(self) -> Sequence[Temperature]:
+        return () if self._fans.found is None else self._fans.found.temperatures
+
+    def _rises(self, why: str, result: CoolingResult | None) -> bool | None:
+        """Whether a higher limit can help after a test that ended for this reason."""
+        names = {t.identifier: t.name for t in self._shown}
+        limits = self._limits_now()
+        if result is not None:
+            names, limits = dict(result.names), dict(result.limits)
+        return can_rise(too_close(why, names), limits, self._shown)
+
+    def _with_advice(self, why: str, result: CoolingResult | None) -> str:
+        if NEAR_LIMIT not in why:
+            return why
+        return f"{why} {heat_advice(self._rises(why, result))}"
 
     def way(self) -> Way:
         """What the main button does now, while no test runs."""
@@ -590,7 +614,8 @@ class Cooling:
             return Way(Next("Create curves"), "curves")
         if (why := self._fans.why_not_ready()) is not None:
             return Way(Next("Go to the Start page", why), "start")
-        if self._too_hot or is_unconfirmed(result):
+        why = self._why or ended_early(result)
+        if self._rises(why, result) or limits_help(result, self._shown):
             return Way(Next("Change the limits"), "limits")
         return self._way_to_go_on(result)
 
@@ -598,7 +623,10 @@ class Cooling:
         if waiting := self._waiting():
             why = self._fans.why_not_go_on(waiting, elsewhere=True)
             return Way(Next("Go to the Fans page", why), "fans")
-        label = "Check the new speeds" if is_whole(result) else "Continue the test"
+        label = "Continue the test"
+        if is_whole(result):
+            again = is_unconfirmed(result) and not self._limits_only
+            label = "Check again" if again else "Check the new speeds"
         time_text = hours_text(estimate_seconds(result.plan, result))
         waits = self._why_not_run()
         note = waits or _capital(time_text)

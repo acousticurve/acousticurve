@@ -225,24 +225,34 @@ class TooHot:
     def __init__(self, fans: list[str]) -> None:
         self.speeds = dict.fromkeys(fans, 60.0)
 
-    def measured(self, temperatures: Mapping[str, float]) -> None:
+    def measured(
+        self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+    ) -> None:
         self.over = True
 
     def too_hot(self, sensor: str) -> None:
         self.over = True
 
 
-def test_a_check_that_confirms_nothing_can_run_again_with_other_limits(
-    window: Window, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("lower", [0, 1])
+def test_a_check_that_confirms_nothing_can_run_again(
+    window: Window, monkeypatch: pytest.MonkeyPatch, lower: int
 ) -> None:
+    """lower: how far the limits are below the highest that the page allows."""
+    session = window.session
+    for row in session.cooling_page().limits:
+        session.set_limit(row.part, row.highest - lower)
+    highest = {float(row.highest) for row in session.cooling_page().limits}
+
     def too_hot(*given: object) -> TooHot:
         return TooHot(window.fans)
 
     with monkeypatch.context() as patch:
         patch.setattr(real_cooling, "CurveCheck", too_hot)
         window.run()
-    session = window.session
     page = session.cooling_page()
+    assert page.next.label == ("Change the limits" if lower else "Check again")
+    assert ("Set a higher limit" in page.messages[-1].text) == bool(lower)
     assert page.messages[-1].fact.startswith("The new speeds are not confirmed")
     session.show("curves")
     window.until(lambda: session.curves_page().state != "making")
@@ -250,12 +260,14 @@ def test_a_check_that_confirms_nothing_can_run_again_with_other_limits(
     assert following is not None and following.label == "Go to the cooling test"
     session.show_next()
     assert session.page == "cooling"
-    session.show_next()
-    session.set_limit("CPU", 84)
+    if lower:
+        session.show_next()
+        for row in session.cooling_page().limits:
+            session.set_limit(row.part, row.highest)
     window.told.clear()
     window.run()
     assert not any(now.stage == "step" for now in window.told), "only the check runs"
     page = session.cooling_page()
     assert page.next.label == "Create curves", page
     (path,) = window.saved()
-    assert 84.0 in load_cooling(path).limits.values()
+    assert highest <= {*load_cooling(path).limits.values()}
