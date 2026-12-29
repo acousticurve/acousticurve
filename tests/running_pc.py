@@ -1,7 +1,7 @@
 """A typical PC that runs: loads heat it, faster fans cool it, and it can be heard."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -13,7 +13,7 @@ from typical_pcs import TypicalPC
 from acousticurve.dsp.arrays import Floats
 from acousticurve.fancontrol.link import FanControlLink
 from acousticurve.fancontrol.rpc import Sensor
-from acousticurve.measure.cooling_model import Load
+from acousticurve.measure.cooling_model import Load, Shares
 
 _WATTS: dict[Load, float] = {"cpu": 110.0, "gpu": 180.0, "ram": 5.0}
 _CHIP_C: dict[Load, float] = {"cpu": 18.0, "gpu": 10.0, "ram": 2.0}
@@ -81,8 +81,7 @@ class RunningPC:
         self.fake.on_look = self._turn
         self.now = 0.0
         self._seen = 0.0
-        self._loads: tuple[Load, ...] = ()
-        self._share = 1.0
+        self._loads: Shares = {}
         self._card_at = -math.inf
         """When the card last had something to do."""
         self._chip = dict.fromkeys(pc.heats, 0.0)
@@ -177,23 +176,23 @@ class RunningPC:
     def available(self) -> list[Load]:
         return [*self.pc.heats]
 
-    def start(self, loads: Sequence[Load], seconds: float, share: float = 1.0) -> None:
-        self._loads, self._share = tuple(loads), share
+    def start(self, shares: Shares, seconds: float) -> None:
+        self._loads = shares
 
     def running(self) -> bool:
         return bool(self._loads)
 
     def stop(self) -> None:
-        self._loads = ()
+        self._loads = {}
 
     def _warm(self) -> None:
-        if "gpu" in self._loads:
+        if self._loads.get("gpu"):
             self._card_at = self.now
         percents = self.fake.values(self.pc.fans).values()
         known = [percent for percent in percents if percent is not None]
         slow = 1 - sum(known) / len(known) / 100 if known else 0
         for load in self.pc.heats:
-            share = self._share if load in self._loads else 0
+            share = self._loads.get(load, 0)
             chip = _CHIP_C[load] * share
             cooler = _COOLER_C[load] * (1 + slow) * share
             self._chip[load] += (chip - self._chip[load]) / _CHIP_S
@@ -223,7 +222,7 @@ class RunningPC:
             warmer = self._chip[load] + self._cooler[load]
             self.fake.set_value(sensor.identifier, idle + warmer)
         elif sensor.kind == "Power":
-            more = _WATTS[load] * self._share if load in self._loads else 0
+            more = _WATTS[load] * self._loads.get(load, 0)
             self.fake.set_value(sensor.identifier, idle + more)
 
 

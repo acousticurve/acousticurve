@@ -140,10 +140,26 @@ def test_the_try_does_not_keep_a_warm_pc_from_starting() -> None:
 def test_a_gpu_load_that_cannot_start() -> None:
     class Unable(SimulatedPC):
         @override
-        def start(self, loads: object, seconds: float, share: float = 1.0) -> None:
+        def start(self, shares: object, seconds: float) -> None:
             raise OSError("no more processes")
 
     assert "driver" in refused(Unable(), "no-load")
+
+
+def test_a_gpu_load_that_does_nothing_beside_the_others() -> None:
+    """It works while it is tried alone, but gets no time once the CPU is busy too."""
+    pc = SimulatedPC()
+
+    def starve() -> None:
+        pc.stuck = {"gpu": pc.room + 1} if "cpu" in pc.active else {}
+
+    pc.on_read = starve
+    pc.power = lambda source: 90.0 if source == "cpu" else 41.0 if pc.active else 39.0
+    with pytest.raises(CoolingTestError) as caught:
+        run(pc, replace(PLAN, everyday_s=0))
+    assert (caught.value.ended_by, caught.value.gpu) == ("gpu", "no-load")
+    assert "hardly drew more power" in str(caught.value)
+    assert caught.value.fans_back and not pc.active
 
 
 def test_a_gpu_whose_temperature_is_lost_under_load() -> None:

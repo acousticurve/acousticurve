@@ -203,6 +203,8 @@ class Rig:
         self.release = threading.Event()
         self.ahead_s = 0.0
         self.connects = 0
+        self.gpu_sensor = ""
+        """That the window last connected with."""
         self.hangs = False
         """The test takes long to end, as FanControl does not answer."""
         self.session = Session(
@@ -232,8 +234,9 @@ class Rig:
         self.opened.append(FakeMicrophone(device, on_block))
         return self.opened[-1]
 
-    def connect(self) -> LongTestLink:
+    def connect(self, gpu_sensor: str) -> LongTestLink:
         self.connects += 1
+        self.gpu_sensor = gpu_sensor
         if isinstance(self.connect_error, FansStandStillError):
             self.connect_error, error = None, self.connect_error
             raise error  # only once, as nothing is left to give back then

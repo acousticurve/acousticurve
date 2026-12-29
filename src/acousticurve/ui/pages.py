@@ -501,6 +501,8 @@ class CoolingPage:
     question: Message | None = None
     """Whether the PC has a separate GPU, or what people answered."""
     gpu: GpuAnswer | Literal[""] = ""
+    sensors: tuple[Option, ...] = ()
+    """Of which people can say that one shows their separate GPU."""
     explained_in: str = ""
     """The page of docs/ that says more about the steps."""
 
@@ -690,6 +692,10 @@ class Pages(Protocol):
         ...
 
     def answer_gpu(self, answer: GpuAnswer) -> None: ...
+    def choose_gpu_sensor(self, key: str) -> None:
+        """The key of one of the page's options."""
+        ...
+
     def begin_cooling_afresh(self) -> None:
         """Show what can be chosen before a cooling test again."""
         ...

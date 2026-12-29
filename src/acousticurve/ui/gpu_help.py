@@ -8,6 +8,7 @@ from .pages import Message, StepOfTest
 NOT_SEEN: Mapping[str, str] = {
     "source": "FanControl is not set to read your GPU.",
     "temperature": "FanControl shows no GPU temperature.",
+    "sensor": "The selected sensor does not show your GPU.",
     "load": "Your GPU cannot be put under load.",
 }
 STILL: Mapping[str, str] = {
@@ -94,6 +95,23 @@ _HELP: Mapping[str, GpuHelp] = {
             _step("If there is still no temperature, update the GPU driver", _UPDATE),
             _SAVE,
             _AGAIN,
+        ),
+    ),
+    "sensor": GpuHelp(
+        NOT_SEEN["sensor"].rstrip("."),
+        "The cooling test put your GPU under load and compared that sensor with it. "
+        "They do not match, so the test stopped.",
+        (
+            _step(
+                "Select another sensor below",
+                "It has to show the temperature of the GPU chip, not of the case or "
+                "the motherboard.",
+            ),
+            _step(
+                "Or turn on a GPU source in FanControl",
+                "In FanControl's settings, turn on GPU, or NvAPI for NVIDIA, or ADLX "
+                "for AMD. Then restart FanControl and select None of these.",
+            ),
         ),
     ),
     "load": GpuHelp(

@@ -43,25 +43,15 @@ AbstractButton {
                 border.width: 1.5
                 color: item.current || item.running ? Theme.accent : "transparent"
                 height: width
+                opacity: beat.low ? 0.35 : 1
                 radius: width / 2
                 visible: item.sign === "" && (item.current || !item.done)
                 width: Theme.px(item.current || item.running ? 10 : 8)
 
-                SequentialAnimation on opacity {
-                    alwaysRunToEnd: true
-                    loops: Animation.Infinite
-                    running: item.running && Theme.motion
+                Beat {
+                    id: beat
 
-                    NumberAnimation {
-                        duration: 1200
-                        easing.type: Easing.InOutSine
-                        to: 0.35
-                    }
-                    NumberAnimation {
-                        duration: 1200
-                        easing.type: Easing.InOutSine
-                        to: 1
-                    }
+                    running: item.running && Theme.motion
                 }
             }
         }

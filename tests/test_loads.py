@@ -40,13 +40,13 @@ def wait_until_over(runner: ProcessLoads, seconds: float) -> float:
 
 
 def test_a_load_ends_at_its_deadline(runner: ProcessLoads) -> None:
-    runner.start(["cpu"], 0.5)
+    runner.start({"cpu": 1}, 0.5)
     assert runner.running()
     assert wait_until_over(runner, 20) < 20
 
 
 def test_a_load_can_be_stopped(runner: ProcessLoads) -> None:
-    runner.start(["cpu"], 3)
+    runner.start({"cpu": 1}, 3)
     assert runner.running()
     runner.stop()
     assert not runner.running()
@@ -69,7 +69,7 @@ def test_one_dead_load_is_noticed(
         return [sys.executable, "-c", f"import time; time.sleep({nap})"]
 
     monkeypatch.setattr(loads, "_command", command)
-    runner.start(["cpu", "ram"], 120)
+    runner.start({"cpu": 1, "ram": 1}, 120)
     # Its low priority makes even an empty process slow to start on a busy PC.
     assert wait_until_over(runner, 60) < 60
 
@@ -88,8 +88,54 @@ def test_the_first_load_does_not_stay_when_the_second_fails(
 
     monkeypatch.setattr(subprocess, "Popen", start)
     with pytest.raises(OSError, match="no more"):
-        runner.start(["cpu", "ram"], 30)
+        runner.start({"cpu": 1, "ram": 1}, 30)
     assert started[0].poll() is not None
+
+
+def test_a_load_that_was_lowered_to_nothing_does_not_start(
+    runner: ProcessLoads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: list[tuple[Load, float]] = []
+
+    def command(
+        load: Load, seconds: float, share: float, state_file: Path | None
+    ) -> list[str]:
+        given.append((load, share))
+        return [sys.executable, "-c", ""]
+
+    monkeypatch.setattr(loads, "_command", command)
+    runner.start({"cpu": 0.7, "ram": 0.0}, 1)
+    assert given == [("cpu", 0.7)]
+
+
+def test_only_the_gpu_load_need_not_wait_for_the_others(
+    runner: ProcessLoads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It hands over work for the GPU. Behind the CPU load it would come too late."""
+    low, no_window = 0x4000, 0x08000000
+    given: dict[str, int] = {}
+
+    def start(
+        command: Sequence[str], *, creationflags: int, env: object
+    ) -> subprocess.Popen[bytes]:
+        given[command[-1]] = creationflags
+        return popen([sys.executable, "-c", ""])
+
+    popen = subprocess.Popen
+
+    def command(
+        load: Load, seconds: float, share: float, state_file: Path | None
+    ) -> list[str]:
+        return [load]
+
+    monkeypatch.setattr(loads, "_command", command)
+    monkeypatch.setattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", low, raising=False)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", no_window, raising=False)
+    monkeypatch.setattr(subprocess, "Popen", start)
+    monkeypatch.setattr(loads.sys, "platform", "win32")
+    runner.start({"cpu": 1, "gpu": 0.35, "ram": 1}, 1)
+    monkeypatch.undo()
+    assert given == {"cpu": low | no_window, "gpu": no_window, "ram": low | no_window}
 
 
 def test_a_process_that_does_not_end_is_not_waited_for(
@@ -98,7 +144,7 @@ def test_a_process_that_does_not_end_is_not_waited_for(
     def ignored(process: subprocess.Popen[bytes]) -> None: ...
 
     monkeypatch.setattr(loads, "_LONGEST_END_S", 0.1)
-    runner.start(["cpu"], 2)
+    runner.start({"cpu": 1}, 2)
     _, stuck = runner._processes[0]
     with monkeypatch.context() as patch:
         patch.setattr(subprocess.Popen, "kill", ignored)
@@ -136,9 +182,9 @@ def test_a_load_without_a_test_lasts_a_minute_at_most(
         return [sys.executable, "-c", ""]
 
     monkeypatch.setattr(loads, "_command", command)
-    runner.start(["cpu"], 9000, 0.5)
+    runner.start({"cpu": 0.5}, 9000)
     state_path(tmp_path).touch()
-    runner.start(["cpu"], 9000)
+    runner.start({"cpu": 1}, 9000)
     assert asked == [(60, 0.5, None), (9000, 1.0, state_path(tmp_path))]
 
 

@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 
-from ..measure.cooling_model import CoolingResult
+from ..measure.cooling_model import CoolingResult, less_load
 from ..profile.store import Profile
 from .basis import MARGIN_C, SLOWEST_UNDER_LOAD, find_basis
 from .effects import MATTERS_C, CoolingModel, Effect
@@ -124,8 +124,8 @@ def build_plan(
         notes.append(check_again(slower))
     if cold := [cooling.names[s] for s in limited if not was_heated(s, cooling)]:
         notes.append(not_heated(cold))
-    if cooling.load_share < 1:
-        notes.append(part_of_full_load(cooling.load_share))
+    if less := less_load(cooling.load_shares):
+        notes.append(part_of_full_load(less))
     levels = {fan: one.levels for fan, one in speeds.items()}
     return CurvePlan(
         fans=tuple(planned),

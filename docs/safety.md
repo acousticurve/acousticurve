@@ -140,12 +140,14 @@ follow your own curves. A fan or pump that follows a tested fan never runs slowe
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
 **Each load starts with all fans at 100%.** If a part then gets within 8 °C of its limit, there is no room to slow a fan
-down. The app stops the load, lets the PC cool down, and starts again with 70% of the full load, then 50%, then 35%. If
-that is still too much, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in
-the test.
+down. The app then lowers the load on that part to 70%, then 50%, then 35%, until every part stays cool enough. Your RAM
+can go without a load of its own, because the CPU and the GPU warm it too. If a part still gets too hot, the other loads
+are lowered as well. Then the PC cools down once, and the test starts again with the load it found. If even 35% is too
+much, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
 
 **The load always stops first.** When the test ends, for whatever reason, the app ends the load and then restores your
-fan settings. The load runs in separate programs at low priority, and they also end by themselves:
+fan settings. The load runs in separate programs, and they also end by themselves. The CPU and RAM loads have a low
+priority, so Windows and your own programs come first:
 
 - as soon as AcoustiCurve is closed, crashes or is ended in Task Manager;
 - when AcoustiCurve hasn't responded for a minute. This is also when the safety helper restores your settings;
@@ -163,6 +165,8 @@ If the app can't end a load, the page tells you to restart the PC.
   temperature of a GPU that is part of the CPU doesn't count, but some older AMD models can't be told apart by name.
   If the app can't find out whether your PC has a separate GPU, and you haven't answered that it has none, the same
   applies. The sound test still works in all these cases, because it doesn't heat the GPU.
+- if you [selected a sensor for your GPU temperature](fancontrol-settings.md#if-another-program-reads-your-gpu) and it
+  doesn't get at least 3 °C warmer during that short load.
 - if a part gets within 8 °C of its limit even at 35% load with all fans at 100%, and the test then has no load left that
   heats a separate GPU.
 - if Windows can't be set to [restore your settings after a restart](#after-a-restart-or-if-fancontrol-was-closed). The
@@ -188,7 +192,8 @@ changed, and you can load it again in FanControl at any time. The new curves don
 test, and nothing monitors your PC after you have switched: FanControl follows the curves, as it does with your own.
 
 **Leave the GPU source in FanControl on after you switch.** If FanControl no longer shows your GPU's temperature, the new
-curves may not react when it gets hot. What FanControl does with such a curve hasn't been tested.
+curves may not react when it gets hot. What FanControl does with such a curve hasn't been tested. If another program
+supplies the GPU temperature, keep that program running.
 
 ## How your fan settings are restored
 

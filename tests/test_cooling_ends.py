@@ -24,6 +24,7 @@ from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingTestPlan,
     Load,
+    less_load,
 )
 from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.loads import LoadStuckError
@@ -242,7 +243,7 @@ def test_one_wrong_reading_changes_nothing(at: float, celsius: float) -> None:
     later(pc, at + 1, pc.stuck.clear)
     result = run(pc, AT_ONCE)
     assert [step.fan for step in result.steps] == [None, "front", "rear", "floor", None]
-    assert result.load_share == 1
+    assert not less_load(result.load_shares)
     assert not result.left_out and not result.notes
 
 
@@ -262,7 +263,7 @@ def test_a_wrong_reading_before_a_missed_answer_changes_nothing(at: float) -> No
     later(pc, at + 1, fall_silent)
     later(pc, at + 5, lambda: setattr(pc, "silent", False))
     result = run(pc, AT_ONCE)
-    assert len(result.steps) == 5 and result.load_share == 1
+    assert len(result.steps) == 5 and not less_load(result.load_shares)
     assert not result.left_out and not result.notes
 
 
@@ -276,7 +277,7 @@ def test_a_wrong_reading_that_stays_for_a_minute_changes_nothing(at: float) -> N
     later(pc, at, lambda: pc.stuck.update(drive=88.0))
     later(pc, at + 60, pc.stuck.clear)
     result = run(pc, AT_ONCE, {**LIMITS, "drive": 70})
-    assert len(result.steps) == 5 and result.load_share == 1
+    assert len(result.steps) == 5 and not less_load(result.load_shares)
     assert not result.left_out
 
 
@@ -516,7 +517,8 @@ def test_a_part_that_is_still_too_hot_when_the_load_has_stopped() -> None:
     hot = replace(PARTS["cpu"], chip={"cpu": 70}, cooler={"cpu": 6})
     pc = LateReadings(parts={**PARTS, "cpu": hot}, chip_s=1)
     result = run(pc, AT_ONCE)
-    assert result.load_share < 1 and not open_steps(AT_ONCE, result)
+    assert result.load_shares["cpu"] == 0.7
+    assert not open_steps(AT_ONCE, result)
 
 
 class LateReadings(SimulatedPC):

@@ -23,6 +23,7 @@ from acousticurve.measure.cooling_model import (
     HeatSource,
     Load,
     SpeedCheck,
+    less_load,
 )
 from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
@@ -410,8 +411,8 @@ def test_the_check_runs_under_the_same_share_of_a_load() -> None:
     cpu = replace(PARTS["cpu"], chip={"cpu": 30}, cooler={"cpu": 30})
     pc, check = SimulatedPC(parts={**PARTS, "cpu": cpu}), Script(SLOW)
     result = run(pc, check.make, limits={**LIMITS, "cpu": 85})
-    assert pc.shares == [1, 0.7, 1, 0.7, 1]
-    assert result.checked == SLOW and result.load_share == 0.7
+    assert pc.shares == [1, 0.7, 0.7, 1, 0.7, 1]
+    assert result.checked == SLOW and result.load_shares["cpu"] == 0.7
 
 
 def test_a_load_that_had_less_power_confirms_nothing() -> None:
@@ -486,7 +487,7 @@ def test_the_real_check_confirms_speeds_that_keep_the_limits(
     result = run(
         pc, lambda result: CurveCheck(SOUNDS, result), limits=limits, plan=plan
     )
-    assert result.load_share == 1
+    assert not less_load(result.load_shares)
     assert result.checked.keys() == FANS.keys()
     assert result.checked and min(result.checked.values()) < 100
     for loads in result.plan.loads:

@@ -44,7 +44,12 @@ from acousticurve.measure.cooling import (
     CoolingTest,
     CoolingTestError,
 )
-from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan, Load
+from acousticurve.measure.cooling_model import (
+    CoolingResult,
+    CoolingTestPlan,
+    Load,
+    less_load,
+)
 from acousticurve.measure.model import (
     Progress,
     SoundTestError,
@@ -171,10 +176,10 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
     slept = [note for note in result.notes if "the GPU was asleep" in note]
     assert bool(slept) == bool(pc.awake)
     # Some of these processors are too warm under a full load for the 8 degrees of room.
-    lowered = [note for note in result.notes if "of the full load" in note]
+    lowered = [note for note in result.notes if ", so the test used " in note]
     unmeasured = [note for note in result.notes if note.endswith("not measured.")]
     assert [*result.notes] == [*slept, *lowered, *unmeasured]
-    assert bool(lowered) == (result.load_share < 1)
+    assert bool(lowered) == bool(less_load(result.load_shares))
     shown = {s for s, v in with_fans.link.read().temperatures.items() if v is not None}
     shown |= {s for s in pc.awake if "/temperature/" in s and s in result.names}
     memory = {s for s in shown if s.startswith("/memory/")}

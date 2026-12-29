@@ -24,10 +24,11 @@ _WHOLE_GPU = re.compile(r"GPU( Core| Temperature)?$", re.IGNORECASE)
 _WHOLE_MODULE = re.compile("")
 _WHOLE_DRIVE = re.compile(r"(Composite )?Temperature$", re.IGNORECASE)
 """Its numbered ones are of single chips, and hotter."""
+_GPU_LIMIT_C = 85.0
 _LIMITS_C = (
     # These parts of a graphics card run hotter than the chip as a whole.
     (re.compile(r"gpu.*(hot ?spot|junction|memory)", re.IGNORECASE), 100.0),
-    (_GPU, 85.0),
+    (_GPU, _GPU_LIMIT_C),
     (_CPU, 90.0),
     (_MEMORY, 70.0),
 )
@@ -67,7 +68,7 @@ def limit_for(identifier: str, name: str = "") -> float:
 
 
 def list_temperatures(
-    config: Mapping[str, object], sensors: Sequence[Sensor]
+    config: Mapping[str, object], sensors: Sequence[Sensor], gpu_sensor: str = ""
 ) -> list[Temperature]:
     """The guarded ones first: the whole processor's, the graphics card's, those under
     the user's curves, and the memory's and drives' where they can be right. Then all
@@ -75,6 +76,8 @@ def list_temperatures(
 
     One that FanControl does not have is left out if only a curve that drives no fan
     names it: that is often hardware long gone.
+
+    gpu_sensor: the one that people say shows their separate GPU.
     """
     inner = section(config, "FanControl")
     curves = objects(inner.get("FanCurves"))
@@ -93,6 +96,7 @@ def list_temperatures(
     found = [
         *_whole_devices(hardware, _CPU, _WHOLE_CPU),
         *_whole_devices(hardware, _GPU, _WHOLE_GPU),
+        *([gpu_sensor] if gpu_sensor in known else []),
         *_beneath(inner, curves),
         *_whole_devices(modules, _MEMORY, _WHOLE_MODULE),
         *_whole_devices(believable, DRIVE, _WHOLE_DRIVE),
@@ -112,16 +116,18 @@ def list_temperatures(
         sensor = known.get(identifier)
         name = sensor.name if sensor else ""
         full_name = f"{sensor.origin} {name}".strip() if sensor else identifier
+        is_said = sensor is not None and identifier == gpu_sensor
         return Temperature(
             identifier,
             nicknames.get(identifier) or full_name,
             min(
-                limit_for(identifier, name),
+                _GPU_LIMIT_C if is_said else limit_for(identifier, name),
                 device_limits.get(device_of(identifier), math.inf),
             ),
             identifier in guarded,
             drives_s if is_drive(identifier) else 1.0,
             sensor.origin if sensor else "",
+            is_said,
         )
 
     return [describe(i) for i in dict.fromkeys([*guarded, *measured])]

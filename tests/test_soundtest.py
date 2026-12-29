@@ -743,6 +743,9 @@ class FakeMeter:
     def watts(self) -> float | None:
         return self.now if self.started else None
 
+    def temperature_c(self) -> float | None:
+        return None
+
     def stop(self) -> None:
         self.stopped += 1
         self.on_stop()

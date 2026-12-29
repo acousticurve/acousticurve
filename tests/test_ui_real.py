@@ -54,14 +54,15 @@ def test_gives_fans_back_from_a_crash_before_connecting(
         calls.append(("recover", folder))
         return False
 
-    def connect(folder: Path) -> link_module.FanControlLink:
+    def connect(folder: Path, gpu_sensor: str) -> link_module.FanControlLink:
+        assert gpu_sensor == "some/sensor"
         calls.append(("connect", folder))
         raise FanControlError("not running")
 
     monkeypatch.setattr(link_module, "recover", recover)
     monkeypatch.setattr(link_module, "connect", connect)
     with pytest.raises(FanControlError):
-        real_services(tmp_path).connect()
+        real_services(tmp_path).connect("some/sensor")
     assert [name for name, _ in calls] == ["recover", "connect"]
     assert calls[0][1] == calls[1][1] and tmp_path in calls[0][1].parents
 

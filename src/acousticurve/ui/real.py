@@ -71,9 +71,9 @@ def real_services(folder: Path) -> Services:
 
     connected: list[fancontrol.FanControlLink] = []
 
-    def connect() -> LongTestLink:
+    def connect(gpu_sensor: str) -> LongTestLink:
         fancontrol.recover(work)
-        connected[:] = [fancontrol.connect(work)]
+        connected[:] = [fancontrol.connect(work, gpu_sensor)]
         return connected[0]
 
     def own_config() -> Path:

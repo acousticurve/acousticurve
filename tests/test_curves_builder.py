@@ -736,8 +736,9 @@ def test_a_fan_says_what_it_follows_and_shows_that_curve() -> None:
 
 def test_a_test_with_less_than_a_full_load_says_so() -> None:
     fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
-    made = build_plan(fans, replace(cooling(STEPS, LIMITS), load_share=0.7), {})
-    assert any("70% of a full load" in note for note in made.notes)
+    less = replace(cooling(STEPS, LIMITS), load_shares={"cpu": 1.0, "gpu": 0.7})
+    made = build_plan(fans, less, {})
+    assert any("used 70% of the GPU load, because" in note for note in made.notes)
     assert not any("full load" in note for note in plan().notes)
 
 

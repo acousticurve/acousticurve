@@ -52,15 +52,19 @@ from .cooling_model import (
     Load,
     LoadRunner,
     PowerMeter,
+    Shares,
     SpeedCheck,
     TemperatureLog,
     WhyLeftOut,
+    full_load,
+    less_load,
     load_name,
 )
 from .cooling_resume import FULL, open_steps, slower_percents, what_changed
-from .cooling_step import SHARES, MeasuredStep, share_of
+from .cooling_step import SHARES, MeasuredStep, least_shares, lowered, shares_of
 from .cooling_time import BEFORE_LOAD_S, COOL_DOWN_S, FULL_SPEED_S, TimeLeft
-from .load_check import AFTER, warmed
+from .gpu_sensor import TRIED_C, GpuSensor
+from .load_check import AFTER, stayed_idle, warmed
 from .model import STOPPED
 from .power import NvidiaPower
 from .settling import INTERVAL_S, Recording
@@ -69,6 +73,7 @@ type CoolingStage = Literal[
     "checking",
     "everyday",
     "cool-down",
+    "find-load",
     "load-rise",
     "step",
     "repeat",
@@ -77,7 +82,9 @@ type CoolingStage = Literal[
 ]
 type EndedBy = Literal["stop", "heat", "fault", "gpu"]
 """As a sound test's profile says it, and what GpuTrouble tells more about."""
-type GpuTrouble = Literal["not-listed", "no-value", "no-load", "not-in-test", "lost"]
+type GpuTrouble = Literal[
+    "not-listed", "no-value", "no-load", "not-in-test", "lost", "wrong-sensor"
+]
 """Why there can be no curves for this PC's GPU, so its test does not go on. FanControl
 does not list its temperature, or shows no value even while the GPU works. The GPU load
 does not run. An earlier test, to go on with, did not have the GPU under load. Or the
@@ -85,6 +92,15 @@ temperature was lost during the test."""
 type MakeCheck = Callable[[CoolingResult], SpeedCheck]
 
 _MARGIN_C = 2.0
+_TAKES_OVER_S = 3
+"""Until a chip shows the lowered load, not the one before."""
+_RISES_IN_S, _RISES_BY_C = 20, 1.0
+_FALLS_IN_S, _FALLS_BY_C = 60, 0.2
+"""A part that has less load now is still too warm if it rises, or falls no more. Slow
+ones, such as RAM, take some minutes to cool down."""
+_FOUND_AFTER_S = 90
+"""Of a load that nothing gets too hot under. Before, nobody can tell where a part on a
+slow cooler ends up."""
 _ROOM_C = 8.0
 """With all fans at full speed, every part has to stay this far below its limit. Else no
 slower fan could be measured."""
@@ -145,7 +161,7 @@ them set a limit."""
 _CHECKING = "Checking the new speeds together"
 _NOT_CHECKED = "The new speeds were not checked"
 _NOT_CONFIRMED = "The new speeds are not confirmed"
-_OF_THE_FULL_LOAD = "% of the full load."
+_LESS_LOAD = ", so the test used "
 _UNMEASURED = " showed no temperature when the test began, so it was not measured."
 
 _NOTHING: Mapping[str, float] = MappingProxyType({})
@@ -348,6 +364,10 @@ class CoolingTest:
         self._cards: set[str] = set()
         """Those that the GPU load has to warm. One in the processor is not among them
         if there may be a card besides."""
+        self._gpu_sensor: GpuSensor | None = None
+        """The one that people named for their GPU, if they did."""
+        self._why_again = ""
+        """Why the load starts again with less, for the time until then."""
         self._read_every_s: dict[str, float] = {}
         self._latest: dict[str, float] = {}
         self._before: dict[str, float] = {}
@@ -371,9 +391,11 @@ class CoolingTest:
         self._busy_cards: set[str] = set()
         """Of the GPUs, those that a load has warmed."""
         self._waking = False
-        self._share = 1.0
+        self._shares: Shares = {}
         self._warm_to: dict[str, float] = {}
         """In a load's first step: what each part must stay below, or it is too much."""
+        self._room: dict[str, float] = {}
+        """The same, kept for the search for a lower load."""
         self._metered = False
 
         self._part = 0
@@ -627,7 +649,13 @@ class CoolingTest:
             )
         if "gpu" not in self._can:
             raise _no_gpu_load()
-        if self._earlier is not None and not _loads_gpu(self._plan.loads):
+        said = next((t for t in cards if t.shows_gpu), None)
+        if said is not None:
+            self._gpu_sensor = GpuSensor(said.identifier, said.name)
+        if self._earlier is not None and (
+            not _loads_gpu(self._plan.loads)
+            or self._earlier.gpu_sensor != (said.identifier if said else "")
+        ):
             raise _gpu_not_in_test()
 
     def _shows_nothing(self, sensors: Collection[str]) -> bool:
@@ -645,13 +673,23 @@ class CoolingTest:
         def asleep() -> bool:
             return any(self._shows_nothing([sensor]) for sensor in sensors)
 
+        said = self._gpu_sensor if least_s else None
+        cold = None if said is None else self._shown_by(said.identifier)
+
+        def follows() -> bool:
+            """Whether the sensor that people named gets warmer by this load alone."""
+            if said is None or cold is None:
+                return True
+            now = self._shown_by(said.identifier)
+            return now is not None and now >= cold + TRIED_C
+
         if not (least_s or asleep()):
             return
         self._tell("checking", "Trying the GPU load")
         self._waking = True
         try:
             # A little is enough, and the fans are on the user's own curves.
-            self._loads.start(("gpu",), _WAKE_S + _SPARE_S, SHARES[-1])
+            self._loads.start({"gpu": SHARES[-1]}, _WAKE_S + _SPARE_S)
         except OSError as error:
             _logger.warning("the GPU load could not start", exc_info=True)
             if self._needs_gpu:
@@ -659,13 +697,31 @@ class CoolingTest:
             return
         began = self._clock()
         while (passed := self._clock() - began) < _WAKE_S and (
-            passed < least_s or asleep()
+            passed < least_s or asleep() or not follows()
         ):
             self._pause(INTERVAL_S)
             if not self._loads.running():
                 if self._needs_gpu:
                     raise _no_gpu_load()
                 return
+        if said is not None and not follows():
+            raise _GpuError(
+                f"{said.name} did not get warmer while your GPU was under load, so it "
+                "does not show your GPU temperature. Select another sensor, or turn on "
+                "GPU, NvAPI or ADLX in FanControl's settings and restart FanControl.",
+                "wrong-sensor",
+            )
+
+    def _called(self, sensor: str) -> str:
+        """What people know it as. The sensor that they named for their GPU can have any
+        name, such as that of a plugin."""
+        said = self._gpu_sensor
+        if said is not None and sensor == said.identifier:
+            return "Your GPU"
+        return self._names[sensor]
+
+    def _shown_by(self, sensor: str) -> float | None:
+        return _celsius(self._read().temperatures.get(sensor))
 
     def _end_wake(self) -> None:
         if self._waking:
@@ -694,7 +750,6 @@ class CoolingTest:
         self._due = self._clock()
 
     def _result(self) -> CoolingResult:
-        shares = [share_of(self._steps, loads) or 1.0 for loads in self._plan.loads]
         # Also what showed nothing: the new curves have to protect it all the same.
         unmeasured = {
             sensor: known
@@ -712,8 +767,11 @@ class CoolingTest:
             tuple(self._left_out),
             checks=tuple(self._checks),
             checked=dict(self._checked),
-            load_share=min(shares, default=1.0),
+            load_shares=least_shares(
+                s for s in self._steps if s.loads in self._plan.loads
+            ),
             has_gpu=self._has_gpu,
+            gpu_sensor=self._gpu_sensor.identifier if self._gpu_sensor else "",
         )
         silent = [f"{name}{_UNMEASURED}" for name, _ in unmeasured.values()]
         return replace(result, notes=(*self._notes, *silent, *power_notes(result)))
@@ -749,7 +807,7 @@ class CoolingTest:
         if any(_celsius(before.get(card)) is not None for card in self._cards):
             readings = self._read_once_cool(before)
         first = readings.temperatures
-        if number(readings.power_w.get("gpu")) is None:
+        if number(readings.power_w.get("gpu")) is None or self._gpu_sensor:
             self._metered = True
             self._meter.start()
         for temperature in listed:
@@ -884,34 +942,36 @@ class CoolingTest:
         name = load_name(loads)
         name = name[0].upper() + name[1:]
         full = f"{name}, all fans at 100%"
-        before = share_of(self._steps, loads) or 1.0
+        shares: Shares | None = shares_of(self._steps, loads) or full_load(loads)
         first: CoolingStep | None = None
-        hot: str | None = None
-        share = before
-        for share in [s for s in SHARES if s <= before] or [before]:
+        hot: list[str] = []
+        why = ""
+        while shares is not None:
             if hot:
+                *others, one = dict.fromkeys(map(self._called, hot))
+                why = f"{', '.join(others)} and {one} each" if others else one
+                why += f" came {NEAR_LIMIT} even with all fans at 100%"
+                self._why_again = f". {why}, so there is less load now"
                 self._time.load_again()
-                missing = self._begin_afresh(name, loads, missing, hot)
+                missing = self._begin_afresh(name, loads, missing, hot[-1])
             try:
-                first = self._first_step(name, full, loads, missing, share)
+                first = self._first_step(name, full, loads, missing, shares)
                 break
             except _LoadTooHotError as too_hot:
-                hot = self._names[too_hot.sensor]
+                hot.append(too_hot.sensor)
+                shares = self._find_shares(loads, shares, hot)
                 self._stop_load()
-                self._recover(too_hot.sensor)
-        if first is None:
-            self._leave_out_load(name, loads, missing, hot or "", share)
+        if first is None or shares is None:
+            self._recover(hot[-1])
+            self._leave_out_load(name, loads, missing, hot[-1])
             return
         if hot:
             self._notes = [
                 note
                 for note in self._notes
-                if not (note.startswith(name) and note.endswith(_OF_THE_FULL_LOAD))
+                if not (note.startswith(name) and _LESS_LOAD in note)
             ]
-            self._note(
-                f"{name}: {hot} came close to its limit even with all fans at 100%, so "
-                f"the test used {share * 100:.0f}{_OF_THE_FULL_LOAD}"
-            )
+            self._note(f"{name}: {why}{_LESS_LOAD}{less_load(shares)}.")
         self._keep()
 
         for fan, percents in missing.items():
@@ -953,7 +1013,7 @@ class CoolingTest:
         message: str,
         loads: tuple[Load, ...],
         missing: Mapping[str, Sequence[float]],
-        share: float,
+        shares: Shares,
     ) -> CoolingStep:
         """With all fans at full speed. Raises _LoadTooHotError if a part gets so warm
         that slower fans could not be measured."""
@@ -964,9 +1024,9 @@ class CoolingTest:
             self._read_into(rise)
             self._check_limits()
         # Every step may need two more tries, and the one at the end comes as well.
-        self._start(loads, share, 3 * (sum(map(len, missing.values())) + 3))
+        self._start(loads, shares, 3 * (sum(map(len, missing.values())) + 3))
         self._time.load_started()
-        self._warm_to = {
+        self._warm_to = self._room = {
             # What was warm before is not the load's doing.
             sensor: limit
             - (_ROOM_C if self._lately(sensor) < limit - _ROOM_C else _MARGIN_C)
@@ -981,6 +1041,70 @@ class CoolingTest:
             raise
         finally:
             self._warm_to = {}
+
+    def _find_shares(
+        self, loads: tuple[Load, ...], shares: Shares, hot: list[str]
+    ) -> Shares | None:
+        """How much of the loads this PC can cool with all fans at full speed, so that
+        there is room for what slower fans do. None if even the least is too much.
+
+        Each part gets less load until it stays cool enough, without a cooldown before
+        each try. The step itself then begins from cold again.
+
+        hot: the sensors that got too warm. The last one just did; more are added."""
+        while (less := lowered(shares, self._load_that_heats(hot[-1]))) is not None:
+            shares = less
+            _logger.info("less load: %s", less_load(shares))
+            too_hot = self._try_shares(loads, shares, hot[-1])
+            if too_hot is None:
+                return shares
+            hot.append(too_hot)
+        return None
+
+    def _try_shares(
+        self, loads: tuple[Load, ...], shares: Shares, last: str
+    ) -> str | None:
+        """What still gets too warm with them."""
+        self._tell(
+            "find-load",
+            f"Finding a load that your PC can cool. {self._called(last)} came "
+            f"{NEAR_LIMIT} even with all fans at 100%",
+            loads,
+        )
+        self._stop_load()
+        for _ in range(_SHOWN_LATE_S):
+            # Else the heat of the load before would count against this one.
+            self._read_into(self._new_recording())
+        if self._lately(last) >= self._limits[last] - _MARGIN_C:
+            self._recover(last)
+        self._start(loads, shares, 1)
+        recording = self._new_recording()
+        levels: list[dict[str, float]] = []
+        while recording.step_length < self._plan.longest_step_s / INTERVAL_S:
+            self._read_into(recording)
+            late = recording.step_length <= _TAKES_OVER_S
+            if not late:
+                levels.append({sensor: self._level(sensor) for sensor in self._limits})
+            warm = [s for s in self._limits if self._lately(s) >= self._room[s]]
+            for sensor in warm:
+                most = self._limits[sensor] - (0 if late else _MARGIN_C)
+                if self._lately(sensor) >= most or _stays_warm(
+                    [level[sensor] for level in levels], self._read_every_s[sensor]
+                ):
+                    return sensor
+            if warm or recording.step_length < _FOUND_AFTER_S:
+                continue
+            ends = recording.ends_at()
+            if recording.settled() or all(ends[s] < c for s, c in self._room.items()):
+                return None
+        return next((s for s in self._limits if self._lately(s) >= self._room[s]), None)
+
+    def _load_that_heats(self, sensor: str) -> Load | None:
+        if is_memory(sensor):
+            return "ram"
+        source = self._heated_by.get(sensor)
+        # The GPU in a CPU gets its heat from there.
+        return "cpu" if source == "gpu" and sensor not in self._cards else source
 
     def _begin_afresh(
         self,
@@ -997,8 +1121,9 @@ class CoolingTest:
         # Such as "CPU load, Exhaust at 25%: left out".
         self._notes = [n for n in self._notes if not n.startswith(f"{name}, ")]
         self._note(
-            f"{name}: this time {hot} came close to its limit even with all fans at "
-            "100%, so what was measured before the test was stopped no longer counts."
+            f"{name}: this time {self._called(hot)} came close to its limit even with "
+            "all fans at 100%, so what was measured before the test was stopped no "
+            "longer counts."
         )
         self._steps = [step for step in self._steps if step.loads != loads]
         self._left_out = [left for left in self._left_out if left.loads != loads]
@@ -1012,14 +1137,15 @@ class CoolingTest:
         name: str,
         loads: tuple[Load, ...],
         missing: Mapping[str, Sequence[float]],
-        hot: str,
-        share: float,
+        sensor: str,
     ) -> None:
         """It is no longer part of the plan, so the test can finish without it."""
-        missing = self._begin_afresh(name, loads, missing, hot)
+        missing = self._begin_afresh(name, loads, missing, sensor)
         rest = tuple(one for one in self._plan.loads if one != loads)
-        even = f"{hot} came {NEAR_LIMIT} even at {share:.0%} load with all fans at 100%"
-        sensor = next((s for s, one in self._names.items() if one == hot), "")
+        even = (
+            f"{self._called(sensor)} came {NEAR_LIMIT} even at {SHARES[-1]:.0%} load "
+            "with all fans at 100%"
+        )
         if self._needs_gpu and rest and not _loads_gpu(rest):
             # It stays in the plan, to be tried again when the test goes on.
             raise _HotError(
@@ -1142,8 +1268,20 @@ class CoolingTest:
                 f"{name}: the load kept changing, so this step is less reliable."
             )
         self._note_stopped(name, step)
+        self._log_step(name, step)
         self._time.step_finished()
         return step
+
+    def _log_step(self, name: str, step: CoolingStep) -> None:
+        degrees = [f"{self._names[s]} {c:.1f} °C" for s, c in step.temperatures.items()]
+        watts = [f"{SOURCE_NAMES[part]} {w:.0f} W" for part, w in step.power_w.items()]
+        _logger.info(
+            "%s: %s, %s; %s",
+            name,
+            "settled" if step.settled else "not settled",
+            less_load(self._shares) or "full load",
+            ", ".join([*degrees, *watts]),
+        )
 
     def _note_stopped(self, name: str, step: CoolingStep) -> None:
         for fan, percent in step.percents.items():
@@ -1190,27 +1328,29 @@ class CoolingTest:
         busy = ""
         while recording.step_length < COOL_DOWN_S and (busy or not recording.settled()):
             said = f". Already under load: {busy}. Close demanding programs"
-            self._tell("cool-down", cooling + (said if busy else ""), loads)
+            why = said if busy else self._why_again
+            self._tell("cool-down", cooling + why, loads)
             self._read_into(recording)
             self._check_limits()
             if recording.step_length >= _BUSY_AFTER_S:
                 sources = busy_sources(recording.power(), self._everyday)
                 busy = " and ".join(SOURCE_NAMES[source] for source in sources)
+        self._why_again = ""
         if busy:
             self._notes.append(
                 f"{name}: other programs kept the {busy} under load before it "
                 "started, so the results are less reliable."
             )
 
-    def _start(self, loads: Sequence[Load], share: float, tries: int) -> None:
+    def _start(self, loads: Sequence[Load], shares: Shares, tries: int) -> None:
         """tries: the most steps that this load can take."""
         longest = max(_CHECK_LASTS_S, self._plan.longest_step_s, self._recovery_s())
         try:
-            self._loads.start(loads, (longest + 2 * FULL_SPEED_S) * tries, share)
+            self._loads.start(shares, (longest + 2 * FULL_SPEED_S) * tries)
         except OSError as error:
             raise _StoppedError("The heat load could not start.") from error
         self._active = tuple(loads)
-        self._share = share
+        self._shares = shares
         for sensor, source in self._heated_by.items():
             if source == "gpu":
                 self._started_at[sensor] = self._lately(sensor)
@@ -1240,6 +1380,8 @@ class CoolingTest:
             if warmed(recording, source, sensors):
                 self._warmed.add(source)
                 continue
+            if source == "gpu" and self._needs_gpu and stayed_idle(recording, source):
+                raise _idle_gpu()
             names = " and ".join(self._names[sensor] for sensor in sensors)
             raise _StoppedError(
                 f"The {load_name(loads)} ran for two minutes, but {names} did "
@@ -1284,7 +1426,7 @@ class CoolingTest:
             fan,
             asked,
             part=self._part,
-            load_share=self._share,
+            shares=self._shares,
             rpm=speeds.rpm(),
             others=speeds.others(self._fans),
         )
@@ -1299,7 +1441,7 @@ class CoolingTest:
     def _recover(self, sensor: str) -> None:
         self._now = replace(
             self._now,
-            message=f"{self._names[sensor]} is heating up: all fans at 100% until it "
+            message=f"{self._called(sensor)} is heating up: all fans at 100% until it "
             "cools down",
             fan=None,
             percent=None,
@@ -1430,7 +1572,8 @@ class CoolingTest:
                     self._check_limits()
                 spare.start_step()
             self._time.step_started()
-            self._start(loads, share_of(self._steps, loads) or 1.0, tries=3)
+            shares = shares_of(self._steps, loads) or full_load(loads)
+            self._start(loads, shares, tries=3)
             try:
                 seconds = AFTER if unsure else FULL_SPEED_S
                 while spare.step_length < seconds or not self._is_cool_enough(spare):
@@ -1700,6 +1843,7 @@ class CoolingTest:
                         "lost",
                     )
                 raise _StoppedError(f"{lost}, so the test stopped.")
+        self._check_gpu_sensor()
         self._check_that_they_spin(readings)
         if readings.standing and min(self._percents.values(), default=FULL) < FULL:
             self._look_into(readings.standing)
@@ -1707,6 +1851,20 @@ class CoolingTest:
         self._time.tick(INTERVAL_S, loaded=bool(self._active))
         self._report()
         return readings
+
+    def _check_gpu_sensor(self) -> None:
+        said = self._gpu_sensor
+        if said is None or said.identifier not in self._latest:
+            return
+        wrong = said.look(
+            self._latest[said.identifier],
+            self._meter.temperature_c() if self._metered else None,
+            self._clock(),
+            loaded="gpu" in self._active,
+        )
+        if wrong is not None:
+            trouble, text = wrong
+            raise _GpuError(f"{text} So the test stopped.", trouble)
 
     def _is_new(self, sensor: str, value: float) -> bool:
         """Not when FanControl shows a value again because it missed an answer, or
@@ -1819,6 +1977,8 @@ class CoolingTest:
         told = (self._now.message, math.ceil(left / 60))
         if told == self._told:
             return
+        if self._told is None or self._told[0] != told[0]:
+            _logger.info("%s", self._now.message)
         self._told = told
         self._on_progress(
             replace(
@@ -1843,6 +2003,16 @@ def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:
             for sensor, degrees in slower.temperatures.items()
         )
     )
+
+
+def _stays_warm(levels: Sequence[float], read_every_s: float) -> bool:
+    """Whether a part under a lowered load gets no cooler. levels: one a second. A drive
+    is read once a minute, so it takes some of its readings to tell."""
+    rise_s = round(max(_RISES_IN_S, 2 * read_every_s))
+    fall_s = round(max(_FALLS_IN_S, 3 * read_every_s))
+    if len(levels) > rise_s and levels[-1] - levels[-1 - rise_s] >= _RISES_BY_C:
+        return True
+    return len(levels) > fall_s and levels[-1 - fall_s] - levels[-1] < _FALLS_BY_C
 
 
 def _celsius(shown: float | None) -> float | None:
@@ -1872,6 +2042,15 @@ def _no_gpu_load() -> _GpuError:
     return _GpuError(
         "The GPU load does not run on this PC, so the cooling test could not measure "
         "how warm the GPU gets. Update your GPU driver, then try again.",
+        "no-load",
+    )
+
+
+def _idle_gpu() -> _GpuError:
+    return _GpuError(
+        "The GPU load ran for two minutes, but your GPU hardly drew more power, so the "
+        "cooling test could not measure how warm it gets. Close other programs and "
+        "update your GPU driver, then try again.",
         "no-load",
     )
 

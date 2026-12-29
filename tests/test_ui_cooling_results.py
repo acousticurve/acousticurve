@@ -146,7 +146,8 @@ def test_why_it_ended_is_apart_from_the_other_notes() -> None:
     assert ended_early(result) == "Something."
     assert notes(result) == ("The room may have changed.",)
     assert ended_early(WHOLE) == ""
-    assert "The load ran at 70%" in notes(replace(WHOLE, load_share=0.7))[0]
+    less = replace(WHOLE, load_shares={"cpu": 1.0, "gpu": 0.35, "ram": 0.0})
+    assert "used 35% of the GPU load and no RAM load, because" in notes(less)[0]
 
 
 def test_a_missing_power_reading_is_one_line_in_the_notes() -> None:

@@ -117,6 +117,8 @@ class Temperature:
     """FanControl reads drives less often than the rest."""
     device: str = field(default="", compare=False)
     """What FanControl calls the hardware that it is in, whatever people call it."""
+    shows_gpu: bool = False
+    """People said that it shows their separate GPU, as nothing in FanControl does."""
 
 
 @dataclass(frozen=True)
