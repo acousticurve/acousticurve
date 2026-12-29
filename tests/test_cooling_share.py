@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
 
+from acousticurve.curves.sensors import was_heated
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingTest,
@@ -106,14 +107,12 @@ def run_with_ram(
 
 
 def test_each_part_gets_only_as_much_less_load_as_it_needs() -> None:
-    """As on the first real PC: its GPU was too warm at half its load, its RAM warmed
-    slowly and was too warm with any load of its own, and its CPU had room."""
+    """As on the first real PC: the GPU got too warm within a minute, the RAM much
+    later, and the CPU had room."""
     gpu = Part("GPU", {"gpu": 40}, {"gpu": 25}, {"front": 0.3})
-    ram = Part("RAM", {"ram": 2}, {"ram": 45, "cpu": 6, "gpu": 8}, {"rear": 0.5})
+    ram = Part("RAM", {"ram": 2}, {"ram": 55, "cpu": 6, "gpu": 8}, {"rear": 0.5})
     pc, result = run_with_ram(ram, AT_ONCE, gpu)
-    assert result.load_shares["cpu"] == 1
-    assert result.load_shares["gpu"] in (0.5, 0.7)
-    assert result.load_shares["ram"] < 1
+    assert result.load_shares == {"cpu": 1, "gpu": 0.7, "ram": 0.35}
     assert pc.started[-1] == result.load_shares, "from cold, and until the end"
     assert not open_steps(result.plan, result)
     (note,) = [note for note in result.notes if ", so the test used " in note]
@@ -132,6 +131,49 @@ def test_ram_that_the_others_warm_needs_no_load_of_its_own() -> None:
     alone = replace(PLAN, loads=(("gpu",), ("ram",)))
     _, result = run_with_ram(ram, alone)
     assert result.plan.loads == (("gpu",),), "nothing is left of a RAM load alone"
+
+
+def test_a_drive_that_is_read_once_a_minute_gets_time_to_cool_down() -> None:
+    """One old reading must not take the load down to the least."""
+    drive = Part("SSD", {}, {"cpu": 30, "gpu": 20}, {"front": 0.2}, read_every_s=60)
+    pc = SimulatedPC(parts={**PARTS, "/nvme/0/temperature/0": drive}, cooler_s=120)
+    limits = {"cpu": 85.0, "gpu": 80.0, "/nvme/0/temperature/0": 70.0}
+    result = build(pc, AT_ONCE, limits=limits).run(lambda now: None, lambda: False)
+    assert result.load_shares == {"cpu": 0.7, "gpu": 0.7, "ram": 0.7}
+
+
+def test_the_gpu_in_the_cpu_is_not_the_cards_doing() -> None:
+    inside = "/gpu-amd/0/temperature/0"
+    chip = Part("AMD Radeon(TM) Graphics GPU Core", {"cpu": 30}, {"cpu": 32}, {})
+    pc = SimulatedPC(parts={**PARTS, inside: chip})
+    test = CoolingTest(
+        pc,
+        pc,
+        AT_ONCE,
+        {"cpu": 90.0, "gpu": 80.0, inside: 85.0},
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        has_gpu=True,
+    )
+    result = test.run(lambda now: None, lambda: False)
+    assert result.load_shares == {"cpu": 0.7, "gpu": 1, "ram": 1}
+
+
+def test_a_stop_while_the_load_is_being_found() -> None:
+    pc = pc_with(90)
+    seen: list[CoolingProgress] = []
+    with pytest.raises(CoolingTestError) as caught:
+        build(pc).run(seen.append, lambda: "find-load" in [one.stage for one in seen])
+    assert caught.value.ended_by == "stop" and caught.value.fans_back
+    assert pc.events[-2:] == ["stop", "end"] and not pc.active
+
+
+def test_ram_that_had_no_load_of_its_own_counts_as_not_heated() -> None:
+    ram = Part("RAM", {"ram": 2}, {"ram": 110, "cpu": 10, "gpu": 4}, {"rear": 0.5})
+    _, result = run_with_ram(ram, AT_ONCE)
+    assert result.load_shares["ram"] == 0
+    assert was_heated("cpu", result) and not was_heated(DIMM, result)
 
 
 @pytest.mark.parametrize(

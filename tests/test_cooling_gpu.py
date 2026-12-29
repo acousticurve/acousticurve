@@ -154,7 +154,7 @@ def test_a_gpu_load_that_does_nothing_beside_the_others() -> None:
         pc.stuck = {"gpu": pc.room + 1} if "cpu" in pc.active else {}
 
     pc.on_read = starve
-    pc.power = lambda source: 40.0 if source == "gpu" else 90.0
+    pc.power = lambda source: 90.0 if source == "cpu" else 41.0 if pc.active else 39.0
     with pytest.raises(CoolingTestError) as caught:
         run(pc, replace(PLAN, everyday_s=0))
     assert (caught.value.ended_by, caught.value.gpu) == ("gpu", "no-load")

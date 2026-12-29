@@ -21,6 +21,12 @@ class MeasuredStep(CoolingStep):
     so they can get faster when a part gets warmer."""
 
 
+def loads_that_ran(step: CoolingStep) -> tuple[Load, ...]:
+    """Without one that was lowered to nothing."""
+    shares = step.shares if isinstance(step, MeasuredStep) else {}
+    return tuple(load for load in step.loads if shares.get(load, 1.0) > 0)
+
+
 def least_shares(steps: Iterable[CoolingStep]) -> dict[Load, float]:
     """What each load was lowered to; empty if none has run."""
     least: dict[Load, float] = {}

@@ -639,7 +639,9 @@ to run at 95 °C under full load, and there would be nothing to measure. The res
 - *All loads were lowered together, with a cooldown before each try.* The GPU was within 8 °C of its limit at 100, 70 and
   50%, which took 31 minutes. At 35% of everything the RAM was, at 57 °C, while the CPU had 14 °C to spare. Now only the load
   that heats the hot part is lowered. RAM can go without a load of its own if there are others. The tries follow each other
-  without a cooldown, and the step then begins from cold, as its rise shows how fast each part warms.
+  without a cooldown, and the step then begins from cold, as its rise shows how fast each part warms. A part gets time to
+  cool down under each lower load: a minute, or three readings of a drive. RAM without a load of its own counts as not heated,
+  so its curves are the careful ones.
 
 A fan whose every slower speed got a part too hot gets a curve as well: quiet while the PC is cool, 100% under load. Its old
 curve may be just as slow as what was too hot.

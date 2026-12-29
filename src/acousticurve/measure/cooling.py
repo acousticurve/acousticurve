@@ -92,10 +92,12 @@ temperature was lost during the test."""
 type MakeCheck = Callable[[CoolingResult], SpeedCheck]
 
 _MARGIN_C = 2.0
-_FALLS_FOR_S = 20
-_FALLS_BY_C = 0.2
-"""In that time, of a part that has less load now. Slow ones, such as RAM, take a minute
-or two to cool down."""
+_TAKES_OVER_S = 3
+"""Until a chip shows the lowered load, not the one before."""
+_RISES_IN_S, _RISES_BY_C = 20, 1.0
+_FALLS_IN_S, _FALLS_BY_C = 60, 0.2
+"""A part that has less load now is still too warm if it rises, or falls no more. Slow
+ones, such as RAM, take some minutes to cool down."""
 _FOUND_AFTER_S = 90
 """Of a load that nothing gets too hot under. Before, nobody can tell where a part on a
 slow cooler ends up."""
@@ -363,9 +365,9 @@ class CoolingTest:
         """Those that the GPU load has to warm. One in the processor is not among them
         if there may be a card besides."""
         self._gpu_sensor: GpuSensor | None = None
+        """The one that people named for their GPU, if they did."""
         self._why_again = ""
         """Why the load starts again with less, for the time until then."""
-        """The one that people named for their GPU, if they did."""
         self._read_every_s: dict[str, float] = {}
         self._latest: dict[str, float] = {}
         self._before: dict[str, float] = {}
@@ -391,10 +393,9 @@ class CoolingTest:
         self._waking = False
         self._shares: Shares = {}
         self._warm_to: dict[str, float] = {}
-        self._room: dict[str, float] = {}
-        """How warm each part may get with all fans at full speed, as in _warm_to, which
-        is only set while that is checked all the time."""
         """In a load's first step: what each part must stay below, or it is too much."""
+        self._room: dict[str, float] = {}
+        """The same, kept for the search for a lower load."""
         self._metered = False
 
         self._part = 0
@@ -1071,6 +1072,9 @@ class CoolingTest:
             loads,
         )
         self._stop_load()
+        for _ in range(_SHOWN_LATE_S):
+            # Else the heat of the load before would count against this one.
+            self._read_into(self._new_recording())
         if self._lately(last) >= self._limits[last] - _MARGIN_C:
             self._recover(last)
         self._start(loads, shares, 1)
@@ -1078,11 +1082,15 @@ class CoolingTest:
         levels: list[dict[str, float]] = []
         while recording.step_length < self._plan.longest_step_s / INTERVAL_S:
             self._read_into(recording)
-            levels.append({sensor: self._level(sensor) for sensor in self._limits})
+            late = recording.step_length <= _TAKES_OVER_S
+            if not late:
+                levels.append({sensor: self._level(sensor) for sensor in self._limits})
             warm = [s for s in self._limits if self._lately(s) >= self._room[s]]
             for sensor in warm:
-                at_limit = self._lately(sensor) >= self._limits[sensor] - _MARGIN_C
-                if at_limit or not _falls(levels, sensor):
+                most = self._limits[sensor] - (0 if late else _MARGIN_C)
+                if self._lately(sensor) >= most or _stays_warm(
+                    [level[sensor] for level in levels], self._read_every_s[sensor]
+                ):
                     return sensor
             if warm or recording.step_length < _FOUND_AFTER_S:
                 continue
@@ -1092,7 +1100,11 @@ class CoolingTest:
         return next((s for s in self._limits if self._lately(s) >= self._room[s]), None)
 
     def _load_that_heats(self, sensor: str) -> Load | None:
-        return "ram" if is_memory(sensor) else self._heated_by.get(sensor)
+        if is_memory(sensor):
+            return "ram"
+        source = self._heated_by.get(sensor)
+        # The GPU in a CPU gets its heat from there.
+        return "cpu" if source == "gpu" and sensor not in self._cards else source
 
     def _begin_afresh(
         self,
@@ -1993,11 +2005,14 @@ def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:
     )
 
 
-def _falls(levels: Sequence[Mapping[str, float]], sensor: str) -> bool:
-    """Also true until there is enough to tell. levels: one a second."""
-    if len(levels) <= _FALLS_FOR_S:
+def _stays_warm(levels: Sequence[float], read_every_s: float) -> bool:
+    """Whether a part under a lowered load gets no cooler. levels: one a second. A drive
+    is read once a minute, so it takes some of its readings to tell."""
+    rise_s = round(max(_RISES_IN_S, 2 * read_every_s))
+    fall_s = round(max(_FALLS_IN_S, 3 * read_every_s))
+    if len(levels) > rise_s and levels[-1] - levels[-1 - rise_s] >= _RISES_BY_C:
         return True
-    return levels[-1 - _FALLS_FOR_S][sensor] - levels[-1][sensor] >= _FALLS_BY_C
+    return len(levels) > fall_s and levels[-1 - fall_s] - levels[-1] < _FALLS_BY_C
 
 
 def _celsius(shown: float | None) -> float | None:

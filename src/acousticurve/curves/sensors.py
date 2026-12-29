@@ -12,6 +12,7 @@ from ..fancontrol.guards import device_of
 from ..fancontrol.options import is_graphics
 from ..fancontrol.warmth import Part, part_of, separate_gpus
 from ..measure.cooling_model import CoolingResult, Load, TemperatureLog
+from ..measure.cooling_step import loads_that_ran
 from .averaging import (
     Averaging,
     choose_averaging,
@@ -59,7 +60,7 @@ def part_name(sensor: str, result: CoolingResult) -> Part:
 
 def was_heated(sensor: str, result: CoolingResult) -> bool:
     """Whether the test shows how warm it gets under a load of its own."""
-    ran = {load for step in result.steps for load in step.loads}
+    ran = {load for step in result.steps for load in loads_that_ran(step)}
     own = _HEATED_BY.get(part_name(sensor, result).name, ran)
     if ran.isdisjoint(own):
         return False
