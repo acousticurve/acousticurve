@@ -122,14 +122,22 @@ AcoustiCurve or the safety helper does it:
 1. All selected fans are set to full speed for up to 3 seconds. This is also saved in the test config, so if FanControl
    isn't responding and you restart it, the fans start at full speed.
 2. Your own config is loaded.
-3. The app checks the RPM for 10 seconds. If a fan that was spinning before the test is now stopped although FanControl
-   is telling it to spin, it is set to full speed and your config is loaded once more. If it still doesn't spin, the app
-   tells you which fan it is. Briefly set that fan to 100% in FanControl to start it. If the fan has no curve or was
-   never calibrated, FanControl doesn't say whether it should be spinning, so the app only tells you that it is stopped
-   and that this may be normal (0 RPM mode).
+3. The app checks the RPM for 10 seconds. If a fan should be spinning but isn't, it is set to full speed and your config
+   is loaded once more. If it still doesn't spin, the app tells you which fan it is. Briefly set that fan to 100% in
+   FanControl to start it.
 
-A fan that your own curve has stopped counts as restored. If FanControl shows no RPM for a fan, the app can't check
-whether it is spinning and asks you to look.
+**How the app knows whether a fan should be spinning.** It compares the speed that FanControl sets with what is known
+about the fan:
+
+- At 0%, or below the stop speed from FanControl's calibration, the fan is supposed to be stopped.
+- At or above its calibrated stop speed, it should spin. Without a calibration, it should spin at the speed it was
+  running at before the test, or at 60%, whichever is lower.
+- If a fan was never calibrated and FanControl now sets it to a lower speed than before the test, that speed may be too
+  slow for it. The app tells you the speed and suggests a calibration.
+- If FanControl doesn't control the fan, the motherboard or the GPU decides when it runs. The app tells you that it is
+  stopped, so you can check it when the PC is warm.
+
+If FanControl shows no RPM for a fan, the app can't check whether it is spinning and asks you to look.
 
 ## What happens if the test ends
 

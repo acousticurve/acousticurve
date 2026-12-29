@@ -27,7 +27,11 @@ from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restart, restore, stall, watchdog
 from acousticurve.fancontrol.config import read_config
 from acousticurve.fancontrol.link import recover
-from acousticurve.fancontrol.model import FanControlError, FansStandStillError
+from acousticurve.fancontrol.model import (
+    FanControlError,
+    FansStandStillError,
+    StoppedFan,
+)
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.measure.cooling import (
     CoolingProgress,
@@ -741,9 +745,24 @@ def left_to_the_bios(running: RunningPC) -> None:
     running.fake.on_look = look
 
 
-@pytest.mark.parametrize("way", ["curve", "BIOS"])
-def test_a_fan_that_may_be_resting_is_called_that(way: str, tmp_path: Path) -> None:
-    """Without a curve or a calibration, nothing tells if it should turn."""
+TOO_SLOW = (
+    "Front is not spinning. FanControl sets it to 9%, which may be too slow for this "
+    "fan. Calibrate it in FanControl to find its lowest speed."
+)
+NOT_CONTROLLED = (
+    "Front is not spinning. FanControl does not control it, so the motherboard or the "
+    "GPU decides when it runs. Check it again when the PC is warm."
+)
+
+
+@pytest.mark.parametrize(
+    ("way", "message"), [("curve", TOO_SLOW), ("BIOS", NOT_CONTROLLED)]
+)
+def test_a_fan_that_may_be_resting_is_called_that(
+    way: str, message: str, tmp_path: Path
+) -> None:
+    """Without a curve, or slower than before and never calibrated, nothing tells if it
+    should turn."""
     running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
     first = running.pc.fans[0]
     never_calibrated(running, 30)
@@ -754,13 +773,24 @@ def test_a_fan_that_may_be_resting_is_called_that(way: str, tmp_path: Path) -> N
         never_calibrated(running, 9)
     with pytest.raises(FansStandStillError) as told:
         running.link.end()
-    assert str(told.value) == (
-        "Front is not spinning. This may be normal: some fans stop when the PC is "
-        "cool, and FanControl's settings do not show whether it is supposed to spin "
-        "now. If it is still stopped when the PC gets warm, briefly set it to 100% "
-        "in FanControl."
-    )
+    assert str(told.value) == message
     assert len(running.fake.loads) == 2, "no second try"
+
+
+def test_a_fan_that_turned_at_this_speed_before_the_test_has_to_turn_again(
+    tmp_path: Path,
+) -> None:
+    """Also one that was never calibrated: FanControl shows what it sets."""
+    running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
+    never_calibrated(running, 35)
+    first = running.pc.fans[0]
+    running.fake.set_value(first, 35.0)
+    running.fake.set_value(first.replace("/control/", "/fan/"), 500.0)
+    stop_all(running, [first])
+    running.blocked = {first}
+    with pytest.raises(FansStandStillError, match=FIRST):
+        running.link.end()
+    assert len(running.fake.loads) == 4, "with a second try"
 
 
 def test_a_fan_that_is_asked_for_much_is_not_resting(tmp_path: Path) -> None:
@@ -774,9 +804,11 @@ def test_a_fan_that_is_asked_for_much_is_not_resting(tmp_path: Path) -> None:
 
 
 def test_both_kinds_of_standing_fans_are_named() -> None:
-    told = str(FansStandStillError(["Front"], ["Left", "Rear"]))
+    unsure = [StoppedFan("Left", 9), StoppedFan("Rear", None)]
+    told = str(FansStandStillError(["Front"], unsure))
     assert told.startswith("Front does not spin, although FanControl is telling it to.")
-    assert "Left and Rear are not spinning. This may be normal" in told
+    assert "Left is not spinning. FanControl sets it to 9%" in told
+    assert "Rear is not spinning. FanControl does not control it" in told
 
 
 @pytest.mark.parametrize("blocked", [True, False])

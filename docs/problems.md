@@ -62,9 +62,12 @@ load your config. A background helper keeps trying for about 10 minutes, even af
 Many fans need more power to start than to keep spinning. In FanControl, briefly set the fan to 100% manually, then back
 to its curve. If it happens again, raise the lowest speed of its curve a little.
 
-**"... is not spinning. This may be normal ..."** Your own config is loaded. This fan was spinning before the test and
-is now stopped. Some fans stop when the PC is cool (0 RPM mode). The fan has no curve in FanControl or was never
-calibrated, so the app can't tell whether it should be spinning. Check it again when the PC is warm.
+**"... is not spinning. FanControl sets it to ...%, which may be too slow for this fan."** Your own config is loaded,
+but its current speed is lower than before the test, and the fan was never calibrated. Calibrate it in FanControl, which
+finds the lowest speed at which it spins. If it should run all the time, raise the lowest speed of its curve.
+
+**"... is not spinning. FanControl does not control it ..."** The fan has no curve in FanControl, so the motherboard or
+the GPU decides when it runs. Many of them stop fans while the PC is cool. Check it again when the PC is warm.
 
 **"The test stopped because ... stopped. You did not select it ..."** This fan or pump was running before the test and
 stopped during it. It probably shares a header with a selected fan, or the motherboard controls both together. Test

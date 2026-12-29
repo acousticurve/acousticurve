@@ -15,7 +15,7 @@ from pathlib import Path
 from time import monotonic, sleep, time_ns
 
 from .config import as_object, objects, text
-from .model import FanControlError, FansStandStillError
+from .model import FanControlError, FansStandStillError, StoppedFan
 from .options import is_graphics
 from .rpc import Rpc
 from .startup import Startup
@@ -58,11 +58,11 @@ class _Still:
 
     faulty: tuple[str, ...] = ()
     """FanControl asks them to turn."""
-    maybe_resting: tuple[str, ...] = ()
+    unsure: tuple[StoppedFan, ...] = ()
 
     @property
     def any(self) -> bool:
-        return bool(self.faulty or self.maybe_resting)
+        return bool(self.faulty or self.unsure)
 
 
 @dataclass(frozen=True)
@@ -268,13 +268,14 @@ def _give_back(
     if still.faulty:
         names = ", ".join(still.faulty)
         _logger.warning("%s: 0 RPM, although it should be spinning", names)
-    if still.maybe_resting:
-        _logger.info("%s: 0 RPM, may be normal", ", ".join(still.maybe_resting))
+    for fan in still.unsure:
+        asked = "not controlled" if fan.percent is None else f"set to {fan.percent:g}%"
+        _logger.info("%s: 0 RPM, %s", fan.name, asked)
     if not (still.any and nobody_looks):
         _make_sure(rpc, state_file, session, trouble)
         forget(state_file, session, startup)
     if still.any:
-        raise FansStandStillError(still.faulty, still.maybe_resting)
+        raise FansStandStillError(still.faulty, still.unsure)
 
 
 def _make_sure(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) -> None:
@@ -432,10 +433,14 @@ def _told_apart(
         percent = shown.get(fan.control) or 0.0
         return fan.turns_from is not None and percent >= fan.turns_from
 
-    names = {fan.name: is_faulty(fan) for fan in still}
+    def unsure(fan: TestedFan) -> StoppedFan:
+        is_controlled = fan.turns_from is not None
+        return StoppedFan(fan.name, shown.get(fan.control) if is_controlled else None)
+
+    fans = {fan.name: fan for fan in still}.values()
     return _Still(
-        tuple(name for name, faulty in names.items() if faulty),
-        tuple(name for name, faulty in names.items() if not faulty),
+        tuple(fan.name for fan in fans if is_faulty(fan)),
+        tuple(unsure(fan) for fan in fans if not is_faulty(fan)),
     )
 
 

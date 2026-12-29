@@ -453,12 +453,20 @@ class FanControlLink:
     def _tested(self, setup: _Setup, fans: Sequence[str]) -> tuple[TestedFan, ...]:
         """With what tells afterwards whether they turn again."""
         found: list[TestedFan] = []
-        shown = {s.identifier: s.value for s in self._rpc.sensors() if s.kind == "Rpm"}
+        sensors = self._rpc.sensors()
+        shown = {s.identifier: s.value for s in sensors if s.kind == "Rpm"}
+        percents = {s.identifier: s.value for s in sensors if s.kind != "Rpm"}
         for fan in setup.fans:
             if fan.identifier not in fans:
                 continue
             sensor = setup.speed_sensors.get(fan.identifier, _own_speed(fan.identifier))
             rpm = shown.get(sensor)
+            turns_from = fan.turns_from
+            percent = percents.get(fan.identifier)
+            # What turns at this speed now can do so afterwards, calibrated or not. A
+            # graphics card may stop its fans by itself.
+            if turns_from and rpm and percent and not is_graphics(fan.identifier):
+                turns_from = min(turns_from, percent)
             found.append(
                 TestedFan(
                     fan.name,
@@ -466,7 +474,7 @@ class FanControlLink:
                     None if rpm is None else sensor,
                     turned=bool(rpm),
                     stands_still_below=fan.stands_still_below,
-                    turns_from=fan.turns_from,
+                    turns_from=turns_from,
                 )
             )
         return tuple(found)

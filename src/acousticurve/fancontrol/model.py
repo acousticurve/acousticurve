@@ -23,12 +23,20 @@ class TooWarmError(FanControlError):
         self.celsius = celsius
 
 
+@dataclass(frozen=True)
+class StoppedFan:
+    """One that turned before the test, and nothing tells if it should turn now."""
+
+    name: str
+    percent: float | None
+    """What FanControl sets; None when it does not control this fan."""
+
+
 class FansStandStillError(FanControlError):
     """The user's settings are back, but a fan that turned before the test does not, or
     may be resting."""
 
-    def __init__(self, names: Sequence[str], maybe_resting: Sequence[str] = ()) -> None:
-        """maybe_resting: nothing tells if these should turn now."""
+    def __init__(self, names: Sequence[str], unsure: Sequence[StoppedFan] = ()) -> None:
         texts: list[str] = []
         if names:
             does, it, its = (
@@ -40,19 +48,17 @@ class FansStandStillError(FanControlError):
                 f"{_listed(names)} {does} not spin, although FanControl is telling "
                 f"{it} to. Briefly set {it} to 100% in FanControl, then back to {its}."
             )
-        if maybe_resting:
-            verb, they_are, it = (
-                ("is", "it is", "it")
-                if len(maybe_resting) == 1
-                else ("are", "they are", "them")
+        for fan in unsure:
+            why = (
+                "FanControl does not control it, so the motherboard or the GPU decides "
+                "when it runs. Check it again when the PC is warm."
             )
-            texts.append(
-                f"{_listed(maybe_resting)} {verb} not spinning. This may be normal: "
-                "some fans stop when the PC is cool, and FanControl's settings do not "
-                f"show whether {they_are} supposed to spin now. If {they_are} still "
-                f"stopped when the PC gets warm, briefly set {it} to 100% in "
-                "FanControl."
-            )
+            if fan.percent is not None:
+                why = (
+                    f"FanControl sets it to {fan.percent:.0f}%, which may be too slow "
+                    "for this fan. Calibrate it in FanControl to find its lowest speed."
+                )
+            texts.append(f"{fan.name} is not spinning. {why}")
         super().__init__(" ".join(texts))
 
 
