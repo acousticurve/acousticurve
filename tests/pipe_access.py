@@ -4,7 +4,12 @@ import subprocess
 
 _SCRIPT = """
 $ErrorActionPreference = 'Stop'
-$pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', '{name}', 'ReadWrite')
+$pipe = New-Object System.IO.Pipes.NamedPipeClientStream(
+    '.', '{name}',
+    [System.IO.Pipes.PipeAccessRights]'ReadWrite, ReadPermissions',
+    [System.IO.Pipes.PipeOptions]::None,
+    [System.Security.Principal.TokenImpersonationLevel]::Anonymous,
+    [System.IO.HandleInheritability]::None)
 $pipe.Connect(5000)
 $rules = $pipe.GetAccessControl().GetAccessRules(
     $true, $true, [System.Security.Principal.SecurityIdentifier])

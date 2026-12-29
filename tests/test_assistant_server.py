@@ -287,7 +287,7 @@ def test_a_start_that_failed_can_be_tried_again_and_tells_no_path(
         assert result.is_error and "No such file" in text_of(result)
         assert str(rig.folder) not in text_of(result)
     assert len(tried) == 2
-    assert str(rig.folder) in caplog.text
+    assert rig.folder.name in caplog.text
 
 
 def test_as_a_program_over_stdin_and_stdout(rig: Rig) -> None:

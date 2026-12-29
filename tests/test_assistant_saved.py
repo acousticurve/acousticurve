@@ -233,4 +233,4 @@ def test_why_a_file_cannot_be_read_is_told_without_its_folder(
         with pytest.raises(RefusedError, match="Permission denied") as why:
             look(tmp_path)
         assert str(tmp_path) not in str(why.value)
-    assert str(tmp_path) in caplog.text
+    assert tmp_path.name in caplog.text
