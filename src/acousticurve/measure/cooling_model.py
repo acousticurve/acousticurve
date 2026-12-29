@@ -192,3 +192,6 @@ class CoolingResult:
     """The speed of each fan that the last round confirmed; empty without that."""
     load_share: float = 1.0
     """Of a full load. Less where that got too hot even with all fans at 100%."""
+    has_gpu: bool | None = None
+    """A separate one, whose heat the curves have to know. None: not known, as in
+    results from before this was asked."""

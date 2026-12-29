@@ -653,6 +653,32 @@ more than 5% slower at the temperatures of the last round, the plan is not check
 new speeds stay as they were confirmed. This works for a speed set by hand and for the curves that the page can draw; for
 others, such as Sync or Trigger curves, nothing can be said.
 
+### 9.13 No curves for a PC that was not fully seen **[owner, 2026-12-29]**
+
+A note is not enough where the result is a config that people then play games with. What has to be true before a cooling
+test starts, and before curves can be saved:
+
+| Missing | What happens |
+| --- | --- |
+| CPU temperature | No test, as before. |
+| Temperature of a separate GPU | **No cooling test and no curves.** The page says which source to turn on in FanControl. The sound test still works. |
+| GPU load, although the PC has a separate GPU | The same: the new speeds would never have been tried with the heat of a game. The page says to update the GPU driver. |
+| GPU temperature lost or asleep during the test | The app wakes the GPU first. If it still shows nothing, the test does not go on. |
+| GPU or CPU power draw | No stop. The temperature protects the PC, and the load is checked by it. A note says that other programs are harder to notice. |
+| RAM or drive temperature | No stop: many PCs have no such sensor. If the source is only turned off in FanControl, the page recommends turning it on. The Curves page names what the curves cannot take into account. |
+
+**There is no button to go on anyway.** Without the GPU's temperature nobody can say which fans it needs.
+
+**Whether there is a separate GPU** comes from Windows, not from FanControl: wgpu lists the adapters, and one of the type
+DiscreteGPU counts. An integrated GPU heats the CPU, whose temperature is watched. If the list cannot be read, the page
+asks "Does your PC have a separate GPU?". The answer is kept in the result as `has_gpu`.
+
+**Results from before this rule** have no `has_gpu`. Unless a GPU was heated in them, they give no curves.
+
+**Later.** If someone turns the source off after switching to the new config, FanControl no longer sees the GPU, and the
+fans may not react to it. The Curves page and the docs say so. What FanControl does with a curve whose sensor is gone is not
+known yet and has to be tried with the owner.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
