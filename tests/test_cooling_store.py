@@ -210,9 +210,22 @@ def test_files_from_before_the_check_still_load(tmp_path: Path) -> None:
     path = tmp_path / "result.json"
     save_cooling(RESULT, path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    for new in ("checks", "checked", "load_share"):
+    for new in ("checks", "checked", "load_share", "has_gpu"):
         del data[new]
     path.write_text(json.dumps(data), encoding="utf-8")
     loaded = load_cooling(path)
     assert loaded.steps == RESULT.steps
     assert (loaded.checks, loaded.checked, loaded.load_share) == ([], {}, 1)
+    assert loaded.has_gpu is None
+
+
+@pytest.mark.parametrize("has_gpu", [True, False, None])
+def test_whether_there_is_a_gpu_is_kept(tmp_path: Path, has_gpu: bool | None) -> None:
+    path = tmp_path / "result.json"
+    save_cooling(replace(RESULT, has_gpu=has_gpu), path)
+    assert load_cooling(path).has_gpu is has_gpu
+    text = path.read_text(encoding="utf-8")
+    kept = f'"has_gpu": {json.dumps(has_gpu)}'
+    path.write_text(text.replace(kept, '"has_gpu": "yes"'), encoding="utf-8")
+    with pytest.raises(ValueError, match="has_gpu"):
+        load_cooling(path)

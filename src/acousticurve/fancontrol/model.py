@@ -115,6 +115,8 @@ class Temperature:
     """If not, it is only there to be measured, and the limit is a sensible default."""
     read_every_s: float = 1.0
     """FanControl reads drives less often than the rest."""
+    device: str = field(default="", compare=False)
+    """What FanControl calls the hardware that it is in, whatever people call it."""
 
 
 @dataclass(frozen=True)

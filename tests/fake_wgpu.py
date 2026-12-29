@@ -27,6 +27,11 @@ class FakeClock:
 @dataclass
 class FakeInfo:
     is_fallback_adapter: bool = False
+    kind: str = "DiscreteGPU"
+
+    def __getitem__(self, key: str) -> str:
+        assert key == "adapter_type"
+        return self.kind
 
 
 @dataclass
@@ -42,6 +47,7 @@ class FakeGraphics:
     """Adapter, device, queue, encoder and pass in one."""
 
     software: bool = False
+    kind: str = "DiscreteGPU"
     row_s: float = 0.0
     """How long the card takes for one row of the shader's work."""
     breaks_after: int | None = None
@@ -53,7 +59,7 @@ class FakeGraphics:
 
     @property
     def info(self) -> FakeInfo:
-        return FakeInfo(self.software)
+        return FakeInfo(self.software, self.kind)
 
     @property
     def queue(self) -> FakeGraphics:
@@ -122,10 +128,17 @@ class FakeWgpu:
 
     card: FakeGraphics | None
     BufferUsage: type[FakeUsage] = FakeUsage
+    kinds: Sequence[str] | None = ()
+    """Of the adapters that it lists. None: it cannot list them."""
 
     @property
     def gpu(self) -> FakeWgpu:
         return self
+
+    def enumerate_adapters_sync(self) -> list[FakeGraphics]:
+        if self.kinds is None:
+            raise RuntimeError("Error calling wgpuAdapterGetInfo")
+        return [FakeGraphics(kind=kind) for kind in self.kinds]
 
     def request_adapter_sync(self, *, power_preference: str) -> FakeGraphics:
         assert power_preference == "high-performance"

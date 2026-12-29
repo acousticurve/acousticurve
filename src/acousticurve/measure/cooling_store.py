@@ -48,6 +48,7 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         "checks": [_step_data(step) for step in result.checks],
         "checked": _pairs(result.checked),
         "load_share": result.load_share,
+        "has_gpu": result.has_gpu,
     }
     partial = path.with_name(path.name + ".tmp")
     with partial.open("w", encoding="utf-8") as file:
@@ -60,7 +61,7 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
 def load_cooling(path: Path) -> CoolingResult:
     try:
         data = JsonObject(json.loads(path.read_text(encoding="utf-8"))).filled(
-            {"checks": [], "checked": [], "load_share": 1.0}
+            {"checks": [], "checked": [], "load_share": 1.0, "has_gpu": None}
         )
         version = data.integer("format_version")
         if version not in (1, FORMAT_VERSION):
@@ -99,6 +100,7 @@ def load_cooling(path: Path) -> CoolingResult:
             data.many("checks", _step),
             _read_pairs(data, "checked"),
             data.number("load_share"),
+            data.optional_flag("has_gpu"),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error

@@ -75,8 +75,13 @@ type CoolingStage = Literal[
     "check",
     "restoring",
 ]
-type EndedBy = Literal["stop", "heat", "fault"]
-"""As a sound test's profile says it."""
+type EndedBy = Literal["stop", "heat", "fault", "gpu"]
+"""As a sound test's profile says it, and what GpuTrouble tells more about."""
+type GpuTrouble = Literal["not-listed", "no-value", "no-load", "not-in-test", "lost"]
+"""Why there can be no curves for this PC's GPU, so its test does not go on. FanControl
+does not list its temperature, or shows no value even while the GPU works. The GPU load
+does not run. An earlier test, to go on with, did not have the GPU under load. Or the
+temperature was lost during the test."""
 type MakeCheck = Callable[[CoolingResult], SpeedCheck]
 
 _MARGIN_C = 2.0
@@ -158,6 +163,7 @@ class CoolingTestError(Exception):
         ended_by: EndedBy | None = None,
         still: str = "",
         heat: Sequence[HeatAtEnd] = (),
+        gpu: GpuTrouble | None = None,
     ) -> None:
         super().__init__(text)
         self.result = result
@@ -173,6 +179,8 @@ class CoolingTestError(Exception):
         """That a fan does not spin, although the user's settings are back."""
         self.heat = tuple(heat)
         """When heat ended the test: every part with a limit."""
+        self.gpu = gpu
+        """When ended_by is "gpu": what is wrong with it."""
 
 
 @dataclass(frozen=True)
@@ -260,6 +268,7 @@ class CoolingTest:
         *,
         air_cooled: bool = False,
         spins_from: Mapping[str, float] = _NOTHING,
+        has_gpu: bool | None = None,
     ) -> None:
         """Guarded temperatures without a limit here keep the one of FanControl's guard,
         and the memory gets its usual one, as the test heats it.
@@ -273,6 +282,10 @@ class CoolingTest:
 
         spins_from: the slowest percent at which each fan is known to spin. It runs no
         slower in the test. One of which nothing is known is not in it.
+
+        has_gpu: a separate one, as graphics_load.has_separate_gpu tells, or people if
+        that cannot. Unless it is False, the test needs its temperature and its load. If
+        it is None, what is known from the earlier result counts.
         """
         self._link = link
         self._loads = loads
@@ -285,6 +298,9 @@ class CoolingTest:
         self._earlier = earlier
         self._air_cooled = air_cooled
         self._spins_from = spins_from
+        if has_gpu is None and earlier is not None:
+            has_gpu = earlier.has_gpu
+        self._has_gpu = has_gpu
         self._everyday_over = Event()
 
         self._on_progress: Callable[[CoolingProgress], None] = lambda progress: None
@@ -606,6 +622,7 @@ class CoolingTest:
             checks=tuple(self._checks),
             checked=dict(self._checked),
             load_share=min(shares, default=1.0),
+            has_gpu=self._has_gpu,
         )
         silent = [f"{name}{_UNMEASURED}" for name, _ in unmeasured.values()]
         return replace(result, notes=(*self._notes, *silent, *power_notes(result)))

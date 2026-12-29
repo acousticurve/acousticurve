@@ -37,6 +37,14 @@ _PARTS = (
     (r"memory|dimm", Part("RAM", "RAM", "the RAM")),
     (f"^{DRIVE.pattern}", Part("Drive", "Drive", "the drive")),
 )
+_INTEGRATED = re.compile(
+    r"^/gpu-intel-integrated/"
+    r"|Radeon(\(TM\))? ((RX )?Vega \d+ |R\d )?Graphics\b"
+    r"|Radeon(\(TM\))? ([67]\d0M|8[4-9]0M|80[456]0S)\b",
+    re.IGNORECASE,
+)
+"""The GPU in a CPU, by its identifier or by AMD's names for it: "AMD Radeon(TM)
+Graphics" and "Radeon 780M" are one, "Radeon RX 7800 XT" is a card."""
 _ORDER = ("CPU", "GPU", "RAM", "Drive")
 
 
@@ -71,6 +79,20 @@ def processors(temperatures: Sequence[Temperature]) -> list[str]:
             identifier = temperature.identifier
             first.setdefault(device_of(identifier), identifier)
     return [*first.values()]
+
+
+def separate_gpus(temperatures: Sequence[Temperature]) -> list[Temperature]:
+    """Those that can be of a separate GPU. One that is a part of the CPU says nothing
+    about the heat of a card beside it.
+
+    Some old AMD ones cannot be told apart by their names, and count as separate.
+    """
+    return [
+        t
+        for t in temperatures
+        if part_of(t).source == "gpu"
+        and not _INTEGRATED.search(f"{t.identifier} {t.device or t.name}")
+    ]
 
 
 def why_unprotected(

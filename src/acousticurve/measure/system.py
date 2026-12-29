@@ -3,7 +3,7 @@
 import ctypes
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 _SYNCHRONIZE = 0x00100000
 _WAIT_TIMEOUT = 0x102
@@ -46,6 +46,13 @@ def free_memory() -> int:
         available: int = status.available
         return available
     return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+
+
+def own_command(*given: str) -> Sequence[str]:
+    """Starts this program once more, as its own helper."""
+    # The packaged app has no Python interpreter: it is started once more itself.
+    packaged = bool(getattr(sys, "frozen", False))
+    return [sys.executable, *(() if packaged else ("-m", "acousticurve")), *given]
 
 
 def process_watch(identifier: int) -> Callable[[], bool]:
