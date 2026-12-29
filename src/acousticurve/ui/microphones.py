@@ -4,19 +4,28 @@ import logging
 import threading
 from pathlib import Path
 from queue import SimpleQueue
+from time import monotonic
 from typing import Literal
 
 from ..audio.calibration import Calibration, estimated_dba_offset, load_calibration
 from ..audio.devices import InputDevice
 from ..dsp.arrays import Floats
 from ..measure.model import MicrophoneCalibration, MicrophoneKind
-from .live import LevelMeter, LiveFrame, LiveView, level_fraction, make_frame
+from .live import (
+    LevelMeter,
+    LiveFrame,
+    LiveView,
+    level_fraction,
+    make_frame,
+    pause_after,
+)
 from .pages import LivePage, Message, MicrophonePage, MicrophoneRow, Need, Next
 from .services import LiveMicrophone, Services
 from .state import advice, device_labels, guess_kind, is_virtual, listed, short_name
 from .worker import Action, Worker
 
-_LIVE_EVERY_S = 0.1
+_LISTEN_AGAIN_S = 0.1
+"""While there is nothing to show yet."""
 _SHOWN_NAMES = 2
 
 _PLUG_IN = "Plug in a webcam or a headset, then press Refresh."
@@ -284,7 +293,7 @@ class Microphones:
             frame.limits,
             tuple(
                 (t.freq_hz, f"{'' if i else 'Tone at '}{t.freq_hz:,.0f} Hz")
-                for i, t in enumerate(frame.snapshot.tones)
+                for i, t in enumerate(frame.tones)
             ),
         )
 
@@ -396,18 +405,22 @@ class Microphones:
     def _listen(self) -> None:
         """On a thread of its own, so that drawing never waits for a spectrum."""
         earlier: LiveFrame | None = None
-        while not self._closed.wait(_LIVE_EVERY_S):
+        pause_s = 0.0
+        while not self._closed.wait(pause_s):
+            began = monotonic()
+            pause_s = _LISTEN_AGAIN_S
             view = self._view
             if view is None or (snapshot := view.snapshot()) is None:
                 earlier = None
                 continue
-            earlier = make_frame(snapshot, earlier)
+            earlier = make_frame(snapshot, earlier, began)
             self._show_live(view, earlier)
+            pause_s = pause_after(monotonic() - began)
 
     def _show_live(self, view: LiveView, frame: LiveFrame) -> None:
         def show() -> None:
             if view is self._view:
                 self._live = frame
-                self._meter.add(frame.snapshot.level_db)
+                self._meter.add(frame.snapshot.level_db, frame.at)
 
         self._inbox.put(show)

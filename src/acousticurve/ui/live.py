@@ -27,8 +27,14 @@ _QUIETEST_DB = -100.0
 _RECENT_BLOCKS = 3
 _BLOCKS_PER_S = 10
 _TAP_DB = 10.0
-_TAP_WITHIN = 20
-"""Levels, ten a second: what rises more slowly than this is no tap."""
+_TAP_WITHIN_S = 2.0
+"""What rises more slowly than this is no tap."""
+_EVERY_S = 0.03
+"""About 30 pictures a second. With 10, the curve visibly jumped."""
+_REST = 2
+"""Times what a spectrum took: on a slow PC they take a third of a core at most."""
+_TONES_EVERY_S = 0.3
+"""The curve moves all the time, but names have to stay long enough to be read."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -114,11 +120,14 @@ class LevelMeter:
         self.highest_db: float | None = None
         self.tapped = False
         """The level jumped at least once, so the microphone hears."""
-        self._recent: deque[float] = deque(maxlen=_TAP_WITHIN)
+        self._recent: deque[tuple[float, float]] = deque()
 
-    def add(self, level_db: float) -> None:
-        self._recent.append(level_db)
-        self.tapped |= level_db - min(self._recent) >= _TAP_DB
+    def add(self, level_db: float, at: float) -> None:
+        """at: in seconds, of any clock."""
+        self._recent.append((at, level_db))
+        while self._recent[0][0] <= at - _TAP_WITHIN_S:
+            self._recent.popleft()
+        self.tapped |= level_db - min(level for _, level in self._recent) >= _TAP_DB
         highest = self.highest_db
         self.highest_db = level_db if highest is None else max(level_db, highest)
 
@@ -133,10 +142,27 @@ class LiveFrame:
     peak_freqs: tuple[float, ...]
     peak_db: tuple[float, ...]
     limits: tuple[float, float]
+    tones: tuple[Tone, ...]
+    """Those of the snapshot, or for a moment still those before."""
+    at: float
+    tones_at: float
 
 
-def make_frame(snapshot: LiveSnapshot, earlier: LiveFrame | None) -> LiveFrame:
-    """The axis only grows from the earlier frame's, so that it does not jump about."""
+def pause_after(took_s: float) -> float:
+    """Until the next spectrum, when the last one took this long."""
+    return max(_EVERY_S - took_s, _REST * took_s)
+
+
+def make_frame(
+    snapshot: LiveSnapshot, earlier: LiveFrame | None, at: float
+) -> LiveFrame:
+    """The axis only grows from the earlier frame's, so that it does not jump about.
+
+    at: in seconds, of any clock.
+    """
+    tones, tones_at = snapshot.tones, at
+    if earlier is not None and at - earlier.tones_at < _TONES_EVERY_S:
+        tones, tones_at = earlier.tones, earlier.tones_at
     freqs, live = outline(snapshot.spectrum.freqs, snapshot.spectrum.level_db)
     peak_freqs, peaks = outline(snapshot.spectrum.freqs, snapshot.peak_hold_db)
     low, high = axis_range(freqs, np.maximum(live, _BOTTOM_DB))
@@ -151,6 +177,9 @@ def make_frame(snapshot: LiveSnapshot, earlier: LiveFrame | None) -> LiveFrame:
         tuple(peak_freqs.tolist()),
         tuple(peaks.tolist()),
         (low, high),
+        tones,
+        at,
+        tones_at,
     )
 
 

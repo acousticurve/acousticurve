@@ -159,14 +159,15 @@ type DemoState = Literal[
 ]
 
 _RATE = 48000
-_BLOCK_S = 0.1
+_BLOCK_S = 0.02
+"""Real microphones deliver this often or more."""
 _NOISE_S = 11
 _BLADES = 9
 _WARMS_C = 22.0
 """So much warmer does the CPU get in the end while all fans stand still."""
 _WARMS_S = 45.0
 _GUARD_PERCENT = 60.0
-_TAP_EVERY_BLOCKS = 40
+_TAP_EVERY_BLOCKS = 200
 _FAR_DB = 31.0
 """The fans then stand out from the room by a few dB."""
 
@@ -472,7 +473,7 @@ class _DemoMicrophone:
             samples = sound.render(count, self._pc.percents())
             played += 1
             if played % _TAP_EVERY_BLOCKS == 0:
-                samples[: count // 4] *= 40
+                samples *= 40
             self._on_block(samples * (not self._pc.muted), False)
 
 

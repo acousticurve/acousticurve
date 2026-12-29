@@ -13,6 +13,7 @@ from acousticurve.ui.live import (
     level_fraction,
     make_frame,
     outline,
+    pause_after,
 )
 
 
@@ -162,15 +163,34 @@ def test_axis_holds_the_curve_in_round_numbers() -> None:
 
 def test_the_axis_does_not_shrink_while_listening() -> None:
     quiet, loud = heard(noise(2)), heard(noise(2, 0.1))
-    first = make_frame(loud, None)
-    second = make_frame(quiet, first)
+    first = make_frame(loud, None, 0)
+    second = make_frame(quiet, first, 1)
     assert second.limits[1] == first.limits[1]
     assert second.limits[0] < first.limits[0]
-    assert make_frame(quiet, None).limits[1] < first.limits[1]
+    assert make_frame(quiet, None, 0).limits[1] < first.limits[1]
+
+
+def test_the_names_of_tones_do_not_flicker() -> None:
+    """The curve moves about 30 times a second. Nobody could read names that do."""
+    first = make_frame(heard(noise(2) + tone(243, 2)), None, 10)
+    other = heard(noise(2) + tone(600, 2))
+    soon = make_frame(other, first, 10.2)
+    assert soon.tones == first.tones
+    assert soon.live_db != first.live_db
+    later = make_frame(other, soon, 10.35)
+    assert later.tones == other.tones != first.tones
+
+
+@pytest.mark.parametrize(
+    ("took_s", "pause_s"), [(0.0, 0.03), (0.009, 0.021), (0.025, 0.05), (0.2, 0.4)]
+)
+def test_a_slow_pc_draws_less_often(took_s: float, pause_s: float) -> None:
+    """The spectra never take more than a third of a core."""
+    assert pause_after(took_s) == pytest.approx(pause_s)
 
 
 def test_silence_can_be_drawn() -> None:
-    low, high = make_frame(heard(np.zeros(2 * RATE)), None).limits
+    low, high = make_frame(heard(np.zeros(2 * RATE)), None, 0).limits
     assert -200 < low < high < 0
 
 
@@ -185,20 +205,22 @@ def test_a_tap_on_the_desk_shows() -> None:
 def test_the_meter_tells_a_tap_from_steady_sound() -> None:
     meter = LevelMeter()
     assert meter.highest_db is None
-    for level in (-70, -68, -72, -69):
-        meter.add(level)
+    for i, level in enumerate((-70, -68, -72, -69)):
+        meter.add(level, i / 30)
     assert not meter.tapped
-    meter.add(-55)
-    meter.add(-70)
+    meter.add(-55, 0.2)
+    meter.add(-70, 0.3)
     assert meter.tapped
     assert meter.highest_db == -55
 
 
 def test_sound_that_rises_slowly_is_no_tap() -> None:
-    meter = LevelMeter()
-    for i in range(100):
-        meter.add(-80 + i / 4)
-    assert not meter.tapped
+    """However often the level is measured, which depends on the PC."""
+    for each_s in (0.1, 0.03):
+        meter = LevelMeter()
+        for i in range(round(10 / each_s)):
+            meter.add(-80 + 2.5 * i * each_s, i * each_s)
+        assert not meter.tapped
 
 
 def test_level_bar_stays_within_its_ends() -> None:

@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtQml import QQmlPropertyMap
 
 from ..measure.model import MicrophoneKind
@@ -82,6 +82,8 @@ class Bridge(QObject):
         self._told_at: float | None = None
         self._ended = False
         self._timer = QTimer(self)
+        # Windows' usual timers are 16 ms off at times, and moving curves show that.
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.setInterval(_EVERY_MS)
         self._timer.timeout.connect(self.tick)
         kinds = [{"value": k.kind, "label": k.label} for k in KINDS]
