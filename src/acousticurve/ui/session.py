@@ -1185,6 +1185,12 @@ class Session:
         """By a sound test that ended early, by identifier."""
         return self._remaining()
 
+    def can_be_added(self) -> tuple[str, ...]:
+        """Those of them that a test may go on with, as people have not deselected
+        them."""
+        plan = self._remaining_plan()
+        return () if plan is None else tuple(plan.still_to_test)
+
     def continues(self, fans: Sequence[str]) -> tuple[str, ...] | None:
         """The finished fans that a test of these adds to and stops as well, or None if
         it is a new test. Else its result would lack them, and new curves too."""

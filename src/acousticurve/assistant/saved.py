@@ -8,6 +8,7 @@ the window shows, so that nobody reads two different answers.
 """
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -32,7 +33,9 @@ from ..ui.cooling_results import (
 from ..ui.loudness import fan_loudness, hidden_where, within
 from ..ui.pages import Message
 from ..ui.results import judge, results_page
-from .protocol import RefusedError
+from .protocol import RefusedError, reason
+
+_logger = logging.getLogger(__name__)
 
 type Kind = Literal["sound", "cooling"]
 type Facts = dict[str, object]
@@ -75,7 +78,7 @@ def sound_result(folder: Path, name: str | None, *, values: bool) -> Facts:
     try:
         profile = load_profile(file.path)
     except (OSError, ValueError) as error:
-        raise RefusedError(str(error)) from error
+        raise _unreadable(error) from error
     page = results_page(profile, date.today())
     texts = {row.index: row for row in page.rows}
     fans: list[Facts] = []
@@ -112,7 +115,7 @@ def cooling_result(folder: Path, name: str | None, *, values: bool) -> Facts:
     try:
         result = load_cooling(file.path)
     except (OSError, ValueError) as error:
-        raise RefusedError(str(error)) from error
+        raise _unreadable(error) from error
     whole = is_whole(result)
     title, text = "The test is not finished", ended_early(result)
     if whole:
@@ -177,7 +180,7 @@ def known_fans(folder: Path) -> Facts:
     try:
         profile = load_profile(file.path)
     except (OSError, ValueError) as error:
-        raise RefusedError(str(error)) from error
+        raise _unreadable(error) from error
     tested = [(fan.identifier, fan.name) for fan in profile.fans]
     left = [(fan.identifier, fan.name) for fan in profile.remaining]
     return {
@@ -291,7 +294,7 @@ def _files(folder: Path, kind: Kind) -> list[_File]:
             at = datetime.fromtimestamp(path.stat().st_mtime)
             if kind == "sound":
                 at = _measured(path) or at
-        except OSError, ValueError, RecursionError:
+        except OSError, ValueError, OverflowError, RecursionError:
             continue  # damaged, or gone by now
         found.append(_File(path.stem, kind, at, path))
     return sorted(found, key=lambda file: file.at, reverse=True)
@@ -300,7 +303,18 @@ def _files(folder: Path, kind: Kind) -> list[_File]:
 def _measured(path: Path) -> datetime | None:
     data: object = json.loads(path.read_text(encoding="utf-8"))
     at = dict(data).get("measured") if isinstance(data, dict) else None
-    return datetime.fromisoformat(at) if isinstance(at, str) else None
+    if not isinstance(at, str):
+        return None
+    when = datetime.fromisoformat(at)
+    # The app leaves none, but one with a time zone does not compare with the others.
+    return when if when.tzinfo is None else when.astimezone().replace(tzinfo=None)
+
+
+def _unreadable(error: OSError | ValueError) -> RefusedError:
+    if not isinstance(error, OSError):
+        return RefusedError(str(error))
+    _logger.warning("A result cannot be read: %s", error)
+    return RefusedError(f"The file of the result cannot be read: {reason(error)}")
 
 
 def _said(message: Message) -> str:

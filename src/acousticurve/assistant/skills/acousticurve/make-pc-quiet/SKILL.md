@@ -40,7 +40,7 @@ again until the test has ended. Request the next step only when `get_status` sho
 
 Request all case fans and the CPU fan together, as far as `can_be_requested` allows. Fans that are left out keep running and
 mask the others, and they are missing in the new result and in the curves made from it. If `fans_left_to_test` in
-`get_status` has any, request exactly those: they are added to the unfinished result.
+`get_status` has any, request exactly those: they are added to the unfinished result. Any other fan is refused until then.
 
 **Cooling test**
 - that the PC is under heavy load for more than an hour, and gets hot and loud;

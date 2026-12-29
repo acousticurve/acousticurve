@@ -196,6 +196,12 @@ def plain(value: object) -> object:
     return value
 
 
+def reason(error: OSError) -> str:
+    """Without the path, which the error's own text has. The app's folder is often below
+    that of the Windows user, so the assistant would get their name."""
+    return error.strerror or "Windows gives no reason."
+
+
 def short_name(text: str, longest: int = 40) -> str:
     """Of an assistant, for the window."""
     return _one_line(text, longest)

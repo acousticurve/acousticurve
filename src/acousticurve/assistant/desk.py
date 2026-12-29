@@ -9,6 +9,7 @@ reach accept() and the other methods for people.
 """
 
 import logging
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, override
@@ -275,10 +276,10 @@ class Desk:
     # For people
 
     def shown(self) -> Assistants:
-        names = [name for name in dict.fromkeys(self._here.values()) if name]
         connected = ""
-        if self._here and self._session.assistants:
-            connected = listed(names) if names else "An AI assistant"
+        if self._session.assistants:
+            clients = dict.fromkeys(self._here.values())
+            connected = listed([_small(_who(client)) for client in clients])
         request = self._open
         if request is None:
             return Assistants(connected=connected, news=self._news)
@@ -376,6 +377,7 @@ class Desk:
                     f"Not selected on the Fans page: {listed(left)}. This may be a "
                     f"pump, or a fan that the person has deselected. {_PERSON}"
                 )
+            self._check_unfinished(wanted.fans, names)
             return
         usable = session.cooling_fans()
         left = [names[f] for f in wanted.fans if f not in usable]
@@ -384,6 +386,19 @@ class Desk:
             raise RefusedError(
                 f"Not possible in the cooling test: {listed(left)}. Only selected fans "
                 "with a finished sound test can be in it."
+            )
+
+    def _check_unfinished(self, fans: Sequence[str], names: Mapping[str, str]) -> None:
+        """A new test would leave the finished fans out of the result, and so out of
+        new curves. That is no by-product to accept with a test of one fan."""
+        session = self._session
+        left = session.can_be_added()
+        if left and session.continues(fans) is None:
+            raise RefusedError(
+                "The last sound test is not finished, and a request can only continue "
+                "it. Ask for one or more of the fans that are left, and for no other: "
+                f"{listed([f'{names[fan]} (id {fan})' for fan in left])}. Only the "
+                "person can start again with all fans, in the window of AcoustiCurve."
             )
 
     def _check_limits(self, limits_c: Mapping[str, int]) -> None:
@@ -477,19 +492,29 @@ class Desk:
                 ]
                 facts = [Fact("Fans", names), Fact("Microphone", listed(microphone))]
                 title, text = f"Start a sound test of {names}", page.text
+                messages = [_SAVE_FIRST]
+                if page.warning is not None:
+                    messages.insert(0, page.warning)
                 finished = session.continues(fans)
                 if finished is not None:
                     title = f"Continue the sound test with {names}"
                     text += " The results of the finished fans are kept."
                     facts.insert(1, Fact("Also stopped", self._names(finished)))
+                elif session.left_to_test() and session.sound is not None:
+                    tested = [isolated(fan.name) for fan in session.sound.fans]
+                    messages.append(
+                        Message(
+                            "problem",
+                            "The unfinished sound test is not continued.",
+                            f"The new results replace those of {listed(tested)}.",
+                        )
+                    )
                 return "start a sound test", AssistantRequest(
                     number,
                     title,
                     text,
                     Next("Start the sound test"),
-                    (_SAVE_FIRST,)
-                    if page.warning is None
-                    else (page.warning, _SAVE_FIRST),
+                    tuple(messages),
                     tuple(facts),
                     page.steps,
                 )
@@ -568,8 +593,29 @@ class Desk:
 
 def _who(client: str) -> str:
     """Always with these words: a program could call itself AcoustiCurve."""
-    name = short_name(client).replace('"', "'")
+    name = _within_quotes(short_name(client))
     return f'The assistant "{isolated(name)}"' if name else "An AI assistant"
+
+
+def _within_quotes(name: str) -> str:
+    """Without what could pass for the closing quotation mark. There are dozens, so only
+    ASCII and the letters and digits of all scripts stay."""
+    kept = "".join(
+        letter if _is_plain(letter) else " "
+        for letter in unicodedata.normalize("NFC", name)
+    )
+    kept = kept.replace('"', "'").replace("`", "'")
+    while "''" in kept:
+        kept = kept.replace("''", "'")
+    return " ".join(kept.split())
+
+
+def _is_plain(letter: str) -> bool:
+    if letter.isascii():
+        return True
+    # Accents that stand alone: two of them look like a quotation mark.
+    accent = "\u02b0" <= letter <= "\u036f"
+    return unicodedata.category(letter)[0] in "LMN" and not accent
 
 
 def _small(text: str) -> str:
