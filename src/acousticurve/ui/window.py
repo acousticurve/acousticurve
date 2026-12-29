@@ -19,6 +19,7 @@ from PySide6.QtGui import QFontDatabase, QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 
+from ..assistant.pipe import Pipe
 from .bridge import Bridge
 from .desktop import ICON, Desktop, Notification, Taskbar, has_direct3d
 from .pages import Colours, Pages
@@ -53,21 +54,38 @@ def show_pages(pages: Pages, folder: Path) -> int:
 
     folder: where the app keeps what it writes.
     """
+    pipe: Pipe | None = None
     try:
         application = make_application()
         bridge = Bridge(pages)
         window = Window(application, bridge, Desktop(folder))
+        pipe = Pipe(pages.desk, folder)
+        _follow_setting(pages, bridge, pipe)
         # quit() would ask the window, which refuses while it waits for the fans.
         bridge.ended.connect(lambda: application.exit(0))
         # From inside the loop, so that an end during the start is not lost.
         QTimer.singleShot(0, bridge.run)
         application.exec()
+        pipe.close()
         window.close()  # giving the fans back can take seconds, without drawing
         if bridge.error is not None:
             raise bridge.error
     finally:
+        if pipe is not None:
+            pipe.close()
         pages.close()
     return 0
+
+
+def _follow_setting(pages: Pages, bridge: Bridge, pipe: Pipe) -> None:
+    """There is a pipe only while people let assistants connect."""
+
+    def follow(changed: str) -> None:
+        if changed == "assistants_allowed" and (why := pipe.follow(pages.assistants)):
+            pages.desk.tell_no_connection(why)
+
+    bridge.changed.connect(follow)
+    follow("assistants_allowed")
 
 
 def make_application() -> QGuiApplication:

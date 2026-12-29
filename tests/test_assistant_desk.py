@@ -390,6 +390,25 @@ def test_the_fans_that_are_left_are_added_to_the_result(reach: Reach) -> None:
     assert finished < tested and len(tested) == len(finished) + 1
 
 
+@pytest.mark.parametrize(
+    ("state", "what", "given"),
+    [
+        ("before", "request-sound-test", SOUND),
+        ("cooling", "request-cooling-test", COOLING),
+    ],
+)
+def test_a_request_for_a_test_warns_of_unsaved_changes(
+    reach: Reach, state: str, what: Ask, given: Mapping[str, object]
+) -> None:
+    session = reach(state)
+    let_in(session)
+    ask(session, what, **given)
+    request = session.desk.shown().request
+    assert request is not None and request.accept.enabled
+    assert "Unsaved changes are lost" in " ".join(m.text for m in request.messages)
+    assert request.accept.note == "", "it is for why the button is off"
+
+
 def test_an_accepted_request_still_waits_for_a_cool_pc(reach: Reach) -> None:
     session = reach("before")
     let_in(session)

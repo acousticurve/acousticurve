@@ -422,6 +422,26 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: s.curves_page().title,
         "The curves could not be created",
     ),
+    "assistants": (
+        lambda s: (s.page, s.desk.shown().connected),
+        ("settings", "Claude Code"),
+    ),
+    "request": (
+        lambda s: (s.desk.shown().line, s.desk.shown().is_open),
+        ('The assistant "Claude Code" asks to start a sound test.', False),
+    ),
+    "request-sound": (
+        lambda s: getattr(s.desk.shown().request, "title", ""),
+        "Start a sound test of Rear exhaust and Front intake",
+    ),
+    "request-cooling": (
+        lambda s: getattr(s.desk.shown().request, "title", ""),
+        "Start a cooling test of CPU cooler, Rear exhaust and Front intake",
+    ),
+    "request-save": (
+        lambda s: getattr(s.desk.shown().request, "title", ""),
+        'Save the curves "Quietest" as a new config',
+    ),
 }
 
 

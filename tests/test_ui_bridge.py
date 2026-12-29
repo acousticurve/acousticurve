@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import override
 
 import pytest
+from assistants import ask, let_in
 from demo_states import session_in, until
 from PySide6.QtCore import QTimer
 
@@ -273,3 +274,28 @@ def test_says_how_a_cooling_test_ended(reach: Reach) -> None:
     bridge.tick()
     ((title, _),) = ends
     assert title == "You stopped the test" and session.page == "cooling"
+
+
+def test_tells_of_a_request_at_most_once_a_minute(tmp_path: Path) -> None:
+    session = session_in("before", tmp_path)
+    clock = let_in(session)
+    bridge = Bridge(session, clock)
+    calls: list[tuple[str, str]] = []
+
+    def call(title: str, text: str) -> None:
+        calls.append((title, text))
+
+    bridge.needs_people.connect(call)
+    told: list[int] = []
+    for _ in range(4):
+        ask(session, "request-sound-test", fans=["demo/rear"])
+        bridge.tick()
+        bridge.tick()
+        assert session.desk.shown().line
+        ask(session, "withdraw-request")
+        bridge.tick()
+        clock.now += 25
+        told.append(len(calls))
+    session.close()
+    assert told == [1, 1, 1, 2]
+    assert calls[0][1].startswith('The assistant "Some client" asks')

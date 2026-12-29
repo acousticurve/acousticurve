@@ -935,3 +935,104 @@ def test_nobody_is_told_to_stop_while_the_fans_are_lost(opened: Open) -> None:
     assert not any(name.startswith(text) for name in lost.names())
     running = opened("cooling-running")
     assert any(name.startswith(text) for name in running.names())
+
+
+def test_a_request_can_be_looked_at_and_put_off_with_the_keyboard(
+    opened: Open,
+) -> None:
+    window = opened("request")
+    desk = window.session.desk
+    assert desk.shown().news is None and "Close" not in window.names()
+    assert desk.shown().line in " ".join(window.names())
+    window.tab_to("Show request")
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    assert desk.shown().is_open
+    assert window.focused() == "Not now", "a stray Enter must not start anything"
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    assert not desk.shown().is_open and desk.shown().request is not None
+    assert not window.session.testing
+
+
+@pytest.mark.parametrize(
+    ("state", "button"),
+    [
+        ("request-sound", "Start the sound test"),
+        ("request-cooling", "Start the cooling test"),
+    ],
+)
+def test_only_the_button_of_the_request_starts_it(
+    opened: Open, state: str, button: str
+) -> None:
+    window = opened(state)
+    window.refresh()
+    stops: set[str] = set()
+    for _ in range(12):
+        window.press(Qt.Key.Key_Tab)
+        stops.add(window.focused())
+    assert stops == {"Not now", "Decline", button}, "the page behind it is covered"
+    window.press(Qt.Key.Key_Escape)
+    window.refresh()
+    assert not window.session.desk.shown().is_open and not window.session.testing
+    window.tab_to("Show request")
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    window.tab_to(button)
+    window.press(Qt.Key.Key_Return)
+    assert window.session.testing
+
+
+def test_a_request_can_be_declined_and_its_news_closed(opened: Open) -> None:
+    window = opened("request-save")
+    window.refresh()
+    window.click("Decline")
+    window.refresh()
+    desk = window.session.desk
+    assert desk.shown().request is None and window.session.saved_curves() is None
+    if desk.shown().news is not None:
+        window.click("Close")
+        window.refresh()
+        assert desk.shown().news is None
+
+
+def test_everything_of_a_request_is_on_its_panel(opened: Open) -> None:
+    window = opened("request-cooling")
+    window.refresh()
+    request = window.session.desk.shown().request
+    assert request is not None
+    names = " ".join(window.names())
+    for fact in request.facts:
+        assert fact.name in names and fact.text in names
+    for step in request.steps:
+        assert step.title in names
+    for message in request.messages:
+        assert message.text in names
+
+
+@pytest.mark.parametrize(
+    ("button", "part"),
+    [
+        ("Copy setup for Claude Code", "claude mcp add"),
+        ("Copy setup for other assistants", '"mcpServers"'),
+    ],
+)
+def test_assistants_are_let_in_from_settings(
+    opened: Open, button: str, part: str
+) -> None:
+    window = opened("settings")
+    session = window.session
+    assert not session.assistants
+    assert button not in window.names()
+    window.tab_to("Let AI assistants connect (MCP)")
+    window.press(Qt.Key.Key_Space)
+    window.refresh()
+    assert session.assistants
+    window.tab_to(button)
+    window.press(Qt.Key.Key_Return)
+    assert part in QGuiApplication.clipboard().text()
+    assert "Copied." in " ".join(window.names())
+    window.tab_to("Let AI assistants connect (MCP)")
+    window.press(Qt.Key.Key_Space)
+    window.refresh()
+    assert not session.assistants

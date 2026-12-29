@@ -153,17 +153,19 @@ def test_a_call_without_an_end_is_not_kept(rig: Rig) -> None:
 
 
 def test_a_flood_takes_a_few_calls_a_turn_and_the_others_get_theirs(rig: Rig) -> None:
-    flood, other = rig.connect(), rig.connect()
+    floods = [rig.connect() for _ in range(7)]
+    other = rig.connect()
     rig.pipe.turn()
     vars(rig.pipe)["_timer"].stop()
-    flood.write(STATUS * 5000)
+    for flood in floods:
+        flood.write(STATUS * 500)
     other.write(call_line(Call(9, "progress", {}, "Other")))
     rig.a_while()
     for turn in range(1, 4):
         rig.now += 0.05
         rig.pipe.turn()
-        assert len(rig.desk.calls) <= 4 * turn
-        QCoreApplication.processEvents()
+        assert len(rig.desk.calls) == 4 * turn
+        rig.a_while()
     assert "progress" in [call.ask for call in rig.desk.calls]
 
 

@@ -10,12 +10,29 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QStandardPaths, QUrl, Slot
 from PySide6.QtGui import QDesktopServices, QImage
 
+from ..assistant.setup_text import for_claude_code, for_others, server_command
 from . import picture
+from .pages import Message
 
 ICON = Path(__file__).with_name("acousticurve.ico")
 _PACKAGED: bool = getattr(sys, "frozen", False)
 _ROOT = Path(sys.executable).parent if _PACKAGED else Path(__file__).parents[3]
 """Where the licences and the docs are."""
+_PASTE = {
+    True: Message(
+        "good",
+        "Copied.",
+        "Paste it into PowerShell and press Enter. If you move the AcoustiCurve "
+        "folder later, do this again.",
+    ),
+    False: Message(
+        "good",
+        "Copied.",
+        "Add it to the MCP settings of your assistant. If you move the AcoustiCurve "
+        "folder later, do this again.",
+    ),
+}
+"""After the setup was copied, for Claude Code or not."""
 _FANCONTROL = "https://github.com/Rem0o/FanControl.Releases"
 
 
@@ -51,6 +68,16 @@ class Desktop(QObject):
     @Slot(str, result="QVariantMap")
     def copy_text(self, text: str) -> dict[str, str]:
         return asdict(picture.copy_text(text))
+
+    @Slot(str, result="QVariantMap")
+    def copy_setup(self, assistant: str) -> dict[str, str]:
+        """How to tell this assistant of the MCP server: "claude-code" or "others"."""
+        command = server_command(self._folder)
+        made = for_claude_code if assistant == "claude-code" else for_others
+        said = picture.copy_text(made(command))
+        if said.mark == "good":
+            said = _PASTE[assistant == "claude-code"]
+        return asdict(said)
 
     @Slot(result=QUrl)
     def place_for_picture(self) -> QUrl:

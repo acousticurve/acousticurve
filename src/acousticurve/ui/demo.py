@@ -19,6 +19,7 @@ from typing import Literal, get_args, override
 import numpy as np
 
 from ..analysis import FanResult, StepResult
+from ..assistant.protocol import Ask, Call
 from ..audio.capture import MicrophoneError
 from ..audio.devices import InputDevice
 from ..dsp.arrays import Floats
@@ -150,6 +151,11 @@ type DemoState = Literal[
     "curves-again",
     "curves-gpu-unseen",
     "curves-impossible",
+    "assistants",
+    "request",
+    "request-sound",
+    "request-cooling",
+    "request-save",
 ]
 
 _RATE = 48000
@@ -646,6 +652,27 @@ _SLOW: dict[DemoState, float] = {
     "cooling-check": 0.05,
 }
 """The states in which the test goes on."""
+_LIKE: Mapping[DemoState, DemoState] = {
+    "assistants": "settings",
+    "request": "before",
+    "request-sound": "before",
+    "request-cooling": "cooling",
+    "request-save": "curves",
+}
+"""Which state comes first, before an assistant connects or asks for something."""
+_REQUESTS: Mapping[DemoState, tuple[Ask, Mapping[str, object]]] = {
+    "request": ("request-sound-test", {"fans": ["demo/rear"]}),
+    "request-sound": ("request-sound-test", {"fans": ["demo/rear", "demo/front"]}),
+    "request-cooling": (
+        "request-cooling-test",
+        {
+            "kind": "quick",
+            "fans": ["demo/cpu", "demo/rear", "demo/front"],
+            "limits_c": {"CPU": 80},
+        },
+    ),
+    "request-save": ("request-save-curves", {"option": "quietest"}),
+}
 _ASK: tuple[DemoState, ...] = ("fans", "ordinary-fans")
 """They show the question about the CPU's cooler. All others have an answer."""
 
@@ -657,7 +684,7 @@ class DemoSession(Session):
         self.arrived = False
         self._pc = DemoPc()
         self._folder = folder
-        self._change_pc(state, folder)
+        self._change_pc(_LIKE.get(state, state), folder)
         super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
         self._way = self._go_to(state)
         self._waits_for: Callable[[], bool] = lambda: True
@@ -894,6 +921,16 @@ class DemoSession(Session):
 
     def _go_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         """Yields what to wait for before the next step."""
+        if (before := _LIKE.get(state)) is not None:
+            yield from self._go_to(before)
+            self.choose_assistants(True)
+            self.desk.arrived(1, "Claude Code")
+            if state in _REQUESTS:
+                what, given = _REQUESTS[state]
+                self.desk.answer(Call(1, what, given, "Claude Code"))
+            if state.startswith("request-"):
+                self.desk.show_request()
+            return
         yield (
             lambda: (
                 (self.status().lamp == "lost" or self._fans.readings is not None)

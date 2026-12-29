@@ -58,6 +58,11 @@ _UNSAVED = Message(
     "",
     "Unsaved changes in FanControl are lost when it switches to another config.",
 )
+_SAVE_FIRST = Message(
+    "problem",
+    "Have you changed anything in FanControl?",
+    "Save it in FanControl first. Unsaved changes are lost when the test starts.",
+)
 _OPTIONS = {"quietest": "Quietest", "balanced": "Balanced", "coolest": "Coolest"}
 
 type _State = Literal["waiting", "accepted", "declined", "withdrawn", "ended"]
@@ -482,7 +487,9 @@ class Desk:
                     title,
                     text,
                     Next("Start the sound test"),
-                    () if page.warning is None else (page.warning,),
+                    (_SAVE_FIRST,)
+                    if page.warning is None
+                    else (page.warning, _SAVE_FIRST),
                     tuple(facts),
                     page.steps,
                 )
@@ -497,7 +504,7 @@ class Desk:
                     number,
                     f"Start a cooling test of {names}",
                     page.text,
-                    page.next,
+                    Next(page.next.label),  # its note is the time, which is below
                     page.messages,
                     (
                         Fact("Fans", names),
