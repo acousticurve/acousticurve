@@ -27,7 +27,7 @@ from acousticurve.measure.cooling_model import (
 )
 from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
-from acousticurve.measure.cooling_time import estimate_seconds
+from acousticurve.measure.cooling_time import estimate_range, estimate_seconds
 
 LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
 LOADS: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",))
@@ -462,6 +462,20 @@ def test_the_time_left_includes_the_check(tested: CoolingResult) -> None:
     assert {now.round for now in checking} == {1, 2}
     assert "round 1" in checking[0].message and checking[0].seconds_left > 600
     assert all(now.done == now.total == 10 for now in checking)
+
+
+def test_the_longest_time_covers_what_the_first_real_pc_needed() -> None:
+    """Six fans: 21 minutes until the load was found, 10 for every step, and a check
+    that takes all of its time."""
+    shortest, longest = estimate_range(CoolingTestPlan.quick(list("abcdef")))
+    assert shortest == estimate_seconds(CoolingTestPlan.quick(list("abcdef")))
+    assert longest / 60 >= 21 + 8 * 10 + 31
+    assert longest / 60 == pytest.approx(162, abs=2)
+
+
+def test_a_finished_test_takes_no_more_time() -> None:
+    result = run(SimulatedPC(), Script(SLOW).make)
+    assert estimate_range(result.plan, result) == (0, 0)
 
 
 def test_quick_takes_about_an_hour_and_a_half_with_its_check() -> None:

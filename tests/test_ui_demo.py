@@ -325,9 +325,9 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             s.cooling_page().next.note,
             [o.chosen for o in s.cooling_page().tests],
         ),
-        ("About 1.5 hours", [True, False]),
+        ("About 1.5 to 2.5 hours", [True, False]),
     ),
-    "cooling-full": (lambda s: s.cooling_page().next.note, "About 6 hours"),
+    "cooling-full": (lambda s: s.cooling_page().next.note, "About 6 to 9 hours"),
     "cooling-water": (lambda s: s.cooling_page().next.label, "Go to the Fans page"),
     "cooling-battery": (
         lambda s: s.cooling_page().next.note,

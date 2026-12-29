@@ -46,6 +46,27 @@ def test_each_fan_has_what_got_warmer_without_it() -> None:
     assert say(HALF, "b") == "", "it was not measured"
 
 
+def test_only_temperatures_with_a_limit_say_what_got_warmer() -> None:
+    """A processor has many more, such as that of its voltage regulator."""
+    warm = slower("a", {CPU: 2, "/amdcpu/0/temperature/8": 9})
+    whole = full()
+    whole = replace(
+        whole, temperatures={**whole.temperatures, "/amdcpu/0/temperature/8": 40.0}
+    )
+    warm = replace(
+        warm, temperatures={**warm.temperatures, "/amdcpu/0/temperature/8": 49.0}
+    )
+    result = result_of(whole, warm)
+    result = replace(
+        result,
+        names={
+            **result.names,
+            "/amdcpu/0/temperature/8": "AMD Ryzen 9 9900X VDDCR VDD",
+        },
+    )
+    assert say(result) == "CPU 2 °C warmer at 40%."
+
+
 def test_the_largest_difference_under_any_load_counts() -> None:
     plan = CoolingTestPlan(("a", "b"), (("cpu",), ("gpu",)), (25.0, 50.0))
     result = result_of(

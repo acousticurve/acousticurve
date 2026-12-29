@@ -672,6 +672,34 @@ to run at 95 °C under full load, and there would be nothing to measure. The res
   cool down under each lower load: a minute, or three readings of a drive. RAM without a load of its own counts as not heated,
   so its curves are the careful ones.
 
+**After the second run (2026-12-30, the same PC):** stopped by its owner after five of the six fans, as the PC was needed.
+The GPU load reached 340 W without help. It took 16 minutes until the load was found and the PC was cool again: 35% of
+the GPU load and none of the RAM.
+
+- *Why a part may not come closer than 8 °C to its limit at 100% fan speed.* The owner asked, as the limit then seems to be
+  lower than what was set. In use a part may get as warm as its limit: the curves reach 100% there. The 8 °C are only for
+  the load of the test. Simulated on 400 hot PCs with four fans and the quick test, compared with all fans at 100%:
+
+  | Room at 100% fan speed | Quieter at 60% load | Quieter at full load | Over a limit |
+  | --- | --- | --- | --- |
+  | 2 °C | 8.9 dB | 2.4 dB | none |
+  | 5 °C | 12.2 dB | 2.7 dB | none |
+  | **8 °C (chosen)** | **15.8 dB** | **3.1 dB** | **none** |
+  | 10 °C | 18.8 dB | 3.4 dB | none |
+
+  With more load in the test, the speed that it finds is higher, and the curves use that speed in light use too. Load levels
+  between 100, 70, 50 and 35% had the same effect (11.5 dB with 8 °C). 10 °C was not chosen: how often fans hunt was only
+  simulated for the load that 8 °C allows.
+- *A fan that got a part too warm at its slow speed* had to stay at 100%, as the quick test has no other speed. It now also
+  runs halfway to 100%.
+- *Every step took all of its 10 minutes*, because sensors that jump by a whole degree never look steady. Looser rules were
+  tried on the recorded temperatures and on simulated slow coolers. Those that saved much time ended the first step up to
+  1.7 °C too early, which counts as a difference for every fan, and a strict one saved 10 minutes in all. So nothing
+  changed there. The page now shows a range, such as "about 1.5 to 2.5 hours", which covers the search for a load and a
+  check that takes all of its time.
+- *What a fan does is told only from the temperatures with a limit.* A voltage regulator in the CPU got 3 °C warmer without
+  the RAM fan, and the page said that of the CPU, which had not changed.
+
 A fan whose every slower speed got a part too hot gets a curve as well: quiet while the PC is cool, 100% under load. Its old
 curve may be just as slow as what was too hot.
 

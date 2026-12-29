@@ -62,7 +62,13 @@ from .cooling_model import (
 )
 from .cooling_resume import FULL, open_steps, slower_percents, what_changed
 from .cooling_step import SHARES, MeasuredStep, least_shares, lowered, shares_of
-from .cooling_time import BEFORE_LOAD_S, COOL_DOWN_S, FULL_SPEED_S, TimeLeft
+from .cooling_time import (
+    BEFORE_LOAD_S,
+    CHECK_LASTS_S,
+    COOL_DOWN_S,
+    FULL_SPEED_S,
+    TimeLeft,
+)
 from .gpu_sensor import TRIED_C, GpuSensor
 from .load_check import AFTER, stayed_idle, warmed
 from .model import STOPPED
@@ -145,9 +151,6 @@ _PUSH_S = 3
 """At full speed, for the command to arrive and the fan to start."""
 _STARTS_IN_S = 60.0
 """At full speed. A board can take most of that to give a fan more."""
-_CHECK_LASTS_S = 1800.0
-"""At most. This is what says whether the new speeds are safe, and a big water loop
-takes that long to get warm."""
 _STILL_WARMS_C = 0.5
 _SLOWEST_TRIED = 25.0
 """Percent, of any fan in the check: nobody knows how much slower ones cool."""
@@ -983,6 +986,8 @@ class CoolingTest:
                 same = [p for p in to_do if self._no_slower(fan, p) == speed]
                 self._same_speed(same, step)
                 to_do = to_do[len(same) :]
+                if step is None and not to_do:
+                    self._try_halfway(name, loads, fan, percent, first)
                 if step is not None and _changed_nothing(first, step):
                     # The guard may have held the fan at a higher speed than asked.
                     held = step.percents[fan]
@@ -1162,6 +1167,23 @@ class CoolingTest:
         self._note(f"{name}: left out, because {even}.")
         self._keep()
 
+    def _try_halfway(
+        self,
+        name: str,
+        loads: tuple[Load, ...],
+        fan: str,
+        percent: float,
+        full: CoolingStep,
+    ) -> None:
+        """Between a speed that got something too warm and 100%. Without a speed that is
+        known to do, the fan would have to stay at 100%."""
+        speed = float(round((self._no_slower(fan, percent) + FULL) / 2))
+        if speed >= FULL:
+            return
+        self._total += 1
+        self._time.steps += 1
+        self._slower_step(name, loads, fan, percent, full, speed)
+
     def _slower_step(
         self,
         name: str,
@@ -1169,9 +1191,11 @@ class CoolingTest:
         fan: str,
         percent: float,
         full: CoolingStep,
+        halfway: float | None = None,
     ) -> CoolingStep | None:
-        """None if it was left out for heat."""
-        speed = self._no_slower(fan, percent)
+        """None if it was left out for heat. halfway: the speed to run at in place of
+        the plan's, which got something too warm."""
+        speed = halfway or self._no_slower(fan, percent)
         message = f"{name}, {self._fans[fan]} at {speed:.0f}%"
         self._make_room()
         self._tell("step", message, loads, fan, speed)
@@ -1186,7 +1210,10 @@ class CoolingTest:
             self._notes.append(
                 f"{message}: left out, because {part} came close to its limit."
             )
-            self._leave_out(loads, fan, percent, "too-warm", warm.sensor)
+            if halfway is None:
+                self._leave_out(loads, fan, percent, "too-warm", warm.sensor)
+            else:
+                self._time.step_left_out()
             self._recover(warm.sensor)
             return None
         finally:
@@ -1344,7 +1371,7 @@ class CoolingTest:
 
     def _start(self, loads: Sequence[Load], shares: Shares, tries: int) -> None:
         """tries: the most steps that this load can take."""
-        longest = max(_CHECK_LASTS_S, self._plan.longest_step_s, self._recovery_s())
+        longest = max(CHECK_LASTS_S, self._plan.longest_step_s, self._recovery_s())
         try:
             self._loads.start(shares, (longest + 2 * FULL_SPEED_S) * tries)
         except OSError as error:
@@ -1615,12 +1642,12 @@ class CoolingTest:
         """With the temperatures that count: where a part ends up that still got warmer
         when the time was up. None if the load was clearly less than in the test."""
         recording = self._new_recording()
-        step = self._step(loads, recording, _CHECK_LASTS_S)
+        step = self._step(loads, recording, CHECK_LASTS_S)
         if not step.steady or self._with_less_power(step) is not None:
             self._now = replace(self._now, message=f"{message} again: the load changed")
             self._report()
             recording = self._new_recording()
-            step = self._step(loads, recording, _CHECK_LASTS_S)
+            step = self._step(loads, recording, CHECK_LASTS_S)
         source = self._with_less_power(step)
         if source is not None:
             self._note(
@@ -1662,7 +1689,7 @@ class CoolingTest:
             for sensor in self._limits
             if ends_at[sensor] - step.temperatures[sensor] >= _STILL_WARMS_C
         ]
-        minutes = f"{_CHECK_LASTS_S / 60:.0f} minutes"
+        minutes = f"{CHECK_LASTS_S / 60:.0f} minutes"
         self._note(
             f"{message}: {' and '.join(warming)} still got warmer after {minutes}. The "
             "check used an estimate of the final temperature."

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
 
+from acousticurve.curves.effects import CoolingModel
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.cooling import (
     CoolingProgress,
@@ -19,6 +20,7 @@ from acousticurve.measure.cooling_model import (
     HeatSource,
     LeftOutStep,
 )
+from acousticurve.measure.cooling_resume import open_steps
 
 LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
 PLAN = CoolingTestPlan(
@@ -215,6 +217,36 @@ def test_a_step_that_gets_too_warm_is_left_out() -> None:
     assert "CPU load, Exhaust at 25%" in note and "left out" in note
 
 
+QUICK = replace(PLAN, percents=(25.0,))
+
+
+def test_a_fan_that_gets_a_part_too_warm_is_tried_faster() -> None:
+    """The quick test has only one slow speed, so the fan would have to stay at 100%."""
+    # 67 degrees with every fan at full speed, 74.5 with the exhaust at 25%.
+    result = run(SimulatedPC(guard_band_c=None), QUICK, limits={**LIMITS, "cpu": 75})
+    assert LeftOutStep(("cpu",), "rear", 25, "too-warm", "cpu") in result.left_out
+    (step,) = [s for s in result.steps if s.fan == "rear"]
+    assert (step.percents["rear"], step.asked) == (62, 25)
+    assert not open_steps(QUICK, result)
+    model = CoolingModel(result.steps, result.left_out)
+    assert model.slowest_safe("rear") == 62 == model.slowest("rear")
+
+
+def test_a_fan_that_is_too_slow_halfway_stays_at_full_speed() -> None:
+    cpu = replace(PARTS["cpu"], fans={"rear": 0.9})
+    pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, guard_band_c=None)
+    result = run(pc, QUICK, limits={**LIMITS, "cpu": 75})
+    assert [event for event in pc.events if event.startswith("rear")] == [
+        "rear 25",
+        "rear 100",
+        "rear 62",
+        "rear 100",
+    ]
+    assert [one.percent for one in result.left_out if one.fan == "rear"] == [25]
+    assert all(s.fan != "rear" for s in result.steps)
+    assert not open_steps(QUICK, result)
+
+
 def test_fans_run_at_full_speed_for_a_minute_after_a_warm_step() -> None:
     pc = SimulatedPC(guard_band_c=None)
     changes: list[tuple[float, float, float]] = []
@@ -228,7 +260,7 @@ def test_fans_run_at_full_speed_for_a_minute_after_a_warm_step() -> None:
     run(pc, replace(PLAN, percents=(25.0,)), limits={**LIMITS, "cpu": 75})
     slow = next(i for i, change in enumerate(changes) if change[1] == 25)
     assert changes[slow + 1][1:] == (100, 100)
-    assert changes[slow + 2][1:] == (100, 25)
+    assert changes[slow + 2][1:] == (62, 100), "halfway to full speed"
     assert changes[slow + 2][0] - changes[slow + 1][0] == pytest.approx(60, abs=1.5)
 
 

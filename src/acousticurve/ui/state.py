@@ -176,6 +176,19 @@ def hours_text(seconds: float) -> str:
     return "about 1 hour" if halves <= 2 else f"about {halves / 2:g} hours"
 
 
+def hours_range_text(seconds: tuple[float, float]) -> str:
+    """From the shortest to the longest, such as "about 1.5 to 2.5 hours"."""
+    shortest, longest = seconds
+    if longest < 55 * 60:
+        return range_text(seconds)
+    first, last = (max(1, round(s / 1800)) / 2 for s in seconds)
+    if shortest < 55 * 60:
+        return f"{duration_text(shortest)} to {hours_text(longest)[6:]}"
+    if first == last:
+        return hours_text(longest)
+    return f"about {first:g} to {last:g} hours"
+
+
 def isolated(name: str) -> str:
     """For within a sentence: a name that is read from right to left would otherwise
     turn the words and numbers beside it around."""

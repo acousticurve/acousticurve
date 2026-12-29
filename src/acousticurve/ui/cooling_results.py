@@ -14,13 +14,13 @@ from ..measure.cooling_model import (
     less_load,
 )
 from ..measure.cooling_resume import FULL, open_steps
-from ..measure.cooling_time import estimate_seconds
+from ..measure.cooling_time import estimate_range
 from ..profile.store import Profile
 from ..units import format_temperature
 from .heat import heat_rows
 from .pages import CoolingFan, HeatRow, Message
 from .results import split_reason
-from .state import hours_text, isolated, listed
+from .state import hours_range_text, isolated, listed
 
 _UNCHECKED = (
     "The new speeds were not checked",
@@ -98,6 +98,9 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
         if full is None:
             continue
         for sensor, part in names.items():
+            if sensor not in result.limits:
+                # Such as that of a voltage regulator in the CPU.
+                continue
             if sensor not in slowest.temperatures or sensor not in full.temperatures:
                 continue
             degrees = slowest.temperatures[sensor] - full.temperatures[sensor]
@@ -221,7 +224,7 @@ def checked_message(
             "The new speeds were tried together, but they are not confirmed.",
             "Check them again.",
         )
-    left = hours_text(estimate_seconds(result.plan, result))
+    left = hours_range_text(estimate_range(result.plan, result))
     return Message(
         "problem",
         "The new speeds have not been tried together yet.",

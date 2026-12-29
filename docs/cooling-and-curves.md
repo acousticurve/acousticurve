@@ -31,10 +31,11 @@ Under load, your PC gets hot and loud. Leave it alone until the test is over. Th
 | **Full** | Loads the CPU, the GPU, and then everything together. Runs each fan at 25% and 50%. It shows more exactly which part needs which fan. |
 
 No fan runs slower in the test than the sound test found it spinning. If that is at 45%, it runs at 45% instead of 40%.
+If a part gets too warm with a fan at its slow speed, the test also tries that fan halfway to 100%.
 
 How long it takes depends on the number of fans and on how quickly your PC reaches a steady temperature. The page shows
-an estimate for each test before you start, and the time left while it runs. Expect more than an hour for Quick and
-several hours for Full.
+a range for each test before you start, and the time left while it runs. For six fans, that is about 1.5 to 2.5 hours for
+Quick. Full takes most of a day.
 
 **Record normal use first** is optional. For 30 minutes you use your PC as usual, with your fans on your own settings.
 The app records how much the temperatures go up and down, so that the new curves can ignore short spikes. Press **Start

@@ -175,7 +175,9 @@ def test_the_same_speed_is_not_tried_again_if_it_got_too_warm() -> None:
     assert [event for event in pc.events if event.startswith("rear")] == [
         "rear 55",
         "rear 100",
-    ]
+        "rear 78",
+        "rear 100",
+    ], "not 55 again, but halfway to full speed"
     left = [(one.fan, one.percent, one.why) for one in result.left_out]
     assert ("rear", 25, "too-warm") in left and ("rear", 50, "too-warm") in left
     assert not open_steps(PLAN, result)

@@ -13,6 +13,7 @@ from acousticurve.ui.state import (
     device_labels,
     duration_text,
     guess_kind,
+    hours_range_text,
     is_virtual,
     listed,
     range_text,
@@ -155,3 +156,17 @@ def test_days_are_written_without_the_year_when_it_is_this_one() -> None:
     assert day_text(date(2026, 12, 28), today) == "today"
     assert day_text(date(2026, 12, 8), today) == "on 8 December"
     assert day_text(date(2025, 12, 28), today) == "on 28 December 2025"
+
+
+@pytest.mark.parametrize(
+    ("minutes", "text"),
+    [
+        ((102, 162), "about 1.5 to 2.5 hours"),
+        ((115, 125), "about 2 hours"),
+        ((21, 62), "about 21 minutes to 1 hour"),
+        ((21, 50), "about 20 to 50 minutes"),
+    ],
+)
+def test_a_range_of_hours(minutes: tuple[int, int], text: str) -> None:
+    shortest, longest = minutes
+    assert hours_range_text((shortest * 60, longest * 60)) == text

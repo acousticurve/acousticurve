@@ -15,8 +15,12 @@ from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.cooling_resume import open_steps
 from ..measure.cooling_time import (
     BEFORE_LOAD_S,
+    CHECK_LASTS_S,
+    CHECK_ROUNDS,
     COOL_DOWN_S,
+    FULL_SPEED_S,
     count_steps,
+    estimate_range,
     estimate_seconds,
 )
 from ..measure.heat_history import HeatHistory
@@ -58,7 +62,7 @@ from .pages import (
 from .results import ended_title, how_it_ended
 from .services import CoolingRun, CoolingServices, CoolingSetup, SavedCooling
 from .shared_link import SharedLink
-from .state import day_text, hours_text, isolated, listed, number_of
+from .state import day_text, hours_range_text, isolated, listed, number_of
 from .worker import Action, Worker
 
 _LOOK_AT_BATTERY_S = 1.0
@@ -393,7 +397,7 @@ class Cooling:
         if self._gpu.missing():
             return self._gpu_way()
         waits = self._why_not_run()
-        time_text = hours_text(estimate_seconds(self._plan(full=self._full)))
+        time_text = hours_range_text(estimate_range(self._plan(full=self._full)))
         note = waits or _capital(time_text)
         return Way(Next("Start the cooling test", note, waits is None), "begin")
 
@@ -404,7 +408,7 @@ class Cooling:
                 key,
                 name,
                 text,
-                (_capital(hours_text(estimate_seconds(self._plan(full=full)))),),
+                (_capital(hours_range_text(estimate_range(self._plan(full=full)))),),
                 self._full == full,
                 tag,
             )
@@ -747,7 +751,7 @@ class Cooling:
         if is_whole(result):
             again = is_unconfirmed(result) and not self._limits_only
             label = "Check again" if again else "Check the new speeds"
-        time_text = hours_text(estimate_seconds(result.plan, result))
+        time_text = hours_range_text(estimate_range(result.plan, result))
         waits = self._why_not_run()
         if missing == "looking":
             waits = waits or "Looking for your GPU..."
@@ -780,6 +784,7 @@ def _steps(
     warm_ups_s = len(missing) * (COOL_DOWN_S + BEFORE_LOAD_S)
     alone_s = estimate_seconds(plan, check=False)
     check_s = estimate_seconds(plan) - alone_s
+    longest_check_s = CHECK_ROUNDS * len(plan.loads) * (CHECK_LASTS_S + FULL_SPEED_S)
     step_s = (alone_s - warm_ups_s) / max(1, count_steps(missing))
     speeds = [f"{p:g}%" for p in sorted(plan.percents)]
     loads = "CPU, GPU and RAM together"
@@ -804,7 +809,7 @@ def _steps(
             "The new speeds are tried together",
             "AcoustiCurve calculates the quietest speeds that keep every part below "
             "its limit, and checks them under the same load.",
-            hours_text(check_s).removeprefix("about "),
+            hours_range_text((check_s, longest_check_s)).removeprefix("about "),
         ),
         StepOfTest(
             "Your fan settings are restored",
