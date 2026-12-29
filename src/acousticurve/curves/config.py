@@ -1,5 +1,6 @@
 """Reading FanControl's config, whose parts may be missing or of another shape."""
 
+import math
 from collections.abc import Mapping
 
 SECTIONS = ("FanControl", "Main")
@@ -32,6 +33,13 @@ def section_of(config: Mapping[str, object]) -> dict[str, object]:
 def text(item: Mapping[str, object], key: str) -> str:
     value = item.get(key)
     return value if isinstance(value, str) else ""
+
+
+def number(item: Mapping[str, object], key: str, otherwise: float = 0.0) -> float:
+    value = item.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return otherwise
+    return float(value) if math.isfinite(value) else otherwise
 
 
 def identifier(value: object) -> str:
