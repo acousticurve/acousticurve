@@ -214,7 +214,7 @@ class Services:
     """Called only while no microphone is open."""
     open_microphone: Callable[[InputDevice, OnBlock], LiveMicrophone]
     """Returns it running, or raises MicrophoneError."""
-    connect: Callable[[], LongTestLink]
+    connect: Callable[[str], LongTestLink]
     """Raises FanControlError."""
     run_sound_test: RunSoundTest
     save_profile: Callable[[SoundTestResult, Path | None], Path]

@@ -120,9 +120,11 @@ class _Running:
     """The percent of each tested fan."""
 
 
-def connect(work_folder: Path) -> FanControlLink:
-    """work_folder is the app's own, for what a test needs while it runs."""
-    return FanControlLink(connect_rpc(), work_folder, RunKey())
+def connect(work_folder: Path, gpu_sensor: str = "") -> FanControlLink:
+    """work_folder is the app's own, for what a test needs while it runs.
+
+    gpu_sensor: the one that people say shows their separate GPU."""
+    return FanControlLink(connect_rpc(), work_folder, RunKey(), gpu_sensor=gpu_sensor)
 
 
 def recover(work_folder: Path) -> bool:
@@ -150,8 +152,10 @@ class FanControlLink:
         work_folder: Path,
         startup: Startup,
         start_watchdog: Callable[[Path], _Watchdog] = watchdog.start,
+        gpu_sensor: str = "",
     ) -> None:
         self._rpc = rpc
+        self._gpu_sensor = gpu_sensor
         self._work_folder = work_folder.absolute()
         self._state_file = state_path(self._work_folder)
         self._startup = startup
@@ -368,7 +372,8 @@ class FanControlLink:
         # During a test FanControl's own config is the test's.
         if self._running is None or self._setup is None:
             config = read_config(self._user_config())
-            self._setup = _understand(config, self._rpc.sensors())
+            sensors = self._rpc.sensors()
+            self._setup = _understand(config, sensors, self._gpu_sensor)
         return self._setup
 
     def _user_config(self) -> Path:
@@ -623,7 +628,9 @@ def _highest(
     return max(known, default=None)
 
 
-def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
+def _understand(
+    config: dict[str, object], sensors: Sequence[Sensor], gpu_sensor: str
+) -> _Setup:
     inner = section(config, "FanControl")
     hardware = {s.identifier: s for s in sensors if s.kind == "Control"}
     speeds = {s.identifier: s.value for s in sensors if s.kind == "Rpm"}
@@ -662,7 +669,7 @@ def _understand(config: dict[str, object], sensors: Sequence[Sensor]) -> _Setup:
         if identifier.startswith("/lpc/")
         and not _in_use(identifier, entries.get(identifier, {}), speeds)
     ]
-    temperatures = list_temperatures(config, sensors)
+    temperatures = list_temperatures(config, sensors, gpu_sensor)
     return _Setup(
         config,
         fans,

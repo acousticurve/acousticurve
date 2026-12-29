@@ -14,7 +14,8 @@ Stay at your PC during the test, and keep an eye on the temperatures for the fir
 3. **Have FanControl read your GPU**, if your PC has a separate one. Without its temperature, or if the app can't put it
    under load, there is no cooling test and there are no new curves: nobody could tell which fans the GPU needs in a
    game. The page then shows [what to do](fancontrol-settings.md#gpus), and **Check again** looks for the GPU again. The
-   sound test still works.
+   sound test still works. If another program or a plugin reads your GPU, you can
+   [select its sensor](fancontrol-settings.md#if-another-program-reads-your-gpu) instead.
 4. **Save your work and close all programs.** The PC runs under heavy load. Other programs change that load, which makes
    the results less reliable.
 5. **Connect the charger** of a laptop. The test doesn't start on battery.

@@ -52,6 +52,8 @@ class Found:
     unused: list[UnusedHeader]
     temperatures: list[Temperature]
     """The guarded ones: they protect the PC during a test."""
+    others: list[Temperature]
+    """Only measured, as FanControl does not say what they are of."""
     findings: list[Finding]
     fahrenheit: bool
     still: str = ""
@@ -63,7 +65,7 @@ class Fans:
 
     def __init__(
         self,
-        connect: Callable[[], LongTestLink],
+        connect: Callable[[str], LongTestLink],
         worker: Worker,
         clock: Callable[[], float],
     ) -> None:
@@ -71,6 +73,8 @@ class Fans:
         self._worker = worker
         self._clock = clock
         self.unit: TemperatureUnit = "same"
+        self.gpu_sensor = ""
+        """The one that people named for their separate GPU, for the next connection."""
         self.found: Found | None = None
         self.readings: Readings | None = None
         self._state: FanControlState = "connecting"
@@ -95,24 +99,27 @@ class Fans:
             self._needs_install = False
         self._connecting += 1
         needs_install = False
+        gpu_sensor = self.gpu_sensor
 
         def connect() -> Found:
             nonlocal needs_install
             still = ""
             try:
                 try:
-                    link = self._connect()
+                    link = self._connect(gpu_sensor)
                 except FansStandStillError as error:
                     still = str(error)
-                    link = self._connect()
+                    link = self._connect(gpu_sensor)
             except WrongFanControlError:
                 needs_install = True
                 raise
+            temperatures = link.temperatures()
             return Found(
                 link,
                 link.fans(),
                 link.unused_headers(),
-                [t for t in link.temperatures() if t.guarded],
+                [t for t in temperatures if t.guarded],
+                [t for t in temperatures if not t.guarded],
                 link.findings(),
                 link.uses_fahrenheit(),
                 still,

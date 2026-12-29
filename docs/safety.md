@@ -163,6 +163,8 @@ If the app can't end a load, the page tells you to restart the PC.
   temperature of a GPU that is part of the CPU doesn't count, but some older AMD models can't be told apart by name.
   If the app can't find out whether your PC has a separate GPU, and you haven't answered that it has none, the same
   applies. The sound test still works in all these cases, because it doesn't heat the GPU.
+- if you [selected a sensor for your GPU temperature](fancontrol-settings.md#if-another-program-reads-your-gpu) and it
+  doesn't get at least 3 °C warmer during that short load.
 - if a part gets within 8 °C of its limit even at 35% load with all fans at 100%, and the test then has no load left that
   heats a separate GPU.
 - if Windows can't be set to [restore your settings after a restart](#after-a-restart-or-if-fancontrol-was-closed). The
@@ -188,7 +190,8 @@ changed, and you can load it again in FanControl at any time. The new curves don
 test, and nothing monitors your PC after you have switched: FanControl follows the curves, as it does with your own.
 
 **Leave the GPU source in FanControl on after you switch.** If FanControl no longer shows your GPU's temperature, the new
-curves may not react when it gets hot. What FanControl does with such a curve hasn't been tested.
+curves may not react when it gets hot. What FanControl does with such a curve hasn't been tested. If another program
+supplies the GPU temperature, keep that program running.
 
 ## How your fan settings are restored
 

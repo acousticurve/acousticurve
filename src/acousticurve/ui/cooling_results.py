@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from ..fancontrol.model import Readings, Temperature
+from ..fancontrol.model import Readings
 from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import (
     ENDED_EARLY,
@@ -250,7 +250,7 @@ def _nearest(result: CoolingResult, *, fahrenheit: bool) -> str:
     if not known:
         return ""
     _, sensor = max(known)
-    part = part_of(Temperature(sensor, result.names.get(sensor, sensor), 0.0))
+    part = part_of(result.temperature(sensor))
     reading = format_temperature(shown[sensor], fahrenheit=fahrenheit)
     limit = format_temperature(result.limits[sensor], fahrenheit=fahrenheit)
     name = part.in_text if part.known else isolated(part.name)
@@ -322,7 +322,7 @@ def under_load(
             return "", ()
         step = max(full, key=lambda s: len(s.loads))
     temperatures = [
-        Temperature(sensor, result.names.get(sensor, sensor), limit)
+        result.temperature(sensor, limit)
         for sensor, limit in result.limits.items()
         if sensor in step.temperatures
     ]
@@ -355,7 +355,7 @@ def _part_names(result: CoolingResult) -> Mapping[str, str]:
     """Of each sensor. One of an unknown part counts if it has a limit."""
     names: dict[str, str] = {}
     for sensor, name in result.names.items():
-        part = part_of(Temperature(sensor, name, 0.0))
+        part = part_of(result.temperature(sensor))
         if part.known:
             names[sensor] = part.short
         elif sensor in result.limits:

@@ -675,6 +675,18 @@ asks "Does your PC have a separate GPU?". The answer is kept in the result as `h
 
 **Results from before this rule** have no `has_gpu`. Unless a GPU was heated in them, they give no curves.
 
+**A GPU that people read another way (2026-12-30).** Some turn FanControl's GPU sources off on purpose, as the GPU driver can
+answer so slowly under load that FanControl's fans stand still, and read the GPU with another program or a plugin.
+Nothing in FanControl then says which sensor that is. So where no source shows a separate GPU, the page lists the
+temperatures of unknown parts and lets people name one. It then counts as the GPU's everywhere: it is guarded, gets the
+GPU's limit, and the curves follow it. It is not taken on trust, because another program writes it:
+
+- The short GPU load before the test has to warm it by 3 °C. The air in the case and the board are too slow for that.
+- During the test it must not be 15 °C away from what an NVIDIA driver says for 45 s. Without that second opinion, it must
+  not stay at exactly the same value for 5 minutes under load.
+- Sensors that FanControl reads from a file cannot be named.
+- The Curves page says that the program behind it has to keep running, since FanControl can go on showing the last value.
+
 **Later.** If someone turns the source off after switching to the new config, FanControl no longer sees the GPU, and the
 fans may not react to it. The Curves page and the docs say so. What FanControl does with a curve whose sensor is gone is not
 known yet and has to be tried with the owner.

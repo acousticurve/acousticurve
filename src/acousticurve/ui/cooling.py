@@ -317,6 +317,7 @@ class Cooling:
             fans_text=self._about_fans(fans),
             question=question,
             gpu=gpu,
+            sensors=self._gpu.sensors() if fans else (),
         )
 
     def _sources_off(self) -> Message | None:
@@ -359,6 +360,7 @@ class Cooling:
             steps_title="What to do",
             question=question,
             gpu=answer,
+            sensors=self._gpu.sensors(),
             explained_in=help.explained_in,
         )
 

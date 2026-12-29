@@ -9,7 +9,6 @@ import numpy as np
 
 from ..dsp.arrays import Floats
 from ..fancontrol.guards import device_of
-from ..fancontrol.model import Temperature
 from ..fancontrol.options import is_graphics
 from ..fancontrol.warmth import Part, part_of, separate_gpus
 from ..measure.cooling_model import CoolingResult, Load, TemperatureLog
@@ -55,7 +54,7 @@ class Followed:
 
 def part_name(sensor: str, result: CoolingResult) -> Part:
     """What people call the part that this measures."""
-    return part_of(Temperature(sensor, result.names[sensor], 0.0))
+    return part_of(result.temperature(sensor))
 
 
 def was_heated(sensor: str, result: CoolingResult) -> bool:
@@ -83,7 +82,7 @@ def gpu_was_seen(result: CoolingResult) -> bool:
     if result.has_gpu is False:
         return True
     limited = [
-        Temperature(sensor, result.names[sensor], limit)
+        result.temperature(sensor, limit)
         for sensor, limit in result.limits.items()
         if sensor in result.names
     ]
@@ -155,6 +154,8 @@ def follow(
 def _one_kind(one: str, other: str, result: CoolingResult) -> bool:
     if is_graphics(one) and device_of(one) != device_of(other):
         # The hottest of two cards would hide that FanControl no longer shows one.
+        return False
+    if result.gpu_sensor in (one, other):
         return False
     return _kind(one) == _kind(other) and result.limits[one] == result.limits[other]
 

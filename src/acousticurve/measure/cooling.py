@@ -60,6 +60,7 @@ from .cooling_model import (
 from .cooling_resume import FULL, open_steps, slower_percents, what_changed
 from .cooling_step import SHARES, MeasuredStep, share_of
 from .cooling_time import BEFORE_LOAD_S, COOL_DOWN_S, FULL_SPEED_S, TimeLeft
+from .gpu_sensor import TRIED_C, GpuSensor
 from .load_check import AFTER, warmed
 from .model import STOPPED
 from .power import NvidiaPower
@@ -77,7 +78,9 @@ type CoolingStage = Literal[
 ]
 type EndedBy = Literal["stop", "heat", "fault", "gpu"]
 """As a sound test's profile says it, and what GpuTrouble tells more about."""
-type GpuTrouble = Literal["not-listed", "no-value", "no-load", "not-in-test", "lost"]
+type GpuTrouble = Literal[
+    "not-listed", "no-value", "no-load", "not-in-test", "lost", "wrong-sensor"
+]
 """Why there can be no curves for this PC's GPU, so its test does not go on. FanControl
 does not list its temperature, or shows no value even while the GPU works. The GPU load
 does not run. An earlier test, to go on with, did not have the GPU under load. Or the
@@ -348,6 +351,8 @@ class CoolingTest:
         self._cards: set[str] = set()
         """Those that the GPU load has to warm. One in the processor is not among them
         if there may be a card besides."""
+        self._gpu_sensor: GpuSensor | None = None
+        """The one that people named for their GPU, if they did."""
         self._read_every_s: dict[str, float] = {}
         self._latest: dict[str, float] = {}
         self._before: dict[str, float] = {}
@@ -627,7 +632,13 @@ class CoolingTest:
             )
         if "gpu" not in self._can:
             raise _no_gpu_load()
-        if self._earlier is not None and not _loads_gpu(self._plan.loads):
+        said = next((t for t in cards if t.shows_gpu), None)
+        if said is not None:
+            self._gpu_sensor = GpuSensor(said.identifier, said.name)
+        if self._earlier is not None and (
+            not _loads_gpu(self._plan.loads)
+            or self._earlier.gpu_sensor != (said.identifier if said else "")
+        ):
             raise _gpu_not_in_test()
 
     def _shows_nothing(self, sensors: Collection[str]) -> bool:
@@ -645,6 +656,16 @@ class CoolingTest:
         def asleep() -> bool:
             return any(self._shows_nothing([sensor]) for sensor in sensors)
 
+        said = self._gpu_sensor if least_s else None
+        cold = None if said is None else self._shown_by(said.identifier)
+
+        def follows() -> bool:
+            """Whether the sensor that people named gets warmer by this load alone."""
+            if said is None or cold is None:
+                return True
+            now = self._shown_by(said.identifier)
+            return now is not None and now >= cold + TRIED_C
+
         if not (least_s or asleep()):
             return
         self._tell("checking", "Trying the GPU load")
@@ -659,13 +680,23 @@ class CoolingTest:
             return
         began = self._clock()
         while (passed := self._clock() - began) < _WAKE_S and (
-            passed < least_s or asleep()
+            passed < least_s or asleep() or not follows()
         ):
             self._pause(INTERVAL_S)
             if not self._loads.running():
                 if self._needs_gpu:
                     raise _no_gpu_load()
                 return
+        if said is not None and not follows():
+            raise _GpuError(
+                f"{said.name} did not get warmer while your GPU was under load, so it "
+                "does not show your GPU temperature. Select another sensor, or turn on "
+                "GPU, NvAPI or ADLX in FanControl's settings and restart FanControl.",
+                "wrong-sensor",
+            )
+
+    def _shown_by(self, sensor: str) -> float | None:
+        return _celsius(self._read().temperatures.get(sensor))
 
     def _end_wake(self) -> None:
         if self._waking:
@@ -714,6 +745,7 @@ class CoolingTest:
             checked=dict(self._checked),
             load_share=min(shares, default=1.0),
             has_gpu=self._has_gpu,
+            gpu_sensor=self._gpu_sensor.identifier if self._gpu_sensor else "",
         )
         silent = [f"{name}{_UNMEASURED}" for name, _ in unmeasured.values()]
         return replace(result, notes=(*self._notes, *silent, *power_notes(result)))
@@ -749,7 +781,7 @@ class CoolingTest:
         if any(_celsius(before.get(card)) is not None for card in self._cards):
             readings = self._read_once_cool(before)
         first = readings.temperatures
-        if number(readings.power_w.get("gpu")) is None:
+        if number(readings.power_w.get("gpu")) is None or self._gpu_sensor:
             self._metered = True
             self._meter.start()
         for temperature in listed:
@@ -1700,6 +1732,7 @@ class CoolingTest:
                         "lost",
                     )
                 raise _StoppedError(f"{lost}, so the test stopped.")
+        self._check_gpu_sensor()
         self._check_that_they_spin(readings)
         if readings.standing and min(self._percents.values(), default=FULL) < FULL:
             self._look_into(readings.standing)
@@ -1707,6 +1740,20 @@ class CoolingTest:
         self._time.tick(INTERVAL_S, loaded=bool(self._active))
         self._report()
         return readings
+
+    def _check_gpu_sensor(self) -> None:
+        said = self._gpu_sensor
+        if said is None or said.identifier not in self._latest:
+            return
+        wrong = said.look(
+            self._latest[said.identifier],
+            self._meter.temperature_c() if self._metered else None,
+            self._clock(),
+            loaded="gpu" in self._active,
+        )
+        if wrong is not None:
+            trouble, text = wrong
+            raise _GpuError(f"{text} So the test stopped.", trouble)
 
     def _is_new(self, sensor: str, value: float) -> bool:
         """Not when FanControl shows a value again because it missed an answer, or

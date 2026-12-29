@@ -78,7 +78,7 @@ class App:
                 list_microphones=lambda: [MICROPHONE],
                 refresh_microphones=lambda: [MICROPHONE],
                 open_microphone=open_microphone,
-                connect=lambda: link,
+                connect=lambda gpu_sensor: link,
                 run_sound_test=_run,
                 save_profile=save,
                 load_latest=lambda: None,

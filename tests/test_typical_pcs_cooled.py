@@ -108,7 +108,7 @@ class Window:
                 list_microphones=list,
                 refresh_microphones=list,
                 open_microphone=lambda device, on_block: pc,
-                connect=lambda: pc.link,
+                connect=lambda gpu_sensor: pc.link,
                 run_sound_test=lambda *given: latest.result,
                 save_profile=lambda result, path: folder / "Results.json",
                 load_latest=lambda: latest,

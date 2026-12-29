@@ -7,7 +7,6 @@ from itertools import pairwise
 from typing import Literal
 
 from ..curves.plan import CurveError, Point
-from ..fancontrol.model import Temperature
 from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
@@ -51,6 +50,17 @@ _KEEP_GPU = Message(
     "Keep the GPU source turned on in FanControl.",
     "Without it, your fans may not speed up when the GPU gets hot.",
 )
+
+
+def _keep_running(sensor: str) -> Message:
+    return Message(
+        "unknown",
+        f"The new curves use {isolated(sensor)} as your GPU temperature.",
+        "Keep the program that supplies it running. If it stops, FanControl can go on "
+        "showing the last value, and your fans then do not speed up when the GPU gets "
+        "hot.",
+    )
+
 
 _OTHERS = {"RAM": "the RAM", "Drive": "the drives"}
 """Parts that a test can do without."""
@@ -401,8 +411,14 @@ class Curves:
             why = self._gpu.not_shown()
             if why and following is not None and self._is_checked(cooling):
                 following = replace(following, note=why, enabled=False)
-        elif state in ("saved", "in-use") and cooling.has_gpu is not False:
+        elif (
+            state in ("saved", "in-use")
+            and cooling.has_gpu is not False
+            and not cooling.gpu_sensor
+        ):
             messages.append(_KEEP_GPU)
+        if cooling.gpu_sensor:
+            messages.append(_keep_running(cooling.temperature(cooling.gpu_sensor).name))
         if self._failed:
             fact = (
                 "FanControl did not switch to the new config."
@@ -470,10 +486,7 @@ def _about_configs(proposed: ProposedCurves) -> list[Message]:
 
 def _parts_known(cooling: CoolingResult) -> set[str]:
     """Of those with a temperature in the test, such as "GPU"."""
-    return {
-        part_of(Temperature(sensor, cooling.names.get(sensor, sensor), limit)).name
-        for sensor, limit in cooling.limits.items()
-    }
+    return {part_of(cooling.temperature(sensor)).name for sensor in cooling.limits}
 
 
 def _not_known(cooling: CoolingResult) -> tuple[str, ...]:

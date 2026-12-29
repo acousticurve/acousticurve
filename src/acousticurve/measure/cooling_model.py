@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol, Self
 
 from ..dsp.arrays import Floats
+from ..fancontrol.model import Temperature
 
 MATTERS_C = 1.0
 """Smaller differences are within what a room does by itself."""
@@ -80,12 +81,16 @@ class LoadRunner(Protocol):
 
 
 class PowerMeter(Protocol):
-    """The graphics card's power, for when FanControl does not know it."""
+    """What the graphics card says itself, for when FanControl does not know it."""
 
     def start(self) -> None: ...
 
     def watts(self) -> float | None:
         """At once; None while there is no recent value."""
+        ...
+
+    def temperature_c(self) -> float | None:
+        """The same."""
         ...
 
     def stop(self) -> None:
@@ -195,3 +200,14 @@ class CoolingResult:
     has_gpu: bool | None = None
     """A separate one, whose heat the curves have to know. None: not known, as in
     results from before this was asked."""
+    gpu_sensor: str = ""
+    """The one that people said shows it. Empty where FanControl's own names tell."""
+
+    def temperature(self, sensor: str, limit_c: float = 0.0) -> Temperature:
+        """As FanControl's side describes one, to know which part it shows."""
+        return Temperature(
+            sensor,
+            self.names.get(sensor, sensor),
+            limit_c,
+            shows_gpu=bool(sensor) and sensor == self.gpu_sensor,
+        )

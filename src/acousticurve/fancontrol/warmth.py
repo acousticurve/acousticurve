@@ -27,11 +27,9 @@ class Part:
     """What a load can warm."""
 
 
+_GPU = Part("GPU", "GPU", "the GPU", source="gpu")
 _PARTS = (
-    (
-        r"gpu|nvapi|adlx",
-        Part("GPU", "GPU", "the GPU", source="gpu"),
-    ),
+    (r"gpu|nvapi|adlx", _GPU),
     # Not a file, which shows what some program once wrote into it.
     (r"^(?!File/).*cpu", Part("CPU", "CPU", "the CPU", source="cpu")),
     (r"memory|dimm", Part("RAM", "RAM", "the RAM")),
@@ -49,6 +47,8 @@ _ORDER = ("CPU", "GPU", "RAM", "Drive")
 
 
 def part_of(temperature: Temperature) -> Part:
+    if temperature.shows_gpu:
+        return _GPU
     for pattern, part in _PARTS:
         if re.search(pattern, temperature.identifier, re.IGNORECASE):
             return part
@@ -90,8 +90,11 @@ def separate_gpus(temperatures: Sequence[Temperature]) -> list[Temperature]:
     return [
         t
         for t in temperatures
-        if part_of(t).source == "gpu"
-        and not _INTEGRATED.search(f"{t.identifier} {t.device or t.name}")
+        if t.shows_gpu
+        or (
+            part_of(t).source == "gpu"
+            and not _INTEGRATED.search(f"{t.identifier} {t.device or t.name}")
+        )
     ]
 
 
