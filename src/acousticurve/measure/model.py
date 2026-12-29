@@ -162,6 +162,8 @@ class Progress:
     """The test has taken more than twice the estimate, and ends at three times."""
     lost: bool = False
     """FanControl does not take the fans back, so they may be standing still."""
+    to_repeat: int = 0
+    """Speeds of this fan still to be recorded again, with the present one."""
 
 
 @dataclass(frozen=True)

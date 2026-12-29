@@ -983,6 +983,8 @@ def test_unconfirmed_tone_is_recorded_again() -> None:
     assert [p.message for p in pc.progress if p.stage == "repeat"] == [
         "Rechecking Exhaust at 40%"
     ]
+    assert {p.to_repeat for p in pc.progress if p.stage == "repeat"} == {1}
+    assert pc.progress[-1].to_repeat == 0
     done = [p.done / p.total for p in pc.progress]
     assert done == sorted(done) and done[-1] == 1
 
@@ -993,7 +995,8 @@ def test_at_most_six_speeds_are_recorded_again() -> None:
     fan.rattles = {p: 500 + 13 * p for p in percents[:8]}
     pc = PC([fan], percents)
     (result,) = pc.run().profile.fans
-    assert len([p for p in pc.progress if p.stage == "repeat"]) == 6
+    repeats = [p.to_repeat for p in pc.progress if p.stage == "repeat"]
+    assert repeats == [6, 5, 4, 3, 2, 1]
     assert len([t for t in result.fixed if t.confirmed]) == 6
 
 

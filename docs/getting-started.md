@@ -66,6 +66,8 @@ Press **Start the sound test**, then stay quiet and leave the PC alone. After a 
 
 <!-- Screenshot: Sound test page while it runs, third fan at 50%. -->
 
+The page shows the time left. It goes up if the PC needs more cooling breaks than expected.
+
 A cough or a passing car is not a problem. The app detects the noise and repeats that recording, up to three attempts in
 total.
 

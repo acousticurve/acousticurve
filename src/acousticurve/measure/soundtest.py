@@ -185,7 +185,7 @@ _GUIDE_PART_S = 0.25
 _TYPICAL_SETTLE_S = 7.5
 _TYPICAL_STOP_S = 20.0
 _TYPICAL_FLUSH_S = 45.0
-_TYPICAL_REPEATS = 3
+TYPICAL_REPEATS = 3
 """Speeds of each fan that are recorded again."""
 
 # On a PC that heats up quickly:
@@ -208,6 +208,8 @@ class FanShare:
     units: int
     """As the progress counts them."""
     seconds: float
+    break_s: float
+    """Of it, for a flush and the background after it."""
     longest_s: float
     """On a PC that heats up quickly and needs many flushes."""
 
@@ -236,13 +238,14 @@ def fan_shares(plan: SoundTestPlan) -> list[FanShare]:
     speeds = len(plan.percents)
     speed_s = _TYPICAL_SETTLE_S + plan.record_s
     background_s = _TYPICAL_STOP_S + plan.record_s
-    seconds = (speeds + _TYPICAL_REPEATS) * speed_s + _TYPICAL_FLUSH_S + background_s
+    break_s = _TYPICAL_FLUSH_S + background_s
+    seconds = (speeds + TYPICAL_REPEATS) * speed_s + break_s
     longest_s = (
         speeds * speed_s
         + _MOST_REPEATS * (_FAR_SETTLE_S + plan.record_s)
         + _MOST_FLUSHES * (_LONG_FLUSH_S + background_s + _RESTART_S)
     )
-    first = FanShare(speeds, seconds, longest_s)
+    first = FanShare(speeds, seconds, break_s, longest_s)
     count = len(plan.still_to_test)
     return [first, *[replace(first, units=speeds + 1)] * (count - 1)][:count]
 
@@ -366,6 +369,7 @@ class SoundTest:
         """Of the latest recording, and the rate."""
         self._latest: Readings | None = None
         self._sweeping: _Sweeping | None = None
+        self._repeats_left = 0
         self._let_be: list[str] = []
         """Fans that are not in the test and stopped by themselves, once told."""
 
@@ -948,12 +952,14 @@ class SoundTest:
 
         result = self._watched(analyse)
         doubtful = _to_repeat(result, self._th)
-        for i in doubtful:
+        for done, i in enumerate(doubtful):
+            self._repeats_left = len(doubtful) - done
             percent = steps[i].percent
             message = f"Rechecking {fan.name} at {percent:g}%"
             again = self._measure(fan, others, percent, "repeat", message, notes)
             if isinstance(again, Step):
                 steps[i] = replace(steps[i], repeat=again.recording)
+        self._repeats_left = 0
         if doubtful:
             result = self._watched(analyse)
         self._sweeping = None
@@ -1546,6 +1552,7 @@ class SoundTest:
                 result,
                 slow=self._took() > _SLOW,
                 lost=lost,
+                to_repeat=self._repeats_left,
             )
         )
 
