@@ -981,13 +981,20 @@ class CoolingTest:
             to_do = [*percents]
             while to_do:
                 percent = to_do.pop(0)
+                if self._was_too_warm(loads, fan, percent):
+                    # The test was stopped before it tried a faster speed.
+                    self._try_halfway(name, loads, fan, percent, first)
+                    self._keep()
+                    continue
                 step = self._slower_step(name, loads, fan, percent, first)
                 speed = self._no_slower(fan, percent)
                 same = [p for p in to_do if self._no_slower(fan, p) == speed]
                 self._same_speed(same, step)
                 to_do = to_do[len(same) :]
                 if step is None and not to_do:
-                    self._try_halfway(name, loads, fan, percent, first)
+                    self._total += 1
+                    self._time.steps += 1
+                    self._try_halfway(name, loads, fan, [percent, *same][-1], first)
                 if step is not None and _changed_nothing(first, step):
                     # The guard may have held the fan at a higher speed than asked.
                     held = step.percents[fan]
@@ -1177,12 +1184,15 @@ class CoolingTest:
     ) -> None:
         """Between a speed that got something too warm and 100%. Without a speed that is
         known to do, the fan would have to stay at 100%."""
-        speed = float(round((self._no_slower(fan, percent) + FULL) / 2))
-        if speed >= FULL:
-            return
-        self._total += 1
-        self._time.steps += 1
-        self._slower_step(name, loads, fan, percent, full, speed)
+        halfway = float(round((self._no_slower(fan, percent) + FULL) / 2))
+        self._slower_step(name, loads, fan, percent, full, min(halfway, FULL - 1))
+
+    def _was_too_warm(self, loads: tuple[Load, ...], fan: str, percent: float) -> bool:
+        return any(
+            (one.loads, one.fan, one.percent, one.why)
+            == (loads, fan, percent, "too-warm")
+            for one in self._left_out
+        )
 
     def _slower_step(
         self,
@@ -1210,10 +1220,7 @@ class CoolingTest:
             self._notes.append(
                 f"{message}: left out, because {part} came close to its limit."
             )
-            if halfway is None:
-                self._leave_out(loads, fan, percent, "too-warm", warm.sensor)
-            else:
-                self._time.step_left_out()
+            self._leave_out(loads, fan, halfway or percent, "too-warm", warm.sensor)
             self._recover(warm.sensor)
             return None
         finally:

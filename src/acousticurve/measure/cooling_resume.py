@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Mapping
 
-from .cooling_model import CoolingResult, CoolingTestPlan, Load
+from .cooling_model import CoolingResult, CoolingTestPlan, LeftOutStep, Load
 
 FULL = 100.0
 
@@ -22,7 +22,11 @@ def open_steps(plan: CoolingTestPlan, earlier: CoolingResult | None) -> OpenStep
             for step in earlier.steps
             if step.power_change != "disturbed"
         }
-        done |= {(left.loads, left.fan, left.percent) for left in earlier.left_out}
+        done |= {
+            (left.loads, left.fan, left.percent)
+            for left in earlier.left_out
+            if not _needs_halfway(plan, left, done, earlier.left_out)
+        }
     missing: OpenSteps = {}
     for loads in plan.loads:
         fans = {
@@ -34,6 +38,27 @@ def open_steps(plan: CoolingTestPlan, earlier: CoolingResult | None) -> OpenStep
                 fan: percents for fan, percents in fans.items() if percents
             }
     return missing
+
+
+def _needs_halfway(
+    plan: CoolingTestPlan,
+    left: LeftOutStep,
+    measured: Collection[tuple[tuple[Load, ...], str | None, float]],
+    left_out: Collection[LeftOutStep],
+) -> bool:
+    """Whether the test ended before it tried this fan between the plan's fastest speed,
+    which got something too warm, and 100%."""
+    return (
+        left.why == "too-warm"
+        and left.percent == max(slower_percents(plan), default=FULL)
+        and (left.loads, left.fan, left.percent) not in measured
+        and not any(
+            other.loads == left.loads
+            and other.fan == left.fan
+            and other.percent > left.percent
+            for other in left_out
+        )
+    )
 
 
 def slower_percents(plan: CoolingTestPlan) -> list[float]:

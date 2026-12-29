@@ -36,9 +36,19 @@ def build(
     plan: CoolingTestPlan = PLAN,
     limits: Mapping[str, float] = LIMITS,
     meter: FakeMeter | None = None,
+    earlier: CoolingResult | None = None,
 ) -> CoolingTest:
-    meter = meter or FakeMeter()
-    return CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, meter, has_gpu=False)
+    return CoolingTest(
+        pc,
+        pc,
+        plan,
+        limits,
+        pc.clock,
+        pc.sleep,
+        meter or FakeMeter(),
+        earlier=earlier,
+        has_gpu=False,
+    )
 
 
 def run(
@@ -242,9 +252,28 @@ def test_a_fan_that_is_too_slow_halfway_stays_at_full_speed() -> None:
         "rear 62",
         "rear 100",
     ]
-    assert [one.percent for one in result.left_out if one.fan == "rear"] == [25]
+    assert [one.percent for one in result.left_out if one.fan == "rear"] == [25, 62]
     assert all(s.fan != "rear" for s in result.steps)
     assert not open_steps(QUICK, result)
+
+
+def test_a_test_stopped_halfway_to_full_speed_tries_that_again() -> None:
+    limits = {**LIMITS, "cpu": 75.0}
+    pc = SimulatedPC(guard_band_c=None)
+    with pytest.raises(CoolingTestError) as caught:
+        build(pc, QUICK, limits).run(lambda now: None, lambda: "rear 62" in pc.events)
+    earlier = caught.value.result
+    assert earlier is not None
+    assert open_steps(QUICK, earlier)[("cpu",)]["rear"] == [25]
+
+    again = SimulatedPC(guard_band_c=None)
+    result = build(again, QUICK, limits, earlier=earlier).run(
+        lambda now: None, lambda: False
+    )
+    speeds = [event for event in again.events if event.startswith("rear")]
+    assert speeds == ["rear 62", "rear 100"], "it is known that 25 is too slow"
+    assert not open_steps(QUICK, result)
+    assert CoolingModel(result.steps, result.left_out).slowest_safe("rear") == 62
 
 
 def test_fans_run_at_full_speed_for_a_minute_after_a_warm_step() -> None:
