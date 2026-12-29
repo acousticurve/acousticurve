@@ -87,7 +87,7 @@ Item {
                 Item {
                     id: column
 
-                    property real breath: 0.28
+                    readonly property real breath: beat.low ? 0.14 : 0.34
 
                     anchors.bottom: parent.bottom
                     height: bar.heard === "waiting" ? 3 : parent.height * (bar.heard === "measuring" ? breath : Math.max(0.09, bar.speed.height))
@@ -101,22 +101,10 @@ Item {
                             easing.type: Easing.OutCubic
                         }
                     }
-                    SequentialAnimation on breath {
-                        loops: Animation.Infinite
-                        running: Theme.motion && bar.heard === "measuring"
+                    Beat {
+                        id: beat
 
-                        NumberAnimation {
-                            duration: 650
-                            easing.type: Easing.InOutSine
-                            from: 0.14
-                            to: 0.34
-                        }
-                        NumberAnimation {
-                            duration: 650
-                            easing.type: Easing.InOutSine
-                            from: 0.34
-                            to: 0.14
-                        }
+                        running: Theme.motion && bar.heard === "measuring"
                     }
 
                     Rectangle {
