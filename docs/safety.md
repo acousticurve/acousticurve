@@ -123,9 +123,9 @@ The cooling test heats the PC on purpose, to measure how much each fan cools. Yo
 GPU, RAM and drives. The highest you can set is 5 °C below the limits in the table above.
 
 **How slow the fans get.** All fans in the test run at 100%, and one at a time runs slower: at 40% in the Quick test, at
-25% and 50% in the Full test. At the end, the app tries the calculated speeds of all fans together. A fan can then run
-below 25%, but never slower than the slowest speed at which the sound test found it spinning. Fans that aren't in the
-test follow your own curves. A fan or pump that follows a tested fan never runs slower than it did when the test began.
+25% and 50% in the Full test. At the end, the app tries the calculated speeds of all fans together. No fan in the test
+is set below 25%, or below the slowest speed at which the sound test found it spinning. Fans that aren't in the test
+follow your own curves. A fan or pump that follows a tested fan never runs slower than it did when the test began.
 
 **What happens when a part gets hot**, from the first step to the last:
 

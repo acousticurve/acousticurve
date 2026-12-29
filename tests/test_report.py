@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -38,6 +39,15 @@ def names(place: Path) -> set[str]:
 def about(place: Path) -> str:
     with ZipFile(place) as zipped:
         return zipped.read(ABOUT).decode()
+
+
+def test_it_has_the_latest_cooling_test(data: Path, place: Path) -> None:
+    for day, changed in (("27 December", 2000), ("28 December", 1000)):
+        path = data / f"Cooling {day}.json"
+        path.write_text(day, encoding="utf-8")
+        os.utime(path, (changed, changed))
+    save_report(place, data, None, [])
+    assert names(place) == {ABOUT, "Cooling 27 December.json"}
 
 
 def test_it_has_the_result_and_every_log(

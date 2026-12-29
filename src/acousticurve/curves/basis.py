@@ -23,6 +23,8 @@ CONFIRMED_C = 1.0
 """Where even full speed gets no part that far down, this has to be enough."""
 TOLERANCE_C = 0.5
 """A measured temperature may differ this much from the calculated one."""
+SLOWEST_UNDER_LOAD = 25.0
+"""Percent. Fans may only be slower while the PC is cool."""
 _LONGEST_INTERVAL_S = 60.0
 _ROUNDED_BY = 1.0
 """A board may show a little more than 100%."""
@@ -46,13 +48,13 @@ class Basis:
     """Of each of those sensors, with all the known fans at full speed."""
     targets: Mapping[str, float]
     idle: Mapping[str, float]
-    """Fans that cool nothing, at their quiet speed."""
+    """Fans that cool nothing, at their slowest speed under load."""
     notes: Sequence[str]
 
     def quietest(self) -> dict[str, float]:
         """Of the known fans: the least noise that keeps every target, as calculated."""
         choices = {
-            fan: at_least(one, self.model.slowest_safe(fan))
+            fan: at_least(one, max(SLOWEST_UNDER_LOAD, self.model.slowest_safe(fan)))
             for fan, one in self.speeds.items()
             if fan not in self.idle
         }
@@ -161,7 +163,11 @@ def find_basis(
     at_full = {**dict.fromkeys(fans, FULL), **others}
     coolest = {sensor: model.temperature(sensor, at_full) for sensor in sensors}
     targets = _targets(cooling, coolest, effects, notes)
-    idle = {f: speeds[f].quiet for f in fans if not any(e.matters for e in effects[f])}
+    idle = {
+        fan: next_from(speeds[fan], SLOWEST_UNDER_LOAD)
+        for fan in fans
+        if not any(e.matters for e in effects[fan])
+    }
     return Basis(
         model,
         fans,

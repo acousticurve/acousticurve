@@ -1,4 +1,4 @@
-"""One zip for somebody who helps: a result, the logs, and what was used."""
+"""One zip for somebody who helps: the results, the logs, and what was used."""
 
 import logging
 import os
@@ -35,6 +35,7 @@ def save_report(
     Raises OSError if the zip cannot be written.
     """
     results = () if result is None else (result, spectra_path(result))
+    results += _latest_cooling(folder)
     files = {
         path.name: content
         for path in (*results, *(folder / log for log in _LOGS))
@@ -62,6 +63,15 @@ def save_report(
         with suppress(OSError):
             partial.unlink()
         raise
+
+
+def _latest_cooling(folder: Path) -> tuple[Path, ...]:
+    try:
+        found = [(p.stat().st_mtime, p) for p in folder.glob("Cooling *.json")]
+    except OSError as error:
+        _logger.warning("No cooling test in the report: %s", error)
+        return ()
+    return (max(found)[1],) if found else ()
 
 
 def _read(path: Path) -> bytes | None:

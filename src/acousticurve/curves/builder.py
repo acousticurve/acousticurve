@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 
 from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
-from .basis import MARGIN_C, find_basis
+from .basis import MARGIN_C, SLOWEST_UNDER_LOAD, find_basis
 from .effects import MATTERS_C, CoolingModel, Effect
 from .explain import not_heated, part_of_full_load, why
 from .plan import (
@@ -90,7 +90,13 @@ def build_plan(
                 needed[fan],
                 own,
                 effects[fan],
-                why(effects[fan], parts, speeds[fan], needed[fan]),
+                why(
+                    effects[fan],
+                    parts,
+                    speeds[fan],
+                    needed[fan],
+                    next_from(speeds[fan], SLOWEST_UNDER_LOAD),
+                ),
                 followed[main].sensors,
                 graphs[main].points,
                 speeds[fan].skips,

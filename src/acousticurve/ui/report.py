@@ -11,6 +11,10 @@ from .state import day_name
 from .worker import Worker
 
 _CLOSED = ReportPanel("closed")
+_COOLING = (
+    "Your latest cooling test: the temperatures, fan speeds and power draw of each "
+    "step, and your limits."
+)
 _LOGS = "Logs: versions, temperatures, what happened in each test, and any warnings."
 _NAMES = "The names of your fans, microphone and FanControl config."
 
@@ -28,9 +32,11 @@ class Report:
         self._place: Path | None = None
         """Where it is being saved."""
 
-    def open(self, results: ResultsPage, *, seen: bool, warmth: bool) -> None:
+    def open(
+        self, results: ResultsPage, *, seen: bool, warmth: bool, cooling: bool
+    ) -> None:
         """seen: the result is on the page behind the panel. warmth: it has the
-        temperatures."""
+        temperatures. cooling: there is a cooling test too."""
         what = [
             "the measurements at each speed",
             "the average frequency spectrum of each recording",
@@ -47,7 +53,12 @@ class Report:
                 "Creates one zip file for whoever is helping you. "
                 "AcoustiCurve never sends anything itself."
             ),
-            (*([] if results.saved_file is None else [result]), _LOGS, _NAMES),
+            (
+                *([] if results.saved_file is None else [result]),
+                *([_COOLING] if cooling else []),
+                _LOGS,
+                _NAMES,
+            ),
             "It contains no audio.",
             f"AcoustiCurve report {day_name(self._today())}.zip",
         )

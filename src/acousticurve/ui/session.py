@@ -1022,6 +1022,7 @@ class Session:
                 self.results_page(),
                 seen=self.page == "results",
                 warmth=self.temperatures() is not None,
+                cooling=self._cooling.result is not None,
             )
 
     def close_report(self) -> None:

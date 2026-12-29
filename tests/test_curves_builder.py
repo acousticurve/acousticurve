@@ -117,11 +117,12 @@ def test_a_fan_that_cools_nothing_runs_quietly_until_close_to_a_limit() -> None:
     made = plan()
     for part, limit in (("CPU", 85), ("GPU", 80), ("DIMM #1", 55)):
         curve = graph(made, f"Floor intake from {part}")
-        assert value(curve, limit - 5) == 20 and value(curve, limit - 1) > 50
+        assert value(curve, 35) == 20
+        assert value(curve, limit - 5) == 25 and value(curve, limit - 1) > 50
     (floor,) = [fan for fan in made.fans if fan.identifier == FLOOR]
     assert floor.why == (
-        "Hardly cooled anything in the test, so it stays at 20% until a part gets "
-        "close to its limit."
+        "Hardly cooled anything in the test, so it stays at 20 to 25% until a part "
+        "gets close to its limit."
     )
 
 
@@ -158,7 +159,7 @@ def test_spends_noise_on_the_quieter_fan() -> None:
 
 
 def test_untested_combinations_are_called_estimates() -> None:
-    assert any(t.estimate for t in plan().temperatures)
+    assert all(t.estimate for t in plan({**LIMITS, GPU: 78}).temperatures)
     steps = one_at_a_time(lambda p: {CPU: 50 + warmer(p[FRONT], 9)}, (FRONT,))
     fans = profile(sound(FRONT, percents=(25, 50, 100)))
     (cpu,) = build_plan(fans, cooling(steps, {CPU: 85}), {}).temperatures
@@ -216,7 +217,7 @@ def test_a_part_that_no_fan_cools_costs_no_noise() -> None:
     steps = one_at_a_time(fixed_cpu, (FRONT, REAR))
     fans = profile(sound(FRONT), sound(REAR))
     made = build_plan(fans, cooling(steps, {CPU: 85, GPU: 95}), {})
-    assert {fan.needed_percent for fan in made.fans} == {20}
+    assert {fan.needed_percent for fan in made.fans} == {25}
     assert any("CPU" in note for note in made.notes)
 
 
@@ -654,7 +655,7 @@ def test_a_cooler_choice_is_cooler_and_makes_no_fan_slower(
 
 
 def test_the_change_is_that_of_all_fans_together() -> None:
-    full, quiet = -40.0, -40 + 50 * math.log10(0.2)
+    full, quiet = -40.0, -40 + 50 * math.log10(0.25)
     steps = one_at_a_time(lambda p: {CPU: 50.0}, (FRONT, REAR))
     made = build_plan(profile(sound(FRONT), sound(REAR)), cooling(steps, {CPU: 85}), {})
     assert made.change_db == pytest.approx(quiet - full)

@@ -159,9 +159,9 @@ Open an issue in this repository. Tell us what you did, what the app said, and w
 motherboard you have.
 
 Attach a report: press **Share** on the Results page, then **Save a report**. If you have no result, use **Settings**.
-This creates one zip file with the result you are viewing, the logs and version information. AcoustiCurve never sends
-anything itself. If the app doesn't open at all, attach the files that start with `acousticurve` from the `data` folder
-next to the program.
+This creates one zip file with the result you are viewing, your latest cooling test, the logs and version information.
+AcoustiCurve never sends anything itself. If the app doesn't open at all, attach the files that start with
+`acousticurve` from the `data` folder next to the program.
 
 The report contains no audio. In the logs, file paths are shortened to the file name, and your Windows user name is
 replaced with `<user>`. User names of one or two letters are only removed from paths. Other names are not removed, such

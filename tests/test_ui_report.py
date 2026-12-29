@@ -73,6 +73,16 @@ def test_says_when_the_temperatures_are_in_it(reach: Reach) -> None:
     assert "the temperatures during the test" in session.report_panel().parts[0]
 
 
+def test_says_when_a_cooling_test_is_in_it(reach: Reach) -> None:
+    session = reach("cooling-results")
+    session.open_report()
+    parts = session.report_panel().parts
+    assert any(part.startswith("Your latest cooling test:") for part in parts)
+    session = reach("results")
+    session.open_report()
+    assert not any("cooling" in part for part in session.report_panel().parts)
+
+
 def test_an_older_result_has_none(tmp_path: Path) -> None:
     result = example_result()
     older = replace(result, profile=replace(result.profile, temperatures=None))

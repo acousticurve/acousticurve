@@ -147,7 +147,7 @@ def test_a_speed_that_got_too_warm_is_too_slow(protected: bool) -> None:
     stays_cool(plan, SLOWEST_TOO_WARM)
     needed = {fan.identifier: fan.needed_percent for fan in plan.fans}
     assert needed["front"] >= 50 and needed["rear"] >= 50
-    assert needed["floor"] == 20
+    assert needed["floor"] == 25
 
 
 def test_fans_finished_before_the_stop_get_curves() -> None:

@@ -7,24 +7,29 @@ from .speeds import FULL, Range, Speeds
 
 
 def why(
-    effects: Sequence[Effect], parts: Mapping[str, str], speeds: Speeds, needed: float
+    effects: Sequence[Effect],
+    parts: Mapping[str, str],
+    speeds: Speeds,
+    needed: float,
+    slowest: float,
 ) -> str:
-    """parts: what each sensor measures, such as "the GPU"."""
+    """parts: what each sensor measures, such as "the GPU". slowest: the speed that it
+    has under load in any case."""
     most = sorted(effects, key=lambda e: (e.too_warm, e.degrees), reverse=True)
     followed = dict.fromkeys(parts[e.sensor] for e in most if e.matters)
     if speeds.quiet >= FULL:
         text = "Always runs at 100%."
     elif followed:
         text = f"Follows {listed(followed)}."
-    elif needed > speeds.quiet:
+    elif needed > max(speeds.quiet, slowest):
         text = (
             "Hardly cooled anything by itself in the test, but all fans together keep "
             f"your PC cool enough with this one at {needed:g}% under load."
         )
     else:
         text = (
-            f"Hardly cooled anything in the test, so it stays at {speeds.quiet:g}% "
-            "until a part gets close to its limit."
+            f"Hardly cooled anything in the test, so it stays at "
+            f"{_range((speeds.quiet, needed))} until a part gets close to its limit."
         )
     if speeds.skips:
         text += f" Skips {listed(map(_range, speeds.skips))}."

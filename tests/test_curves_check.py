@@ -195,6 +195,13 @@ def test_after_the_last_round_all_fans_run_at_full_speed_unconfirmed() -> None:
     assert check.speeds == FULL
 
 
+def test_no_fan_is_tried_below_25_percent() -> None:
+    """The sound test found them spinning at 20%, but with a cool PC."""
+    for seed in range(30):
+        check = CurveCheck(Pc(seed).sounds(), Pc(seed).quick_test())
+        assert min(check.speeds.values()) >= 25
+
+
 def test_no_round_uses_a_speed_that_hums() -> None:
     for seed in range(30):
         pc = Pc(seed)
@@ -286,8 +293,8 @@ def test_fans_that_only_matter_together_get_the_speeds_of_the_check() -> None:
     pc = AnyOneIsEnough(1)
     tested = pc.quick_test()
     calculated = build_plan(pc.sounds(), tested, {})
-    assert {fan.needed_percent for fan in calculated.fans} == {20}
-    assert pc.heat(dict.fromkeys(FANS, 20.0))[CPU] > pc.limits[CPU]
+    assert {fan.needed_percent for fan in calculated.fans} == {25}
+    assert pc.heat(dict.fromkeys(FANS, 25.0))[CPU] > pc.limits[CPU]
     made = build_plan(pc.sounds(), run_check(pc, tested), {})
     needed = {fan.identifier: fan.needed_percent for fan in made.fans}
     assert made.checked and pc.heat(needed)[CPU] < pc.limits[CPU]
