@@ -14,6 +14,7 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtNetwork import QLocalSocket
 
 from acousticurve.assistant import folder as places
+from acousticurve.assistant import pipe
 from acousticurve.assistant.client import NotOpenError, Window
 from acousticurve.assistant.pipe import Pipe
 from acousticurve.assistant.protocol import (
@@ -129,6 +130,24 @@ def test_a_fault_of_the_desk_does_not_reach_the_window(rig: Rig) -> None:
     assert rig.answer(socket).found
 
 
+def test_faults_and_nonsense_do_not_fill_the_log(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+) -> None:
+    """And much of the one leaves room for the other."""
+    for _ in range(30):
+        socket = rig.connect()
+        socket.write(b"{}\n")
+        assert rig.answer(socket).why
+    rig.desk.fault = KeyError("the fault")
+    socket = rig.connect()
+    for _ in range(30):
+        socket.write(STATUS)
+        assert rig.answer(socket).why
+    faults = [r for r in caplog.records if r.exc_info]
+    assert 0 < len(faults) <= 20
+    assert 0 < len(caplog.records) - len(faults) <= 20
+
+
 @pytest.mark.parametrize(
     "broken", [b"GET / HTTP/1.1\r\n", b"{}\n", b"[" * 5000 + b"\n", b"\x80\x04.\n"]
 )
@@ -143,6 +162,25 @@ def test_who_sends_something_else_is_told_once_and_let_go(
     assert rig.desk.calls == []
     other.write(STATUS)
     assert rig.answer(other).found, "the others stay connected"
+
+
+def test_who_does_not_read_the_refusal_still_counts_and_is_cut_off(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def long(number: int, why: str) -> bytes:
+        return b"x" * 5_000_000  # so that it does not fit into what Linux buffers
+
+    monkeypatch.setattr(pipe, "refusal_line", long)
+    server = vars(rig.pipe)["_server"]
+    for _ in range(20):
+        socket = rig.connect()
+        socket.setReadBufferSize(1)
+        socket.write(b"{}\n" + STATUS)
+        rig.a_while()
+        assert len(server.findChildren(QLocalSocket)) <= 8
+    assert not rig.desk.calls and not rig.desk.here
+    rig.now += 3
+    rig.until(lambda: not server.findChildren(QLocalSocket))
 
 
 def test_a_call_without_an_end_is_not_kept(rig: Rig) -> None:

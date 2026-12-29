@@ -30,7 +30,7 @@ from pydantic import Field
 from ..paths import where_data_is
 from .client import NotOpenError, Window
 from .folder import HOW_TO_ALLOW, is_allowed
-from .protocol import Ask, RefusedError, plain, short_name
+from .protocol import Ask, RefusedError, plain, reason, short_name
 
 # Not with "type", which the schemas of the tools would show as a reference.
 Facts = dict[str, object]
@@ -41,6 +41,12 @@ _LONGEST_WAIT_S = 45
 _LOOK_EVERY_S = 1.0
 _OPENS_WITHIN_S = 30.0
 _NOT_OPEN = "AcoustiCurve is not open. Call open_acousticurve first."
+_NO_ANSWER = (
+    "AcoustiCurve was started, but it does not answer. It is started only once, as its "
+    "window may be open already. Ask the person to look. If the window is open, they "
+    'can turn "Let AI assistants connect (MCP)" in Settings off and on again. If it '
+    "is not, they can open AcoustiCurve. Then call get_status."
+)
 INSTRUCTIONS = """\
 AcoustiCurve measures the fans of this PC with a microphone: which speeds hum, and how
 loud each fan is. It measures how much each fan cools, and makes quieter fan curves for
@@ -67,6 +73,8 @@ Say of a number what it is. Loudness is in dB above background noise. dB(A) valu
 only with a measurement microphone, and are estimated. Temperatures with new curves are
 predicted. A fan that is masked by background noise was not measured there.
 """
+
+_logger = logging.getLogger(__name__)
 
 _READS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 _ASKS = ToolAnnotations(
@@ -101,6 +109,7 @@ class Tools:
         self._folder = folder
         self._window = Window(folder)
         self._start_window = start_window
+        self._started = False
 
     # Reading
 
@@ -202,22 +211,20 @@ class Tools:
 
     async def open_acousticurve(self, ctx: Context) -> Facts:
         """Open the window of AcoustiCurve, which most other tools need. It connects to
-        FanControl, and changes nothing."""
+        FanControl, and changes nothing. It is started once at most."""
         self._check()
         until = time.monotonic() + _OPENS_WITHIN_S
-        started = False
         while True:
             try:
                 return await self._ask(ctx, "status")
             except NotOpenError:
-                if not started:
-                    started = True
+                # One that is open without a pipe looks the same as none, and a second
+                # copy would be in the way of its test.
+                if not self._started:
+                    self._started = True
                     await asyncio.to_thread(self._start)
             if time.monotonic() > until:
-                raise ToolError(
-                    "AcoustiCurve did not open in time. Ask the person whether it "
-                    "shows a message."
-                )
+                raise ToolError(_NO_ANSWER)
             await asyncio.sleep(_LOOK_EVERY_S)
 
     async def request_sound_test(self, ctx: Context, fans: Fans) -> Facts:
@@ -341,7 +348,11 @@ class Tools:
         try:
             self._start_window(self._folder)
         except OSError as error:
-            raise ToolError(f"AcoustiCurve could not be started: {error}") from error
+            self._started = False
+            _logger.warning("AcoustiCurve could not be started: %s", error)
+            raise ToolError(
+                f"AcoustiCurve could not be started: {reason(error)}"
+            ) from error
 
 
 def make_server(

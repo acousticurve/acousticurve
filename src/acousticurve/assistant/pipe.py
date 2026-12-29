@@ -39,7 +39,11 @@ _MOST_CONNECTIONS = 8
 """Each assistant that runs has one of its own, also one that does nothing."""
 _PATIENCE_S = 30.0
 """For an answer that nobody reads."""
+_GOODBYE_S = 2.0
+"""For reading why it was let go."""
 _MOST_WARNINGS = 20
+"""And as many faults, so that nonsense from outside does not hide those."""
+_CLOSED = QLocalSocket.LocalSocketState.UnconnectedState
 _FAULT = "Something went wrong in AcoustiCurve. Its log has the details."
 
 _logger = logging.getLogger(__name__)
@@ -58,6 +62,9 @@ class _Connection:
     socket: QLocalSocket
     last_call: float
     client: str | None = None
+    let_go_at: float | None = None
+    """It has got its last answer, and counts until it is closed: otherwise there could
+    be any number of those that do not read it."""
 
 
 class Pipe(QObject):
@@ -76,6 +83,7 @@ class Pipe(QObject):
         self._connections: dict[int, _Connection] = {}
         self._number = 0
         self._warnings = 0
+        self._faults = 0
         self._timer = QTimer(self)
         self._timer.setInterval(_EVERY_MS)
         self._timer.timeout.connect(self.turn)
@@ -130,7 +138,10 @@ class Pipe(QObject):
         waiting = sorted(self._connections.items(), key=lambda one: one[1].last_call)
         for number, connection in waiting:
             socket = connection.socket
-            if socket.state() != QLocalSocket.LocalSocketState.ConnectedState:
+            if connection.let_go_at is not None:
+                if socket.state() == _CLOSED or now - connection.let_go_at > _GOODBYE_S:
+                    self._drop(number)
+            elif socket.state() != QLocalSocket.LocalSocketState.ConnectedState:
                 # What it still wanted, nobody waits for any more.
                 self._drop(number)
             elif socket.bytesToWrite():
@@ -152,12 +163,14 @@ class Pipe(QObject):
             # Qt stops reading there, and the sender has to wait.
             socket.setReadBufferSize(CALL_LIMIT)
             if len(self._connections) >= _MOST_CONNECTIONS:
-                idle = min(
-                    self._connections, key=lambda n: self._connections[n].last_call
-                )
-                self._drop(idle)  # it connects again when it needs something
+                # Who is idle connects again when it needs something.
+                self._drop(min(self._connections, key=self._how_needed))
             self._number += 1
             self._connections[self._number] = _Connection(socket, self._clock())
+
+    def _how_needed(self, number: int) -> tuple[bool, float]:
+        connection = self._connections[number]
+        return connection.let_go_at is None, connection.last_call
 
     def _take(self, number: int, connection: _Connection) -> None:
         line = bytes(connection.socket.readLine(CALL_LIMIT + 1).data())
@@ -166,7 +179,9 @@ class Pipe(QObject):
         except ProtocolError as error:
             self._warn(f"An assistant sent something else than a call: {error}")
             connection.socket.write(refusal_line(0, str(error)))
-            self._drop(number, politely=True)
+            connection.let_go_at = self._clock()
+            self._desk.left(number)
+            connection.socket.disconnectFromServer()  # once that has gone out
             return
         if connection.client != call.client:
             connection.client = call.client
@@ -177,23 +192,22 @@ class Pipe(QObject):
             answer = refusal_line(call.number, str(plain(str(error))))
         except Exception:
             # Whatever it is, the window and a running test go on.
-            _logger.exception("A call of an assistant failed: %s", call.ask)
+            self._faults += 1
+            if self._faults <= _MOST_WARNINGS:
+                _logger.exception("A call of an assistant failed: %s", call.ask)
             answer = refusal_line(call.number, _FAULT)
         connection.socket.write(answer)
 
-    def _drop(self, number: int, *, politely: bool = False) -> None:
-        """politely: after what was written has gone out."""
+    def _drop(self, number: int) -> None:
         connection = self._connections.pop(number)
-        self._desk.left(number)
+        if connection.let_go_at is None:
+            self._desk.left(number)
         socket = connection.socket
-        if politely:
-            socket.disconnectFromServer()
-        if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
+        if socket.state() == _CLOSED:
             socket.deleteLater()
             return
         socket.disconnected.connect(socket.deleteLater)
-        if not politely:
-            socket.abort()
+        socket.abort()
 
     def _warn(self, text: str) -> None:
         """Not again and again, as the log is there for other faults too."""

@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -186,3 +186,51 @@ def test_a_damaged_result_is_told(tmp_path: Path, text: str) -> None:
         saved.sound_result(tmp_path, None, values=False)
     with pytest.raises(RefusedError):
         saved.cooling_result(tmp_path, None, values=False)
+
+
+@pytest.mark.parametrize("at", ["2026-12-01T10:00:00+00:00", "0001-01-01T00:00+14:00"])
+def test_a_time_with_a_time_zone_is_sorted_with_the_others(
+    tmp_path: Path, at: str
+) -> None:
+    left_by("curves", tmp_path)
+    data = json.loads((tmp_path / f"{SOUND}.json").read_text("utf-8"))
+    text = json.dumps({**data, "measured": at})
+    (tmp_path / "Results elsewhere.json").write_text(text, "utf-8")
+    listed = saved.list_results(tmp_path)["results"]
+    assert isinstance(listed, list)
+    assert SOUND in [one["name"] for one in listed]
+    assert all("+" not in one["measured"] for one in listed)
+    assert saved.sound_result(tmp_path, None, values=False)["fans"]
+
+
+def test_a_time_with_a_time_zone_is_told_in_that_of_the_pc(tmp_path: Path) -> None:
+    left_by("results", tmp_path)
+    here = datetime(2026, 12, 1, 10, 0)
+    data = json.loads((tmp_path / f"{SOUND}.json").read_text("utf-8"))
+    at = here.astimezone(timezone(timedelta(hours=-7))).isoformat()
+    text = json.dumps({**data, "measured": at})
+    (tmp_path / "Results elsewhere.json").write_text(text, "utf-8")
+    found = saved.sound_result(tmp_path, "Results elsewhere", values=False)
+    assert found["measured"] == "2026-12-01 10:00"
+
+
+def test_why_a_file_cannot_be_read_is_told_without_its_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The folder is often below that of the Windows user, so it has their name."""
+
+    def locked(path: Path) -> object:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    left_by("curves", tmp_path)
+    monkeypatch.setattr(saved, "load_profile", locked)
+    monkeypatch.setattr(saved, "load_cooling", locked)
+    for read in (saved.sound_result, saved.cooling_result):
+        with pytest.raises(RefusedError, match="Permission denied") as why:
+            read(tmp_path, None, values=False)
+        assert str(tmp_path) not in str(why.value)
+    for look in (saved.known_fans, saved.known_temperatures):
+        with pytest.raises(RefusedError, match="Permission denied") as why:
+            look(tmp_path)
+        assert str(tmp_path) not in str(why.value)
+    assert str(tmp_path) in caplog.text

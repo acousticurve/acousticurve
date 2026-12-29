@@ -20,6 +20,7 @@ from mcp import Client, StdioServerParameters
 from mcp_types import CallToolResult, Implementation, TextContent
 from PySide6.QtCore import QCoreApplication
 
+from acousticurve.assistant import server
 from acousticurve.assistant.folder import HOW_TO_ALLOW
 from acousticurve.assistant.pipe import Pipe
 from acousticurve.assistant.server import make_server
@@ -247,6 +248,46 @@ def test_opening_the_window(rig: Rig) -> None:
     assert rig.started == [rig.folder]
     rig.found("open_acousticurve")
     assert rig.started == [rig.folder], "it is open already"
+
+
+def test_the_window_is_started_only_once(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It may be open without a pipe, or slow. Each call would open another one."""
+    monkeypatch.setattr(server, "_OPENS_WITHIN_S", 0.2)
+    monkeypatch.setattr(server, "_LOOK_EVERY_S", 0.05)
+    save_settings(Settings(assistants=True), rig.folder / "settings.json")
+
+    async def open_it(client: Client) -> list[CallToolResult]:
+        together = [client.call_tool("open_acousticurve", {}) for _ in range(2)]
+        first = await asyncio.gather(*together)
+        return [*first, await client.call_tool("open_acousticurve", {})]
+
+    for result in rig.talk(open_it):
+        assert result.is_error
+        assert "only once" in text_of(result) and "Settings" in text_of(result)
+    assert rig.started == [rig.folder]
+
+
+def test_a_start_that_failed_can_be_tried_again_and_tells_no_path(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+) -> None:
+    save_settings(Settings(assistants=True), rig.folder / "settings.json")
+    tried: list[Path] = []
+
+    def fail(folder: Path) -> None:
+        tried.append(folder)
+        raise FileNotFoundError(2, "No such file", str(folder / "AcoustiCurve.exe"))
+
+    async def run() -> list[CallToolResult]:
+        async with Client(make_server(rig.folder, fail), mode=rig.mode) as client:
+            return [await client.call_tool("open_acousticurve", {}) for _ in range(2)]
+
+    for result in asyncio.run(run()):
+        assert result.is_error and "No such file" in text_of(result)
+        assert str(rig.folder) not in text_of(result)
+    assert len(tried) == 2
+    assert str(rig.folder) in caplog.text
 
 
 def test_as_a_program_over_stdin_and_stdout(rig: Rig) -> None:

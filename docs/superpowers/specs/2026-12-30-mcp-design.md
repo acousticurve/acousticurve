@@ -111,5 +111,12 @@ ordinary resources.
   cooler): sound test, cooling test, saving and switching, each accepted in the window. The person did not name an option, and
   the assistant took one after saying so. Now the guide says that "go on" is not a choice. The status asked for the
   microphone after a finished sound test, although nothing needed it any more. Now it does not.
+- **While a sound test is unfinished, a request can only continue it.** One with a finished fan is refused, and the refusal
+  names the fans that are left. As a new test it would leave the finished fans out of the result, and a person who accepts
+  "a test of one fan" would not expect that. Starting again stays a button in the window. If none of the fans that are left
+  can be tested any more, a new test can be requested, and the panel says that the unfinished one is not continued.
+- **`open_acousticurve` starts the app once for each server.** From outside, a window without a pipe looks the same as no
+  window. After that it says what the person can do.
+- **No paths in answers.** The app's folder often lies below that of the Windows user, and so has their name in it.
 - **Only the person names the sensor that shows the GPU.** An assistant sees that the question is open, and which sensor was
   named. A wrong one would leave the GPU unwatched.

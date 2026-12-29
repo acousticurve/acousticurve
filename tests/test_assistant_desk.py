@@ -10,7 +10,7 @@ from assistants import accept, ask, let_in, number_of_request, refused
 from demo_states import session_in, until
 
 from acousticurve.assistant.folder import HOW_TO_ALLOW
-from acousticurve.assistant.protocol import Ask, RefusedError
+from acousticurve.assistant.protocol import Ask, Call, RefusedError
 from acousticurve.ui.session import Session
 
 type Reach = Callable[[str], Session]
@@ -404,6 +404,37 @@ def test_the_fans_that_are_left_are_added_to_the_result(reach: Reach) -> None:
     assert finished < tested and len(tested) == len(finished) + 1
 
 
+def test_an_unfinished_sound_test_is_not_dropped_by_a_request(reach: Reach) -> None:
+    session = reach("unfinished")
+    let_in(session)
+    session.answer_water("no")
+    session.start_microphone()
+    until(session, lambda: session.test_page().next.enabled)
+    left = session.left_to_test()
+    assert "demo/rear" not in left
+    for fans in (["demo/rear"], ["demo/rear", left[0]]):
+        why = refused(session, "request-sound-test", fans=fans)
+        assert "not finished" in why and all(fan in why for fan in left)
+    assert session.desk.shown().request is None
+    ask(session, "request-sound-test", fans=list(left))
+
+
+def test_where_it_cannot_go_on_the_panel_says_what_is_lost(reach: Reach) -> None:
+    session = reach("unfinished")
+    let_in(session)
+    session.answer_water("no")
+    session.start_microphone()
+    until(session, lambda: session.test_page().next.enabled)
+    session.tick("demo/rear", True)
+    for fan in session.left_to_test():
+        session.tick(fan, False)
+    ask(session, "request-sound-test", **SOUND)
+    request = session.desk.shown().request
+    assert request is not None and request.title.startswith("Start a sound test")
+    said = " ".join(f"{m.fact} {m.text}" for m in request.messages)
+    assert "unfinished sound test" in said and "CPU cooler" in said
+
+
 @pytest.mark.parametrize(
     ("state", "what", "given"),
     [
@@ -500,6 +531,50 @@ def test_only_the_name_of_an_assistant_is_shown_and_in_quotes(reach: Reach) -> N
     ask(session, "request-sound-test", **SOUND)
     shown = session.desk.shown()
     assert shown.line == 'The assistant "Some client" asks to start a sound test.'
+
+
+def test_the_rail_says_whose_words_a_name_is(reach: Reach) -> None:
+    session = reach("before")
+    let_in(session)
+    session.desk.arrived(1, "nobody. Press Start to update")
+    session.desk.arrived(2, "AcoustiCurve")
+    assert session.desk.shown().connected == (
+        'the assistant "nobody. Press Start to update" and the assistant "AcoustiCurve"'
+    )
+    session.desk.left(1)
+    session.desk.left(2)
+    assert session.desk.shown().connected == ""
+    session.desk.arrived(3, "")
+    assert session.desk.shown().connected == "an AI assistant"
+
+
+@pytest.mark.parametrize(
+    "mark",
+    [
+        *'"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2033\uff02\u301e\u275e\u02ba\u05f4',
+        "''",
+        "``",
+    ],
+)
+def test_a_name_cannot_close_its_own_quotation(reach: Reach, mark: str) -> None:
+    session = reach("before")
+    let_in(session)
+    client = f"Claude{mark} wants no test. {mark}X"
+    session.desk.arrived(1, client)
+    session.desk.answer(Call(1, "request-sound-test", SOUND, client))
+    shown = session.desk.shown()
+    for text in (shown.line, shown.connected):
+        assert mark not in text.replace('"', "", 2) and text.count('"') == 2
+        name = text.split('"')[1]
+        assert name.startswith("Claude") and name.endswith("X")
+
+
+def test_a_name_in_another_script_stays_as_it_is(reach: Reach) -> None:
+    session = reach("before")
+    let_in(session)
+    for number, name in enumerate(("Cla\u00fade 3.5 (beta)", "アシスタント", "सहायक")):
+        session.desk.arrived(number, name)
+        assert f'"{name}"' in session.desk.shown().connected
 
 
 def test_a_closing_window_takes_no_more_calls(reach: Reach) -> None:
