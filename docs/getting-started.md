@@ -78,11 +78,17 @@ from the beginning.
 
 ## Read the result
 
-The title sums up the result, such as "One of your 4 fans hums". Below it you see which fan is the loudest, if there is
+The title sums up the result, such as "1 of your 4 fans hums". Below it you see which fan is the loudest, if there is
 a clear difference. Each fan then has a row with the speeds to avoid and how loud it is. [Understand the
 results](results.md) explains the details and how to avoid a humming speed.
 
 Results are saved in the `data` folder next to the program.
+
+## Create quieter curves
+
+**Continue to the cooling test** measures how much each fan cools. The app then calculates new fan curves that skip the
+humming speeds, and saves them as a new FanControl config. This takes much longer than the sound test, and has only run
+in simulation so far. See [Cooling test and new curves](cooling-and-curves.md).
 
 ## Test again
 

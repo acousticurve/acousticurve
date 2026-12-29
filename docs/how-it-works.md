@@ -130,6 +130,26 @@ test, the temperature at each speed, how the test ended and the warnings that we
 problem](problems.md#report-a-problem) explains which names are removed. Everything is stored in the `data` folder next
 to the program.
 
+## The cooling test and the new curves
+
+Some fans matter for the CPU, some for the GPU, and some hardly at all. The cooling test finds out by putting the PC
+under load and running one fan slower at a time, while all others stay at 100%. What gets warmer is what that fan cools.
+The app also compares the power draw, because a CPU that draws less power gets cooler by itself.
+
+From this, it estimates every temperature for any combination of fan speeds, and looks for the quietest combination that
+keeps each part below its limit. The loudness comes from the sound test. Speeds that hum are left out: the new curves
+jump over them.
+
+**Why the new speeds are tried together.** The test slows down one fan at a time, but the curves slow down several at
+once. Fans that share the same airflow then make more of a difference than the sum of the single steps. In a simulation
+of 400 PCs, the calculated speeds alone would have put a part over its limit on 19% of them after the Quick test, by up
+to 12 °C. So the app runs all fans at the calculated speeds, under the same load, before you can save anything. If a
+part gets too close to its limit, the app calculates again, and from round to round fans only get faster. After this
+check, none of the simulated PCs was over a limit.
+
+Those are simulated PCs. The cooling test hasn't run on a real one yet. [Cooling test and new
+curves](cooling-and-curves.md) explains how to use it.
+
 ## Further reading
 
 The [design document](superpowers/specs/2026-12-28-acousticurve-design.md) has the reasoning, the measurements and the

@@ -80,6 +80,33 @@ readings didn't change. This can happen when a GPU driver hangs. Try again in a 
 **The results say that the other selected fans ran at 25%.** Your PC heated up quickly with its fans stopped, so they
 were kept running slowly. This makes quiet fans harder to measure. Test again when the PC is under less load.
 
+## Cooling test and curves
+
+**"... got close to its limit with every tested fan at full speed, so the test stopped."** Slowing a fan down would make
+this part even hotter. If its limit can still be raised, and the part allows it, press **Change the limits**. Otherwise
+clean the dust filters and coolers, check that the coolers are mounted firmly, and test in a cooler room.
+
+**"The new speeds are not confirmed ..."** With all speeds that were tried together, the part named there got too close
+to its limit. The same steps help. [Read the result](cooling-and-curves.md#read-the-result) explains more.
+
+**"The new speeds were not checked, because the ... drew less power than in the test."** Another program or a
+power-saving setting changed the load, so the check wouldn't have been fair. Close other programs, then check again.
+
+**"The test cannot continue from where it stopped."** Something in FanControl has changed, such as the name of a fan or
+sensor. The page tells you what. Start a new test.
+
+**"If the PC restarted during this long test, your fans might stay slow ..."** The path of the AcoustiCurve folder is
+probably too long for Windows' startup entry. Move the folder to a shorter path, such as `C:\AcoustiCurve`.
+
+**"The heat load did not stop."** Restart the PC to end it. Your fan settings are restored separately, and the page
+tells you if they aren't.
+
+**The curves could not be saved.** The message names the reason. If your FanControl config has changed, the app has
+already calculated the curves again. Look at them, then save.
+
+**The PC gets too hot with the new curves.** Load your own config in FanControl. Then run the cooling test again with
+lower limits, or choose **Coolest**.
+
 ## Microphone
 
 **"Could not open ... Another program may be using it."** Close programs that use the microphone, such as a video call
