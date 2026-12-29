@@ -9,7 +9,7 @@ import numpy as np
 
 from ..dsp.arrays import Floats
 from ..fancontrol.model import Temperature
-from ..fancontrol.warmth import Part, part_of
+from ..fancontrol.warmth import Part, part_of, separate_gpus
 from ..measure.cooling_model import CoolingResult, Load, TemperatureLog
 from .averaging import (
     Averaging,
@@ -69,6 +69,21 @@ def was_heated(sensor: str, result: CoolingResult) -> bool:
         and len(values := log.values[sensor][np.isfinite(log.values[sensor])])
     ]
     return max(rises, default=0.0) >= _HEATED_C
+
+
+def gpu_was_seen(result: CoolingResult) -> bool:
+    """Whether curves may be made from this. They have to know the heat of a separate
+    GPU: it needs a limit, and its load must have warmed it in this test. Only a PC that
+    is known to have none does without. That is not known of results from before the test
+    asked for it, so those need a GPU too."""
+    if result.has_gpu is False:
+        return True
+    limited = [
+        Temperature(sensor, result.names[sensor], limit)
+        for sensor, limit in result.limits.items()
+        if sensor in result.names
+    ]
+    return any(was_heated(t.identifier, result) for t in separate_gpus(limited))
 
 
 def group_alike(

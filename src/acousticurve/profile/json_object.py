@@ -35,6 +35,9 @@ class JsonObject:
             raise TypeError(f"{key} is not true or false")
         return value
 
+    def optional_flag(self, key: str) -> bool | None:
+        return None if self._get(key) is None else self.flag(key)
+
     def number(self, key: str) -> float:
         value = self._get(key)
         if isinstance(value, bool) or not isinstance(value, int | float):

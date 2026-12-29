@@ -103,8 +103,11 @@ def load_main(argv: Sequence[str]) -> int:
     """The whole life of a load's process.
 
     argv is what follows --load: the kind, the seconds, the app's process number, the
-    share of a full load and, during a test, its state file.
+    share of a full load and, during a test, its state file. Or it is the question of
+    has_separate_gpu.
     """
+    if [*argv] == [graphics_load.LOOK]:
+        return graphics_load.look_for_separate_gpu()
     try:
         kind, seconds, app, share, *test = argv
         most_threads, work = _LOADS[kind]
@@ -176,15 +179,11 @@ def _hang_watch(state_file: Path | None = None) -> Callable[[], bool]:
 
 def _command(
     load: Load, seconds: float, share: float, state_file: Path | None
-) -> list[str]:
-    # The packaged app has no Python interpreter: it is started once more itself.
-    start = [sys.executable]
-    if not getattr(sys, "frozen", False):
-        start += ["-m", "acousticurve"]
-    given = [load, str(seconds), str(os.getpid()), str(share)]
+) -> Sequence[str]:
+    given: list[str] = [load, str(seconds), str(os.getpid()), str(share)]
     if state_file is not None:
         given.append(str(state_file))
-    return [*start, "--load", *given]
+    return system.own_command("--load", *given)
 
 
 def _multiply(over: threading.Event, pace: Pace) -> None:

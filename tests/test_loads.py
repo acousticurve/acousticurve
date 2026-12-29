@@ -3,7 +3,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import fake_wgpu
@@ -271,6 +271,63 @@ def test_graphics_load_needs_a_graphics_card(
 ) -> None:
     monkeypatch.setitem(sys.modules, "wgpu", module)
     assert ("gpu" in ProcessLoads(tmp_path).available()) is found
+
+
+@pytest.mark.parametrize(
+    ("kinds", "separate"),
+    [
+        # An NVIDIA card with Vulkan, D3D12 and OpenGL, and Windows' own software.
+        (["DiscreteGPU", "DiscreteGPU", "CPU", "Unknown"], True),
+        (["IntegratedGPU", "DiscreteGPU"], True),
+        (["IntegratedGPU", "IntegratedGPU", "CPU", "Unknown"], False),
+        (["VirtualGPU"], False),
+        # Such as a card that has no driver yet.
+        (["CPU"], None),
+        (["CPU", "Unknown"], None),
+        (["Unknown"], None),
+        ([], None),
+        (None, None),
+    ],
+)
+def test_windows_tells_whether_there_is_a_separate_gpu(
+    monkeypatch: pytest.MonkeyPatch, kinds: list[str] | None, separate: bool | None
+) -> None:
+    monkeypatch.setitem(sys.modules, "wgpu", FakeWgpu(None, kinds=kinds))
+    code = load_main(["look-for-gpu"])
+
+    def answers(*given: str) -> list[str]:
+        assert given == ("--load", "look-for-gpu")
+        return [sys.executable, "-c", f"import sys; sys.exit({code})"]
+
+    monkeypatch.setattr(system, "own_command", answers)
+    assert graphics_load.has_separate_gpu() is separate
+
+
+def starts_instead(monkeypatch: pytest.MonkeyPatch, *command: str) -> None:
+    def own_command(*given: str) -> Sequence[str]:
+        return command
+
+    monkeypatch.setattr(system, "own_command", own_command)
+
+
+@pytest.mark.parametrize(
+    "script", ["import os; os.abort()", "import time; time.sleep(30)", "", "1 / 0"]
+)
+def test_a_driver_that_crashes_or_hangs_takes_nothing_with_it(
+    monkeypatch: pytest.MonkeyPatch, script: str
+) -> None:
+    monkeypatch.setattr(graphics_load, "_LONGEST_LOOK_S", 0.5)
+    starts_instead(monkeypatch, sys.executable, "-c", script)
+    start = time.monotonic()
+    assert graphics_load.has_separate_gpu() is None
+    assert time.monotonic() - start < 10
+
+
+def test_no_answer_about_the_gpu_without_a_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    starts_instead(monkeypatch, str(Path("no") / "such" / "program"))
+    assert graphics_load.has_separate_gpu() is None
 
 
 def test_graphics_work_grows_until_each_piece_takes_long_enough(

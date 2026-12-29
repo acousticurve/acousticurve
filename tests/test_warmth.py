@@ -5,6 +5,7 @@ import pytest
 from acousticurve.fancontrol.model import Temperature
 from acousticurve.fancontrol.warmth import (
     part_of,
+    separate_gpus,
     starts_below_c,
     too_warm,
     why_unprotected,
@@ -32,6 +33,35 @@ def test_too_warm_is_ten_degrees_below_the_limit() -> None:
     assert not too_warm(cpu, 74.9)
     assert too_warm(cpu, 75)
     assert not too_warm(cpu, None)
+
+
+@pytest.mark.parametrize(
+    ("identifier", "device", "separate"),
+    [
+        ("/gpu-nvidia/0/temperature/0", "NVIDIA GeForce RTX 5070", True),
+        ("NvApi/0/temperature", "NVIDIA GeForce GTX 1060", True),
+        ("/gpu-intel/0/temperature/0", "Intel(R) Arc(TM) B580 Graphics", True),
+        ("/gpu-intel-integrated/x/temperature/0", "Intel(R) UHD Graphics 770", False),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon(TM) Graphics", False),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon RX Vega 11 Graphics", False),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon(TM) R7 Graphics", False),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon 780M Graphics", False),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon(TM) 8060S Graphics", False),
+        ("ADLX/0/temperature", "AMD Radeon(TM) 890M", False),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon RX Vega 64", True),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon RX 6800M", True),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon RX 7800 XT", True),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon VII", True),
+        ("/gpu-amd/0/temperature/0", "AMD Radeon Pro W7800", True),
+        ("/amdcpu/0/temperature/2", "AMD Ryzen 7 7700X", False),
+    ],
+)
+def test_an_integrated_gpu_is_told_apart(
+    identifier: str, device: str, separate: bool
+) -> None:
+    named = Temperature(identifier, f"{device} GPU Core", 85)
+    renamed = Temperature(identifier, "My GPU", 85, device=device)
+    assert separate_gpus([named, renamed]) == ([named, renamed] if separate else [])
 
 
 CPU = Temperature("/amdcpu/0/temperature/2", "CPU", 90)

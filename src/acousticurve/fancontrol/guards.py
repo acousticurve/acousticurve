@@ -121,6 +121,7 @@ def list_temperatures(
             ),
             identifier in guarded,
             drives_s if is_drive(identifier) else 1.0,
+            sensor.origin if sensor else "",
         )
 
     return [describe(i) for i in dict.fromkeys([*guarded, *measured])]
