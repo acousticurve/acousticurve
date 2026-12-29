@@ -2,7 +2,16 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pytest
-from sweeps import PERCENTS, TH, constants_of, lines_of, sweep
+from sweeps import (
+    PERCENTS,
+    REV_PER_S,
+    TH,
+    constants_of,
+    drawn,
+    lines_of,
+    sweep,
+    tones_of,
+)
 from synth import RATE, fan_audio
 
 from acousticurve.dsp.badspeeds import (
@@ -12,6 +21,7 @@ from acousticurve.dsp.badspeeds import (
     fixed_tones,
     merge_ranges,
 )
+from acousticurve.dsp.following import find_lines
 from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
 
 
@@ -81,6 +91,22 @@ def test_rattle_that_repeats_is_confirmed() -> None:
 def test_rattle_that_does_not_repeat_is_unconfirmed() -> None:
     (tone,) = rattle(repeated=False)
     assert tone.steps == (6, 7) and not tone.confirmed
+
+
+def test_blade_tone_that_is_fainter_than_its_multiple_is_no_rattle() -> None:
+    """Three times the blade tone is clear at each speed from 65%. The blade tone itself
+    is just loud enough for a tone at every second one."""
+    specs = [
+        drawn({9 * rev: 9.0 if i % 2 else 7.5, 27 * rev: 12.0} if p >= 65 else {})
+        for i, (p, rev) in enumerate(
+            zip(PERCENTS.tolist(), REV_PER_S.tolist(), strict=True)
+        )
+    ]
+    lines = find_lines(tones_of(specs), PERCENTS, REV_PER_S, constants_of(specs), TH)
+    (line,) = lines
+    assert line.series(REV_PER_S).order == pytest.approx(9, abs=0.05)
+    assert fixed_tones(specs, specs, lines, constants_of(specs), TH) == []
+    assert not bad_steps(specs, lines, constants_of(specs), TH).any()
 
 
 def test_ranges_merge_neighbours() -> None:

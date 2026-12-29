@@ -216,6 +216,10 @@ the room or reference recording at the same frequency. There are two kinds:
   under 8 dB, so a harmonic that is loud at a single speed is not lost. Several fans on one header give several series.
   For a fan with no speed signal, the frequency must rise steadily with the commanded percentage instead, over at least
   five neighbouring steps. Constant tones and other series are masked while a harmonic is measured.
+  A multiple can be louder than the tone itself and be followed first. The series is then moved down to a half or a third
+  of it if a tone is found there at most of its steps, or at three different speeds. On a real fan (29 December) three
+  times the blade tone was heard at six steps and the blade tone at four, of which too few were the same. The blade tone
+  then counted as a rattle at four speeds.
 - **Fixed.** The frequency stays put but the tone appears only at some speeds: a rattle, a panel or a motor whine. It
   could also be something else in the room, so it counts only if a second recording of the same step shows it again.
   Without a second recording it is listed as **unconfirmed** and never makes a speed bad.
