@@ -47,6 +47,9 @@ class FakeGraphics:
     breaks_after: int | None = None
     rows: list[int] = field(default_factory=list)
     busy_until: float = 0.0
+    longest_s: float = 0.0
+    """That it worked without a rest."""
+    _since: float = 0.0
 
     @property
     def info(self) -> FakeInfo:
@@ -100,7 +103,10 @@ class FakeGraphics:
         if self.breaks_after is not None and len(self.rows) > self.breaks_after:
             raise RuntimeError("the device was lost")
         start = max(self.busy_until, time.perf_counter())
+        if start > self.busy_until:
+            self._since = start
         self.busy_until = start + self.rows[-1] * self.row_s
+        self.longest_s = max(self.longest_s, self.busy_until - self._since)
 
     def on_submitted_work_done_async(self) -> FakePromise:
         return FakePromise(self.busy_until)

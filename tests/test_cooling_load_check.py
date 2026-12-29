@@ -102,9 +102,12 @@ def test_a_part_that_shows_no_temperature_is_not_loaded() -> None:
     pc = SimulatedPC(missing={"gpu"})
     result = run(pc, replace(PLAN, loads=(("gpu",), ("cpu", "gpu", "ram"))))
     assert result.plan.loads == (("cpu", "ram"),)
-    (note,) = result.notes
-    assert note == (
-        "The GPU load was skipped because FanControl shows no temperature of your GPU."
+    assert result.notes == (
+        "The GPU load was skipped because FanControl shows no temperature of your GPU.",
+        (
+            "Graphics card showed no temperature when the test began, so it was not "
+            "measured."
+        ),
     )
     error = stopped(SimulatedPC(missing={"cpu", "gpu"}))
     assert "CPU" in str(error) and "GPU" in str(error)

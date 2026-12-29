@@ -14,6 +14,10 @@ class FanControlError(Exception):
     """FanControl is not there, or did not do as asked. The text is for the user."""
 
 
+class NoAnswerError(FanControlError):
+    """FanControl did not answer in time. The next question may well get an answer."""
+
+
 class TooWarmError(FanControlError):
     """A part of the PC is too warm for its fans to be slowed."""
 
@@ -37,6 +41,8 @@ class FansStandStillError(FanControlError):
     may be resting."""
 
     def __init__(self, names: Sequence[str], unsure: Sequence[StoppedFan] = ()) -> None:
+        self.names = tuple(names)
+        """Those that FanControl asks to spin."""
         texts: list[str] = []
         if names:
             does, it, its = (

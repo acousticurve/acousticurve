@@ -38,17 +38,22 @@ def run(
 
 @pytest.mark.parametrize(("fans", "hours"), [(4, 5), (6, 7)])
 def test_five_to_seven_hours_for_four_to_six_fans(fans: int, hours: float) -> None:
+    """And one more to try the new speeds."""
     plan = CoolingTestPlan(tuple(map(str, range(fans))))
-    assert estimate_seconds(plan) / 3600 == pytest.approx(hours, abs=0.3)
+    measuring = estimate_seconds(plan, check=False) / 3600
+    assert measuring == pytest.approx(hours, abs=0.3)
+    assert estimate_seconds(plan) / 3600 == pytest.approx(measuring + 1, abs=0.1)
 
 
 def test_what_is_done_takes_no_time() -> None:
     _, stopped = run(SimulatedPC(), until=lambda now: now.done == 12)
     assert stopped is not None
     # Of the second of three loads, 100% twice and 4 more steps are left.
-    assert 0 < estimate_seconds(PLAN, stopped) < 0.7 * estimate_seconds(PLAN)
+    left = estimate_seconds(PLAN, stopped, check=False)
+    assert 0 < left < 0.7 * estimate_seconds(PLAN, check=False)
     _, finished = run(SimulatedPC(), stopped)
-    assert finished is not None and estimate_seconds(PLAN, finished) == 0
+    assert finished is not None
+    assert estimate_seconds(PLAN, finished, check=False) == 0
 
 
 @pytest.mark.parametrize("cooler_s", [30, 100, 200, 900])
@@ -56,7 +61,8 @@ def test_the_time_left_falls_steadily_to_the_end(cooler_s: float) -> None:
     """The steps take 4 to 8 minutes here, and 9 in the first estimate."""
     pc = SimulatedPC(cooler_s=cooler_s)
     seen, _ = run(pc)
-    assert seen[0][1].seconds_left == pytest.approx(600 + estimate_seconds(PLAN), abs=1)
+    whole = 600 + estimate_seconds(PLAN, check=False)
+    assert seen[0][1].seconds_left == pytest.approx(whole, abs=1)
     for (before, one), (after, other) in pairwise(seen[:-1]):
         fallen = one.seconds_left - other.seconds_left
         assert 0 <= fallen <= 4 * (after - before) + 1

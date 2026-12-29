@@ -25,7 +25,13 @@ from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restore, stall
 from acousticurve.fancontrol.config import objects, section, text
 from acousticurve.fancontrol.link import FanControlLink, recover
-from acousticurve.fancontrol.model import FanControlError, FanLink, LongTestLink
+from acousticurve.fancontrol.model import (
+    FanControlError,
+    FanLink,
+    LongTestLink,
+    NoAnswerError,
+    TooWarmError,
+)
 from acousticurve.fancontrol.rpc import Sensor
 
 
@@ -571,7 +577,7 @@ def test_the_guard_uses_the_users_own_limits(setup: Setup) -> None:
     assert setup.link.read().percent[EXHAUST] == 80.0
     setup.link.end()
     setup.fake.set_value(DIMM, 45.0)
-    with pytest.raises(FanControlError, match="too hot"):
+    with pytest.raises(FanControlError, match="You set its limit"):
         setup.link.begin([EXHAUST], 10, {drive: 60.0})
 
 
@@ -1264,3 +1270,42 @@ def test_end_keeps_trying_for_two_minutes(setup: Setup, clock: Clock) -> None:
     clock.on_sleep = come_back
     setup.link.end()
     setup.assert_given_back()
+
+
+def test_a_fault_of_the_guards_is_told_although_nothing_answers(
+    setup: Setup, clock: Clock
+) -> None:
+    """A long test waits a while for an answer, but never for this."""
+    setup.link.begin([EXHAUST], 25)
+    setup.link.read()
+    setup.fake.answers = False
+    with pytest.raises(NoAnswerError):
+        setup.link.read()
+    clock.now += 11
+    told: list[str] = []
+
+    def is_told() -> bool:
+        with pytest.raises(FanControlError) as ended:
+            setup.link.read()
+        told.append(str(ended.value))
+        return "stopped updating" in told[-1]
+
+    assert within(5, is_told), told[-1]
+    setup.fake.answers = True
+    setup.link.end()
+    setup.assert_given_back()
+
+
+def test_a_refusal_names_the_users_own_limit_if_that_is_the_reason(
+    setup: Setup,
+) -> None:
+    with pytest.raises(TooWarmError) as refused:
+        setup.link.begin([EXHAUST], 100, {GPU: 48})
+    assert str(refused.value) == (
+        "Some Card GPU Core is at 40 °C. You set its limit to 48 °C, so the test can "
+        "only start below 38 °C. Let the PC cool down or set a higher limit, then try "
+        "again."
+    )
+    setup.fake.set_value(GPU, 80.0)
+    with pytest.raises(TooWarmError, match="too hot to slow the fans down"):
+        setup.link.begin([EXHAUST], 100, {GPU: 48})

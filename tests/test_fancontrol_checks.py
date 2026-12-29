@@ -109,3 +109,29 @@ def test_a_processor_at_work_all_the_time_is_fine() -> None:
     assert (
         noticed_after(stands_still, power=lambda s: 80.0, usage=lambda s: 90.0) is None
     )
+
+
+def test_a_faster_fan_lets_a_capped_processor_use_more_power() -> None:
+    """It is held at its highest temperature, so only its power can rise."""
+    assert (
+        noticed_after(
+            stands_still, power=after(100, 120, 140), usage=lambda s: 98.0 + s % 3
+        )
+        is None
+    )
+
+
+def test_one_core_may_get_warmer_than_a_processor_in_whole_degrees() -> None:
+    assert (
+        noticed_after(
+            stands_still, core=after(100, 45, 52), usage=lambda s: 20.0 + s % 5
+        )
+        is None
+    )
+
+
+def test_power_and_a_little_more_usage_show_a_frozen_processor() -> None:
+    seconds = noticed_after(
+        stands_still, power=after(100, 20, 60), usage=after(100, 3, 18)
+    )
+    assert seconds is not None and 100 < seconds < 115

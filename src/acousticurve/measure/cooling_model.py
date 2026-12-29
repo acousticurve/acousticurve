@@ -59,8 +59,10 @@ class LoadRunner(Protocol):
 
     def available(self) -> list[Load]: ...
 
-    def start(self, loads: Sequence[Load], seconds: float) -> None:
-        """They end by themselves after this time, even if the app is gone."""
+    def start(self, loads: Sequence[Load], seconds: float, share: float = 1.0) -> None:
+        """They end by themselves after this time, even if the app is gone.
+
+        share: of a full load."""
         ...
 
     def running(self) -> bool:

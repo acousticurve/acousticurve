@@ -11,20 +11,29 @@ _STEP_S = 2.5 * 3600 / 16
 """Measured on one PC: 16 steps under full load took 2.5 hours."""
 _TRUST = 2
 """That figure counts as much as this many steps measured now."""
+FULL_SPEED_S = 60
+"""Under each load of the check, before the fans get slower."""
+_CHECK_ROUNDS = 2
+"""What it took at most on simulated PCs."""
 _CATCH_UP_S = 300.0
 _FASTEST = 4.0
 
 
 def estimate_seconds(
-    plan: CoolingTestPlan, earlier: CoolingResult | None = None
+    plan: CoolingTestPlan, earlier: CoolingResult | None = None, *, check: bool = True
 ) -> float:
-    """For which the PC must be left alone. 0 if the earlier result is complete.
+    """For which the PC must be left alone. 0 if the earlier result is complete and its
+    speeds are checked.
 
     plan.everyday_s comes before it, unless the earlier result has that. Leave out the
-    loads this PC cannot run.
+    loads this PC cannot run. check: the new speeds are tried together afterwards.
     """
     missing = open_steps(plan, earlier)
-    return count_steps(missing) * _usual_step_s(plan) + len(missing) * _WARM_UP_S
+    seconds = count_steps(missing) * _usual_step_s(plan) + len(missing) * _WARM_UP_S
+    if check and (missing or earlier is None or not earlier.checked):
+        steps = _CHECK_ROUNDS * len(plan.loads)
+        seconds += steps * (_usual_step_s(plan) + FULL_SPEED_S)
+    return seconds
 
 
 def count_steps(missing: OpenSteps) -> int:
@@ -40,13 +49,22 @@ class TimeLeft:
     """
 
     def __init__(
-        self, plan: CoolingTestPlan, missing: OpenSteps, everyday_s: float
+        self,
+        plan: CoolingTestPlan,
+        missing: OpenSteps,
+        everyday_s: float,
+        *,
+        check: bool = False,
     ) -> None:
         self.everyday_s = everyday_s
         self.steps = count_steps(missing)
         """Not finished yet."""
         self._warm_ups_s = float(len(missing) * _WARM_UP_S)
         self._loads = len(missing)
+        self._round = len(plan.loads)
+        """Loads in one round of the check."""
+        self._checks = _CHECK_ROUNDS * self._round if check else 0
+        """Loads that the check still has to run."""
         self._usual_s = _usual_step_s(plan)
         self._measured: list[float] = []
         self._in_step = 0.0
@@ -58,6 +76,28 @@ class TimeLeft:
     def load_started(self) -> None:
         self._loads -= 1
         self._warm_ups_s = self._loads * _WARM_UP_S
+
+    def load_again(self) -> None:
+        """A lower one, after another cooldown."""
+        self._loads += 1
+        self._warm_ups_s = self._loads * _WARM_UP_S
+        self._in_step = 0
+
+    def load_left_out(self, steps: int) -> None:
+        self.steps -= steps
+        self._in_step = 0
+        if self._checks:
+            self._checks -= _CHECK_ROUNDS
+            self._round -= 1
+
+    def check_step_finished(self) -> None:
+        self._in_step = 0
+        self._checks = max(0, self._checks - 1)
+
+    def round_over(self, *, again: bool) -> None:
+        self._in_step = 0
+        rounds = max(1, self._checks // self._round) if again else 0
+        self._checks = rounds * self._round
 
     def step_started(self) -> None:
         self._in_step = 0
@@ -84,7 +124,9 @@ class TimeLeft:
     def _expected(self) -> float:
         known = _TRUST * self._usual_s + sum(self._measured)
         step = known / (_TRUST + len(self._measured))
-        steps = self.steps * step - min(self._in_step, step)
+        steps = self.steps * step + self._checks * (step + FULL_SPEED_S)
+        longest = step if self.steps else step + FULL_SPEED_S
+        steps -= min(self._in_step, longest)
         return self.everyday_s + self._warm_ups_s + max(0, steps)
 
 

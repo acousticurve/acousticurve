@@ -13,6 +13,7 @@ from acousticurve.measure.cooling_model import (
     LeftOutStep,
     TemperatureLog,
 )
+from acousticurve.measure.cooling_step import MeasuredStep
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 
 RESULT = CoolingResult(
@@ -179,3 +180,39 @@ def test_damaged_result_is_refused(tmp_path: Path, good: str, bad: str) -> None:
     path.write_text(text.replace(good, bad), encoding="utf-8")
     with pytest.raises(ValueError, match=r"result\.json"):
         load_cooling(path)
+
+
+def test_what_was_checked_and_how_a_step_was_measured(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    step = MeasuredStep(
+        ("cpu",),
+        {"/control/1": 40.0, "/control/2": 0.0},
+        {"/gpu/0": 66.0},
+        True,
+        load_share=0.7,
+        rpm={"/control/1": 610.0, "Some Card GPU Fan 1": 1200.0},
+        others={"/control/3": 55.0},
+    )
+    result = replace(
+        RESULT,
+        steps=[step, *RESULT.steps],
+        checks=[step],
+        checked={"/control/1": 40.0, "/control/2": 65.0},
+        load_share=0.7,
+    )
+    save_cooling(result, path)
+    loaded = load_cooling(path)
+    assert loaded.steps == result.steps and loaded.checks == result.checks
+    assert loaded.checked == result.checked and loaded.load_share == 0.7
+
+
+def test_files_from_before_the_check_still_load(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    save_cooling(RESULT, path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for new in ("checks", "checked", "load_share"):
+        del data[new]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    loaded = load_cooling(path)
+    assert loaded.steps == RESULT.steps
+    assert (loaded.checks, loaded.checked, loaded.load_share) == ([], {}, 1)

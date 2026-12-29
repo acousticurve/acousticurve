@@ -1,15 +1,19 @@
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import fake_wgpu
 import pytest
 from fake_wgpu import FakeClock, FakeGraphics, FakeWgpu
 
-from acousticurve.measure import graphics_load, loads, system
+from acousticurve.fancontrol.restore import beat, state_path
+from acousticurve.measure import graphics_load, load_pace, loads, system
 from acousticurve.measure.cooling_model import Load
+from acousticurve.measure.load_pace import Pace
 from acousticurve.measure.loads import ProcessLoads, load_main
 
 
@@ -22,8 +26,8 @@ def small(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def runner(small: None) -> Iterator[ProcessLoads]:
-    runner = ProcessLoads()
+def runner(small: None, tmp_path: Path) -> Iterator[ProcessLoads]:
+    runner = ProcessLoads(tmp_path)
     yield runner
     runner.stop()
 
@@ -49,8 +53,8 @@ def test_a_load_can_be_stopped(runner: ProcessLoads) -> None:
     runner.stop()
 
 
-def test_nothing_runs_before_the_start() -> None:
-    runner = ProcessLoads()
+def test_nothing_runs_before_the_start(tmp_path: Path) -> None:
+    runner = ProcessLoads(tmp_path)
     assert not runner.running()
     runner.stop()
 
@@ -58,7 +62,9 @@ def test_nothing_runs_before_the_start() -> None:
 def test_one_dead_load_is_noticed(
     runner: ProcessLoads, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def command(load: Load, seconds: float) -> list[str]:
+    def command(
+        load: Load, seconds: float, share: float, state_file: Path | None
+    ) -> list[str]:
         nap = 120 if load == "cpu" else 0
         return [sys.executable, "-c", f"import time; time.sleep({nap})"]
 
@@ -106,10 +112,69 @@ def test_a_process_that_does_not_end_is_not_waited_for(
 
 def test_command_of_the_packaged_app(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "executable", "app.exe")
-    tail = ["--load", "gpu", "90.0", str(os.getpid())]
-    assert loads._command("gpu", 90.0) == ["app.exe", "-m", "acousticurve", *tail]
+    tail = ["--load", "gpu", "90.0", str(os.getpid()), "0.7"]
+    python = ["app.exe", "-m", "acousticurve"]
+    assert loads._command("gpu", 90.0, 0.7, None) == [*python, *tail]
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    assert loads._command("gpu", 90.0) == ["app.exe", *tail]
+    state = Path("restore.json")
+    assert loads._command("gpu", 90.0, 0.7, state) == ["app.exe", *tail, str(state)]
+
+
+def test_a_load_without_a_test_lasts_a_minute_at_most(
+    runner: ProcessLoads, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Only a test has a state file, and so somebody who looks after its loads."""
+    asked: list[tuple[float, float, Path | None]] = []
+
+    def command(
+        load: Load, seconds: float, share: float, state_file: Path | None
+    ) -> list[str]:
+        asked.append((seconds, share, state_file))
+        return [sys.executable, "-c", ""]
+
+    monkeypatch.setattr(loads, "_command", command)
+    runner.start(["cpu"], 9000, 0.5)
+    state_path(tmp_path).touch()
+    runner.start(["cpu"], 9000)
+    assert asked == [(60, 0.5, None), (9000, 1.0, state_path(tmp_path))]
+
+
+def test_a_load_ends_when_the_fans_were_given_back(small: None, tmp_path: Path) -> None:
+    """By the safety helper, while the app hangs."""
+    state = state_path(tmp_path)
+    state.touch()
+    threading.Timer(0.5, state.unlink).start()
+    start = time.monotonic()
+    assert load_main(["cpu", "3", str(os.getpid()), "1.0", str(state)]) == 0
+    assert 0.4 < time.monotonic() - start < 2.5
+
+
+def test_a_load_ends_when_the_app_hangs(
+    small: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loads, "HEARTBEAT_LIMIT_S", 1.0)
+    state = state_path(tmp_path)
+    state.touch()
+    argv = ["cpu", "3", str(os.getpid()), "1.0", str(state)]
+    start = time.monotonic()
+    assert load_main(argv) == 0
+    assert time.monotonic() - start < 2.5
+
+    over = threading.Event()
+
+    def live() -> None:
+        while not over.wait(0.1):
+            beat(state)
+
+    alive = threading.Thread(target=live)
+    alive.start()
+    start = time.monotonic()
+    try:
+        assert load_main(argv) == 0
+    finally:
+        over.set()
+        alive.join()
+    assert time.monotonic() - start >= 3
 
 
 @pytest.mark.parametrize("load", ["cpu", "ram"])
@@ -117,12 +182,22 @@ def test_a_load_ends_when_the_app_is_gone(small: None, load: str) -> None:
     app = subprocess.Popen([sys.executable, "-c", ""])
     app.wait()
     start = time.monotonic()
-    assert load_main([load, "3", str(app.pid)]) == 0
+    assert load_main([load, "3", str(app.pid), "1.0"]) == 0
     assert time.monotonic() - start < 2
 
 
 @pytest.mark.parametrize(
-    "argv", [[], ["cpu"], ["disk", "1", "1"], ["cpu", "long", "1"], ["cpu", "1", "me"]]
+    "argv",
+    [
+        [],
+        ["cpu"],
+        ["disk", "1", "1", "1"],
+        ["cpu", "long", "1", "1"],
+        ["cpu", "1", "me", "1"],
+        ["cpu", "1", "1", "half"],
+        ["cpu", "1", "1", "0"],
+        ["cpu", "1", "1", "1", "state", "more"],
+    ],
 )
 def test_wrong_arguments_are_refused(argv: list[str]) -> None:
     assert load_main(argv) == 2
@@ -133,6 +208,34 @@ def test_most_threads_are_used(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (loads.cpu_threads(), loads.ram_threads()) == (22, 8)
     monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
     assert (loads.cpu_threads(), loads.ram_threads()) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("processors", "share", "threads"),
+    [(24, 1.0, 22), (24, 0.7, 16), (24, 0.35, 8), (4, 0.5, 1), (2, 0.35, 1)],
+)
+def test_a_smaller_share_takes_fewer_threads(
+    monkeypatch: pytest.MonkeyPatch, processors: int, share: float, threads: int
+) -> None:
+    monkeypatch.setattr(os, "process_cpu_count", lambda: processors)
+    found, each = loads.divide(loads.cpu_threads(), share)
+    assert found == threads
+    # What fewer whole threads cannot give, each one gives by resting.
+    assert found * each == pytest.approx(share * loads.cpu_threads())
+
+
+def test_a_worker_rests_for_its_share(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = FakeClock(ends_at=float("inf"))
+    monkeypatch.setattr(load_pace, "time", clock)
+    whole, half = Pace(1.0), Pace(0.5)
+    for _ in range(1000):
+        clock.now += 0.004
+        whole.worked(0.004)
+    assert clock.now == pytest.approx(4)
+    for _ in range(1000):
+        clock.now += 0.004
+        half.worked(0.004)
+    assert clock.now == pytest.approx(4 + 8, abs=0.05)
 
 
 @pytest.mark.parametrize(("free_gb", "used_gb"), [(64, 4), (8, 4), (3, 1.5)])
@@ -158,10 +261,13 @@ def test_free_memory_and_processes_are_seen() -> None:
     ],
 )
 def test_graphics_load_needs_a_graphics_card(
-    monkeypatch: pytest.MonkeyPatch, module: FakeWgpu | None, found: bool
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    module: FakeWgpu | None,
+    found: bool,
 ) -> None:
     monkeypatch.setitem(sys.modules, "wgpu", module)
-    assert ("gpu" in ProcessLoads().available()) is found
+    assert ("gpu" in ProcessLoads(tmp_path).available()) is found
 
 
 def test_graphics_work_grows_until_each_piece_takes_long_enough(
@@ -172,10 +278,25 @@ def test_graphics_work_grows_until_each_piece_takes_long_enough(
     monkeypatch.setitem(sys.modules, "wgpu", FakeWgpu(card))
     monkeypatch.setattr(graphics_load, "time", clock)
     monkeypatch.setattr(fake_wgpu, "time", clock)
-    graphics_load.run(clock.over)
+    graphics_load.run(clock.over, Pace(1.0))
     assert card.rows[0] == 1
     # Long enough to keep the card busy, short enough for the desktop to stay smooth.
     assert card.rows[-1] in (8, 16)
+
+
+@pytest.mark.parametrize("share", [0.7, 0.5, 0.35])
+def test_a_graphics_card_rests_between_short_pieces_of_work(
+    monkeypatch: pytest.MonkeyPatch, share: float
+) -> None:
+    card = FakeGraphics(row_s=0.001)
+    clock = FakeClock(ends_at=30)
+    monkeypatch.setitem(sys.modules, "wgpu", FakeWgpu(card))
+    for module in (graphics_load, fake_wgpu, load_pace):
+        monkeypatch.setattr(module, "time", clock)
+    graphics_load.run(clock.over, Pace(share))
+    assert card.rows[-1] in (8, 16)
+    assert sum(card.rows) * card.row_s / clock.now == pytest.approx(share, abs=0.03)
+    assert card.longest_s < 0.1
 
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
@@ -184,5 +305,5 @@ def test_a_broken_graphics_load_ends_the_process(
 ) -> None:
     monkeypatch.setitem(sys.modules, "wgpu", FakeWgpu(FakeGraphics(breaks_after=3)))
     start = time.monotonic()
-    assert load_main(["gpu", "3", str(os.getpid())]) == 1
+    assert load_main(["gpu", "3", str(os.getpid()), "1.0"]) == 1
     assert time.monotonic() - start < 2

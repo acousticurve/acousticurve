@@ -168,15 +168,21 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
     assert result.plan.loads == tuple(possible)
     assert len(result.steps) == len(possible) * (len(fans) + 2)
     left_out = [note for note in result.notes if "load was skipped" in note]
-    assert [*result.notes] == left_out
+    # Some of these processors are too warm under a full load for the 8 degrees of room.
+    lowered = [note for note in result.notes if "of the full load" in note]
+    unmeasured = [note for note in result.notes if note.endswith("not measured.")]
+    assert [*result.notes] == [*left_out, *lowered, *unmeasured]
+    assert bool(lowered) == (result.load_share < 1)
     assert len(left_out) == len(pc.heats.keys() & {"cpu", "gpu"} - awake)
     shown = {s for s, v in with_fans.link.read().temperatures.items() if v is not None}
     memory = {s for s in shown if s.startswith("/memory/")}
-    assert set(result.limits) == ({*pc.guards} & shown) | memory
+    assert set(result.limits) == {*pc.guards} | memory
+    assert len(unmeasured) == len(pc.guards.keys() - shown)
     assert all(result.limits[module] == 70 for module in memory)
     warmest = {s: max(step.temperatures[s] for step in result.steps) for s in shown}
     for load in possible:
-        guards = [g for g in result.limits if g.startswith(pc.heats[load[0]])]
+        device = pc.heats[load[0]]
+        guards = [g for g in result.limits if g in shown and g.startswith(device)]
         assert all(warmest[guard] > 60 for guard in guards)
 
     names = {fan.identifier: fan.name for fan in with_fans.link.fans()}
