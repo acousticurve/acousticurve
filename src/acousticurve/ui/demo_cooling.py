@@ -21,6 +21,7 @@ from ..measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    HeatSource,
     Load,
     TemperatureLog,
     load_name,
@@ -47,6 +48,7 @@ _STEP_S = 540.0
 _WARMS_S = 70.0
 _MARGIN_C = 2.0
 _CONFIG = "Quiet.json"
+_POWER_W: Mapping[HeatSource, float] = {"cpu": 142.0, "gpu": 250.0}
 _GPU_FOUND = GpuFound(separate=True, runs_load=True)
 
 type Heats = Mapping[str, tuple[float, Mapping[str, float]]]
@@ -262,6 +264,7 @@ class _DemoRun:
             dict(self._percents),
             shown,
             True,
+            _POWER_W,
             fan=fan,
             asked=percent,
             part=self._part,
@@ -380,7 +383,9 @@ def example_cooling(
         }
         everything = dict.fromkeys(fans, FULL) | dict(percents)
         asked = FULL if fan is None else percents[fan]
-        return CoolingStep(loads, everything, shown, True, fan=fan, asked=asked)
+        return CoolingStep(
+            loads, everything, shown, True, _POWER_W, fan=fan, asked=asked
+        )
 
     limits = {"cpu": 85.0, "gpu": 80.0, "memory": 65.0}
     steps = (step({}), *(step({fan: 40.0}, fan) for fan in fans), step({}))

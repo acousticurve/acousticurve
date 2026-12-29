@@ -147,3 +147,19 @@ def test_why_it_ended_is_apart_from_the_other_notes() -> None:
     assert notes(result) == ("The room may have changed.",)
     assert ended_early(WHOLE) == ""
     assert "The load ran at 70%" in notes(replace(WHOLE, load_share=0.7))[0]
+
+
+def test_a_missing_power_reading_is_one_line_in_the_notes() -> None:
+    def about_power(*steps: CoolingStep) -> list[str]:
+        return [n for n in notes(result_of(*steps)) if "power reading" in n]
+
+    assert about_power() == [], "nothing was measured yet"
+    assert about_power(full(), EXHAUST) == []
+    blind = replace(full(), power_w={})
+    (line,) = about_power(blind, replace(EXHAUST, power_w={}))
+    assert line == (
+        "There was no power reading for the CPU and the GPU, so it is harder to notice "
+        "if another program changed the load."
+    )
+    (line,) = about_power(replace(blind, power_w={"cpu": 90.0}), blind)
+    assert line.startswith("There was no power reading for the GPU, so")

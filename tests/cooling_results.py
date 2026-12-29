@@ -9,6 +9,7 @@ from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    HeatSource,
     Load,
     TemperatureLog,
 )
@@ -19,6 +20,7 @@ SENSORS = {CPU: "CPU Package", GPU: "GPU Core"}
 LIMITS = {CPU: 85.0, GPU: 80.0}
 EVERYTHING: tuple[Load, ...] = ("cpu", "gpu", "ram")
 FULL_C = {CPU: 70.0, GPU: 65.0}
+POWER: Mapping[HeatSource, float] = {"cpu": 120.0, "gpu": 200.0}
 NOTHING = TemperatureLog(1.0, {})
 RISE = TemperatureLog(1.0, {s: np.linspace(40, c, 60) for s, c in FULL_C.items()})
 """Every load warmed what it is for."""
@@ -26,7 +28,8 @@ RISE = TemperatureLog(1.0, {s: np.linspace(40, c, 60) for s, c in FULL_C.items()
 
 def full(extra: float = 0.0, *, loads: tuple[Load, ...] = EVERYTHING) -> CoolingStep:
     warm = {s: c + extra for s, c in FULL_C.items()}
-    return CoolingStep(loads, dict.fromkeys(FANS, 100.0), warm, True)
+    speeds = dict.fromkeys(FANS, 100.0)
+    return CoolingStep(loads, speeds, warm, True, power_w=POWER)
 
 
 def slower(
@@ -44,6 +47,7 @@ def slower(
         True,
         fan=fan,
         asked=percent,
+        power_w=POWER,
     )
 
 

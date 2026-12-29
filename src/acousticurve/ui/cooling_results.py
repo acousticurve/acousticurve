@@ -286,7 +286,26 @@ def notes(result: CoolingResult) -> tuple[str, ...]:
             f"The load ran at {result.load_share:.0%}, because at full load a part got "
             "close to its limit even with all fans at 100%.",
         )
+    if about_power := _without_power(result):
+        found.append(about_power)
     return tuple(found)
+
+
+def _without_power(result: CoolingResult) -> str:
+    """It protects nothing, so the test goes on without."""
+    loads = {load for step in result.steps for load in step.loads}
+    sources = (("cpu", "the CPU", loads), ("gpu", "the GPU", loads & {"gpu"}))
+    missing = [
+        name
+        for source, name, heated in sources
+        if heated and not any(source in step.power_w for step in result.steps)
+    ]
+    if not missing:
+        return ""
+    return (
+        f"There was no power reading for {listed(missing)}, so it is harder to notice "
+        "if another program changed the load."
+    )
 
 
 def under_load(
