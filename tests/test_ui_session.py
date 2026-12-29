@@ -1430,6 +1430,69 @@ def test_after_the_heat_the_test_waits_for_a_cooler_pc(rig: Rig) -> None:
     assert following().label == "Start again" and "below 75 °C" in following().note
 
 
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        result_with(EXHAUST, INTAKE),
+        SoundTestError("You stopped the test.", stopped(result_with(EXHAUST, INTAKE))),
+        SoundTestError(HOT, ended(result_with(EXHAUST, INTAKE), HOT, "heat")),
+    ],
+    ids=["finished", "stopped", "fault"],
+)
+def test_lets_go_of_the_microphone_once_all_fans_are_tested(
+    rig: Rig, outcome: SoundTestResult | Exception
+) -> None:
+    rig.begin_test()
+    rig.finish(outcome)
+    rig.until(lambda: rig.opened[0].stopped)
+    rig.until(lambda: rig.session.microphone_page().state == "off")
+    assert microphone_step(rig) == "done", "it was heard, and nothing is left to do"
+    rig.session.start_microphone()
+    rig.until(lambda: len(rig.opened) == 2)
+    rig.until(lambda: rig.session.microphone_page().state == "on")
+    assert microphone_step(rig) == "later", "it has to be heard again"
+
+
+def test_a_fault_after_the_last_fan_lets_go_of_the_microphone_too(rig: Rig) -> None:
+    rig.begin_test()
+    rig.finish_fan(result_with(EXHAUST, INTAKE))
+    rig.finish(ZeroDivisionError("oops"))
+    rig.until(lambda: rig.opened[0].stopped)
+    assert microphone_step(rig) == "done"
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        SoundTestError(HOT, ended(result_with(EXHAUST, remaining=["b"]), HOT, "heat")),
+        SoundTestError(HOT, ended(result_with(remaining=["a", "b"]), HOT, "heat")),
+        SoundTestError(HOT),
+    ],
+    ids=["one left", "all left", "nothing measured"],
+)
+def test_keeps_the_microphone_while_fans_are_left_to_test(
+    rig: Rig, outcome: Exception
+) -> None:
+    rig.begin_test()
+    rig.finish(outcome)
+    assert rig.session.microphone_page().state == "on"
+    assert not rig.opened[0].stopped
+    assert microphone_step(rig) == "done"
+
+
+def test_another_microphone_has_to_be_heard_first(rig: Rig) -> None:
+    rig.devices = [WEBCAM, UMIK]
+    rig.begin_test()
+    rig.finish(result_with(EXHAUST, INTAKE))
+    rig.until(lambda: rig.session.microphone_page().state == "off")
+    rig.session.choose_device(1)
+    assert microphone_step(rig) == "later"
+
+
+def microphone_step(rig: Rig) -> str:
+    return next(s.state for s in rig.session.rail() if s.page == "microphone")
+
+
 def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
     rig.begin_test()
     text = "Your fans are still using the test config. Open FanControl."

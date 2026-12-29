@@ -27,7 +27,8 @@ every page shows whether your fans are using your own settings.
 ## Choose the microphone
 
 Pick your microphone and its type. The app then suggests where to put it. Press **Start listening** and tap the desk.
-The level bar should jump. Other programs may not be able to use the microphone while AcoustiCurve is listening.
+The level bar should jump. Other programs may not be able to use the microphone while AcoustiCurve is listening. The app
+stops listening once all selected fans are tested.
 
 <!-- Screenshot: Microphone page, listening, "The microphone works". -->
 

@@ -61,6 +61,8 @@ class Microphones:
         self.running: LiveMicrophone | None = None
         self.kind: MicrophoneKind | None = None
         self.volume_confirmed = False
+        self.rested = False
+        """It was heard and then let go, as nothing needs it any more."""
         self._listed_once = False
         self._devices: list[InputDevice] = []
         self._device: InputDevice | None = None
@@ -167,6 +169,12 @@ class Microphones:
             if not testing:
                 self.switch_off()
             self._error = error
+
+    def rest(self) -> None:
+        """Let other programs have it, now that no fan is left to test."""
+        if self.state == "on" and self._error is None:
+            self.switch_off()
+            self.rested = True
 
     def for_test(self) -> MicrophoneCalibration | None:
         calibration = self._used_calibration()
@@ -328,6 +336,7 @@ class Microphones:
     def _use(self, device: InputDevice | None) -> None:
         """A new device gives a new guess, whatever people said about the old one."""
         old, self._device = self._device, device
+        self.rested = False
         if device is None:
             self.kind = None
         elif old is None or old.name != device.name:
@@ -337,6 +346,7 @@ class Microphones:
         """Forget the microphone, for a worker to stop."""
         old, self.running = self.running, None
         self.state = "busy"
+        self.rested = False
         self._error = None
         self._view = None
         self._live = None

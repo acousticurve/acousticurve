@@ -262,7 +262,7 @@ class Session:
         here = "results" if self.page == "fan" else self.page
         done = {
             "start": self._fans.found is not None,
-            "microphone": self._microphones.hears,
+            "microphone": self._microphones.hears or self._microphones.rested,
             "fans": bool(self._fans.chosen) and "test" in (here, self._came_from),
             "test": self._result is not None and self._test is None,
             "results": False,
@@ -740,7 +740,18 @@ class Session:
             ended.still,
             late=test is not None and test.lost,
         )
+        if self._all_tested() and not self.closing:
+            self._microphones.rest()
         self._go("results")
+
+    def _all_tested(self) -> bool:
+        """Whether the test left no fan, so that nothing needs the microphone."""
+        if self._nothing is not None or self._result is None:
+            return False
+        profile = self._result.profile
+        # A fan that is gone cannot be tested, but without FanControl nobody knows.
+        left = profile.remaining if self._fans.found is None else self._remaining()
+        return bool(profile.fans) and not left
 
     def _after_test(self, lost: str, still: str, *, late: bool) -> None:
         """lost: why the fans are not back, still: that one does not turn. late: people
