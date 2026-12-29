@@ -176,6 +176,10 @@ class FanControlLink:
     def findings(self) -> list[Finding]:
         return self._look().findings
 
+    def user_config(self) -> Path:
+        """The file that FanControl uses now. Not for while a test runs."""
+        return self._user_config()
+
     def uses_fahrenheit(self) -> bool:
         return self._look().fahrenheit
 

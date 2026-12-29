@@ -1,0 +1,665 @@
+"""The cooling test: what people choose, what runs, and what came of it."""
+
+import logging
+import threading
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from datetime import date
+from pathlib import Path
+from queue import SimpleQueue
+from typing import Literal
+
+from ..fancontrol.model import Fan, Readings
+from ..measure.cooling import CoolingProgress, CoolingTestError
+from ..measure.cooling_model import CoolingResult, CoolingTestPlan
+from ..measure.cooling_resume import open_steps
+from ..measure.cooling_time import (
+    BEFORE_LOAD_S,
+    COOL_DOWN_S,
+    count_steps,
+    estimate_seconds,
+)
+from ..measure.heat_history import HeatHistory
+from ..profile.store import Profile
+from .cooling_limits import BELOW_PROTECTION_C, PartLimits
+from .cooling_results import (
+    answer,
+    checked_message,
+    difference_text,
+    ended_early,
+    fan_rows,
+    is_unconfirmed,
+    is_whole,
+    notes,
+    under_load,
+)
+from .cooling_running import CoolingHeat, RunningCooling
+from .fans import Fans, Found
+from .pages import (
+    CoolingPage,
+    HeatChart,
+    LimitRow,
+    Message,
+    Next,
+    Option,
+    Page,
+    StepOfTest,
+)
+from .results import ended_title, how_it_ended
+from .services import CoolingRun, CoolingServices, CoolingSetup, SavedCooling
+from .shared_link import SharedLink
+from .state import day_text, hours_text, isolated, listed, number_of
+from .worker import Action, Worker
+
+_LOOK_AT_BATTERY_S = 1.0
+_CHARGER = Message(
+    "problem",
+    "The PC is running on battery.",
+    "Connect the charger first. The test takes too long for a battery, and on battery "
+    "the PC would not run under full load.",
+)
+_UNPLUGGED = Message(
+    "problem",
+    "The PC is running on battery.",
+    "Connect the charger, or the results will not be right.",
+)
+_SAVE_FIRST = Message(
+    "problem",
+    "Have you changed anything in FanControl?",
+    "Save it in FanControl first. Unsaved changes are lost when the test starts.",
+)
+_NO_SOUND = "Run the sound test first."
+
+_logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Way:
+    """The main button, and what it does."""
+
+    next: Next
+    leads_to: Page | Literal["begin", "choose", "limits"]
+    """Another page, a test, what can be chosen before one, or only the limits."""
+
+
+@dataclass(frozen=True)
+class CoolingEnded:
+    result: CoolingResult | None
+    why: str = ""
+    """Why it ended early. Empty for a test that ran to its end."""
+    trouble: str = ""
+    """What went wrong besides, such as that the load did not stop. Not what became of
+    the fans."""
+    too_hot: bool = False
+    """A part came too close to its limit, which ended the test."""
+    lost: str = ""
+    """Why the fans are not back; empty if they are."""
+    still: str = ""
+    """That a fan does not turn, although the user's settings are back."""
+
+
+class Cooling:
+    """Belongs to the window's thread, except for work()."""
+
+    def __init__(
+        self,
+        services: CoolingServices,
+        fans: Fans,
+        inbox: SimpleQueue[Action],
+        clock: Callable[[], float],
+        today: Callable[[], date],
+        sound: Callable[[], Profile | None],
+    ) -> None:
+        """sound: the latest sound test."""
+        self._services = services
+        self._fans = fans
+        self._inbox = inbox
+        self._clock = clock
+        self._today = today
+        self._sound = sound
+        self._limits = PartLimits()
+        self._full = False
+        self._everyday = False
+        self._on_battery = False
+        self._look_at_battery = 0.0
+
+        self.running: RunningCooling | None = None
+        self._run: CoolingRun | None = None
+        self._link: SharedLink | None = None
+        self._heat: CoolingHeat | None = None
+        """Only for the thread of the test."""
+        self.result: CoolingResult | None = None
+        self._path: Path | None = None
+        """Where the result is. While a test runs, only its thread looks here."""
+        self._path_before: Path | None = None
+        """The same before the latest test began."""
+        self._too_hot = False
+        """That was the reason in this window."""
+        self._why = ""
+        """How the latest test in this window ended, if that was early."""
+        self._nothing = False
+        """The latest test ended before it measured anything."""
+        self._choosing = False
+        """People want to begin afresh, although there is a result."""
+        self._limits_only = False
+        """They change the limits, to check the new speeds again."""
+        self._trouble = ""
+        self._measured = ""
+        self._save_error = ""
+        self._chart: RunningCooling | None = None
+        """The latest test in this window, which has the temperatures."""
+
+    def load(self, worker: Worker) -> None:
+        def loaded(latest: SavedCooling | None) -> None:
+            if latest is None or self.result is not None or self.running is not None:
+                return
+            self.result, self._path = latest.result, latest.path
+            self._limits.remember(latest.result.limits)
+            if latest.measured is not None:
+                day = day_text(latest.measured, self._today())
+                self._measured = f"Measured {day}"
+
+        worker.submit(self._services.load_latest, loaded, _logger.warning)
+
+    # Before a test
+
+    def choose_test(self, key: str) -> None:
+        self._full = key == "full"
+
+    def set_limit(self, part: str, degrees: int) -> None:
+        self._limits.choose(part, degrees)
+
+    def record_everyday(self, wanted: bool) -> None:
+        self._everyday = wanted
+
+    def begin_afresh(self) -> None:
+        self._choosing = True
+        self._nothing = self._limits_only = False
+
+    def change_limits(self) -> None:
+        self._choosing = self._limits_only = True
+
+    def left(self) -> None:
+        """People went to another page."""
+        self._choosing = self._nothing = self._limits_only = False
+
+    @property
+    def is_done(self) -> bool:
+        result = self.result
+        return self.running is None and result is not None and bool(result.checked)
+
+    @property
+    def is_choosing(self) -> bool:
+        """Before a test, although there is a result to go back to."""
+        return self._choosing and self.result is not None
+
+    def tested_fans(self) -> list[Fan]:
+        """Those that FanControl has, and whose sound is known."""
+        found, sound = self._fans.found, self._sound()
+        if found is None or sound is None:
+            return []
+        # FanControl can give an identifier to another fan after an update.
+        known = {(f.identifier, f.name) for f in sound.fans}
+        return [f for f in found.fans if (f.identifier, f.name) in known]
+
+    def _chosen(self) -> list[Fan]:
+        return [f for f in self.tested_fans() if self._fans.may_go_on(f.identifier)]
+
+    def _limits_now(self) -> dict[str, float]:
+        found = self._fans.found
+        return {} if found is None else self._limits.by_sensor(found.temperatures)
+
+    def _plan(self, *, full: bool) -> CoolingTestPlan:
+        fans = tuple(f.identifier for f in self._chosen())
+        everyday_s = CoolingTestPlan.everyday_s if self._everyday else 0.0
+        if full:
+            return CoolingTestPlan(fans, everyday_s=everyday_s)
+        return CoolingTestPlan.quick(fans, everyday_s)
+
+    def _why_not_run(self) -> str | None:
+        """What to do before any cooling test can run."""
+        if (waits := self._fans.why_not_ready()) is not None:
+            return waits
+        if self._battery():
+            return "Connect the charger first."
+        obstacle = self._fans.obstacle(self._limits_now())
+        return None if obstacle is None else obstacle.note
+
+    def _battery(self) -> bool:
+        now = self._clock()
+        if now >= self._look_at_battery:
+            self._look_at_battery = now + _LOOK_AT_BATTERY_S
+            self._on_battery = self._services.on_battery()
+        return self._on_battery
+
+    def _limits_page(self, result: CoolingResult) -> CoolingPage:
+        then = "The test goes on from there."
+        if is_whole(result):
+            then = "Only the new speeds are calculated and tried again."
+        space = difference_text(BELOW_PROTECTION_C, fahrenheit=self._fans.fahrenheit)
+        warning = _CHARGER
+        if not self._battery():
+            warning = self._fans.warning(self._limits_now())
+        return CoolingPage(
+            state="before",
+            title="Change your temperature limits",
+            text=f"What was measured of each fan stays. {then} A limit can be at "
+            f"most {space} below that of the overheat protection.",
+            next=self._way_to_go_on(result).next,
+            messages=(_SAVE_FIRST,) if warning is None else (warning, _SAVE_FIRST),
+            limits=self._limit_rows(),
+        )
+
+    def _limit_rows(self) -> tuple[LimitRow, ...]:
+        found = self._fans.found
+        if found is None:
+            return ()
+        return self._limits.rows(
+            found.temperatures, self._fans.readings, fahrenheit=self._fans.fahrenheit
+        )
+
+    def _before(self) -> CoolingPage:
+        if self._limits_only and self.result is not None:
+            return self._limits_page(self.result)
+        fans = self._chosen()
+        warning = self._fans.warning(self._limits_now())
+        if self._battery():
+            warning = _CHARGER
+        messages = [m for m in (warning, _SAVE_FIRST if fans else None) if m]
+        plan = self._plan(full=self._full)
+        return CoolingPage(
+            state="before",
+            title="Measure how well each fan cools",
+            text="Your PC runs under heavy load while AcoustiCurve slows down one fan "
+            "at a time. Then it tries the new speeds together. Your PC gets hot and "
+            "loud. Save your work and leave the PC alone.",
+            next=self._way_before(fans).next,
+            messages=tuple(messages),
+            tests=self._tests() if fans else (),
+            limits=self._limit_rows() if fans else (),
+            everyday=self._everyday,
+            steps=_steps(plan, [f.name for f in fans]) if fans else (),
+            fans_text=self._about_fans(fans),
+        )
+
+    def _way_before(self, fans: Sequence[Fan]) -> Way:
+        sound = self._sound()
+        if sound is None or not sound.fans:
+            return Way(Next("Go to the sound test", _NO_SOUND), "test")
+        if self._fans.found is not None and not fans:
+            tested = [f.identifier for f in self.tested_fans()]
+            if not tested:
+                why = "FanControl no longer shows the fans of your sound test."
+                return Way(Next("Go to the sound test", why), "test")
+            why = self._fans.why_not_go_on(tested, elsewhere=True)
+            return Way(Next("Go to the Fans page", why), "fans")
+        waits = self._why_not_run()
+        time_text = hours_text(estimate_seconds(self._plan(full=self._full)))
+        note = waits or _capital(time_text)
+        return Way(Next("Start the cooling test", note, waits is None), "begin")
+
+    def _tests(self) -> tuple[Option, ...]:
+        """Without normal use, which has its own line."""
+        return tuple(
+            Option(
+                key,
+                name,
+                text,
+                (_capital(hours_text(estimate_seconds(self._plan(full=full)))),),
+                self._full == full,
+                tag,
+            )
+            for key, name, tag, full, text in (
+                (
+                    "quick",
+                    "Quick",
+                    "Recommended",
+                    False,
+                    "CPU, GPU and RAM under load together.",
+                ),
+                (
+                    "full",
+                    "Full",
+                    "",
+                    True,
+                    (
+                        "Separate loads and more fan speeds. More exact about which "
+                        "part needs which fan."
+                    ),
+                ),
+            )
+        )
+
+    def _about_fans(self, fans: Sequence[Fan]) -> str:
+        found = self._fans.found
+        if found is None or not fans:
+            return ""
+        chosen = {f.identifier for f in fans}
+        others = [isolated(f.name) for f in found.fans if f.identifier not in chosen]
+        text = f"In the test: {listed([isolated(f.name) for f in fans])}."
+        if others:
+            text += (
+                f" Not in the test: {listed(others)}. Only selected fans with a "
+                "finished sound test are."
+            )
+        return text
+
+    # A test
+
+    def setup(self) -> CoolingSetup | None:
+        """For the test that the main button of the page starts; None if it cannot."""
+        sound = self._sound()
+        if sound is None or self._why_not_run() is not None:
+            return None
+        limits, air = self._limits_now(), self._fans.air_cooled
+        if self._goes_on and self.result is not None:
+            if self._waiting():
+                return None
+            plan = self.result.plan
+            earlier = self.result
+            if is_whole(earlier):
+                # Else there would be nothing left to do.
+                earlier = replace(earlier, checks=(), checked={})
+            return CoolingSetup(plan, limits, sound, earlier, air)
+        if not (plan := self._plan(full=self._full)).fans:
+            return None
+        return CoolingSetup(plan, limits, sound, air_cooled=air)
+
+    @property
+    def _goes_on(self) -> bool:
+        """The page shows a result, and a test would go on with it."""
+        begins = self._choosing and not self._limits_only
+        return self.result is not None and not begins and not self._nothing
+
+    def _waiting(self) -> list[str]:
+        """Fans of the earlier test that could be a pump for all that is known."""
+        if self.result is None:
+            return []
+        return [f for f in self.result.plan.fans if not self._fans.may_go_on(f)]
+
+    def begin(self, setup: CoolingSetup, found: Found, link: SharedLink) -> None:
+        names = {f.identifier: f.name for f in found.fans}
+        self._path_before = self._path
+        if setup.earlier is not None:
+            names = {**setup.earlier.fans, **names}
+        else:
+            self._path = None
+        self._why = self._save_error = self._measured = ""
+        self._nothing = self._choosing = self._limits_only = False
+        self._trouble = ""
+        self.running = self._chart = RunningCooling(
+            setup, names, found.temperatures, self._clock
+        )
+        self._run = self._services.prepare_test(link, setup)
+        tested = listed([names.get(fan, fan) for fan in setup.plan.fans])
+        _logger.info("Cooling test of %s, limits %s", tested, dict(setup.limits))
+        self._link = link
+        self._heat = CoolingHeat(found.temperatures, names, self._clock)
+
+    def progressed(self, now: CoolingProgress) -> None:
+        if self.running is not None:
+            self.running.add(now)
+
+    def work(
+        self,
+        progressed: Callable[[CoolingProgress], None],
+        cancelled: threading.Event,
+    ) -> CoolingEnded:
+        """The whole test, on the worker's thread."""
+        run, running, link, heat = self._run, self.running, self._link, self._heat
+        assert run is not None and running is not None
+        assert link is not None and heat is not None
+
+        def told(now: CoolingProgress) -> None:
+            heat.told(now)
+            self._show_heat(heat.history())
+            progressed(now)
+
+        try:
+            ended = CoolingEnded(
+                run.run(told, cancelled, lambda result: self._keep(running, result))
+            )
+        except CoolingTestError as error:
+            # What became of the fans has its own place on the page.
+            rest = str(error)
+            for known in (link.lost, error.still, error.ended):
+                rest = rest.replace(known, "", 1) if known else rest
+            ended = CoolingEnded(
+                error.result, error.ended, " ".join(rest.split()), bool(error.heat)
+            )
+        except Exception as error:
+            _logger.exception("the cooling test failed")
+            ended = CoolingEnded(
+                None, f"The test stopped because of an error: {error}."
+            )
+        link.make_sure()
+        if ended.result is not None:
+            try:
+                self._keep(running, ended.result)
+            except OSError as error:
+                _logger.warning("The cooling test could not be saved: %s", error)
+        return replace(ended, lost=link.lost, still=link.still)
+
+    def _keep(self, running: RunningCooling, result: CoolingResult) -> None:
+        """On the thread of the test: a crash of the window then loses nothing."""
+        error = ""
+        try:
+            self._path = self._services.save(result, self._path)
+        except OSError as failed:
+            error = str(failed)
+            raise
+        finally:
+            path = self._path
+
+            def show() -> None:
+                running.measured(result)
+                self.result = result
+                self._save_error = error
+                if not error and path is not None:
+                    self._measured = f"Saved as {path.stem}."
+
+            self._inbox.put(show)
+
+    def take_down(self, readings: Readings) -> None:
+        """On the thread of the test."""
+        if self._heat is not None and (new := self._heat.read(readings)) is not None:
+            self._show_heat(new)
+
+    def _show_heat(self, history: HeatHistory) -> None:
+        def show() -> None:
+            if self.running is not None:
+                self.running.show_heat(history)
+
+        self._inbox.put(show)
+
+    def read(self, readings: Readings) -> None:
+        if self.running is not None:
+            self.running.show(readings)
+
+    def skip_everyday(self) -> None:
+        if self._run is not None and self.running is not None:
+            self._run.skip_everyday()
+
+    def ended(self, ended: CoolingEnded) -> None:
+        running, self.running, self._run = self.running, None, None
+        _logger.info(
+            "The cooling test ended: %s%s",
+            " ".join(t for t in (ended.why, ended.trouble) if t)
+            or "finished normally.",
+            "" if not ended.lost else " The fan settings are not restored.",
+        )
+        self._why, self._trouble = ended.why, ended.trouble
+        self._too_hot = ended.too_hot
+        if ended.result is not None:
+            self.result = ended.result
+        elif running is not None and running.result is not None:
+            # From before a stop, or saved after a step before something broke.
+            self.result = running.result
+        else:
+            self._nothing = True
+            self._path = self._path_before
+
+    # The page
+
+    def page(
+        self, *, stopping: bool, about_fans: Message | None, back: str, still: str
+    ) -> CoolingPage:
+        """about_fans: that they are not back, or came back late. back: what to say if
+        there is nothing of that kind. still: that one stands still in normal use."""
+        if self.running is not None:
+            page = self.running.page(
+                stopping=stopping, fahrenheit=self._fans.fahrenheit
+            )
+            messages = page.messages
+            if still and page.can_skip:
+                messages = (Message("problem", "", still), *messages)
+            if self._battery() and not page.stopping:
+                messages = (_UNPLUGGED, *messages)
+            return replace(page, messages=messages)
+        if self._nothing:
+            return self._nothing_page(about_fans, back)
+        if self.result is None or self._choosing:
+            return self._before()
+        return self._after(self.result, about_fans, back)
+
+    def _nothing_page(self, about_fans: Message | None, back: str) -> CoolingPage:
+        messages = () if about_fans is None else (about_fans,)
+        return CoolingPage(
+            state="after",
+            title=ended_title(self._why),
+            text="Nothing was measured.",
+            next=self._way_from_nothing().next,
+            messages=(*messages, *how_it_ended(self._why, back=back)),
+        )
+
+    def _after(
+        self, result: CoolingResult, about_fans: Message | None, back: str
+    ) -> CoolingPage:
+        fahrenheit = self._fans.fahrenheit
+        messages: list[Message] = [] if about_fans is None else [about_fans]
+        why = self._why or ended_early(result)
+        whole = is_whole(result)
+        if why and not (whole and result.checked):
+            title, text = ended_title(why), ""
+            messages += how_it_ended(why, back=back if self._why else "")
+        elif not whole:
+            title, text = "The test is not finished", ""
+        else:
+            title, text = answer(result, fahrenheit=fahrenheit)
+        if self._trouble:
+            messages.append(Message("problem", "", self._trouble))
+        if whole:
+            messages.append(checked_message(result, fahrenheit=fahrenheit))
+        if self._save_error:
+            messages.append(
+                Message("problem", "This result could not be saved.", self._save_error)
+            )
+        heat_title, heat = under_load(result, fahrenheit=fahrenheit)
+        return CoolingPage(
+            state="after",
+            title=title,
+            text=text,
+            next=self._way_after(result).next,
+            messages=tuple(messages),
+            fans=fan_rows(result, fahrenheit=fahrenheit),
+            again="Test again" if whole and result.checked else "Start again",
+            notes=notes(result),
+            heat=heat,
+            heat_title=heat_title,
+            measured=self._measured,
+        )
+
+    def way(self) -> Way:
+        """What the main button does now, while no test runs."""
+        if self._nothing:
+            return self._way_from_nothing()
+        if self._limits_only and self.result is not None:
+            return self._way_to_go_on(self.result)
+        if self.result is None or self._choosing:
+            return self._way_before(self._chosen())
+        return self._way_after(self.result)
+
+    def _way_from_nothing(self) -> Way:
+        if (why := self._fans.why_not_ready()) is not None:
+            return Way(Next("Go to the Start page", why), "start")
+        return Way(Next("Start again"), "choose")
+
+    def _way_after(self, result: CoolingResult) -> Way:
+        whole = is_whole(result)
+        if whole and result.checked:
+            return Way(Next("Create curves"), "curves")
+        if (why := self._fans.why_not_ready()) is not None:
+            return Way(Next("Go to the Start page", why), "start")
+        if self._too_hot or is_unconfirmed(result):
+            return Way(Next("Change the limits"), "limits")
+        return self._way_to_go_on(result)
+
+    def _way_to_go_on(self, result: CoolingResult) -> Way:
+        if waiting := self._waiting():
+            why = self._fans.why_not_go_on(waiting, elsewhere=True)
+            return Way(Next("Go to the Fans page", why), "fans")
+        label = "Check the new speeds" if is_whole(result) else "Continue the test"
+        time_text = hours_text(estimate_seconds(result.plan, result))
+        waits = self._why_not_run()
+        note = waits or _capital(time_text)
+        return Way(Next(label, note, waits is None), "begin")
+
+    def temperatures(self) -> HeatChart | None:
+        """Of the test in this window."""
+        if self._chart is None or self._choosing:
+            return None
+        live = self.running is not None
+        chart = self._chart.temperatures(fahrenheit=self._fans.fahrenheit, live=live)
+        return chart if live or chart.lines else None
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _steps(plan: CoolingTestPlan, fans: Sequence[str]) -> tuple[StepOfTest, ...]:
+    missing = open_steps(plan, None)
+    warm_ups_s = len(missing) * (COOL_DOWN_S + BEFORE_LOAD_S)
+    alone_s = estimate_seconds(plan, check=False)
+    check_s = estimate_seconds(plan) - alone_s
+    step_s = (alone_s - warm_ups_s) / max(1, count_steps(missing))
+    speeds = [f"{p:g}%" for p in sorted(plan.percents)]
+    loads = "CPU, GPU and RAM together"
+    if len(plan.loads) > 1:
+        loads = "first the CPU, then the GPU, then both with the RAM"
+    names = listed([isolated(name) for name in fans])
+    others = " The other fans in the test stay at 100%." if len(fans) > 1 else ""
+    steps = [
+        StepOfTest(
+            "All fans in the test run at 100%",
+            f"Once the PC has cooled down, it gets its load: {loads}.",
+            number_of(round((COOL_DOWN_S + BEFORE_LOAD_S + step_s) / 60), "minute"),
+        ),
+        StepOfTest(
+            "One fan at a time runs slower",
+            f"{names}, at {listed(speeds)}.{others}",
+            f"{number_of(round(step_s / 60), 'minute')} each",
+        ),
+        StepOfTest(
+            "The new speeds are tried together",
+            "AcoustiCurve calculates the quietest speeds that keep every part below "
+            "its limit, and checks them under the same load.",
+            hours_text(check_s).removeprefix("about "),
+        ),
+        StepOfTest(
+            "Your fan settings are restored",
+            "The same happens if you stop the test or AcoustiCurve closes.",
+            "15 seconds",
+        ),
+    ]
+    if plan.everyday_s:
+        steps.insert(
+            0,
+            StepOfTest(
+                "You use your PC as usual",
+                "Your fans stay on your own settings while AcoustiCurve records the "
+                "temperatures.",
+                number_of(round(plan.everyday_s / 60), "minute"),
+            ),
+        )
+    return tuple(steps)

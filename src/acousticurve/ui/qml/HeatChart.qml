@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 
-// The temperatures during a sound test: a line for each part of the PC, and behind them
+// The temperatures during a test: a line for each part of the PC, and behind them
 // what the ticked fans did.
 Panel {
     id: chart
@@ -21,12 +21,12 @@ Panel {
                 "width": 2,
                 "dashes": []
             },
-            "Graphics": {
+            "GPU": {
                 "ink": Theme.ink2,
                 "width": 1.5,
                 "dashes": []
             },
-            "Memory": {
+            "RAM": {
                 "ink": Theme.ink2,
                 "width": 1.5,
                 "dashes": [4, 2.5]
@@ -282,7 +282,7 @@ Panel {
                     id: words
 
                     Accessible.ignored: true
-                    text: "Fans speed up above this"
+                    text: chart.heat.line_text
                     wrapMode: Text.NoWrap
                     x: Theme.px(6)
                     y: -height

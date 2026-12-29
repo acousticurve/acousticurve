@@ -12,7 +12,16 @@ from ..measure.model import MicrophoneKind
 from ..units import TemperatureUnit
 
 type Page = Literal[
-    "start", "microphone", "fans", "test", "results", "fan", "live", "settings"
+    "start",
+    "microphone",
+    "fans",
+    "test",
+    "results",
+    "fan",
+    "cooling",
+    "curves",
+    "live",
+    "settings",
 ]
 type Mark = Literal["good", "problem", "unknown", "none"]
 """The icon beside a text: a tick, a warning, an i, or nothing."""
@@ -44,6 +53,8 @@ class RailStep:
     enabled: bool
     running: bool = False
     """A test goes on there, whichever page is open."""
+    group: str = ""
+    """The heading above this step and those after it."""
 
 
 @dataclass(frozen=True)
@@ -189,7 +200,8 @@ class HeatChart:
     guards: tuple[float, ...]
     """The minutes at which a guard sped up the fans."""
     speeds_up_from: float | None
-    """Where the guard on the CPU starts."""
+    """Where the guard on the CPU starts, or in a cooling test the limit that the
+    hottest part has to keep."""
     limits: tuple[float, float]
     levels: tuple[float, ...]
     """Temperatures to draw a line at."""
@@ -201,6 +213,8 @@ class HeatChart:
     key: tuple[HeatKey, ...]
     spoken: str
     """For screen readers. While a test runs, it changes only with the phase."""
+    line_text: str = "Fans speed up above this"
+    """On the line at speeds_up_from."""
 
 
 @dataclass(frozen=True)
@@ -328,6 +342,8 @@ class ResultsPage:
     """At the end, if that is why the test ended."""
     loudest: str = ""
     """Which fan is the loudest, where one stands out."""
+    onward: str = ""
+    """The main button after a whole test. It leads to the cooling test."""
 
 
 @dataclass(frozen=True)
@@ -427,6 +443,121 @@ class LivePage:
 
 
 @dataclass(frozen=True)
+class Option:
+    """One of a few choices side by side, each with the same lines."""
+
+    key: str
+    name: str
+    text: str
+    facts: tuple[str, ...]
+    chosen: bool
+    tag: str = ""
+    """Such as "Recommended"."""
+
+
+@dataclass(frozen=True)
+class LimitRow:
+    """How hot one part of the PC may get in the cooling test."""
+
+    part: str
+    """For Session.set_limit."""
+    degrees: int
+    lowest: int
+    highest: int
+    """All three in Celsius, one step apart for each press."""
+    text: str
+    """The limit as people read it, in their unit."""
+    reading: str
+
+
+@dataclass(frozen=True)
+class CoolingFan:
+    name: str
+    message: Message
+    """What it does now, or what it cools."""
+
+
+@dataclass(frozen=True)
+class CoolingPage:
+    state: Literal["before", "running", "after"]
+    title: str
+    text: str
+    next: Next
+    messages: tuple[Message, ...] = ()
+    fans: tuple[CoolingFan, ...] = ()
+    """What each one does, or did."""
+
+    tests: tuple[Option, ...] = ()
+    """These and the next few are for before the test."""
+    limits: tuple[LimitRow, ...] = ()
+    everyday: bool = False
+    """Record normal use first."""
+    steps: tuple[StepOfTest, ...] = ()
+    fans_text: str = ""
+    """Which fans are in the test, and which are not."""
+
+    time_left: str = ""
+    """These and the next few are for while it runs."""
+    time_unit: str = ""
+    parts: tuple[PartOfTest, ...] = ()
+    can_skip: bool = False
+    """Normal use is being recorded, and the rest of it can be left out."""
+    starts_soon: bool = False
+    """The PC must be left alone in a minute."""
+    stopping: bool = False
+
+    again: str = ""
+    """These are for after the test. again: a second button, to begin afresh."""
+    notes: tuple[str, ...] = ()
+    heat: tuple[HeatRow, ...] = ()
+    heat_title: str = ""
+    measured: str = ""
+    """When, or where it is saved."""
+
+
+type Points = tuple[tuple[float, float], ...]
+"""Of a curve: degrees, in the unit that people chose, and percent."""
+
+
+@dataclass(frozen=True)
+class CurveChart:
+    """One fan: its curve now, and the new one."""
+
+    name: str
+    text: str
+    """What it follows and which speeds it skips."""
+    part: str
+    """Along the chart are the temperatures of this one."""
+    now: Points
+    """Empty where the curve of now cannot be drawn on this chart."""
+    new: Points
+    skips: tuple[tuple[float, float], ...]
+    """From and to, in percent."""
+    limit: float
+    ends: tuple[float, float]
+    """The lowest and the highest temperature of the chart."""
+    marks: tuple[float, ...]
+    """Temperatures to write below."""
+    unit: str
+    spoken: str
+
+
+@dataclass(frozen=True)
+class CurvesPage:
+    state: Literal["none", "making", "ready", "saving", "saved", "switching", "in-use"]
+    """none: there are no curves to show, and messages or text say why."""
+    title: str
+    text: str
+    next: Next | None
+    messages: tuple[Message, ...] = ()
+    options: tuple[Option, ...] = ()
+    fans: tuple[CurveChart, ...] = ()
+    heat: tuple[HeatRow, ...] = ()
+    """What to expect under load of every part with a limit, or that it is not known."""
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ReportPanel:
     """Lies over the page while people save a report."""
 
@@ -489,6 +620,8 @@ class Pages(Protocol):
 
     def fan_page(self) -> FanPage: ...
     def live_page(self) -> LivePage: ...
+    def cooling_page(self) -> CoolingPage: ...
+    def curves_page(self) -> CurvesPage: ...
     def share_panel(self) -> SharePanel: ...
     def report_panel(self) -> ReportPanel: ...
 
@@ -535,6 +668,24 @@ class Pages(Protocol):
     def open_report(self) -> None: ...
     def close_report(self) -> None: ...
     def save_report(self, place: Path) -> None: ...
+    def choose_cooling_test(self, key: str) -> None:
+        """The key of one of the page's options."""
+        ...
+
+    def set_limit(self, part: str, degrees: int) -> None:
+        """In Celsius."""
+        ...
+
+    def record_everyday(self, wanted: bool) -> None: ...
+    def skip_everyday(self) -> None:
+        """Go on with the test, with what was recorded of normal use so far."""
+        ...
+
+    def begin_cooling_afresh(self) -> None:
+        """Show what can be chosen before a cooling test again."""
+        ...
+
+    def choose_curves(self, key: str) -> None: ...
     def reset_peaks(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...
     def choose_colours(self, colours: Colours) -> None: ...

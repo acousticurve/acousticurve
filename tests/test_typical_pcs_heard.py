@@ -9,6 +9,7 @@ from threading import Event
 import numpy as np
 import pytest
 from cooling_pc import FakeMeter
+from fake_cooling import no_cooling
 from fake_fancontrol import Clock
 from running_pc import CardFans, RunningPC
 from typical_pcs import TYPICAL_PCS, TypicalPC
@@ -58,6 +59,7 @@ class Window:
                 save_profile=self._save,
                 load_latest=lambda: None,
                 save_report=lambda place, result, said: None,
+                cooling=no_cooling(),
                 settings_path=folder / "settings.json",
             )
         )

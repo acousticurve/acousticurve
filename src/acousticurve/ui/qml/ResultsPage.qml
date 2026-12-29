@@ -15,7 +15,7 @@ PageFrame {
     readonly property bool measured: results.rows.some(row => row.verdict !== "not-tested")
 
     // Beside the note about the remaining fans, a small window has no room for the date.
-    note: results.saved !== "" ? results.saved : unfinished && width < 780 ? "" : results.measured
+    note: results.saved !== "" ? results.saved : width < 780 && (unfinished || results.onward !== "") ? "" : results.measured
     opening: title
 
     footer: Row {
@@ -42,7 +42,7 @@ PageFrame {
 
         Push {
             anchors.verticalCenter: parent.verticalCenter
-            look: page.unfinished ? "" : "primary"
+            look: page.unfinished || page.results.onward !== "" ? "" : "primary"
             text: "Save result"
             visible: page.results.can_save
 
@@ -71,6 +71,15 @@ PageFrame {
             look: "primary"
             text: page.results.next?.label ?? ""
             visible: page.unfinished
+
+            onClicked: page.actions.show_next()
+        }
+
+        Push {
+            anchors.verticalCenter: parent.verticalCenter
+            look: "primary"
+            text: page.results.onward
+            visible: text !== ""
 
             onClicked: page.actions.show_next()
         }

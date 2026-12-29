@@ -93,6 +93,15 @@ def has_direct3d() -> bool:
     )
 
 
+def on_battery() -> bool:
+    """Only where Windows is sure of it: most desktop PCs have none."""
+    if sys.platform != "win32":
+        return False
+    status = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS, ACLineStatus first
+    known = ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status))
+    return bool(known) and bytes(status)[0] == 0
+
+
 def _new_file(folder: QStandardPaths.StandardLocation, name: str) -> QUrl:
     place = first = Path(QStandardPaths.writableLocation(folder)) / name
     number = 1

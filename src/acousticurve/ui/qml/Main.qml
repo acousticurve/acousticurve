@@ -90,6 +90,8 @@ Window {
                     "test": testPage,
                     "results": resultsPage,
                     "fan": fanPage,
+                    "cooling": coolingPage,
+                    "curves": curvesPage,
                     "live": livePage,
                     "settings": settingsPage
                 })
@@ -188,6 +190,24 @@ Window {
         id: fanPage
 
         FanPage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: coolingPage
+
+        CoolingPage {
+            actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: curvesPage
+
+        CurvesPage {
             actions: window.actions
             shown: window.shown
         }

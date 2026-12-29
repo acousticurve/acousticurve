@@ -10,7 +10,7 @@ Rectangle {
     required property var actions
     readonly property var status: shown.status
     // Such as 1366x768 at 150%: who controls the fans has to be in sight there too.
-    readonly property bool low: height < Theme.px(520)
+    readonly property bool low: height < Theme.px(600)
 
     color: Theme.rail
 
@@ -61,29 +61,38 @@ Rectangle {
                     }
                 }
 
-                Small {
-                    bottomPadding: Theme.px(4)
-                    color: Theme.ink3
-                    leftPadding: Theme.px(8)
-                    text: "Find the hum"
-                }
-
                 Repeater {
                     model: rail.shown.rail.length
 
-                    NavItem {
+                    Column {
+                        id: place
+
                         required property int index
                         readonly property var step: rail.shown.rail[index] ?? ({})
+                        readonly property bool begins: step.group !== rail.shown.rail[index - 1]?.group
 
-                        current: step.state === "current"
-                        done: step.state === "done"
-                        enabled: step.enabled ?? false
-                        low: rail.low
-                        running: step.running ?? false
-                        text: step.label ?? ""
                         width: steps.width
 
-                        onClicked: rail.actions.show(step.page)
+                        Small {
+                            bottomPadding: Theme.px(4)
+                            color: Theme.ink3
+                            leftPadding: Theme.px(8)
+                            text: place.step.group ?? ""
+                            topPadding: Theme.px(place.index === 0 ? 0 : rail.low ? 8 : 16)
+                            visible: place.begins && text !== ""
+                        }
+
+                        NavItem {
+                            current: place.step.state === "current"
+                            done: place.step.state === "done"
+                            enabled: place.step.enabled ?? false
+                            low: rail.low
+                            running: place.step.running ?? false
+                            text: place.step.label ?? ""
+                            width: place.width
+
+                            onClicked: rail.actions.show(place.step.page)
+                        }
                     }
                 }
             }

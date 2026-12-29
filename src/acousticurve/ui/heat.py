@@ -37,8 +37,13 @@ class Obstacle:
 
 
 def heat_rows(
-    temperatures: Sequence[Temperature], now: Readings | None, *, fahrenheit: bool
+    temperatures: Sequence[Temperature],
+    now: Readings | None,
+    *,
+    fahrenheit: bool,
+    limit_words: str = "Fans at full speed at",
 ) -> tuple[HeatRow, ...]:
+    """limit_words: what happens at the limit, before the number."""
     rows: list[HeatRow] = []
     for part, sensors in by_part(temperatures):
         hottest = max(sensors, key=lambda t: _nearness(t, now))
@@ -48,9 +53,9 @@ def heat_rows(
             HeatRow(
                 part.name,
                 format_temperature(value, fahrenheit=fahrenheit),
-                _along_bar(value or 0.0),
-                _along_bar(hottest.limit_c),
-                f"Fans at full speed at {limit}",
+                along_bar(value or 0.0),
+                along_bar(hottest.limit_c),
+                f"{limit_words} {limit}",
                 ", ".join(t.name for t in sensors),
                 too_warm(hottest, value),
                 "" if part.known else "Others",
@@ -125,5 +130,5 @@ def _nearness(temperature: Temperature, now: Readings | None) -> float:
     return -math.inf if value is None else value - temperature.limit_c
 
 
-def _along_bar(celsius: float) -> float:
+def along_bar(celsius: float) -> float:
     return min(max(celsius / _BAR_ENDS_C, 0.0), 1.0)

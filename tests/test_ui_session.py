@@ -1,6 +1,6 @@
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -8,6 +8,7 @@ from typing import Literal, override
 
 import numpy as np
 import pytest
+from fake_cooling import no_cooling
 
 from acousticurve.analysis import FanResult, StepResult
 from acousticurve.audio.capture import MicrophoneError
@@ -20,6 +21,7 @@ from acousticurve.fancontrol.model import (
     FanLink,
     FansStandStillError,
     Finding,
+    LongTestLink,
     Readings,
     Temperature,
     UnusedHeader,
@@ -36,7 +38,13 @@ from acousticurve.measure.model import (
 from acousticurve.profile.store import FanToTest, Profile
 from acousticurve.settings import Settings, load_settings, save_settings
 from acousticurve.ui.pages import Message, Next, Page, Pages
-from acousticurve.ui.services import LiveMicrophone, OnBlock, SavedResult, Services
+from acousticurve.ui.services import (
+    CoolingServices,
+    LiveMicrophone,
+    OnBlock,
+    SavedResult,
+    Services,
+)
 from acousticurve.ui.session import Session
 
 RATE = 8000
@@ -129,6 +137,7 @@ class FakeLink:
         self,
         fans: Sequence[str],
         percent: float,
+        limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
         air_cooled: bool = False,
@@ -177,7 +186,7 @@ def result_with(*fans: FanResult, remaining: Sequence[str] = ()) -> SoundTestRes
 class Rig:
     """Everything outside the window, under the test's control."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, cooling: CoolingServices | None = None) -> None:
         self.folder = folder
         self.devices = [WEBCAM]
         self.link = FakeLink()
@@ -206,6 +215,7 @@ class Rig:
                 save_profile=self.save,
                 load_latest=lambda: self.latest,
                 save_report=lambda place, result, said: None,
+                cooling=cooling or no_cooling(),
                 settings_path=folder / "settings.json",
             ),
             clock=lambda: time.monotonic() + self.ahead_s,
@@ -222,7 +232,7 @@ class Rig:
         self.opened.append(FakeMicrophone(device, on_block))
         return self.opened[-1]
 
-    def connect(self) -> FanLink:
+    def connect(self) -> LongTestLink:
         self.connects += 1
         if isinstance(self.connect_error, FansStandStillError):
             self.connect_error, error = None, self.connect_error
@@ -1047,14 +1057,18 @@ def test_the_rail_shows_what_is_done(rig: Rig) -> None:
         ("fans", "Fans"),
         ("test", "Sound test"),
         ("results", "Results"),
+        ("cooling", "Cooling test"),
+        ("curves", "Curves"),
     ]
-    assert [s.state for s in session.rail()] == ["current", *["later"] * 4]
-    assert all(s.enabled for s in session.rail())
+    groups = [s.group for s in session.rail()]
+    assert groups == ["Find the hum"] * 5 + ["Make it quiet"] * 2
+    assert [s.state for s in session.rail()] == ["current", *["later"] * 6]
+    assert [s.page for s in session.rail() if not s.enabled] == ["cooling", "curves"]
     assert not any(s.running for s in session.rail())
     rig.listen()
     session.show("test")
     states = [s.state for s in session.rail()]
-    assert states == ["done", "done", "done", "current", "later"]
+    assert states == ["done", "done", "done", "current", "later", "later", "later"]
 
 
 def test_every_step_can_be_looked_at(rig: Rig) -> None:
@@ -1202,7 +1216,8 @@ def test_one_fans_page(rig: Rig) -> None:
     rig.session.show_fan(row.index)
     assert rig.session.page == "fan"
     assert rig.session.fan_page().title == "Exhaust hums at 45 to 55%"
-    assert [s.state for s in rig.session.rail()][-1] == "current"
+    current = [s.page for s in rig.session.rail() if s.state == "current"]
+    assert current == ["results"]
     rig.session.back()
     assert rig.session.page == "results"
     rig.session.show_fan(-1)

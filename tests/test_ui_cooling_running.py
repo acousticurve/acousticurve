@@ -1,0 +1,236 @@
+from dataclasses import replace
+
+import pytest
+from cooling_results import (
+    CPU,
+    EVERYTHING,
+    EXHAUST,
+    FANS,
+    GPU,
+    LIMITS,
+    WHOLE,
+    full,
+    result_of,
+)
+
+from acousticurve.fancontrol.model import Readings, Temperature
+from acousticurve.measure.cooling import CoolingProgress, CoolingStage
+from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan
+from acousticurve.profile.store import Profile
+from acousticurve.ui.cooling_running import CoolingHeat, RunningCooling
+from acousticurve.ui.pages import CoolingPage
+from acousticurve.ui.services import CoolingSetup
+
+SOUND = Profile("Webcam", "webcam", "exclusive", None, [])
+QUICK = CoolingTestPlan.quick(tuple(FANS))
+TEMPERATURES = [
+    Temperature(CPU, "CPU Package", 90),
+    Temperature(GPU, "GPU Core", 85),
+]
+
+
+class Run:
+    def __init__(
+        self, plan: CoolingTestPlan = QUICK, earlier: CoolingResult | None = None
+    ) -> None:
+        self.now = 1000.0
+        setup = CoolingSetup(plan, LIMITS, SOUND, earlier)
+        self.test = RunningCooling(setup, FANS, TEMPERATURES, lambda: self.now)
+        self.heat = CoolingHeat(TEMPERATURES, FANS, lambda: self.now)
+
+    def tell(
+        self,
+        stage: CoolingStage,
+        message: str = "",
+        fan: str | None = None,
+        **more: float,
+    ) -> CoolingPage:
+        now = CoolingProgress(
+            stage,
+            message,
+            int(more.get("done", 0)),
+            int(more.get("total", 4)),
+            more.get("left_s", 3000.0),
+            more.get("everyday_s", 0.0),
+            EVERYTHING,
+            fan,
+            40.0 if fan else None,
+            int(more.get("round", 0)),
+        )
+        self.heat.told(now)
+        self.test.add(now)
+        return self.page()
+
+    def read(self, cpu: float, gpu: float) -> None:
+        readings = Readings(
+            {"a": 620.0, "b": None}, {"a": 40.0, "b": 100.0}, {CPU: cpu, GPU: gpu}
+        )
+        self.test.show(readings)
+        self.now += 1
+        if (history := self.heat.read(readings)) is not None:
+            self.test.show_heat(history)
+
+    def page(self) -> CoolingPage:
+        return self.test.page(stopping=False, fahrenheit=False)
+
+
+def test_the_title_says_what_happens_now() -> None:
+    run = Run()
+    assert run.page().title == "Starting"
+    page = run.tell("cool-down", "Letting the PC cool down")
+    assert page.title == "Letting the PC cool down"
+    assert page.text.endswith("after 5 minutes at the latest.")
+    busy = "Letting the PC cool down. Already under load: CPU. Close demanding programs"
+    assert run.tell("cool-down", busy).text == (
+        "Already under load: CPU. Close demanding programs."
+    )
+    page = run.tell("load-rise", "CPU, GPU and RAM load, all fans at 100%")
+    assert page.title == "Measuring all fans at 100%"
+    assert page.text.startswith("CPU, GPU and RAM load.")
+    page = run.tell("step", "Load, Exhaust at 40%", "a", done=1)
+    assert page.title == "Measuring Exhaust at 40%"
+    page = run.tell("step", "Load, Exhaust at 40% again: the load changed", "a", done=1)
+    assert page.text.endswith("Measured once more, because the load changed.")
+    hot = "CPU is heating up: all fans at 100% until it cools down"
+    page = run.tell("step", hot, "a", done=2)
+    assert page.title == "CPU is heating up"
+    assert page.text == "All fans at 100% until it cools down."
+    page = run.tell("check", "Calculating the new speeds", done=4)
+    assert page.title == "Calculating the new speeds" and page.text == ""
+    checking = "Checking the new speeds together (round 1)"
+    page = run.tell("check", f"{checking}: CPU load", done=4, round=1)
+    assert page.title == checking and "calculated speeds" in page.text
+
+
+@pytest.mark.parametrize(
+    ("seconds", "left"),
+    [
+        (30, ("1", "minute left")),
+        (2500, ("42", "minutes left")),
+        (3600, ("1 h", "left")),
+        (18660, ("5 h 11 min", "left")),
+        (0, ("", "")),
+    ],
+)
+def test_the_time_left(seconds: float, left: tuple[str, str]) -> None:
+    page = Run().tell("step", "", "a", done=1, left_s=seconds)
+    assert (page.time_left, page.time_unit) == left
+
+
+def test_normal_use_can_be_skipped_and_calls_people_back_at_its_end() -> None:
+    run = Run(replace(QUICK, everyday_s=1800))
+    page = run.tell("everyday", "Use your PC as usual", everyday_s=1500, left_s=5000)
+    assert page.title == "Use your PC as usual"
+    assert (page.time_left, page.can_skip, page.starts_soon) == ("25", True, False)
+    assert run.test.in_everyday
+    assert page.parts[0].name == "Normal use" and page.parts[0].current
+    assert page.parts[0].done == pytest.approx(1 / 6)
+    page = run.tell("everyday", "Use your PC as usual", everyday_s=60, left_s=3500)
+    assert page.starts_soon and page.messages[0].fact == "The load starts in a minute."
+    page = run.tell("cool-down", "Letting the PC cool down")
+    assert not page.can_skip and page.messages == ()
+
+
+def done(page: CoolingPage) -> list[tuple[str, float, bool]]:
+    return [(p.name, round(p.done, 2), p.current) for p in page.parts]
+
+
+def test_the_bar_has_a_part_for_each_fan() -> None:
+    run = Run()
+    names = ["All fans", "Exhaust", "Intake", "Check"]
+    assert [p.name for p in run.page().parts] == names
+    assert sum(p.share for p in run.page().parts) == pytest.approx(1)
+    page = run.tell("step", "", "a", done=1)
+    assert done(page)[:2] == [("All fans", 1, False), ("Exhaust", 0, True)]
+    run.now += 280
+    assert done(run.page())[1] == ("Exhaust", 0.5, True)
+    run.now += 2000
+    assert done(run.page())[1] == ("Exhaust", 0.95, True)
+    page = run.tell("step", "", "b", done=2)
+    assert [current for _, _, current in done(page)] == [False, False, True, False]
+    page = run.tell("check", "Checking", done=4, round=1)
+    assert done(page)[-1] == ("Check", 0.25, True)
+    page = run.tell("check", "Checking", done=4, round=3)
+    assert done(page)[-1] == ("Check", 0.95, True)
+
+
+def test_the_bar_of_a_test_that_goes_on_has_what_is_missing() -> None:
+    half = result_of(full(), EXHAUST)
+    page = Run(earlier=half).tell("load-rise", "", done=1)
+    assert done(page) == [
+        ("All fans", 0, True),
+        ("Intake", 0, False),
+        ("Check", 0, False),
+    ]
+    page = Run(earlier=WHOLE).tell("cool-down", "", done=4)
+    assert [p.name for p in page.parts] == ["Check"], "only that is left"
+
+
+def test_a_full_test_has_a_part_for_each_load_that_the_pc_can_run() -> None:
+    plan = CoolingTestPlan(tuple(FANS), everyday_s=0)
+    run = Run(plan)
+    assert [p.name for p in run.page().parts] == [
+        "CPU load",
+        "GPU load",
+        "CPU, GPU and RAM load",
+        "Check",
+    ]
+    shorter = replace(plan, loads=(("cpu",), ("cpu", "ram")))
+    run.test.measured(result_of(full(loads=("cpu",)), plan=shorter))
+    assert [p.name for p in run.page().parts] == [
+        "CPU load",
+        "CPU and RAM load",
+        "Check",
+    ]
+
+
+def test_what_each_fan_does_fills_up() -> None:
+    run = Run()
+    run.read(70, 60)
+    page = run.tell("step", "", "a", done=1)
+    assert [f.message.text for f in page.fans] == [
+        "Now at 40%, 620 RPM.",
+        "Not measured yet.",
+    ]
+    run.test.measured(result_of(full(), EXHAUST))
+    page = run.tell("step", "", "b", done=2)
+    assert [f.message.text for f in page.fans] == [
+        "CPU 6 °C warmer at 40%.",
+        "Now at 100%.",
+    ]
+
+
+def test_the_chart_has_the_limit_of_the_hottest_part() -> None:
+    run = Run()
+    assert run.test.temperatures(fahrenheit=False).lines == ()
+    run.tell("load-rise")
+    run.read(70, 72)
+    run.tell("step", "", "a", done=1)
+    run.read(72, 73)
+    chart = run.test.temperatures(fahrenheit=False)
+    assert (chart.line_text, chart.speeds_up_from) == ("Your GPU limit, 80 °C", 80)
+    assert [(b.kind, b.name) for b in chart.bands] == [
+        ("full speed", "All fans in the test at 100%"),
+        ("fan", "Exhaust"),
+    ]
+    assert [k.kind for k in chart.key] == ["full speed", "fan"]
+    run.read(84, 73)
+    chart = run.test.temperatures(fahrenheit=True)
+    assert (chart.line_text, chart.speeds_up_from) == ("Your CPU limit, 185 °F", 185)
+
+
+def test_a_lost_fancontrol_comes_before_all_else() -> None:
+    run = Run()
+    run.tell("step", "", "a", done=1)
+    run.test.add(CoolingProgress("restoring", "Your fans", 1, 4, lost=True))
+    page = run.page()
+    assert page.title == "Your fans may still run at the speeds of the test"
+    assert "start it now" in page.text
+    assert page.stopping and page.time_left == ""
+
+
+def test_a_fancontrol_that_answers_again_before_normal_use_is_not_lost() -> None:
+    run = Run(replace(QUICK, everyday_s=1800))
+    run.test.add(CoolingProgress("restoring", "Your fans", 0, 4, lost=True))
+    run.tell("everyday", "Use your PC as usual", everyday_s=1500)
+    assert not run.test.lost and run.page().can_skip

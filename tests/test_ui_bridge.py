@@ -237,3 +237,33 @@ def test_says_that_the_microphone_ended_a_test(tmp_path: Path) -> None:
     ((title, text),) = ends
     assert title == "The test stopped: the microphone picked up almost no difference"
     assert text.startswith("Your fan settings are restored. ")
+
+
+def test_calls_people_before_the_load_of_a_cooling_test_starts(tmp_path: Path) -> None:
+    session = DemoSession(tmp_path, "cooling-soon")
+    bridge = Bridge(session)
+    calls: list[tuple[str, str]] = []
+
+    def call(title: str, text: str) -> None:
+        calls.append((title, text))
+
+    bridge.needs_people.connect(call)
+    session.start()
+    until(session, lambda: session.arrived, bridge.tick)
+    for _ in range(3):
+        bridge.tick()
+    session.close()
+    ((title, text),) = calls
+    assert title == "The load starts in a minute" and text.startswith("Save your work")
+
+
+def test_says_how_a_cooling_test_ended(reach: Reach) -> None:
+    session, bridge = reach("cooling-running")
+    ends = endings(bridge)
+    bridge.tick()
+    assert 0.2 < bridge.shown.value("share") < 1
+    session.stop_test()
+    until(session, lambda: not session.testing, bridge.tick)
+    bridge.tick()
+    ((title, _),) = ends
+    assert title == "You stopped the test" and session.page == "cooling"
