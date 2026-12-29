@@ -12,6 +12,7 @@ from test_fancontrol_following import FOLLOWERS, Entry, config_with, mix, on, sy
 
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.config import as_object, identifier, number, objects
+from acousticurve.curves.current import current_curve
 from acousticurve.curves.export import Export, export_config
 
 WARM = "Time/Slow CPU"
@@ -33,6 +34,22 @@ KEPT: dict[str, tuple[Case, Entry]] = {
     "with an offset of its own": (
         (
             [on(f"Sync {FRONT}", EXHAUST, "Exhaust", SelectedOffset=10)],
+            [sync(FRONT)],
+            [],
+        ),
+        on("Quiet", FRONT, "Front", MinimumPercent=55),
+    ),
+    "with the same minimum and an offset": (
+        (
+            [
+                on(
+                    f"Sync {FRONT}",
+                    EXHAUST,
+                    "Exhaust",
+                    SelectedOffset=5,
+                    MinimumPercent=55,
+                )
+            ],
             [sync(FRONT)],
             [],
         ),
@@ -117,6 +134,11 @@ def test_no_way_to_follow_makes_a_fan_slower(tmp_path: Path, how: str) -> None:
 
 UNCLEAR: dict[str, Case] = {
     "faster than the other fan": (FOLLOWS, [sync(FRONT, 10)], []),
+    "a mix that contains itself": (
+        [on("Loop", EXHAUST, "Exhaust")],
+        [sync(FRONT), mix("Loop", 0, "Loop", f"Sync {FRONT}")],
+        [],
+    ),
     "a curve of an unknown kind": (
         [on("Odd", EXHAUST, "Exhaust", SelectedOffset=-10)],
         [{"Name": "Odd", "CommandMode": 0, "Leader": FRONT}],
@@ -141,3 +163,53 @@ def test_a_fan_on_its_own_curve_is_left_alone() -> None:
     before = objects(as_object(config["FanControl"]), "Controls")[0]
     assert objects(as_object(made.config["FanControl"]), "Controls")[0] == before
     assert not any("Exhaust" in note for note in made.notes)
+
+
+AUTO: Entry = {
+    "Name": "Auto",
+    "IsHidden": False,
+    "CommandMode": 0,
+    "SelectedTempSource": {"Identifier": CPU},
+    "IdleTemperature": 45,
+    "LoadTemperature": 70,
+    "MinFanSpeed": 30,
+    "MaxFanSpeed": 100,
+    "Step": 2,
+    "Deadband": 5,
+    "SelectedResponseTime": 5,
+}
+
+
+def controls_of(made: Export) -> dict[str, Entry]:
+    controls = objects(as_object(made.config["FanControl"]), "Controls")
+    return {identifier(control): control for control in controls}
+
+
+def test_an_auto_curve_goes_on_for_those_that_had_it() -> None:
+    """It looks for the speed that holds a temperature. What it gives depends on the
+    temperatures so far and on nothing of the fan, so a follower can have it itself."""
+    case: Case = (FOLLOWS, [AUTO, sync(FRONT)], [])
+    config, made = export(case, on("Auto", FRONT, "Front"))
+    controls = controls_of(made)
+    assert controls[EXHAUST]["SelectedFanCurve"] == {"Name": "Auto"}
+    assert controls[FRONT]["SelectedFanCurve"] != {"Name": "Auto"}
+    assert AUTO in objects(as_object(made.config["FanControl"]), "FanCurves")
+    assert current_curve(config, FRONT) is None, "it has no line to draw"
+
+
+def test_a_fan_on_an_auto_curve_without_a_new_one_is_left_alone() -> None:
+    case: Case = ([on("Auto", EXHAUST, "Exhaust")], [AUTO], [])
+    config, made = export(case, on("Quiet", FRONT, "Front"))
+    before = objects(as_object(config["FanControl"]), "Controls")[0]
+    assert controls_of(made)[EXHAUST] == before
+    assert not any("Exhaust" in note for note in made.notes)
+
+
+def test_a_mix_with_an_auto_curve_is_copied_too() -> None:
+    parts = mix("Both", 0, "Auto", f"Sync {FRONT}")
+    case: Case = ([on("Both", EXHAUST, "Exhaust")], [AUTO, sync(FRONT), parts], [])
+    _, made = export(case, on("Quiet", FRONT, "Front"))
+    name = as_object(controls_of(made)[EXHAUST]["SelectedFanCurve"])["Name"]
+    curves = objects(as_object(made.config["FanControl"]), "FanCurves")
+    (joined,) = [curve for curve in curves if curve["Name"] == name]
+    assert joined["SelectedFanCurves"] == [{"Name": "Auto"}, {"Name": "Quiet"}]

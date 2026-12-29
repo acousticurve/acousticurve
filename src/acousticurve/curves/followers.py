@@ -85,7 +85,8 @@ class _Before:
 
     def _of_curve(self, name: str, seen: Collection[str]) -> _Speeds | None:
         curve = self._curves.get(name)
-        if curve is None or curve.get("CommandMode") not in (None, 0):
+        # One that contains itself has no speed.
+        if curve is None or name in seen or curve.get("CommandMode") not in (None, 0):
             return None
         if self._follows_no_fan(name):
             return (name,), 0.0
@@ -93,6 +94,7 @@ class _Before:
             return self._of_leader(leader, curve, seen)
         if curve.get("SelectedMixFunction") != _HIGHEST:
             return None
+        seen = {*seen, name}
         curves, least = dict[str, None](), 0.0
         for part in objects(curve, "SelectedFanCurves"):
             found = self._of_curve(text(part, "Name"), seen)

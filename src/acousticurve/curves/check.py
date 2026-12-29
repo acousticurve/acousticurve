@@ -13,8 +13,6 @@ from .basis import find_basis
 from .search import quietest_speeds
 from .speeds import FULL, at_least, next_from
 
-CONFIRMED_C = 1.0
-"""So far under its limit has every part to stay."""
 MOST_ROUNDS = 4
 _TOO_HOT_C = 5.0
 """How far over its limit a part would have got that came too close to it: a guess, as
@@ -38,6 +36,7 @@ class CurveCheck:
         below its Start % or that the user skips, and gets a faster one in its curve."""
         self._basis = find_basis(profile, cooling, config)
         self._limits = {s: cooling.limits[s] for s in self._basis.sensors}
+        self._confirms_below = self._basis.confirms_below()
         self._targets = dict(self._basis.targets)
         self._known = self._basis.quietest()
         self._others = dict(self._basis.others)
@@ -58,17 +57,19 @@ class CurveCheck:
         values = {s: temperatures.get(s, math.nan) for s in self._limits}
         if not all(map(math.isfinite, values.values())):
             raise ValueError("A temperature with a limit has no value")
-        if all(values[s] <= limit - CONFIRMED_C for s, limit in self._limits.items()):
+        self._ran_at(percents)
+        # Nothing is faster than full speed, so then only the limits count.
+        highest = self._limits if _all_full(self.speeds) else self._confirms_below
+        if all(values[sensor] <= most for sensor, most in highest.items()):
             self.rounds += 1
-            self._ran_at(percents)
             self.confirmed = self.over = True
             return
-        self._ran_at(percents)
         self._go_faster(values)
 
     def too_hot(self, sensor: str) -> None:
         """This came too close to its limit, and the round was ended for that."""
-        self._go_faster({sensor: self._limits[sensor] + _TOO_HOT_C})
+        limit = self._limits.get(sensor)
+        self._go_faster({} if limit is None else {sensor: limit + _TOO_HOT_C})
 
     def _ran_at(self, percents: Mapping[str, float]) -> None:
         """Nothing is known about slower speeds than these."""

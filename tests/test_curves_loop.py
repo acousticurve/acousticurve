@@ -422,10 +422,11 @@ class SharedAirflow:
         for part, seconds in SETTLING_S.items():
             self.slow[part] += (target[part] - self.slow[part]) / seconds
 
-    def tested(self, watts: tuple[float, float]) -> CoolingResult:
+    def tested(
+        self, watts: tuple[float, float], loads: tuple[Load, ...] = ("cpu", "ram")
+    ) -> CoolingResult:
         """A quick test whose only load was the processor's, as when FanControl shows no
         temperature of the graphics card before the test."""
-        loads: tuple[Load, ...] = ("cpu", "ram")
         full = dict.fromkeys(FOUR, 100.0)
         chips = {CPU: watts[0] * 0.1, GPU: watts[1] * 0.03}
         settings = [full, *({**full, fan: 40.0} for fan in FOUR)]
@@ -530,3 +531,29 @@ def test_fans_that_the_check_made_faster_stay_that_fast_under_load() -> None:
     for _ in range(60):
         percents = control.tick(hot)
     assert min(percents.values()) >= 60
+
+
+def random_airflow(seed: int) -> SharedAirflow:
+    rng = np.random.default_rng(seed)
+    shares = {s: tuple(rng.uniform(0, 0.5, len(FOUR)).tolist()) for s in SHARED_LIMITS}
+    return SharedAirflow(shares=shares)
+
+
+@pytest.mark.parametrize("seed", [2, 4, 5, 6, 9, 10])
+def test_fans_do_not_hunt_at_a_constant_load(seed: int) -> None:
+    """In a warmer room a part gets to the steep last part of its curves. A slow fan
+    then cooled more than the part had warmed up, and went up and down for hours."""
+    watts = (80.0, 160.0)
+    pc = random_airflow(seed)
+    config = shared_config(pc.tested(watts, ("cpu", "gpu", "ram")))
+    for warmer_c in (0, 3, 5):
+        warm, control = SharedAirflow(24 + warmer_c, pc.shares), FanControl(config)
+        percents: Mapping[str, float] = dict.fromkeys(FOUR, 20.0)
+        seen: list[list[float]] = []
+        for _ in range(5400):
+            warm.tick(watts, percents)
+            percents = control.tick(warm.readings())
+            seen.append([percents[fan] for fan in FOUR])
+        last = np.array(seen, dtype=np.float64)[-1800:]
+        for number in range(len(FOUR)):
+            assert count_turns(last[:, number], 5) < 3, f"{warmer_c} degrees warmer"
