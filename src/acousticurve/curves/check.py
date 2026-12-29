@@ -11,7 +11,7 @@ from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from .basis import find_basis
 from .search import quietest_speeds
-from .speeds import FULL, at_least
+from .speeds import FULL, at_least, next_from
 
 CONFIRMED_C = 1.0
 """So far under its limit has every part to stay."""
@@ -40,6 +40,7 @@ class CurveCheck:
         self._limits = {s: cooling.limits[s] for s in self._basis.sensors}
         self._targets = dict(self._basis.targets)
         self._known = self._basis.quietest()
+        self._others = dict(self._basis.others)
         self.rounds = 0
         self.confirmed = False
         self.over = False
@@ -47,22 +48,38 @@ class CurveCheck:
     @property
     def speeds(self) -> Mapping[str, float]:
         """Of every fan of the cooling test, for the next round or as the result."""
-        return {**self._basis.others, **self._known}
+        return {**self._others, **self._known}
 
-    def measured(self, temperatures: Mapping[str, float]) -> None:
-        """What the speeds led to, once it had settled."""
+    def measured(
+        self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+    ) -> None:
+        """What the speeds led to, once it had settled. percents: what the fans really
+        ran at, as FanControl's overheat protection can make them faster."""
         values = {s: temperatures.get(s, math.nan) for s in self._limits}
         if not all(map(math.isfinite, values.values())):
             raise ValueError("A temperature with a limit has no value")
         if all(values[s] <= limit - CONFIRMED_C for s, limit in self._limits.items()):
             self.rounds += 1
+            self._ran_at(percents)
             self.confirmed = self.over = True
             return
+        self._ran_at(percents)
         self._go_faster(values)
 
     def too_hot(self, sensor: str) -> None:
         """This came too close to its limit, and the round was ended for that."""
         self._go_faster({sensor: self._limits[sensor] + _TOO_HOT_C})
+
+    def _ran_at(self, percents: Mapping[str, float]) -> None:
+        """Nothing is known about slower speeds than these."""
+        speeds = self._basis.speeds
+        self._known = {
+            fan: next_from(speeds[fan], max(percents[fan], asked))
+            for fan, asked in self._known.items()
+        }
+        self._others = {
+            fan: max(percents[fan], asked) for fan, asked in self._others.items()
+        }
 
     def _go_faster(self, values: Mapping[str, float]) -> None:
         self.rounds += 1
@@ -72,9 +89,9 @@ class CurveCheck:
             wanted = self._basis.targets[sensor] - max(0.0, error)
             self._targets[sensor] = min(self._targets[sensor], wanted)
         choices = {f: at_least(s, before[f]) for f, s in self._basis.speeds.items()}
-        found = quietest_speeds(model, choices, self._basis.others, self._targets)
+        found = quietest_speeds(model, choices, self._others, self._targets)
         self.over = self.rounds >= MOST_ROUNDS or _all_full(before)
-        if self.over or {**self._basis.others, **found} == before:
+        if self.over or {**self._others, **found} == before:
             found = dict.fromkeys(self._known, FULL)
         self._known = found
 

@@ -85,7 +85,7 @@ def test_no_part_gets_over_its_limit_whatever_the_fans_do_together() -> None:
         calculated_too_hot += any(first[s] > pc.limits[s] for s in first)
         while not check.over:
             before = dict(check.speeds)
-            check.measured(pc.step(before).temperatures)
+            check.measured(pc.step(before).temperatures, before)
             assert all(check.speeds[fan] >= before[fan] for fan in FANS)
         assert check.confirmed
         heat = pc.heat(check.speeds)
@@ -100,9 +100,32 @@ def test_speeds_that_stay_cool_are_confirmed_at_once() -> None:
     pc = Pc(1)
     check = CurveCheck(pc.sounds(), pc.quick_test())
     speeds = dict(check.speeds)
-    check.measured({s: limit - CONFIRMED_C for s, limit in pc.limits.items()})
+    check.measured({s: t - CONFIRMED_C for s, t in pc.limits.items()}, speeds)
     assert check.confirmed and check.over and check.speeds == speeds
     assert check.rounds == 1
+
+
+def test_the_speeds_that_the_fans_really_ran_at_are_confirmed() -> None:
+    """FanControl's overheat protection can hold them above the speeds that were asked
+    for. Those would be too slow."""
+    pc = Pc(1)
+    check = CurveCheck(pc.sounds(), pc.quick_test())
+    ran = {fan: max(percent, 70.0) for fan, percent in check.speeds.items()}
+    check.measured(dict.fromkeys(pc.limits, 50.0), ran)
+    assert check.confirmed
+    for fan, percent in check.speeds.items():
+        assert percent >= 70
+        assert not pc.hums[fan] <= percent <= pc.hums[fan] + 5
+
+
+def test_too_hot_at_faster_speeds_than_asked_is_followed_by_even_faster_ones() -> None:
+    pc = Pc(1)
+    check = CurveCheck(pc.sounds(), pc.quick_test())
+    ran = {fan: max(percent, 70.0) for fan, percent in check.speeds.items()}
+    check.measured({s: limit + 2 for s, limit in pc.limits.items()}, ran)
+    assert not check.confirmed
+    assert all(percent >= 70 for percent in check.speeds.values())
+    assert check.speeds != ran
 
 
 def test_a_part_that_came_too_close_to_its_limit_makes_the_fans_faster() -> None:
@@ -132,7 +155,7 @@ def test_no_round_uses_a_speed_that_hums() -> None:
         while not check.over:
             for fan, percent in check.speeds.items():
                 assert not pc.hums[fan] <= percent <= pc.hums[fan] + 5, FAN_NAMES[fan]
-            check.measured(pc.step(check.speeds).temperatures)
+            check.measured(pc.step(check.speeds).temperatures, check.speeds)
 
 
 @pytest.mark.parametrize("everything_measured", [True, False])
@@ -165,7 +188,7 @@ def test_a_temperature_that_is_missing_confirms_nothing() -> None:
     pc = Pc(4)
     check = CurveCheck(pc.sounds(), pc.quick_test())
     with pytest.raises(ValueError, match="no value"):
-        check.measured({CPU: 50.0, GPU: math.nan, RAM: 40.0})
+        check.measured({CPU: 50.0, GPU: math.nan, RAM: 40.0}, check.speeds)
 
 
 def run_check(pc: Pc, tested: CoolingResult) -> CoolingResult:
@@ -173,7 +196,7 @@ def run_check(pc: Pc, tested: CoolingResult) -> CoolingResult:
     rounds: list[CoolingStep] = []
     while not check.over:
         rounds.append(pc.step(dict(check.speeds)))
-        check.measured(rounds[-1].temperatures)
+        check.measured(rounds[-1].temperatures, rounds[-1].percents)
     confirmed = dict(check.speeds) if check.confirmed else {}
     return replace(tested, checks=rounds, checked=confirmed)
 

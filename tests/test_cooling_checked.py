@@ -55,9 +55,12 @@ class Script:
         self.made_from.append(result)
         return self
 
-    def measured(self, temperatures: Mapping[str, float]) -> None:
+    def measured(
+        self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+    ) -> None:
         self.seen.append(temperatures)
         if all(temperatures[s] <= limit - 1 for s, limit in self._limits.items()):
+            self.speeds = percents
             self.confirmed = self.over = True
         else:
             self._next()
@@ -116,6 +119,13 @@ def test_the_speeds_are_tried_after_the_last_step(tested: CoolingResult) -> None
         for sensor in PARTS
     }
     assert not result.notes
+
+
+def test_what_the_overheat_protection_made_of_the_speeds_is_what_counts() -> None:
+    """It can hold every fan above the speed that the check asked for."""
+    pc = SimulatedPC(guard_percent=35.0)
+    result = run(pc, Script(SLOW).make)
+    assert result.checked == {"front": 40.0, "rear": 35.0, "floor": 35.0}
 
 
 def test_all_fans_run_at_full_speed_for_a_minute_first() -> None:

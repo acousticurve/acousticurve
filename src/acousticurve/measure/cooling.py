@@ -1129,7 +1129,7 @@ class CoolingTest:
                 _logger.info("round %d: %s got too hot", which, self._names[found])
                 check.too_hot(found)
             else:
-                check.measured(found)
+                check.measured(*found)
             self._time.round_over(again=not check.over)
             if check.confirmed:
                 self._checked = {fan: check.speeds[fan] for fan in self._fans}
@@ -1143,10 +1143,12 @@ class CoolingTest:
 
     def _round(
         self, which: int, speeds: Mapping[str, float]
-    ) -> dict[str, float] | str | None:
-        """How warm each part got under the load that warms it most. Or what came too
-        close to its limit; or None if this was no fair check."""
+    ) -> tuple[dict[str, float], dict[str, float]] | str | None:
+        """How warm each part got under the load that warms it most, and the highest
+        speed of each fan. Or what came too close to its limit; or None if this was no
+        fair check."""
         hottest: dict[str, float] = {}
+        ran = dict(speeds)
         for loads in self._plan.loads:
             message = f"{_CHECKING} (round {which})"
             if len(self._plan.loads) > 1:
@@ -1178,7 +1180,9 @@ class CoolingTest:
             for sensor in self._limits:
                 degrees = step.temperatures[sensor]
                 hottest[sensor] = max(hottest.get(sensor, degrees), degrees)
-        return hottest
+            for fan, percent in step.percents.items():
+                ran[fan] = max(ran[fan], percent)
+        return hottest, ran
 
     def _check_step(self, message: str, loads: tuple[Load, ...]) -> CoolingStep | None:
         """None if the load was clearly less than in the test."""
