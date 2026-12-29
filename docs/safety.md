@@ -19,7 +19,7 @@ stop. Most of this page applies to both tests. [The cooling test](#the-cooling-t
 - If FanControl shows no drive temperature, the page asks you to pause large file copies and downloads.
 - The test doesn't start without a valid CPU temperature, between 0 and 120 °C.
 - Other parts may have no reading, such as a GPU in sleep mode. If it wakes up during the test and is too hot, the test
-  stops.
+  stops. The cooling test [doesn't start](#the-cooling-test) if it can't measure a separate GPU.
 - The test doesn't start if any of these temperatures is within 10 °C of its limit. In the cooling test, your own limits
   count if they are lower.
 - A second small program, the [safety helper](#the-safety-helper), must be running and connected to FanControl. If it
@@ -156,7 +156,15 @@ If the app can't end a load, the page tells you to restart the PC.
 
 **The test doesn't start, or stops:**
 
-- if FanControl shows no valid CPU temperature. A load is also skipped if the part that it heats shows no temperature.
+- if FanControl shows no valid CPU temperature.
+- if your PC has a separate GPU that the test can't measure under load. This is the case if FanControl doesn't list its
+  temperature, if it shows no value even after the app has woken the GPU up, or if the GPU load doesn't run. The app
+  tries that load for 10 to 20 seconds at the start, at about a third of the full load and with your own fan settings. The
+  temperature of a GPU that is part of the CPU doesn't count, but some older AMD models can't be told apart by name.
+  If the app can't find out whether your PC has a separate GPU, and you haven't answered that it has none, the same
+  applies. The sound test still works in all these cases, because it doesn't heat the GPU.
+- if a part gets within 8 °C of its limit even at 35% load with all fans at 100%, and the test then has no load left that
+  heats a separate GPU.
 - if Windows can't be set to [restore your settings after a restart](#after-a-restart-or-if-fancontrol-was-closed). The
   sound test starts anyway and tells you, but this test takes much longer.
 - if a laptop runs on battery when you want to start.
@@ -174,9 +182,13 @@ restore your settings.
 temperatures.
 
 **New curves** are only offered for saving after their speeds were tried together and every part stayed at least 1 °C
-below its limit. Each new curve reaches 100% at the limit of every part. Your own config isn't changed, and you can load
-it again in FanControl at any time. The new curves don't include the overheat protection of the test, and nothing
-monitors your PC after you have switched: FanControl follows the curves, as it does with your own.
+below its limit. If your PC has a separate GPU, they also need a test in which the GPU was under load and got warmer. This
+includes results from older versions. Each new curve reaches 100% at the limit of every part. Your own config isn't
+changed, and you can load it again in FanControl at any time. The new curves don't include the overheat protection of the
+test, and nothing monitors your PC after you have switched: FanControl follows the curves, as it does with your own.
+
+**Leave the GPU source in FanControl on after you switch.** If FanControl no longer shows your GPU's temperature, the new
+curves may not react when it gets hot. What FanControl does with such a curve hasn't been tested.
 
 ## How your fan settings are restored
 
