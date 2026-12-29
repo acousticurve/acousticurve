@@ -1,7 +1,10 @@
 """Does this copy of the app work? Run on the packaged program, which can lack files."""
 
+import json
 import logging
+import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from importlib import import_module
 
@@ -16,6 +19,9 @@ _logger = logging.getLogger(__name__)
 _LIBRARIES = ("numpy", "scipy")
 _WINDOWS_LIBRARIES = ("sounddevice", "wgpu", "clr")
 """Importing clr starts .NET, so nothing else in this process can choose which .NET."""
+
+_SERVER_S = 60
+"""The first start of a new package is slow, as Windows checks every file."""
 
 _RATE = 48000
 _SECONDS = 3
@@ -33,6 +39,7 @@ def self_check() -> int:
         passed.append(_check("window", _window))
         passed.append(_check("microphones", _microphones))
     passed.append(_check("analysis", _analysis))
+    passed.append(_check("MCP server", _mcp_server))
     if not all(passed):
         return 1
     print("OK")
@@ -62,6 +69,40 @@ def _window() -> str:
 
 def _microphones() -> str:
     return ", ".join(device.name for device in list_inputs()) or "none found"
+
+
+def _mcp_server() -> str:
+    """As an assistant starts it, with the first message of one."""
+    from .assistant.setup_text import server_command
+    from .paths import where_data_is
+
+    hello = (
+        '{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {'
+        '"protocolVersion": "2025-06-18", "capabilities": {}, '
+        '"clientInfo": {"name": "self-check", "version": "1"}}}\n'
+    )
+    with subprocess.Popen(
+        server_command(where_data_is()),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ) as server:
+        assert server.stdin is not None and server.stdout is not None
+        # It ends by itself when nobody talks to it any more.
+        overdue = threading.Timer(_SERVER_S, server.kill)
+        overdue.start()
+        try:
+            server.stdin.write(hello.encode())
+            server.stdin.flush()
+            answer = server.stdout.readline()
+            server.stdin.close()
+            server.wait()
+        finally:
+            overdue.cancel()
+    if not answer:
+        raise ValueError("it did not answer")
+    said = json.loads(answer)["result"]
+    return f"{said['serverInfo']['name']} answers"
 
 
 def _analysis() -> str:

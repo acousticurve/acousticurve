@@ -20,6 +20,9 @@ with real microphones and the real FanControl, and to build the package.
 uv run acousticurve
 uv run python -m acousticurve.ui.demo
 
+# The MCP server for that demo or for your own checkout, with the folder that has the results
+uv run python -m acousticurve.assistant --data data
+
 # Anywhere
 uv run acousticurve analyse sweep.csv --out result.json
 ```
@@ -37,6 +40,7 @@ src/acousticurve/
   measure/      the sound test, the cooling test and the loads that it runs
   curves/       creating fan curves, and checking their speeds
   profile/      saving and loading results
+  assistant/    the MCP server for AI assistants, its skills, and the window's side of it
   ui/           the window, its state, and the demo
 packaging/      builds the zip
 typings/        type stubs for libraries that don't include any
@@ -45,6 +49,9 @@ typings/        type stubs for libraries that don't include any
 - `dsp/` and `curves/` don't depend on FanControl, audio devices or the user interface. Keep it that way.
 - The rest of the app only uses FanControl through `FanLink` in `fancontrol/model.py`. If FanControl's interface
   changes, only `fancontrol/` has to change.
+- The MCP server in `assistant/` is a program of its own, without a way to a fan or a microphone. It asks the window
+  through a local pipe, and `assistant/desk.py` has the rules for what an assistant may do. A new way to act has to be a
+  request that a person accepts in the window. Never give an assistant an answer to a question about the PC.
 - All thresholds of the analysis are in `dsp/thresholds.py`.
 - The approved user interface design is in [ui-design.md](superpowers/specs/2026-12-28-ui-design.md). The reasons behind
   everything else are in the [design document](superpowers/specs/2026-12-28-acousticurve-design.md). Both quote older

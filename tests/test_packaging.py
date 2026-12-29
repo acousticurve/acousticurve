@@ -1,6 +1,7 @@
 import runpy
 import subprocess
 import sys
+from collections.abc import Callable
 from html.parser import HTMLParser
 from importlib.metadata import distribution
 from pathlib import Path
@@ -11,6 +12,7 @@ import PySide6
 import pytest
 
 from acousticurve import cli
+from acousticurve.assistant import server
 from acousticurve.fancontrol import watchdog
 
 PACKAGING = Path(__file__).parents[1] / "packaging"
@@ -79,6 +81,31 @@ def test_the_safety_helpers_program(
     assert seen == ([(started, given[1:])] if started else [])
 
 
+@pytest.mark.parametrize(
+    ("given", "started"), [(["mcp"], ("server", [])), (["self-check"], ("cli", None))]
+)
+def test_the_command_line_program_is_also_the_mcp_server(
+    monkeypatch: pytest.MonkeyPatch,
+    given: list[str],
+    started: tuple[str, list[str] | None],
+) -> None:
+    seen: list[tuple[str, list[str] | None]] = []
+
+    def note(name: str) -> Callable[..., int]:
+        def run(arguments: list[str] | None = None) -> int:
+            seen.append((name, arguments))
+            return 0
+
+        return run
+
+    monkeypatch.setattr(server, "main", note("server"))
+    monkeypatch.setattr(cli, "main", note("cli"))
+    monkeypatch.setattr(sys, "argv", ["acousticurve-cli.exe", *given])
+    with pytest.raises(SystemExit) as ended:
+        runpy.run_path(str(PACKAGING / "entry_cli.py"), run_name="__main__")
+    assert ended.value.code == 0 and seen == [started]
+
+
 def test_the_package_has_the_licences(tmp_path: Path) -> None:
     finish(tmp_path)
     folder = tmp_path / "licences"
@@ -88,8 +115,20 @@ def test_the_package_has_the_licences(tmp_path: Path) -> None:
     assert f"PySide6-{PySide6.__version__}-src" in notice
     assert "{" not in notice
     libraries = {file.parent.name for file in folder.glob("libraries/*/*")}
-    assert {"Python", "numpy", "scipy"} <= libraries
+    assert {"Python", "numpy", "scipy", "mcp"} <= libraries
+    assert {"cryptography", "PyYAML"} <= libraries, "which only options of others need"
     assert "pytest" not in libraries
+
+
+def test_every_library_brings_its_licence(tmp_path: Path) -> None:
+    finish(tmp_path)
+    folder = tmp_path / "licences" / "libraries"
+    code = runpy.run_path(str(PACKAGING / "finish.py"))
+    needed = {library.name for library in code["libraries"]("acousticurve", set())}
+    # Those of Qt are apart from the others, as its licence asks for more.
+    qt = {name for name in needed if name.lower().startswith(("pyside6", "shiboken6"))}
+    without = {n for n in needed - qt if not [*(folder / n).rglob("*")]}
+    assert needed - qt and not without
 
 
 def test_no_licence_replaces_another_of_the_same_name(tmp_path: Path) -> None:
