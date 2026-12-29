@@ -61,3 +61,34 @@ A network server, remote control, sampling, anything that reads the microphone, 
 - A real MCP client starts the packaged program, lists tools and skills, reads a result, places a request that a person accepts in the simulated app (demo), follows it and stops it.
 - Tests for every rule above, among them: limits cannot be raised, questions cannot be answered, an old request cannot be accepted, a second one is refused, nothing works with the setting off, broken and huge messages do not harm the window, and the window closes while an assistant is connected.
 - docs/mcp.md, Settings page, README line, safety.md, third-party notices, package self-check starts the server and gets an answer. The size it adds to the package is measured and noted.
+
+## Decisions while building
+
+**Checked on 2026-12-30:** Qt 6.12.1 creates its pipes with `PIPE_REJECT_REMOTE_CLIENTS`, and `UserAccessOption` gives
+only the user's own SID access (`qlocalserver_win.cpp`). It does not claim the name for itself
+(`FILE_FLAG_FIRST_PIPE_INSTANCE`), so another program could wait under a name that can be guessed. The SDK 2.4.1 serves
+skills itself: `Skills` in `mcp.extensions.skills.server`, with skills/list, skills/get, digests and the files as
+ordinary resources.
+
+- **No third program.** `acousticurve-cli.exe` is already a console program beside the window. `acousticurve-cli.exe mcp` is
+  the server, and its entry starts it before anything large is imported. Each program in the package carries its own copy of
+  all Python modules, so another one would cost more than the server itself.
+- **The pipe has a new, random name each time**, in `data/assistant.json`. That keeps two copies of the app apart, and no
+  other user can guess it and wait there first.
+- **Saved results do not go over the pipe.** The server reads them from `data/` itself, also while the window is open. So a
+  large result costs the window nothing.
+- **A request is a line at the top of every page.** "Show request" opens a panel with everything that would happen, and only
+  there can it be accepted. Two presses, so nobody accepts it by accident while it appears. Going to another page does not
+  end a request, because people may want to look something up first. What ends it is a change of what it is based on: the
+  fans, the microphone, the limits, the results, or the connection to FanControl.
+- **No words of the assistant in the window**, only its name, shortened. Otherwise it could explain away what the panel says.
+- **Which fans it may ask for:** those that are selected, and those that the app would select by itself once the person has
+  said that there is no water cooling. Never one that the person has deselected, or that has "pump" in its name and is not
+  selected.
+- **A cooling test by request is always a new one.** Going on with an unfinished one, and checking new speeds again, stay
+  buttons in the window. `get_status` names the button.
+- **Accepted limits become the page's limits**, so that a later step does not go back to higher ones.
+- **Going back to the own config** had no button in the app. The request uses the name that the Curves page shows, and
+  nothing happens if FanControl uses another config by then.
+- **After a request was declined, withdrawn or has ended, the next one has to wait 10 seconds.** Otherwise an assistant could
+  keep the line flickering.
