@@ -73,9 +73,11 @@ def was_heated(sensor: str, result: CoolingResult) -> bool:
 
 def gpu_was_seen(result: CoolingResult) -> bool:
     """Whether curves may be made from this. They have to know the heat of a separate
-    GPU: it needs a limit, and its load must have warmed it in this test. Only a PC that
-    is known to have none does without. That is not known of results from before the test
-    asked for it, so those need a GPU too."""
+    GPU: it needs a limit, and its load must have warmed it in this test.
+
+    Only a PC that is known to have none does without. Results from before the test
+    asked for that do not tell, so they need a GPU as well.
+    """
     if result.has_gpu is False:
         return True
     limited = [

@@ -31,7 +31,15 @@ def build(
     limits: Mapping[str, float] = LIMITS,
 ) -> CoolingTest:
     return CoolingTest(
-        pc, pc, plan, limits, pc.clock, pc.sleep, FakeMeter(), earlier=earlier
+        pc,
+        pc,
+        plan,
+        limits,
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        earlier=earlier,
+        has_gpu=False,
     )
 
 

@@ -60,6 +60,7 @@ def build(
         pc.sleep,
         FakeMeter(),
         air_cooled=air_cooled,
+        has_gpu=False,
     )
 
 
@@ -442,7 +443,15 @@ def test_a_test_goes_on_whether_the_card_still_sleeps_or_not(
     never_measured(earlier)
     pc = SimulatedPC(card_sleeps=still_sleeps)
     test = CoolingTest(
-        pc, pc, PLAN, LIMITS, pc.clock, pc.sleep, FakeMeter(), earlier=earlier
+        pc,
+        pc,
+        PLAN,
+        LIMITS,
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        earlier=earlier,
+        has_gpu=False,
     )
     result = test.run(ignore, never)
     assert not open_steps(PLAN, result)
@@ -473,14 +482,14 @@ def test_a_card_that_vanishes_under_its_own_load_ends_the_test() -> None:
     pc.on_read = vanish
     error = ends(pc, BOTH)
     assert "Graphics card" in str(error) and "GPU load" in str(error)
-    assert error.ended_by == "fault" and pc.now - vanished[0] < 15
+    assert error.gpu == "lost" and pc.now - vanished[0] < 15
 
 
 def test_a_card_that_vanishes_as_its_load_starts_ends_the_test_too() -> None:
     pc = SimulatedPC()
     pc.on_read = lambda: pc.missing.add("gpu") if "gpu" in pc.active else None
     error = ends(pc, BOTH)
-    assert "Graphics card" in str(error) and error.ended_by == "fault"
+    assert "Graphics card" in str(error) and error.ended_by == "gpu"
 
 
 def test_a_second_card_may_sleep_while_the_first_works() -> None:
