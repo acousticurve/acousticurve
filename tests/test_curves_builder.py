@@ -1,4 +1,5 @@
-from collections.abc import Mapping
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from itertools import pairwise
 
@@ -18,6 +19,7 @@ from test_curves_samples import (
     profile,
     sound,
     spiky,
+    steady,
     warmer,
 )
 
@@ -27,12 +29,12 @@ from acousticurve.curves.plan import (
     AveragedSensor,
     CurveError,
     CurvePlan,
-    FlatCurve,
     GraphCurve,
     HighestCurve,
     HottestSensor,
 )
 from acousticurve.measure.cooling_model import (
+    CoolingResult,
     CoolingStep,
     LeftOutStep,
     Load,
@@ -67,7 +69,7 @@ def plan(
     return build_plan(fans, cooling(STEPS, limits), {})
 
 
-def curves(plan: CurvePlan) -> dict[str, GraphCurve | FlatCurve | HighestCurve]:
+def curves(plan: CurvePlan) -> dict[str, GraphCurve | HighestCurve]:
     return {curve.name: curve for curve in plan.curves}
 
 
@@ -84,20 +86,14 @@ def value(curve: GraphCurve, degrees: float) -> float:
     return curve.points[0][1] if degrees < curve.points[0][0] else curve.points[-1][1]
 
 
-def test_one_curve_per_affected_temperature_joined_by_the_highest() -> None:
+def test_one_curve_per_part_joined_by_the_highest() -> None:
     made = curves(plan())
-    assert set(made) == {
-        "Front intakes from CPU",
-        "Front intakes from GPU",
-        "Front intakes (highest)",
-        "Exhaust from CPU",
-        "Exhaust from DIMM #1",
-        "Exhaust (highest)",
-        "Floor intake (quiet)",
-    }
-    joined = made["Front intakes (highest)"]
-    assert isinstance(joined, HighestCurve)
-    assert joined.curves == ("Front intakes from CPU", "Front intakes from GPU")
+    for fan in ("Front intakes", "Exhaust", "Floor intake"):
+        joined = made[f"{fan} (highest)"]
+        assert isinstance(joined, HighestCurve)
+        assert joined.curves == tuple(
+            f"{fan} from {part}" for part in ("CPU", "GPU", "DIMM #1")
+        )
 
 
 def test_every_fan_gets_its_curve() -> None:
@@ -105,7 +101,7 @@ def test_every_fan_gets_its_curve() -> None:
     assert used == {
         FRONT: "Front intakes (highest)",
         REAR: "Exhaust (highest)",
-        FLOOR: "Floor intake (quiet)",
+        FLOOR: "Floor intake (highest)",
     }
 
 
@@ -116,9 +112,16 @@ def test_a_single_curve_needs_no_highest() -> None:
     ]
 
 
-def test_a_fan_that_cools_nothing_runs_quietly() -> None:
-    flat = curves(plan())["Floor intake (quiet)"]
-    assert flat == FlatCurve("Floor intake (quiet)", 20)
+def test_a_fan_that_cools_nothing_runs_quietly_until_close_to_a_limit() -> None:
+    made = plan()
+    for part, limit in (("CPU", 85), ("GPU", 80), ("DIMM #1", 55)):
+        curve = graph(made, f"Floor intake from {part}")
+        assert value(curve, limit - 3) == 20 and value(curve, limit - 1) > 60
+    (floor,) = [fan for fan in made.fans if fan.identifier == FLOOR]
+    assert floor.why == (
+        "Hardly cooled anything in the test, so it stays at 20% until a part gets "
+        "close to its limit."
+    )
 
 
 def test_speeds_keep_every_temperature_three_degrees_under_its_limit() -> None:
@@ -127,6 +130,7 @@ def test_speeds_keep_every_temperature_three_degrees_under_its_limit() -> None:
     for sensor, degrees in with_floor(needed).items():
         assert degrees <= LIMITS[sensor] - 3 + 0.01
     for prediction in made.temperatures:
+        assert prediction.predicted_c is not None
         assert prediction.predicted_c <= prediction.limit_c - 3 + 0.01
 
 
@@ -433,6 +437,227 @@ def test_many_fans_are_solved_quickly() -> None:
         for i, f in enumerate(fans)
     ]
     steps = one_at_a_time(shared, fans)
-    made = build_plan(profile(*sounds), cooling(steps, {CPU: 80, GPU: 72}), {})
+    names = {one.identifier or "": one.name for one in sounds}
+    result = replace(cooling(steps, {CPU: 80, GPU: 72}), fans=names)
+    made = build_plan(profile(*sounds), result, {})
     needed = {fan.identifier: fan.needed_percent for fan in made.fans}
     assert shared(needed)[CPU] <= 77.01 and shared(needed)[GPU] <= 69.01
+
+
+def fan_settings(**settings: object) -> dict[str, object]:
+    """FanControl's own of the front intakes."""
+    control = {"Identifier": FRONT, "Enable": True, **settings}
+    return {"FanControl": {"Controls": [control]}}
+
+
+def percents_of(plan: CurvePlan, fan: str) -> list[float]:
+    """Every speed that a curve of this fan has a point at."""
+    (name,) = [one.name for one in plan.fans if one.identifier == fan]
+    return [
+        percent
+        for curve in plan.curves
+        if isinstance(curve, GraphCurve) and curve.name.startswith(f"{name} from")
+        for _, percent in curve.points
+    ]
+
+
+def test_no_speed_is_slower_than_fancontrols_start_percent() -> None:
+    """A fan that is stopped after Windows starts may not start below it."""
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    result = cooling(STEPS, LIMITS)
+    made = build_plan(fans, result, fan_settings(SelectedStart=35))
+    assert min(percents_of(made, FRONT)) == 35
+    assert min(percents_of(made, REAR)) == 20
+    assert any("Front intakes" in n and "Start %" in n for n in made.notes)
+    usual = build_plan(fans, result, fan_settings(SelectedStart=16))
+    assert not any("Start %" in note for note in usual.notes)
+
+
+def test_the_speeds_that_the_user_skips_are_skipped() -> None:
+    points = [[p, p * 15, p in (50, 60)] for p in range(0, 101, 10)]
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    config = fan_settings(Calibration=points)
+    made = build_plan(fans, cooling(STEPS, LIMITS), config)
+    (front, rear, _) = made.fans
+    assert front.skips == ((50, 60),) and front.why.endswith(" Skips 50 to 60%.")
+    assert rear.skips == () and "Skips" not in rear.why
+    crossings = [
+        x2 - x1
+        for curve in made.curves
+        if isinstance(curve, GraphCurve) and curve.name.startswith("Front intakes from")
+        for (x1, y1), (x2, y2) in pairwise(curve.points)
+        if y1 < 50 and y2 > 60
+    ]
+    assert crossings == pytest.approx([0.001] * 3)
+
+
+def test_a_fan_with_another_name_in_each_test_keeps_its_curve() -> None:
+    """FanControl can give an identifier to another fan in an update."""
+    fans = profile(sound(FRONT), replace(sound(REAR), name="Side fan"), sound(FLOOR))
+    limits = dict.fromkeys(LIMITS, 95.0)
+    made = build_plan(fans, cooling(STEPS, limits), {})
+    assert [fan.identifier for fan in made.fans] == [FRONT, FLOOR]
+    (note,) = [note for note in made.notes if "Side fan" in note]
+    assert '"Exhaust"' in note and "keeps its current curve" in note
+
+
+def test_every_fan_follows_every_limited_part_up_to_full_speed() -> None:
+    """Another load than the test's may heat what this fan cools."""
+    made = plan()
+    for fan in ("Front intakes", "Exhaust", "Floor intake"):
+        for part, limit in (("CPU", 85), ("GPU", 80), ("DIMM #1", 55)):
+            assert graph(made, f"{fan} from {part}").points[-1] == (limit, 100)
+
+
+def heated_only(steps: Sequence[CoolingStep], *parts: str) -> CoolingResult:
+    """The load was too short, or not there, for the others."""
+    result = cooling(steps, LIMITS)
+    (rises,) = result.load_rises
+    values = {s: v if s in parts else steady(40) for s, v in rises.values.items()}
+    return replace(result, load_rises=[TemperatureLog(1, values)])
+
+
+def test_a_part_that_no_load_heated_is_named_and_protected_earlier() -> None:
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, heated_only(STEPS, CPU), {})
+    (note,) = [note for note in made.notes if "did not heat" in note]
+    assert "GPU and DIMM #1" in note and "CPU" not in note
+    assert {t.name: t.heated for t in made.temperatures} == {
+        "CPU": True,
+        "GPU": False,
+        "DIMM #1": False,
+    }
+    for fan in ("Front intakes", "Exhaust", "Floor intake"):
+        curve = graph(made, f"{fan} from GPU")
+        assert value(curve, 70) == 20, "normal use does not get louder"
+        assert value(curve, 74) > 40 and value(curve, 77) >= 75
+
+
+def test_a_gpu_that_only_warmed_with_the_case_was_not_heated() -> None:
+    steps = [replace(step, loads=("cpu", "ram")) for step in STEPS]
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, cooling(steps, LIMITS), {})
+    (note,) = [note for note in made.notes if "did not heat" in note]
+    assert "GPU" in note and "DIMM" not in note
+
+
+def test_a_part_without_any_temperature_in_the_test_is_protected_too() -> None:
+    drive = "/nvme/0/temperature/0"
+    result = cooling(STEPS, {**LIMITS, drive: 70}, names={**NAMES, drive: "SSD"})
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, result, {})
+    for fan in ("Front intakes", "Exhaust", "Floor intake"):
+        assert graph(made, f"{fan} from SSD").points[-1] == (70, 100)
+    (ssd,) = [t for t in made.temperatures if t.name == "SSD"]
+    assert ssd.predicted_c is None and not ssd.heated
+    assert any("did not heat SSD" in note for note in made.notes)
+    assert made.names[drive] == "SSD"
+
+
+def test_drives_that_no_fan_cools_share_one_curve() -> None:
+    drives = {f"/nvme/{i}/temperature/0": 35.0 + 9 * i for i in range(3)}
+    steps = one_at_a_time(lambda p: {**with_floor(p), **drives}, ALL)
+    names = {**NAMES, **{drive: f"SSD {i}" for i, drive in enumerate(drives)}}
+    result = cooling(steps, {**LIMITS, **dict.fromkeys(drives, 70.0)}, names=names)
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, result, {})
+    assert made.sensors == (HottestSensor("SSD (hottest)", tuple(drives)),)
+    assert len([curve for curve in made.curves if "SSD" in curve.name]) == 3
+
+
+CHECKED = {FRONT: 70.0, REAR: 60.0, FLOOR: 45.0}
+
+
+def checked_result(speeds: Mapping[str, float] = CHECKED) -> CoolingResult:
+    """Together, slower fans warmed everything by 2 degrees more than calculated."""
+    model = CoolingModel(STEPS)
+    heat = {s: model.temperature(s, speeds) + 2 for s in LIMITS}
+    check = CoolingStep(STEPS[0].loads, speeds, heat, settled=True)
+    return replace(cooling(STEPS, LIMITS), checks=[check], checked=speeds)
+
+
+def test_no_fan_is_planned_slower_than_it_was_checked() -> None:
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    result = checked_result()
+    made = build_plan(fans, result, {})
+    assert made.checked and not plan().checked
+    assert {f.identifier: f.needed_percent for f in made.fans} == CHECKED
+    for fan in made.fans:
+        for part, limit in (("CPU", 85), ("GPU", 80), ("DIMM #1", 55)):
+            curve = graph(made, f"{fan.name} from {part}")
+            assert value(curve, limit - 3) >= CHECKED[fan.identifier]
+    expected = {t.name: t.predicted_c for t in made.temperatures}
+    measured = {NAMES[s]: t for s, t in result.checks[0].temperatures.items()}
+    assert expected == pytest.approx(measured)
+    assert not any(t.estimate for t in made.temperatures), "measured together"
+
+
+def test_a_checked_speed_that_hums_is_replaced_by_a_faster_one() -> None:
+    """The sound test was run again since."""
+    fans = profile(sound(FRONT, bad=[(65, 75)]), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, checked_result(), {})
+    assert made.checked and made.fans[0].needed_percent == 80
+
+
+def test_a_check_counts_only_for_all_fans_together() -> None:
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    result = checked_result()
+    part = replace(result, checked={FRONT: 70.0, REAR: 60.0})
+    assert not build_plan(fans, part, {}).checked
+    # The floor intake is back on the user's curve, and may be slower than at the check.
+    assert not build_plan(profile(sound(FRONT), sound(REAR)), result, {}).checked
+
+
+@pytest.mark.parametrize("checked", [True, False])
+@pytest.mark.parametrize("cooler_c", [5.0, 10.0])
+def test_a_cooler_choice_is_cooler_and_makes_no_fan_slower(
+    cooler_c: float, checked: bool
+) -> None:
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    result = checked_result() if checked else cooling(STEPS, LIMITS)
+    usual = build_plan(fans, result, {})
+    made = build_plan(fans, result, {}, cooler_c)
+    assert made.checked is checked
+    for before, after in zip(usual.fans, made.fans, strict=True):
+        assert after.needed_percent >= before.needed_percent
+    assert usual.change_db <= made.change_db < 0
+    full = with_floor(dict.fromkeys(ALL, 100.0))
+    for one in made.temperatures:
+        (sensor,) = one.sensors
+        nearest = min(full[sensor] + 1, (full[sensor] + one.limit_c) / 2)
+        assert one.predicted_c is not None
+        assert one.predicted_c <= max(one.limit_c - 3 - cooler_c, nearest) + 0.01
+
+
+def test_the_change_is_that_of_all_fans_together() -> None:
+    full, quiet = -40.0, -40 + 50 * math.log10(0.2)
+    steps = one_at_a_time(lambda p: {CPU: 50.0}, (FRONT, REAR))
+    made = build_plan(profile(sound(FRONT), sound(REAR)), cooling(steps, {CPU: 85}), {})
+    assert made.change_db == pytest.approx(quiet - full)
+
+
+def test_a_fan_says_what_it_follows_and_shows_that_curve() -> None:
+    made = plan(bad=((45, 55),))
+    front, rear, floor = made.fans
+    assert front.why == "Follows the GPU and the CPU. Skips 45 to 55%."
+    assert rear.why == "Follows the RAM and the CPU."
+    assert front.over == (GPU,) and rear.over == (RAM,)
+    assert front.points == graph(made, "Front intakes from GPU").points
+    assert front.skips == ((45, 55),) and rear.skips == ()
+    assert floor.over in {(CPU,), (GPU,), (RAM,)}
+
+
+def test_a_test_with_less_than_a_full_load_says_so() -> None:
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, replace(cooling(STEPS, LIMITS), load_share=0.7), {})
+    assert any("70% of a full load" in note for note in made.notes)
+    assert not any("full load" in note for note in plan().notes)
+
+
+def test_a_fan_without_rpm_that_was_never_heard_runs_at_full_speed() -> None:
+    masked = [replace(s, at_background=True) for s in sound(FLOOR, signal=False).steps]
+    fans = profile(sound(FRONT), sound(REAR), replace(sound(FLOOR), steps=masked))
+    made = build_plan(fans, cooling(STEPS, LIMITS), {})
+    assert min(percents_of(made, FLOOR)) == 100
+    assert any("no RPM reading" in note for note in made.notes)
+    assert made.fans[2].why == "Always runs at 100%."

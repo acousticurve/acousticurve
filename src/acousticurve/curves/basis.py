@@ -7,10 +7,11 @@ from ..analysis import FanResult
 from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
 from ..measure.cooling_model import CoolingResult, load_name
 from ..profile.store import Profile
+from .config import identifier, number, objects, section_of
 from .effects import MATTERS_C, CoolingModel, Effect
 from .plan import CurveError
 from .search import quietest_speeds
-from .speeds import FULL, Speeds, at_least, usable_speeds
+from .speeds import FULL, Range, Speeds, at_least, next_from, usable_speeds
 
 MARGIN_C = 3.0
 """The needed speed keeps temperatures this far under their limits."""
@@ -23,10 +24,15 @@ class Basis:
     """Those that both tests know well enough."""
     sensors: Sequence[str]
     """With a limit, and measured."""
+    unmeasured: Sequence[str]
+    """With a limit, but the test has no temperature of them."""
     speeds: Mapping[str, Speeds]
     effects: Mapping[str, tuple[Effect, ...]]
     others: Mapping[str, float]
     """Fans that stay on the user's curve. Assume that they are slow."""
+    limits: Mapping[str, float]
+    coolest: Mapping[str, float]
+    """Of each of those sensors, with all the known fans at full speed."""
     targets: Mapping[str, float]
     idle: Mapping[str, float]
     """Fans that cool nothing, at their quiet speed."""
@@ -43,12 +49,47 @@ class Basis:
         found = quietest_speeds(self.model, choices, held, self.targets)
         return {**self.idle, **found}
 
+    def confirmed(self, checked: Mapping[str, float]) -> dict[str, float] | None:
+        """What the known fans ran at when all were tried together. None if not all of
+        them were, or if another fan ran faster then than it may run now."""
+        if not checked.keys() >= {*self.model.fans}:
+            return None
+        if any(checked[fan] > percent + 0.5 for fan, percent in self.others.items()):
+            return None
+        return {fan: next_from(one, checked[fan]) for fan, one in self.speeds.items()}
 
-def find_basis(profile: Profile, cooling: CoolingResult) -> Basis:
-    """Raises CurveError where the two do not allow any curve."""
+    def cooler(
+        self, model: CoolingModel, slowest: Mapping[str, float], cooler_c: float
+    ) -> dict[str, float]:
+        """The least noise that keeps every part this much further under its limit, or
+        as near to that as the fans can get. No fan gets slower than slowest."""
+        at_slowest = {**self.others, **slowest}
+        targets = {
+            sensor: target_c(coolest, self.limits[sensor], cooler_c)
+            for sensor, coolest in self.coolest.items()
+            if model.temperature(sensor, at_slowest) - coolest >= MATTERS_C
+        }
+        choices = {f: at_least(one, slowest[f]) for f, one in self.speeds.items()}
+        return quietest_speeds(model, choices, self.others, targets)
+
+
+def target_c(coolest: float, limit: float, cooler_c: float = 0.0) -> float:
+    """What a temperature should stay under that is this at full speed."""
+    # The last degree would cost a lot of noise and is within measuring error.
+    nearly = min(coolest + MATTERS_C, (coolest + limit) / 2)
+    return max(limit - MARGIN_C - cooler_c, nearly)
+
+
+def find_basis(
+    profile: Profile, cooling: CoolingResult, config: Mapping[str, object] | None = None
+) -> Basis:
+    """Raises CurveError where the two do not allow any curve.
+
+    config: the user's own, with each fan's Start % and the speeds to skip.
+    """
     model = CoolingModel(cooling.steps, cooling.left_out)
     notes: list[str] = []
-    measured = _measured_fans(profile, model, notes)
+    measured = _measured_fans(profile, model, cooling, notes)
     if not measured:
         raise CurveError(
             "No fan has finished both a sound test and a cooling test "
@@ -62,32 +103,91 @@ def find_basis(profile: Profile, cooling: CoolingResult) -> Basis:
             "continue it. If it is finished, the slower speeds exceeded "
             "your temperature limits."
         )
-    sensors = _limited_sensors(cooling, model, notes)
+    limited = [s for s in cooling.limits if s in cooling.names]
+    sensors = [s for s in limited if s in model.sensors]
     if not sensors:
         raise CurveError(
             "None of the measured temperatures has a limit. Set at least "
             "one, then try again."
         )
 
-    speeds = {
-        fan: usable_speeds(result, model.slowest(fan)) for fan, result in fans.items()
-    }
     notes += [f"{fan.name}: {note}." for fan in fans.values() for note in fan.notes]
-    notes += [
-        (f"{fans[fan].name} hums at every speed tested, so it uses its quietest one.")
-        for fan, one in speeds.items()
-        if one.hums_everywhere
-    ]
+    controls = {identifier(c): c for c in objects(section_of(config or {}), "Controls")}
+    speeds = {
+        fan: _speeds(result, model.slowest(fan), controls.get(fan, {}), notes)
+        for fan, result in fans.items()
+    }
     effects = {
         fan: tuple(model.effect(fan, sensor, one.quiet) for sensor in sensors)
         for fan, one in speeds.items()
     }
     others = {f: model.slowest(f) for f in model.fans if f not in fans}
-    targets = _targets(cooling, model, sensors, effects, others, notes)
+    at_full = {**dict.fromkeys(fans, FULL), **others}
+    coolest = {sensor: model.temperature(sensor, at_full) for sensor in sensors}
+    targets = _targets(cooling, coolest, effects, notes)
     idle = {f: speeds[f].quiet for f in fans if not any(e.matters for e in effects[f])}
     return Basis(
-        model, fans, sensors, speeds, effects, others, targets, idle, tuple(notes)
+        model,
+        fans,
+        sensors,
+        [sensor for sensor in limited if sensor not in sensors],
+        speeds,
+        effects,
+        others,
+        cooling.limits,
+        coolest,
+        targets,
+        idle,
+        tuple(notes),
     )
+
+
+def _speeds(
+    fan: FanResult,
+    slowest_cooled: float,
+    control: Mapping[str, object],
+    notes: list[str],
+) -> Speeds:
+    starts_at = number(control, "SelectedStart")
+    unwanted = skipped_speeds(control)
+    speeds = usable_speeds(fan, slowest_cooled, starts_at, unwanted)
+    if usable_speeds(fan, slowest_cooled, 0, unwanted).quiet < min(
+        speeds.quiet, starts_at
+    ):
+        notes.append(
+            f"{fan.name} never runs slower than {speeds.quiet:g}%, because its Start % "
+            f"in FanControl is {starts_at:g}%. Below that it may not start."
+        )
+    if speeds.hums_everywhere:
+        notes.append(
+            f"{fan.name} hums at every speed that it can use, so it uses its quietest "
+            "one."
+        )
+    if speeds.quiet == FULL and not any(step.rpm for step in fan.steps):
+        notes.append(
+            f"{fan.name} has no RPM reading, and background noise masked it. It may be "
+            "stopped at slower speeds without anybody noticing, so it runs at 100%."
+        )
+    return speeds
+
+
+def skipped_speeds(control: Mapping[str, object]) -> list[Range]:
+    """Those that the user has FanControl skip: the third value of a calibration
+    point marks one."""
+    points = control.get("Calibration")
+    ranges: list[Range] = []
+    before = False
+    for point in points if isinstance(points, list) else []:
+        if not isinstance(point, list) or len(point) != 3:
+            continue
+        percent, _, skip = point
+        if not isinstance(percent, int | float):
+            continue
+        if skip is True:
+            low = ranges.pop()[0] if before else float(percent)
+            ranges.append((low, float(percent)))
+        before = skip is True
+    return ranges
 
 
 def _that_it_can_run(fan: FanResult) -> FanResult:
@@ -98,17 +198,23 @@ def _that_it_can_run(fan: FanResult) -> FanResult:
 
 
 def _measured_fans(
-    profile: Profile, model: CoolingModel, notes: list[str]
+    profile: Profile, model: CoolingModel, cooling: CoolingResult, notes: list[str]
 ) -> dict[str, FanResult]:
     fans: dict[str, FanResult] = {}
     for fan in map(_that_it_can_run, profile.fans):
-        if fan.identifier is not None and fan.identifier in model.fans and fan.steps:
-            fans[fan.identifier] = fan
-        else:
+        if fan.identifier is None or fan.identifier not in model.fans or not fan.steps:
             notes.append(
                 f"{fan.name} has not finished both tests, so it keeps its "
                 "current curve."
             )
+        elif (name := cooling.fans.get(fan.identifier, fan.name)) != fan.name:
+            notes.append(
+                f'{fan.name} was called "{name}" in the cooling test, so they may be '
+                "two different fans. It keeps its current curve. Run both tests again "
+                "to get a new one."
+            )
+        else:
+            fans[fan.identifier] = fan
     return fans
 
 
@@ -138,31 +244,14 @@ def _known_fans(
     return known
 
 
-def _limited_sensors(
-    cooling: CoolingResult, model: CoolingModel, notes: list[str]
-) -> list[str]:
-    known = [s for s in cooling.limits if s in cooling.names]
-    notes += [
-        f"{cooling.names[sensor]} was not measured in the cooling "
-        "test, so no curve takes it into account."
-        for sensor in known
-        if sensor not in model.sensors
-    ]
-    return [sensor for sensor in known if sensor in model.sensors]
-
-
 def _targets(
     cooling: CoolingResult,
-    model: CoolingModel,
-    sensors: Sequence[str],
+    coolest: Mapping[str, float],
     effects: Mapping[str, tuple[Effect, ...]],
-    others: Mapping[str, float],
     notes: list[str],
 ) -> dict[str, float]:
     """What each temperature that fans can change should stay under."""
-    at_full = {**dict.fromkeys(effects, FULL), **others}
-    coolest = {sensor: model.temperature(sensor, at_full) for sensor in sensors}
-    too_warm = [cooling.names[s] for s in sensors if coolest[s] >= cooling.limits[s]]
+    too_warm = [cooling.names[s] for s in coolest if coolest[s] >= cooling.limits[s]]
     if too_warm:
         raise CurveError(
             "Even with every fan at full speed, these exceed the limit "
@@ -170,23 +259,21 @@ def _targets(
             "improve the cooling, then try again."
         )
     targets: dict[str, float] = {}
-    for sensor in sensors:
+    for sensor, degrees in coolest.items():
         name, limit = cooling.names[sensor], cooling.limits[sensor]
-        close = coolest[sensor] > limit - MARGIN_C
+        close = degrees > limit - MARGIN_C
         if not any(
             e.matters for es in effects.values() for e in es if e.sensor == sensor
         ):
             if close:
                 notes.append(
                     f"{name} gets close to its limit, and your fans make little "
-                    "difference to it."
+                    "difference to it. They still speed up when it does."
                 )
             continue
         if close:
             notes.append(
                 f"{name} gets close to its limit even with the fans at full speed."
             )
-        # The last degree would cost a lot of noise and is within measuring error.
-        nearly = min(coolest[sensor] + MATTERS_C, (coolest[sensor] + limit) / 2)
-        targets[sensor] = max(limit - MARGIN_C, nearly)
+        targets[sensor] = target_c(degrees, limit)
     return targets

@@ -7,18 +7,20 @@ the hysteresis band, and limits how fast each fan changes. It updates once a sec
 
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pytest
 from test_curves_samples import (
     CPU,
     FAN_NAMES,
+    FLOOR,
     FRONT,
     GPU,
     NAMES,
     RAM,
     REAR,
+    TODAY,
     profile,
     sound,
     warmer,
@@ -33,8 +35,10 @@ from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    Load,
     TemperatureLog,
 )
+from acousticurve.profile.store import Profile
 
 LIMITS = {CPU: 85.0, GPU: 80.0, RAM: 56.0}
 FANS = (FRONT, REAR)
@@ -255,7 +259,7 @@ def make_config(
             "FanCurves": [],
         }
     }
-    return export_config(plan, empty, NAMES).config
+    return export_config(plan, empty, TODAY).config
 
 
 def without_averaging(config: Mapping[str, object]) -> dict[str, object]:
@@ -362,3 +366,167 @@ def test_any_room_temperature(config: dict[str, object], room_c: float) -> None:
         assert count_turns(percents[-1800:], 1) == 0
     for percents in (*constant.percents.values(), *changing.percents.values()):
         assert longest_rest_while_humming(percents) <= 1
+
+
+DRIVE = "/nvme/0/temperature/0"
+TOP = "/chip/control/3"
+FOUR = (FRONT, REAR, FLOOR, TOP)
+SHARED_NAMES = {**NAMES, DRIVE: "SSD"}
+SHARED_LIMITS = {CPU: 85.0, GPU: 80.0, RAM: 65.0, DRIVE: 70.0}
+SETTLING_S = {CPU: 120, GPU: 90, RAM: 400, DRIVE: 300}
+GAMING = (60.0, 260.0)
+CPU_ONLY = (140.0, 25.0)
+
+
+@dataclass
+class SharedAirflow:
+    """Four fans in one airflow: what they do multiplies, and does not add up."""
+
+    room_c: float = 24.0
+    shares: Mapping[str, tuple[float, ...]] = field(
+        default_factory=lambda: {
+            CPU: (0.02, 0.35, 0.02, 0.2),
+            GPU: (0.45, 0.02, 0.3, 0.02),
+            RAM: (0.02, 0.3, 0.02, 0.15),
+            DRIVE: (0.4, 0.02, 0.02, 0.02),
+        }
+    )
+    """How much more a part heats up with each fan at 25%, as a share."""
+    slow: dict[str, float] = field(default_factory=dict)
+    chips: dict[str, float] = field(default_factory=lambda: {CPU: 0.0, GPU: 0.0})
+
+    def settled(
+        self, watts: tuple[float, float], percents: Mapping[str, float]
+    ) -> dict[str, float]:
+        cpu, gpu = watts
+        rise = {
+            CPU: 8 + cpu * 0.16 + gpu * 0.01,
+            GPU: 8 + gpu * 0.11 + cpu * 0.005,
+            RAM: 14 + cpu * 0.04 + gpu * 0.01,
+            DRIVE: 18 + gpu * 0.06,
+        }
+        for part, shares in self.shares.items():
+            for fan, share in zip(FOUR, shares, strict=True):
+                rise[part] *= 1 + share * (100 / max(percents[fan], 5) - 1) / 3
+        return {part: self.room_c + degrees for part, degrees in rise.items()}
+
+    def readings(self) -> dict[str, float]:
+        return {s: t + self.chips.get(s, 0.0) for s, t in self.slow.items()}
+
+    def tick(self, watts: tuple[float, float], percents: Mapping[str, float]) -> None:
+        for chip, load, per_watt in zip((CPU, GPU), watts, (0.1, 0.03), strict=True):
+            self.chips[chip] += (load * per_watt - self.chips[chip]) * 0.5
+        target = self.settled(watts, percents)
+        if not self.slow:
+            self.slow = target
+        for part, seconds in SETTLING_S.items():
+            self.slow[part] += (target[part] - self.slow[part]) / seconds
+
+    def tested(self, watts: tuple[float, float]) -> CoolingResult:
+        """A quick test whose only load was the processor's, as when FanControl shows no
+        temperature of the graphics card before the test."""
+        loads: tuple[Load, ...] = ("cpu", "ram")
+        full = dict.fromkeys(FOUR, 100.0)
+        chips = {CPU: watts[0] * 0.1, GPU: watts[1] * 0.03}
+        settings = [full, *({**full, fan: 40.0} for fan in FOUR)]
+        steps = [
+            CoolingStep(
+                loads,
+                percents,
+                {
+                    s: t + chips.get(s, 0)
+                    for s, t in self.settled(watts, percents).items()
+                },
+                settled=True,
+            )
+            for percents in settings
+        ]
+        before = SharedAirflow(self.room_c, self.shares)
+        rise: list[dict[str, float]] = []
+        for load in [(25.0, 20.0)] * 30 + [watts] * 1200:
+            before.tick(load, full)
+            rise.append(before.readings())
+        log = {
+            s: np.array([r[s] for r in rise], dtype=np.float64) for s in SHARED_LIMITS
+        }
+        return CoolingResult(
+            CoolingTestPlan(FOUR, (loads,), (40.0,), 0),
+            {fan: f"Fan {number}" for number, fan in enumerate(FOUR, 1)},
+            SHARED_NAMES,
+            SHARED_LIMITS,
+            steps,
+            TemperatureLog(1, {}),
+            [TemperatureLog(1, log)],
+        )
+
+
+def four_sounds() -> Profile:
+    heard = [
+        replace(
+            sound(FRONT, loud=loud, bad=HUMMING), identifier=fan, name=f"Fan {number}"
+        )
+        for number, (fan, loud) in enumerate(
+            zip(FOUR, (-40, -44, -38, -42), strict=True), 1
+        )
+    ]
+    return profile(*heard)
+
+
+def shared_config(tested: CoolingResult) -> dict[str, object]:
+    plan = build_plan(four_sounds(), tested, {})
+    empty: dict[str, object] = {
+        "FanControl": {
+            "Controls": [{"Identifier": fan} for fan in FOUR],
+            "CustomSensors": [],
+            "FanCurves": [],
+        }
+    }
+    names = {**SHARED_NAMES, **{fan.identifier: fan.name for fan in plan.fans}}
+    return export_config(plan, empty, names).config
+
+
+def seconds_over_a_limit_and_slow(
+    config: Mapping[str, object], watts: tuple[float, float], room_c: float
+) -> int:
+    """The longest time that a part was over its limit with a fan below 100%."""
+    pc, control = SharedAirflow(room_c), FanControl(config)
+    percents: Mapping[str, float] = dict.fromkeys(FOUR, 20.0)
+    longest = seconds = 0
+    for load in [(25.0, 20.0)] * 60 + [watts] * 5400:
+        pc.tick(load, percents)
+        readings = pc.readings()
+        percents = control.tick(readings)
+        over = any(readings[s] > limit for s, limit in SHARED_LIMITS.items())
+        seconds = seconds + 1 if over and min(percents.values()) < 100 else 0
+        longest = max(longest, seconds)
+    return longest
+
+
+@pytest.mark.parametrize("warmer_c", [0, 8])
+@pytest.mark.parametrize("watts", [GAMING, CPU_ONLY, FULL_LOAD])
+def test_no_part_passes_its_limit_while_a_fan_could_run_faster(
+    watts: tuple[float, float], warmer_c: float
+) -> None:
+    """The test never heated the graphics card or the drive."""
+    config = shared_config(SharedAirflow().tested(CPU_ONLY))
+    assert seconds_over_a_limit_and_slow(config, watts, 24 + warmer_c) == 0
+
+
+@pytest.mark.parametrize("watts", [GAMING, FULL_LOAD])
+def test_all_fans_are_at_full_speed_where_even_that_is_not_enough(
+    watts: tuple[float, float],
+) -> None:
+    """Within the time that FanControl takes to react and to speed a fan up."""
+    config = shared_config(SharedAirflow().tested(CPU_ONLY))
+    assert 0 < seconds_over_a_limit_and_slow(config, watts, 38) <= 8
+
+
+def test_fans_that_the_check_made_faster_stay_that_fast_under_load() -> None:
+    """Three fans of which any one is enough: slowing one shows nothing."""
+    tested = SharedAirflow().tested(CPU_ONLY)
+    config = shared_config(replace(tested, checked=dict.fromkeys(FOUR, 60.0)))
+    control, percents = FanControl(config), dict.fromkeys(FOUR, 0.0)
+    hot = {CPU: 82.0, GPU: 40.0, RAM: 45.0, DRIVE: 45.0}
+    for _ in range(60):
+        percents = control.tick(hot)
+    assert min(percents.values()) >= 60

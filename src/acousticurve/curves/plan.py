@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from .averaging import Averaging
 from .effects import Effect
+from .speeds import Range
 
 type Point = tuple[float, float]
 """Degrees and percent."""
@@ -52,12 +53,6 @@ class GraphCurve:
 
 
 @dataclass(frozen=True)
-class FlatCurve:
-    name: str
-    percent: float
-
-
-@dataclass(frozen=True)
 class HighestCurve:
     """Never an average or a sum: those could land in a humming range that every one
     of the curves avoids."""
@@ -67,7 +62,7 @@ class HighestCurve:
 
 
 type Sensor = AveragedSensor | HottestSensor
-type Curve = GraphCurve | FlatCurve | HighestCurve
+type Curve = GraphCurve | HighestCurve
 
 
 @dataclass(frozen=True)
@@ -79,22 +74,33 @@ class FanPlan:
     """Under the heaviest load."""
     curve: str
     effects: tuple[Effect, ...]
-    """On every temperature with a limit, also where it is next to nothing."""
+    """On every measured temperature with a limit, also where it is next to nothing."""
+    why: str
+    """For the user: what it follows and which speeds it skips."""
+    over: tuple[str, ...]
+    """The sensors, as in TemperaturePlan, of the part that this fan cools most."""
+    points: tuple[Point, ...]
+    """Of its curve for that part. Its other parts can only make the fan faster."""
+    skips: tuple[Range, ...]
+    """Speeds that all its curves jump over, as it hums there or the user skips them."""
 
 
 @dataclass(frozen=True)
 class TemperaturePlan:
-    """One temperature that drives curves, or several like ones together."""
+    """One temperature with a limit, or several like ones together."""
 
     name: str
     sensors: tuple[str, ...]
     limit_c: float
-    predicted_c: float
-    """Under the heaviest load, with every fan at the speed it needs."""
+    predicted_c: float | None
+    """Under the heaviest load, with every fan at the speed it needs. None if the test
+    did not measure it."""
     estimate: bool
     """These speeds were not tested together, so the effect of each fan was added."""
     settled: bool
     averaging: Averaging
+    heated: bool
+    """False: no load of the test heated it, so another program can get it hotter."""
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,11 @@ class CurvePlan:
     """The most decibels for a degree first."""
     names: Mapping[str, str]
     """Of FanControl's own sensors that the curves rest on, when they were measured."""
+    checked: bool
+    """The speeds were tried together, and no fan is planned slower than it ran then."""
+    change_db: float
+    """How much louder all these fans together are at the speeds they need than at full
+    speed, from the loudness of each. Below zero is quieter."""
     notes: tuple[str, ...]
     """For the user."""
 

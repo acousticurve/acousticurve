@@ -23,6 +23,8 @@ RAM, RAM2 = "/memory/dimm/0/temperature/0", "/memory/dimm/1/temperature/0"
 FRONT, REAR, FLOOR = "/chip/control/0", "/chip/control/1", "/chip/control/2"
 NAMES = {CPU: "CPU", GPU: "GPU", RAM: "DIMM #1", RAM2: "DIMM #2"}
 FAN_NAMES = {FRONT: "Front intakes", REAR: "Exhaust", FLOOR: "Floor intake"}
+TODAY = {**NAMES, **FAN_NAMES}
+"""What FanControl calls all of them when the curves are saved."""
 PERCENTS = tuple(float(p) for p in range(20, 101, 5))
 
 

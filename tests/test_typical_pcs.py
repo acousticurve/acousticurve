@@ -184,7 +184,7 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
         *(replace(sound(FRONT), identifier=fan, name=names[fan]) for fan in fans)
     )
     config = read_config(with_fans.fake.config)
-    today = {t.identifier: t.name for t in with_fans.link.temperatures()}
+    today = names | {t.identifier: t.name for t in with_fans.link.temperatures()}
     made = build_plan(sounds, result, config)
     assert [fan.identifier for fan in made.fans] == [*fans]
     export = export_config(made, config, today)

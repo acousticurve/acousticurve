@@ -28,8 +28,15 @@ class CurveCheck:
     for the model, the search would find ever slower speeds that look good.
     """
 
-    def __init__(self, profile: Profile, cooling: CoolingResult) -> None:
-        self._basis = find_basis(profile, cooling)
+    def __init__(
+        self,
+        profile: Profile,
+        cooling: CoolingResult,
+        config: Mapping[str, object] | None = None,
+    ) -> None:
+        """config: the user's own. Without it, a fan may be tried at a speed that is
+        below its Start % or that the user skips, and gets a faster one in its curve."""
+        self._basis = find_basis(profile, cooling, config)
         self._limits = {s: cooling.limits[s] for s in self._basis.sensors}
         self._targets = dict(self._basis.targets)
         self._known = self._basis.quietest()

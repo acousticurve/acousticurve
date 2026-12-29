@@ -1,6 +1,6 @@
 import copy
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,6 +13,7 @@ from test_curves_samples import (
     RAM,
     RAM2,
     REAR,
+    TODAY,
     cooling,
     one_at_a_time,
     profile,
@@ -84,7 +85,7 @@ def user_config() -> dict[str, object]:
     }
 
 
-def plan() -> CurvePlan:
+def plan(config: Mapping[str, object] | None = None) -> CurvePlan:
     steps = one_at_a_time(
         lambda p: {
             CPU: 70 + warmer(p[REAR], 4),
@@ -97,7 +98,7 @@ def plan() -> CurvePlan:
     limits = {CPU: 85.0, GPU: 80.0, RAM: 56.0, RAM2: 56.0}
     fans = profile(sound(FRONT, bad=[(35, 45)]), sound(REAR))
     result = cooling(steps, limits, {CPU: spiky(45)})
-    return build_plan(fans, result, user_config())
+    return build_plan(fans, result, config or user_config())
 
 
 def new_config(
@@ -115,7 +116,7 @@ def by_name(config: dict[str, object], key: str, name: str) -> dict[str, object]
 def test_the_users_config_is_not_modified() -> None:
     config = user_config()
     before = copy.deepcopy(config)
-    exported = new_config(plan(), config, NAMES)
+    exported = new_config(plan(), config, TODAY)
     assert config == before
     section = exported["FanControl"]
     assert isinstance(section, dict)
@@ -124,7 +125,7 @@ def test_the_users_config_is_not_modified() -> None:
 
 
 def test_everything_else_stays_as_it_was() -> None:
-    config, exported = user_config(), new_config(plan(), user_config(), NAMES)
+    config, exported = user_config(), new_config(plan(), user_config(), TODAY)
     assert [*exported] == [*config]
     assert {k: v for k, v in exported.items() if k != "FanControl"} == {
         k: v for k, v in config.items() if k != "FanControl"
@@ -152,14 +153,13 @@ ADJUSTED = {
     "SelectedOffset": -10,
     "MinimumPercent": 30,
     "MaximumPercent": 60,
-    "SelectedStart": 35,
     "SelectedStop": 25,
 }
 
 
 def test_the_curves_run_as_the_test_measured_the_fans() -> None:
     config = adjusted_config(**ADJUSTED)
-    front = by_name(new_config(plan(), config, NAMES), "Controls", "Front")
+    front = by_name(new_config(plan(), config, TODAY), "Controls", "Front")
     tested = make_test_config(config, [FRONT], [], Path("/data")).config
     measured = by_name(tested, "Controls", "Front")
     for key in (*ADJUSTED, "Calibration"):
@@ -167,14 +167,14 @@ def test_the_curves_run_as_the_test_measured_the_fans() -> None:
 
 
 def test_the_notes_say_what_was_reset() -> None:
-    notes = export_config(plan(), adjusted_config(**ADJUSTED), NAMES).notes
-    (note,) = notes
+    skipping = [[0, 0, False], [20, 300, True], [100, 1500, False]]
+    config = adjusted_config(**ADJUSTED, Calibration=skipping)
+    (note,) = export_config(plan(), config, TODAY).notes
     assert note.startswith("Front intakes: ")
     for words in (
         "offset of -10%",
         "minimum of 30%",
         "maximum of 60%",
-        "start at 35%",
         "stop below 25%",
         "speeds to skip",
     ):
@@ -183,20 +183,42 @@ def test_the_notes_say_what_was_reset() -> None:
 
 def test_nothing_to_reset_gives_no_note() -> None:
     config = adjusted_config(Calibration=[[0, 0, False]], SelectedOffset=None)
-    assert export_config(plan(), config, NAMES).notes == ()
+    assert export_config(plan(), config, TODAY).notes == ()
+
+
+def test_speeds_to_skip_that_the_curve_skips_itself_need_no_note() -> None:
+    skipping = [[0, 0, False], [55, 900, True], [100, 1500, False]]
+    config = adjusted_config(Calibration=skipping, SelectedOffset=None)
+    made = plan(config)
+    assert made.fans[0].skips == ((35, 45), (55, 55))
+    assert export_config(made, config, TODAY).notes == ()
+
+
+def test_the_start_percent_stays_for_a_fan_that_is_stopped() -> None:
+    config = adjusted_config(SelectedStart=35)
+    front = by_name(new_config(plan(), config, TODAY), "Controls", "Front")
+    assert front["SelectedStart"] == 35
+
+
+def test_an_identifier_that_now_belongs_to_another_fan_is_refused() -> None:
+    renamed = {**TODAY, FRONT: "Side fan"}
+    with pytest.raises(CurveError, match=r'"Front intakes".*"Side fan".*tests again'):
+        new_config(plan(), user_config(), renamed)
+    with pytest.raises(CurveError, match="no longer find it"):
+        new_config(plan(), user_config(), NAMES)
 
 
 def test_the_fans_use_their_new_curves() -> None:
-    exported = new_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), TODAY)
     front = by_name(exported, "Controls", "Front")
-    assert front["SelectedFanCurve"] == {"Name": "Front intakes from GPU"}
+    assert front["SelectedFanCurve"] == {"Name": "Front intakes (highest)"}
     assert front["Enable"] is True and front["ManualControl"] is False
     assert front["SelectedCommandStepUp"] == 8
     assert front["SelectedCommandStepDown"] == 3
 
 
 def test_a_graph_curve_as_fancontrol_stores_it() -> None:
-    exported = new_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), TODAY)
     curve = by_name(exported, "FanCurves", "Front intakes from GPU")
     points = curve.pop("Points")
     assert curve == {
@@ -226,13 +248,13 @@ def test_limits_over_a_hundred_degrees_widen_the_graph() -> None:
         replace(c, points=((20, 20), (105, 100))) if isinstance(c, GraphCurve) else c
         for c in made.curves
     )
-    exported = new_config(replace(made, curves=curves), user_config(), NAMES)
+    exported = new_config(replace(made, curves=curves), user_config(), TODAY)
     curve = by_name(exported, "FanCurves", "Front intakes from GPU")
     assert curve["MaximumTemperature"] == 105
 
 
 def test_names_never_clash_with_the_users() -> None:
-    exported = new_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), TODAY)
     section = section_of(exported)
     names = [str(c["Name"]).lower() for c in objects(section, "FanCurves")]
     identifiers = [c["Identifier"] for c in objects(section, "CustomSensors")]
@@ -252,44 +274,45 @@ def test_names_never_clash_with_the_users() -> None:
     assert joined["SelectedMixFunction"] == 0
     assert joined["SelectedFanCurves"] == [
         {"Name": "Exhaust from CPU 2"},
+        {"Name": "Exhaust from GPU"},
         {"Name": "Exhaust from DIMM (hottest)"},
     ]
 
 
 def test_the_hottest_of_like_sensors() -> None:
-    exported = new_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), TODAY)
     assert by_name(exported, "CustomSensors", "DIMM (hottest)") == {
         "NickName": "DIMM (hottest)",
         "Identifier": "Mix/DIMM (hottest)",
         "IsHidden": False,
-        "AllowMissingSensor": False,
+        "AllowMissingSensor": True,
         "SelectedMixFunction": 1,
         "SelectedSensors": [{"Identifier": RAM}, {"Identifier": RAM2}],
     }
 
 
 def test_exporting_twice_adds_a_second_set() -> None:
-    once = new_config(plan(), user_config(), NAMES)
-    twice = new_config(plan(), once, NAMES)
+    once = new_config(plan(), user_config(), TODAY)
+    twice = new_config(plan(), once, TODAY)
     front = by_name(twice, "Controls", "Front")
-    assert front["SelectedFanCurve"] == {"Name": "Front intakes from GPU 2"}
+    assert front["SelectedFanCurve"] == {"Name": "Front intakes (highest) 2"}
 
 
 def test_the_result_is_plain_json() -> None:
-    exported = new_config(plan(), user_config(), NAMES)
+    exported = new_config(plan(), user_config(), TODAY)
     assert json.loads(json.dumps(exported)) == exported
 
 
 def test_a_renumbered_sensor_is_refused() -> None:
     with pytest.raises(CurveError, match=r"CPU.*Core #5.*cooling test"):
-        new_config(plan(), user_config(), {**NAMES, CPU: "Core #5"})
-    missing = {s: n for s, n in NAMES.items() if s != RAM}
+        new_config(plan(), user_config(), {**TODAY, CPU: "Core #5"})
+    missing = {s: n for s, n in TODAY.items() if s != RAM}
     with pytest.raises(CurveError, match="DIMM #1"):
         new_config(plan(), user_config(), missing)
 
 
 def test_a_sensor_that_drives_no_curve_may_change() -> None:
-    names = {**NAMES, "/other": "New"}
+    names = {**TODAY, "/other": "New"}
     assert new_config(plan(), user_config(), names)
 
 
@@ -299,10 +322,10 @@ def test_a_config_without_the_fans_or_sensors_is_refused() -> None:
     with pytest.raises(CurveError, match="Exhaust"):
         controls = objects(section, "Controls")[:1]
         new_config(
-            plan(), {**config, "FanControl": {**section, "Controls": controls}}, NAMES
+            plan(), {**config, "FanControl": {**section, "Controls": controls}}, TODAY
         )
     with pytest.raises(CurveError, match="config"):
-        new_config(plan(), {}, NAMES)
+        new_config(plan(), {}, TODAY)
 
 
 def test_a_reused_sensor_must_still_be_there() -> None:
@@ -312,10 +335,11 @@ def test_a_reused_sensor_must_still_be_there() -> None:
         for c in made.curves
     )
     with pytest.raises(CurveError, match="Gone"):
-        new_config(replace(made, curves=curves), user_config(), NAMES)
+        new_config(replace(made, curves=curves), user_config(), TODAY)
 
 
 CARD_FAN = "/gpu-nvidia/0/control/1"
+CARD_TODAY = {**TODAY, CARD_FAN: "Front intakes"}
 
 
 def for_a_card(lowest: float, *, override: bool) -> tuple[CurvePlan, dict[str, object]]:
@@ -345,29 +369,67 @@ def test_a_graphics_card_gets_no_speed_it_cannot_run(
     lowest: float, override: bool
 ) -> None:
     with pytest.raises(CurveError, match=r"Front intakes.*30%"):
-        new_config(*for_a_card(lowest, override=override), NAMES)
+        new_config(*for_a_card(lowest, override=override), CARD_TODAY)
 
 
 def test_zero_percent_on_a_card_needs_fancontrols_setting() -> None:
     with pytest.raises(CurveError, match="0% hardware curve override"):
-        new_config(*for_a_card(0, override=False), NAMES)
-    exported = new_config(*for_a_card(0, override=True), NAMES)
+        new_config(*for_a_card(0, override=False), CARD_TODAY)
+    exported = new_config(*for_a_card(0, override=True), CARD_TODAY)
     front = by_name(exported, "Controls", "Front")
     # Between 0 and 30% FanControl then goes straight to 0.
     assert (front["SelectedStart"], front["SelectedStop"]) == (30, 30)
-    export = export_config(*for_a_card(0, override=True), NAMES)
+    export = export_config(*for_a_card(0, override=True), CARD_TODAY)
     assert not any("stop below" in note for note in export.notes)
 
 
 def test_a_card_from_30_percent_on_needs_no_setting() -> None:
-    exported = new_config(*for_a_card(30, override=False), NAMES)
+    exported = new_config(*for_a_card(30, override=False), CARD_TODAY)
     front = by_name(exported, "Controls", "Front")
-    assert (front["SelectedStart"], front["SelectedStop"]) == (0, 0)
+    assert (front["SelectedStart"], front["SelectedStop"]) == (30, 0)
 
 
 def test_older_configs_keep_their_section() -> None:
     config = user_config()
     config["Main"] = config.pop("FanControl")
-    exported = new_config(plan(), config, NAMES)
+    exported = new_config(plan(), config, TODAY)
     assert "FanControl" not in exported
     assert by_name(exported, "Controls", "Front")["Enable"] is True
+
+
+PUMP = "/chip/control/9"
+
+
+def follower(
+    curves: Sequence[Mapping[str, object]], curve: str, **leader: object
+) -> dict[str, object]:
+    """The user's config with the pump on this curve."""
+    config = adjusted_config(
+        Enable=True, ManualControl=False, SelectedFanCurve={"Name": "Old"}, **leader
+    )
+    section = as_object(config["FanControl"])
+    front, rear, pump = objects(section, "Controls")
+    pump["SelectedFanCurve"] = {"Name": curve}
+    own = [*objects(section, "FanCurves"), *curves]
+    changed = {**section, "Controls": [front, rear, pump], "FanCurves": own}
+    return {**config, "FanControl": changed}
+
+
+def sync(fan: str, offset: float = 0) -> dict[str, object]:
+    return {
+        "Name": "Sync",
+        "CommandMode": 0,
+        "SelectedControl": {"Identifier": fan},
+        "SelectedOffset": offset,
+        "Proportional": False,
+    }
+
+
+def test_a_pump_that_follows_a_fan_with_a_new_curve_keeps_its_speeds() -> None:
+    config = follower([sync(FRONT)], "Sync", MinimumPercent=30)
+    export = export_config(plan(), config, TODAY)
+    pump = by_name(export.config, "Controls", "Pump")
+    assert pump["SelectedFanCurve"] == {"Name": "Old"}
+    assert pump["MinimumPercent"] == 30, "as the fan had it"
+    (note,) = [note for note in export.notes if note.startswith("Pump")]
+    assert "Front intakes" in note

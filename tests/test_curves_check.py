@@ -6,6 +6,8 @@ measurement went ever slower instead, up to 52 °C over a limit.
 
 import math
 from collections.abc import Mapping
+from dataclasses import replace
+from typing import override
 
 import numpy as np
 import pytest
@@ -22,6 +24,7 @@ from test_curves_samples import (
     sound,
 )
 
+from acousticurve.curves.builder import build_plan
 from acousticurve.curves.check import CONFIRMED_C, MOST_ROUNDS, CurveCheck
 from acousticurve.measure.cooling_model import CoolingResult, CoolingStep, Load
 from acousticurve.profile.store import Profile
@@ -132,3 +135,59 @@ def test_a_temperature_that_is_missing_confirms_nothing() -> None:
     check = CurveCheck(pc.sounds(), pc.quick_test())
     with pytest.raises(ValueError, match="no value"):
         check.measured({CPU: 50.0, GPU: math.nan, RAM: 40.0})
+
+
+def run_check(pc: Pc, tested: CoolingResult) -> CoolingResult:
+    check = CurveCheck(pc.sounds(), tested)
+    rounds: list[CoolingStep] = []
+    while not check.over:
+        rounds.append(pc.step(dict(check.speeds)))
+        check.measured(rounds[-1].temperatures)
+    confirmed = dict(check.speeds) if check.confirmed else {}
+    return replace(tested, checks=rounds, checked=confirmed)
+
+
+def test_the_cooler_choices_are_as_cool_as_they_say() -> None:
+    """They need no other check, although only the quietest speeds had one."""
+    for seed in range(60):
+        pc = Pc(seed)
+        result = run_check(pc, pc.quick_test())
+        full = pc.heat(FULL)
+        for cooler_c in (0.0, 5.0, 10.0):
+            made = build_plan(pc.sounds(), result, {}, cooler_c)
+            needed = {fan.identifier: fan.needed_percent for fan in made.fans}
+            assert made.checked
+            assert all(needed[fan] >= result.checked[fan] for fan in FANS)
+            heat = pc.heat(needed)
+            for part in made.temperatures:
+                (sensor,) = part.sensors
+                nearest = full[sensor] + 1
+                aim = max(pc.limits[sensor] - cooler_c, nearest)
+                assert heat[sensor] <= aim + 0.5, (seed, cooler_c, sensor)
+                assert part.predicted_c is not None
+                assert heat[sensor] <= part.predicted_c + 2, (seed, cooler_c, sensor)
+
+
+class AnyOneIsEnough(Pc):
+    """Slowing one fan shows nothing. Slowing all of them is too hot."""
+
+    @override
+    def heat(self, percents: Mapping[str, float]) -> dict[str, float]:
+        slowest = 100 / max(percents.values()) - 1
+        return {CPU: 65 + 10 * slowest, GPU: 60 + 8 * slowest, RAM: 45 + slowest}
+
+    @override
+    def step(self, percents: Mapping[str, float]) -> CoolingStep:
+        return CoolingStep(ALL, percents, self.heat(percents), settled=True)
+
+
+def test_fans_that_only_matter_together_get_the_speeds_of_the_check() -> None:
+    pc = AnyOneIsEnough(1)
+    tested = pc.quick_test()
+    calculated = build_plan(pc.sounds(), tested, {})
+    assert {fan.needed_percent for fan in calculated.fans} == {20}
+    assert pc.heat(dict.fromkeys(FANS, 20.0))[CPU] > pc.limits[CPU]
+    made = build_plan(pc.sounds(), run_check(pc, tested), {})
+    needed = {fan.identifier: fan.needed_percent for fan in made.fans}
+    assert made.checked and pc.heat(needed)[CPU] < pc.limits[CPU]
+    assert all("by itself" in fan.why for fan in made.fans)

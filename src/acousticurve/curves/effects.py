@@ -1,5 +1,6 @@
 """How warm each part gets at any speeds of the fans, from the cooling test's steps."""
 
+import copy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -7,6 +8,7 @@ import numpy as np
 
 from ..dsp.arrays import Floats
 from ..measure.cooling_model import MATTERS_C, CoolingStep, LeftOutStep, Load
+from .speeds import FULL
 
 _UNSETTLED_WEIGHT = 0.25
 _SLOW_ENOUGH = 60.0
@@ -56,10 +58,6 @@ class _Fit:
     cooler: Mapping[int, float]
     """By part of the test, how much cooler the room was than in the warmest part."""
 
-    def at(self, percents: Mapping[str, float]) -> float:
-        added = (response.at(percents[f]) for f, response in self.responses.items())
-        return self.base + sum(added)
-
 
 class CoolingModel:
     """Adds up what each fan does. Exact where a combination was tested."""
@@ -84,6 +82,32 @@ class CoolingModel:
             for sensor in self.sensors
             if (chosen := self._with(load, sensor))
         }
+        self._checked: Mapping[str, float] = {}
+        self._missing: Mapping[str, float] = {}
+        """Degrees for each percent that a fan is below full speed."""
+
+    def corrected(self, checks: Sequence[CoolingStep]) -> CoolingModel:
+        """For speeds between those of the last check and full speed.
+
+        Fans that share an airflow do more together than the sum says. The difference
+        is spread over them by how much each was slowed. Never search slower speeds with
+        this: it makes them look good.
+        """
+        if not checks or not checks[-1].percents.keys() >= {*self.fans}:
+            return self
+        speeds = checks[-1].percents
+        last = [step for step in checks if step.percents == speeds]
+        slowed = sum(FULL - speeds[fan] for fan in self.fans)
+        if slowed <= 0:
+            return self
+        model = copy.copy(self)
+        model._checked = speeds
+        model._missing = {
+            sensor: (measured - self.temperature(sensor, speeds)) / slowed
+            for sensor in self.sensors
+            if (measured := max(_values(last, sensor), default=None)) is not None
+        }
+        return model
 
     def slowest(self, fan: str) -> float:
         """The slowest speed in the cooling test."""
@@ -110,6 +134,8 @@ class CoolingModel:
 
     def was_tested(self, percents: Mapping[str, float]) -> bool:
         """Under every load, so that nothing has to be estimated."""
+        if self._checked and self._equal(self._checked, percents):
+            return True
         return bool(self.loads) and all(
             any(s.loads == load and self._same(s, percents) for s in self._steps)
             for load in self.loads
@@ -145,13 +171,15 @@ class CoolingModel:
             cooler = self._fits[load, sensor].cooler
             values = [s.temperatures[sensor] + cooler[s.part] for s in tested]
             return float(np.average(values, weights=weights))
-        return self._fits[load, sensor].at(percents)
+        added = [self.added(load, sensor, fan, percents[fan]) for fan in self.fans]
+        return self.base(load, sensor) + sum(added)
 
     def added(
         self, load: tuple[Load, ...], sensor: str, fan: str, percent: float
     ) -> float:
         """The part of an estimate that comes from this fan."""
-        return self._fits[load, sensor].responses[fan].at(percent)
+        missing = self._missing.get(sensor, 0.0) * (FULL - percent)
+        return self._fits[load, sensor].responses[fan].at(percent) + missing
 
     def effect(self, fan: str, sensor: str, quiet: float) -> Effect:
         most = max(
@@ -171,7 +199,10 @@ class CoolingModel:
         return [s for s in self._steps if s.loads == load and sensor in s.temperatures]
 
     def _same(self, step: CoolingStep, percents: Mapping[str, float]) -> bool:
-        return all(abs(step.percents[f] - percents[f]) < 0.5 for f in self.fans)
+        return self._equal(step.percents, percents)
+
+    def _equal(self, one: Mapping[str, float], other: Mapping[str, float]) -> bool:
+        return all(abs(one[fan] - other[fan]) < 0.5 for fan in self.fans)
 
     def _settled_near(self, fan: str, sensor: str, percent: float) -> bool:
         steps = [s for s in self._steps if sensor in s.temperatures]
@@ -213,6 +244,10 @@ class CoolingModel:
             percents = np.array(at_levels, dtype=np.float64)
             responses[fan] = _Response(percents, degrees)
         return _Fit(base + warmest, responses, cooler)
+
+
+def _values(steps: Sequence[CoolingStep], sensor: str) -> list[float]:
+    return [s.temperatures[sensor] for s in steps if sensor in s.temperatures]
 
 
 def _in_order(steps: Sequence[CoolingStep]) -> list[str]:

@@ -6,19 +6,30 @@ from collections.abc import Container, Mapping
 from dataclasses import dataclass, replace
 
 from ..fancontrol.options import NVIDIA_SLOWEST, can_be_zero, is_nvidia
-from .config import identifier, objects, section_name, section_of, text
+from .basis import skipped_speeds
+from .config import (
+    identifier,
+    number,
+    objects,
+    section_name,
+    section_of,
+    text,
+)
+from .explain import listed
+from .followers import Kept, keep_speeds
 from .plan import (
     AveragedSensor,
     Curve,
     CurveError,
     CurvePlan,
-    FlatCurve,
     GraphCurve,
+    HighestCurve,
     HottestSensor,
     Sensor,
     unique_name,
 )
 from .shape import COLDEST_C
+from .speeds import FULL
 
 STEP_UP = 8
 STEP_DOWN = 3
@@ -30,11 +41,11 @@ _NEUTRAL: Mapping[str, tuple[int, str]] = {
     "SelectedOffset": (0, "its offset of"),
     "MinimumPercent": (0, "its minimum of"),
     "MaximumPercent": (100, "its maximum of"),
-    "SelectedStart": (0, "its start at"),
     "SelectedStop": (0, "its stop below"),
 }
 """A fan's settings that change what a curve asks for. The tests ran with these values,
-so the curves were worked out for them."""
+so the curves were worked out for them. Its Start % stays: it only helps a fan that is
+stopped, and no new curve goes below it."""
 
 _HIGHEST_CURVE = 0
 _HIGHEST_SENSOR = 1
@@ -52,7 +63,8 @@ class Export:
 def export_config(
     plan: CurvePlan, config: Mapping[str, object], names_now: Mapping[str, str]
 ) -> Export:
-    """names_now: what FanControl calls each temperature today, by identifier.
+    """names_now: what FanControl calls each temperature and each fan today, by
+    identifier.
 
     Raises CurveError when the plan does not fit this FanControl any more.
     """
@@ -93,19 +105,80 @@ def export_config(
     ]
     controls = {identifier(c): c for c in objects(section, "Controls")}
     neutral = {fan.identifier: _neutral(config, fan.identifier) for fan in plan.fans}
+    curves = {curve.name: curve for curve in plan.curves}
     notes = [
-        _reset_note(fan.name, controls[fan.identifier], neutral[fan.identifier])
+        _reset_note(
+            fan.name,
+            controls[fan.identifier],
+            neutral[fan.identifier],
+            _percents(curves, fan.curve),
+        )
         for fan in plan.fans
     ]
-    chosen = {fan.identifier: curve_names[fan.curve] for fan in plan.fans}
+    changed = {
+        fan.identifier: _control(
+            controls[fan.identifier],
+            curve_names[fan.curve],
+            neutral[fan.identifier],
+        )
+        for fan in plan.fans
+    }
+    names = {fan.identifier: fan.name for fan in plan.fans}
+    for kept in keep_speeds(section_of(config), changed.keys()):
+        control = controls[kept.fan]
+        name = text(control, "NickName") or names_now.get(kept.fan) or kept.fan
+        notes.append(_kept_note(name, [names[fan] for fan in kept.follows], kept))
+        joined = _joined(name, kept, objects(section, "FanCurves"))
+        section["FanCurves"] = [*objects(section, "FanCurves"), *joined]
+        curve = text(joined[0], "Name") if joined else "".join(kept.curves)
+        changed[kept.fan] = _keep(control, curve, kept.least)
     section["Controls"] = [
-        _control(c, chosen[identifier(c)], neutral[identifier(c)])
-        if identifier(c) in chosen
-        else c
-        for c in objects(section, "Controls")
+        changed.get(identifier(c), c) for c in objects(section, "Controls")
     ]
     return Export(
         copy.deepcopy({**config, where: section}), tuple(note for note in notes if note)
+    )
+
+
+def _joined(
+    name: str, kept: Kept, curves: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    """One new curve where it needs more than one of the user's."""
+    if len(kept.curves) < 2:
+        return []
+    taken = {text(curve, "Name").lower() for curve in curves}
+    made = HighestCurve(unique_name(f"{name} (as before)", taken), kept.curves)
+    return [_curve(made, {n: n for n in (made.name, *kept.curves)}, {})]
+
+
+def _keep(control: Mapping[str, object], curve: str, least: float) -> dict[str, object]:
+    if not curve:
+        kept = {**control, "Enable": True, "ManualControl": True}
+        if least >= FULL:
+            kept["SelectedOffset"] = 0
+        return {**kept, "ManualControlValue": _number(least)}
+    kept = {**control, "SelectedFanCurve": {"Name": curve}}
+    if least > number(control, "MinimumPercent"):
+        # Its own offset, too, must not make it slower than the fan it followed.
+        least = min(least + max(0.0, number(control, "SelectedOffset")), FULL)
+        kept["MinimumPercent"] = _number(least)
+    return kept
+
+
+def _kept_note(name: str, leaders: list[str], kept: Kept) -> str:
+    if not leaders:
+        return (
+            f"AcoustiCurve cannot tell whether {name} follows a fan with a new curve, "
+            "so the new config runs it at 100%. To change that, give it its own curve "
+            "in FanControl."
+        )
+    has = "has a new curve" if len(leaders) == 1 else "have new curves"
+    followed = f"{name} followed {listed(leaders)}, which now {has}."
+    if kept.curves or kept.least < FULL:
+        return f"{followed} In the new config it runs as fast as before."
+    return (
+        f"{followed} AcoustiCurve cannot tell how fast it ran before, so the new "
+        "config runs it at 100%. To change that, give it its own curve in FanControl."
     )
 
 
@@ -119,7 +192,10 @@ def _neutral(config: Mapping[str, object], fan: str) -> dict[str, int]:
 
 
 def _reset_note(
-    fan: str, control: Mapping[str, object], neutral: Mapping[str, int]
+    fan: str,
+    control: Mapping[str, object],
+    neutral: Mapping[str, int],
+    percents: list[float],
 ) -> str:
     """Empty if the new curve changes none of these settings."""
     reset = [
@@ -127,14 +203,16 @@ def _reset_note(
         for key, (_, words) in _NEUTRAL.items()
         if isinstance(value := control.get(key), int | float) and value != neutral[key]
     ]
-    if control.get("Calibration") != _without_skips(control).get("Calibration"):
+    if any(
+        low <= percent <= high and percent < FULL
+        for low, high in skipped_speeds(control)
+        for percent in percents
+    ):
         reset.append("its speeds to skip")
     if not reset:
         return ""
-    *others, last = reset
-    listed = f"{', '.join(others)} and {last}" if others else last
     return (
-        f"{fan}: the new config leaves out {listed}, because the new "
+        f"{fan}: the new config leaves out {listed(reset)}, because the new "
         "curve was calculated without it."
     )
 
@@ -151,6 +229,15 @@ def _without_skips(control: Mapping[str, object]) -> dict[str, object]:
 
 
 def _check_names(plan: CurvePlan, names_now: Mapping[str, str]) -> None:
+    for fan in plan.fans:
+        now = names_now.get(fan.identifier)
+        if now != fan.name:
+            found = "can no longer find it" if now is None else f'now calls it "{now}"'
+            raise CurveError(
+                f'"{fan.name}" was tested, but FanControl {found}. Give it its old '
+                "name in FanControl if it is still the same fan. If not, run both "
+                "tests again."
+            )
     for sensor, measured in plan.names.items():
         now = names_now.get(sensor)
         if now == measured:
@@ -197,8 +284,6 @@ def _check_cards(plan: CurvePlan, config: Mapping[str, object]) -> None:
 def _percents(curves: Mapping[str, Curve], name: str) -> list[float]:
     """At the points of this curve and of those that feed it."""
     curve = curves[name]
-    if isinstance(curve, FlatCurve):
-        return [curve.percent]
     if isinstance(curve, GraphCurve):
         return [percent for _, percent in curve.points]
     return [p for part in curve.curves for p in _percents(curves, part)]
@@ -242,7 +327,8 @@ def _sensor(
         "NickName": name,
         "Identifier": new,
         "IsHidden": False,
-        "AllowMissingSensor": False,
+        # A drive that is gone must not take the protection of the others with it.
+        "AllowMissingSensor": True,
         "SelectedMixFunction": _HIGHEST_SENSOR,
         "SelectedSensors": [
             {"Identifier": identifiers.get(s, s)} for s in sensor.sources
@@ -258,8 +344,6 @@ def _curve(
         "IsHidden": False,
         "CommandMode": 0,
     }
-    if isinstance(curve, FlatCurve):
-        return {**common, "Percent": _number(curve.percent)}
     if not isinstance(curve, GraphCurve):
         return {
             **common,

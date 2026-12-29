@@ -2,13 +2,15 @@
 
 import os.path
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
 from ..dsp.arrays import Floats
-from ..measure.cooling_model import CoolingResult, TemperatureLog
+from ..fancontrol.model import Temperature
+from ..fancontrol.warmth import Part, part_of
+from ..measure.cooling_model import CoolingResult, Load, TemperatureLog
 from .averaging import (
     Averaging,
     choose_averaging,
@@ -22,6 +24,14 @@ _ALIKE_C = 3.0
 _ALIKE_CHANGE_C = 1.5
 _EVERYDAY_SHARE = 95
 """Percent of everyday use during which the fans stay quiet."""
+_HEATED_C = 5.0
+"""The heat of other parts warms a part by less than this."""
+_HEATED_BY: Mapping[str, Collection[Load]] = {
+    "CPU": ("cpu", "ram"),
+    "GPU": ("gpu",),
+    "RAM": ("ram",),
+    "Drive": (),
+}
 
 
 @dataclass(frozen=True)
@@ -37,14 +47,45 @@ class Followed:
     sudden: bool
     everyday_c: float | None
     """Seldom warmer than this in everyday use."""
+    heated: bool
+    """By a load of the test, all of them."""
 
 
-def group_alike(sensors: Sequence[str], result: CoolingResult) -> list[tuple[str, ...]]:
-    """Those of one kind and limit that stayed close together in every step."""
+def part_name(sensor: str, result: CoolingResult) -> Part:
+    """What people call the part that this measures."""
+    return part_of(Temperature(sensor, result.names[sensor], 0.0))
+
+
+def was_heated(sensor: str, result: CoolingResult) -> bool:
+    """Whether the test shows how warm it gets under a load of its own."""
+    ran = {load for step in result.steps for load in step.loads}
+    own = _HEATED_BY.get(part_name(sensor, result).name, ran)
+    if ran.isdisjoint(own):
+        return False
+    rises = [
+        float(values[-1] - values[0])
+        for log in result.load_rises
+        if sensor in log.values
+        and len(values := log.values[sensor][np.isfinite(log.values[sensor])])
+    ]
+    return max(rises, default=0.0) >= _HEATED_C
+
+
+def group_alike(
+    sensors: Sequence[str], result: CoolingResult, cooled: set[str]
+) -> list[tuple[str, ...]]:
+    """Those of one kind and limit that stayed close together in every step.
+
+    cooled: those that a fan makes a difference to. The others only need a curve that
+    starts close to the limit, so for them the kind and the limit are enough.
+    """
     groups: list[list[str]] = []
     for sensor in sensors:
         for group in groups:
-            if _alike(group[0], sensor, result):
+            both = (group[0], sensor)
+            if _one_kind(*both, result) and (
+                cooled.isdisjoint(both) or _close(*both, result)
+            ):
                 group.append(sensor)
                 break
         else:
@@ -88,12 +129,15 @@ def follow(
         averaging,
         heats_suddenly(key, rises),
         _usual(everyday, key, averaging),
+        all(was_heated(sensor, result) for sensor in group),
     )
 
 
-def _alike(one: str, other: str, result: CoolingResult) -> bool:
-    if _kind(one) != _kind(other) or result.limits[one] != result.limits[other]:
-        return False
+def _one_kind(one: str, other: str, result: CoolingResult) -> bool:
+    return _kind(one) == _kind(other) and result.limits[one] == result.limits[other]
+
+
+def _close(one: str, other: str, result: CoolingResult) -> bool:
     apart = [
         step.temperatures[one] - step.temperatures[other]
         for step in result.steps

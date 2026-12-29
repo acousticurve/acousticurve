@@ -6,124 +6,181 @@ from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from .basis import MARGIN_C, find_basis
 from .effects import MATTERS_C, CoolingModel, Effect
+from .explain import not_heated, part_of_full_load, why
 from .plan import (
     Curve,
     CurvePlan,
     FanPlan,
-    FlatCurve,
     GraphCurve,
     HighestCurve,
     Saving,
     TemperaturePlan,
     unique_name,
 )
-from .sensors import Followed, follow, group_alike
+from .sensors import Followed, follow, group_alike, part_name, was_heated
 from .shape import curve_points
-from .speeds import FULL, Speeds, total_level
+from .speeds import FULL, Speeds, next_from, total_level
 
 _NARROWEST_C = 10.0
 """Steeper curves make a fan swing."""
 _WIDEST_C = 20.0
+_CLOSE_C = 5.0
+"""Everyday use may come this near to the limit of a part that the test did not heat."""
 
 _UP_S, _DOWN_S = 2.0, 10.0
 _SLOW_UP_S, _SLOW_DOWN_S = 5.0, 30.0
 
 
 def build_plan(
-    profile: Profile, cooling: CoolingResult, config: Mapping[str, object]
+    profile: Profile,
+    cooling: CoolingResult,
+    config: Mapping[str, object],
+    cooler_c: float = 0.0,
 ) -> CurvePlan:
-    """config: the user's own, in which a fitting averaged sensor may already exist."""
-    basis = find_basis(profile, cooling)
-    model, fans, speeds = basis.model, basis.fans, basis.speeds
-    sensors, effects, others = basis.sensors, basis.effects, basis.others
-    needed = basis.quietest()
+    """config: the user's own, in which a fitting averaged sensor may already exist.
+
+    cooler_c: how much further below their limits the temperatures should stay under
+    load. No fan gets slower by it, so what was checked stays safe.
+    """
+    basis = find_basis(profile, cooling, config)
+    fans, speeds, effects = basis.fans, basis.speeds, basis.effects
+    confirmed = basis.confirmed(cooling.checked)
+    needed = confirmed or basis.quietest()
+    model = basis.model.corrected(cooling.checks) if confirmed else basis.model
+    if cooler_c > 0:
+        needed = basis.cooler(model, needed, cooler_c)
+    everything = {**basis.others, **needed}
 
     taken: set[str] = set()
+    limited = [*basis.sensors, *basis.unmeasured]
+    cooled = {e.sensor for several in effects.values() for e in several if e.matters}
     followed = [
-        follow(group, cooling, config, taken) for group in group_alike(sensors, cooling)
+        follow(group, cooling, config, taken)
+        for group in group_alike(limited, cooling, cooled)
     ]
+    temperatures = [_predict(one, model, cooling, everything) for one in followed]
+    parts = {sensor: part_name(sensor, cooling).in_text for sensor in limited}
+
     curves: list[Curve] = []
     planned: list[FanPlan] = []
     for fan, result in fans.items():
-        made = _fan_curves(
+        graphs = _graphs(
             result.name,
             speeds[fan],
             needed[fan],
-            [f for f in followed if _affects(effects[fan], f)],
+            [(one, _most(effects[fan], one) is not None) for one in followed],
             cooling,
             {curve.name.lower() for curve in curves},
         )
-        curves += made
+        curves += graphs
+        own = graphs[0].name
+        if len(graphs) > 1:
+            taken_now = {curve.name.lower() for curve in curves}
+            own = unique_name(f"{result.name} (highest)", taken_now)
+            curves.append(HighestCurve(own, tuple(graph.name for graph in graphs)))
+        main = max(
+            range(len(followed)),
+            key=lambda i: _importance(effects[fan], followed[i], temperatures[i]),
+        )
         planned.append(
             FanPlan(
                 fan,
                 result.name,
                 speeds[fan].quiet,
                 needed[fan],
-                made[-1].name,
+                own,
                 effects[fan],
+                why(effects[fan], parts, speeds[fan], needed[fan]),
+                followed[main].sensors,
+                graphs[main].points,
+                speeds[fan].skips,
             )
         )
 
-    used = {c.sensor for c in curves if isinstance(c, GraphCurve)}
-    everything = {**others, **needed}
-    driving = [f for f in followed if f.source in used]
+    notes = [*basis.notes]
+    if cold := [cooling.names[s] for s in limited if not was_heated(s, cooling)]:
+        notes.append(not_heated(cold))
+    if cooling.load_share < 1:
+        notes.append(part_of_full_load(cooling.load_share))
+    levels = {fan: one.levels for fan, one in speeds.items()}
     return CurvePlan(
         fans=tuple(planned),
-        temperatures=tuple(
-            _predict(one, model, cooling, everything) for one in followed
-        ),
-        sensors=tuple(sensor for one in driving for sensor in one.new),
+        temperatures=tuple(temperatures),
+        sensors=tuple(sensor for one in followed for sensor in one.new),
         curves=tuple(curves),
-        savings=_savings(model, sensors, speeds, others),
-        names={s: cooling.names[s] for one in driving for s in one.sensors},
-        notes=tuple(basis.notes),
+        savings=_savings(basis.model, basis.sensors, speeds, basis.others),
+        names={sensor: cooling.names[sensor] for sensor in limited},
+        checked=confirmed is not None,
+        change_db=total_level(levels[fan][needed[fan]] for fan in fans)
+        - total_level(levels[fan][FULL] for fan in fans),
+        notes=tuple(notes),
     )
 
 
-def _affects(effects: Sequence[Effect], followed: Followed) -> bool:
-    return any(e.matters for e in effects if e.sensor in followed.sensors)
+def _most(effects: Sequence[Effect], followed: Followed) -> float | None:
+    """How much this fan cools these at most. None if it makes no difference."""
+    degrees = [e.degrees for e in effects if e.matters and e.sensor in followed.sensors]
+    return max(degrees, default=None)
 
 
-def _fan_curves(
+def _importance(
+    effects: Sequence[Effect], followed: Followed, plan: TemperaturePlan
+) -> tuple[bool, float, float]:
+    """The part that a fan cools most, or else the one closest to its limit."""
+    most = _most(effects, followed)
+    expected = float("-inf") if plan.predicted_c is None else plan.predicted_c
+    return most is not None, most or 0.0, expected - plan.limit_c
+
+
+def _graphs(
     fan: str,
     speeds: Speeds,
     needed: float,
-    causes: Sequence[Followed],
+    followed: Sequence[tuple[Followed, bool]],
     cooling: CoolingResult,
     taken: set[str],
-) -> list[Curve]:
-    """The last one is the fan's own; the others feed it."""
-    if not causes:
-        return [FlatCurve(unique_name(f"{fan} (quiet)", taken), speeds.quiet)]
-    made: list[Curve] = []
-    for cause in causes:
-        limit = cooling.limits[cause.sensors[0]]
-        usual = limit - MARGIN_C - _WIDEST_C
-        if cause.everyday_c is not None:
-            usual = cause.everyday_c
-        start = max(
-            limit - MARGIN_C - _WIDEST_C, min(usual, limit - MARGIN_C - _NARROWEST_C)
-        )
-        up, down = (_UP_S, _DOWN_S) if cause.sudden else (_SLOW_UP_S, _SLOW_DOWN_S)
-        name = unique_name(f"{fan} from {cause.name}", taken)
+) -> list[GraphCurve]:
+    """One for each part, also for those that this fan did not cool in the test: another
+    load may heat what it does cool."""
+    made: list[GraphCurve] = []
+    for one, cools in followed:
+        limit = cooling.limits[one.sensors[0]]
+        start, at_top = _rise(one, limit, speeds, needed, cools=cools)
+        up, down = (_UP_S, _DOWN_S) if one.sudden else (_SLOW_UP_S, _SLOW_DOWN_S)
+        name = unique_name(f"{fan} from {one.name}", taken)
         taken = taken | {name.lower()}
         made.append(
             GraphCurve(
                 name,
-                cause.source,
+                one.source,
                 curve_points(
-                    speeds.quiet, needed, start, limit - MARGIN_C, limit, speeds.gaps
+                    speeds.quiet, at_top, start, limit - MARGIN_C, limit, speeds.gaps
                 ),
                 # Averaging already holds back short spikes.
-                0.0 if cause.averaging.seconds is not None else up,
+                0.0 if one.averaging.seconds is not None else up,
                 down,
             )
         )
-    if len(made) > 1:
-        joined = unique_name(f"{fan} (highest)", taken)
-        made.append(HighestCurve(joined, tuple(curve.name for curve in made)))
     return made
+
+
+def _rise(
+    followed: Followed, limit: float, speeds: Speeds, needed: float, *, cools: bool
+) -> tuple[float, float]:
+    """Where a curve leaves the quiet speed, and its speed just under the limit."""
+    top = limit - MARGIN_C
+    usual = followed.everyday_c
+    if not followed.heated:
+        # Nobody knows which speed this part needs, so it rises straight to full speed.
+        start = max(limit - _NARROWEST_C, min(usual or 0.0, limit - _CLOSE_C))
+        share = (top - start) / (limit - start)
+        straight = speeds.quiet + (FULL - speeds.quiet) * share
+        return start, next_from(speeds, max(needed, straight))
+    if cools:
+        latest, earliest = top - _NARROWEST_C, top - _WIDEST_C
+        return max(earliest, min(earliest if usual is None else usual, latest)), needed
+    # Faster would only be louder: the test had this part under load.
+    return top if needed <= speeds.quiet else top - _NARROWEST_C, needed
 
 
 def _predict(
@@ -132,15 +189,21 @@ def _predict(
     cooling: CoolingResult,
     percents: Mapping[str, float],
 ) -> TemperaturePlan:
-    warmest = max(one.sensors, key=lambda s: model.temperature(s, percents))
+    expected = {
+        sensor: model.temperature(sensor, percents)
+        for sensor in one.sensors
+        if sensor in model.sensors
+    }
+    warmest = max(expected, key=expected.__getitem__, default=one.sensors[0])
     return TemperaturePlan(
         one.name,
         one.sensors,
         cooling.limits[warmest],
-        model.temperature(warmest, percents),
+        expected.get(warmest),
         not model.was_tested(percents),
-        model.was_settled(warmest, percents),
+        warmest in expected and model.was_settled(warmest, percents),
         one.averaging,
+        one.heated,
     )
 
 

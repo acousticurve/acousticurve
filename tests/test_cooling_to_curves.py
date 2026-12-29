@@ -13,7 +13,6 @@ from acousticurve.curves.plan import (
     AveragedSensor,
     CurveError,
     CurvePlan,
-    FlatCurve,
     GraphCurve,
 )
 from acousticurve.measure.cooling import CoolingTest, CoolingTestError
@@ -80,8 +79,6 @@ def users_own(temperatures: Mapping[str, float], limits: Mapping[str, float]) ->
 
 def planned(plan: CurvePlan, name: str, temperatures: Mapping[str, float]) -> float:
     curve = next(c for c in plan.curves if c.name == name)
-    if isinstance(curve, FlatCurve):
-        return curve.percent
     if isinstance(curve, GraphCurve):
         warm = dict(temperatures)
         for sensor in plan.sensors:

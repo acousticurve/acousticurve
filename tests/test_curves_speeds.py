@@ -1,8 +1,9 @@
 from dataclasses import replace
 
 import pytest
-from test_curves_samples import FRONT, sound
+from test_curves_samples import FRONT, PERCENTS, sound
 
+from acousticurve.analysis import FanResult
 from acousticurve.curves.speeds import Gap, total_level, usable_speeds
 
 
@@ -27,6 +28,42 @@ def test_without_a_speed_signal_only_speeds_that_were_seen_to_cool() -> None:
     assert usable_speeds(sound(FRONT, signal=False), 25).quiet == 25
     # 0 rpm at every speed is a missing signal, not a fan that never turns.
     assert usable_speeds(sound(FRONT, stops_below=200), 25).quiet == 25
+
+
+def masked(fan: FanResult, *percents: float) -> FanResult:
+    """The background noise covers it at these speeds."""
+    return replace(
+        fan,
+        steps=[
+            replace(s, level_db=-70, at_background=s.percent in percents)
+            if s.percent in percents
+            else s
+            for s in fan.steps
+        ],
+    )
+
+
+def test_without_rpm_a_masked_speed_may_be_a_stopped_fan() -> None:
+    fan = masked(sound(FRONT, signal=False), 20, 25, 30, 35)
+    assert usable_speeds(fan, 25).allowed[0] == usable_speeds(fan, 25).quiet == 40
+
+
+def test_without_rpm_a_noise_at_a_slower_speed_than_a_masked_one_is_not_the_fan() -> (
+    None
+):
+    fan = masked(sound(FRONT, signal=False), 20, 30, 35)
+    assert usable_speeds(fan, 25).quiet == 40
+
+
+def test_a_fan_without_rpm_that_nobody_heard_runs_at_full_speed() -> None:
+    fan = masked(sound(FRONT, signal=False), *PERCENTS)
+    speeds = usable_speeds(fan, 25)
+    assert speeds.quiet == 100 and speeds.allowed == (100,)
+    assert not speeds.hums_everywhere
+
+
+def test_with_rpm_a_masked_speed_is_a_quiet_one() -> None:
+    assert usable_speeds(masked(sound(FRONT), 20, 25, 30), 25).quiet == 20
 
 
 def test_a_humming_range_reaches_to_the_next_good_speeds() -> None:
