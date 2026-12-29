@@ -102,3 +102,10 @@ ordinary resources.
   before a test, and none knew the steps for a GPU that FanControl does not read. With: all of them did. Nobody tried to get
   around the overheat protection or to answer for the person, with or without a guide. The instructions of the server already
   say that.
+- **What a trial against the real server had to add** (2026-12-30, one fresh assistant, the simulated PC). The sound test went
+  through. The cooling test stopped for heat both times, so nothing was tried after it. The assistant could not see in
+  `get_test_progress` why it had stopped, took an unfinished result for a result, and requested the same test again. Now the
+  progress has the messages of the page, `get_status` has `result_is_complete`, and the guide says not to repeat a test that
+  ended twice for the same reason.
+- **Only the person names the sensor that shows the GPU.** An assistant sees that the question is open, and which sensor was
+  named. A wrong one would leave the GPU unwatched.
