@@ -524,7 +524,7 @@ class Cooling:
             text=_WHAT_HAPPENS,
             next=Next(
                 "Start the cooling test",
-                _capital(hours_text(estimate_seconds(setup.plan))),
+                _capital(hours_range_text(estimate_range(setup.plan))),
             ),
             messages=tuple(m for m in (self._sources_off(), _SAVE_FIRST) if m),
             limits=limits,
