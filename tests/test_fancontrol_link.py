@@ -571,14 +571,66 @@ def test_the_guard_uses_the_users_own_limits(setup: Setup) -> None:
     drive = "/nvme/0/temperature/0"
     setup.fake.add(Sensor(drive, "Temperature", "Composite", "Disk", 40.0))
     setup.link.begin([EXHAUST], 10, {DIMM: 60.0, drive: 55.0})
-    setup.fake.set_value(DIMM, 55.0)
+    setup.fake.set_value(DIMM, 58.0)
     assert setup.link.read().percent[EXHAUST] == 50.0
-    setup.fake.set_value(drive, 53.0)
-    assert setup.link.read().percent[EXHAUST] == 80.0
+    setup.fake.set_value(drive, 54.0)
+    assert setup.link.read().percent[EXHAUST] == 75.0
     setup.link.end()
     setup.fake.set_value(DIMM, 45.0)
     with pytest.raises(FanControlError, match="You set its limit"):
         setup.link.begin([EXHAUST], 10, {drive: 60.0})
+
+
+@pytest.mark.parametrize(
+    ("limits", "starts_below"), [(None, 10), ({}, 4), ({CPU: 95.0}, 4)]
+)
+def test_the_guard_of_a_long_test_starts_later(
+    setup: Setup, limits: dict[str, float] | None, starts_below: float
+) -> None:
+    """The cooling test measures slow fans under load, close to the limits. Every test
+    has its fans at full speed at the limit."""
+    setup.link.begin([EXHAUST], 0, limits)
+    for below, percent in ((starts_below, 0), (starts_below / 2, 50), (0, 100)):
+        setup.fake.set_value(CPU, 90.0 - below)
+        assert setup.link.read().percent[EXHAUST] == percent
+
+
+def test_a_long_test_starts_no_warmer_than_others(setup: Setup) -> None:
+    setup.fake.set_value(CPU, 80.0)
+    with pytest.raises(TooWarmError):
+        setup.link.begin([EXHAUST], 100, {})
+
+
+@pytest.mark.parametrize(
+    ("limits", "celsius", "ends"),
+    [(None, 79.0, True), ({}, 79.0, False), ({}, 70.0, True), ({CPU: 80.0}, 69, True)],
+)
+def test_only_a_long_test_lets_a_hot_processor_keep_its_temperature(
+    setup: Setup,
+    clock: Clock,
+    limits: dict[str, float] | None,
+    celsius: float,
+    ends: bool,
+) -> None:
+    """The user's own limit is not where a processor holds itself."""
+    power = Sensor("/amdcpu/0/power/0", "Power", "Package", "Some CPU", 100.0)
+    usage = Sensor("/amdcpu/0/load/0", "UsagePercent", "CPU Total", "Some CPU", 99.0)
+    setup.fake.add(power)
+    setup.fake.add(usage)
+    setup.fake.set_value(CPU, celsius)
+    setup.link.begin([EXHAUST], 100, limits)
+
+    def go_on() -> None:
+        for second in range(90):
+            setup.fake.set_value(power.identifier, 100.0 if second < 60 else 130.0)
+            clock.now += 1
+            setup.link.read()
+
+    if ends:
+        with pytest.raises(FanControlError, match="stuck"):
+            go_on()
+    else:
+        go_on()
 
 
 def test_memory_and_drives_are_guarded_also_without_a_curve_on_them(
@@ -1210,6 +1262,26 @@ def test_says_at_once_that_fancontrol_does_not_take_the_fans_back(
     clock.on_sleep = come_back
     setup.link.end(lambda: told.append(clock.now - start))
     assert told == [0], "once, and before it waits"
+    setup.assert_given_back()
+
+
+def test_a_window_that_fails_does_not_keep_the_fans(setup: Setup, clock: Clock) -> None:
+    told: list[float] = []
+
+    def fail() -> None:
+        told.append(clock.now)
+        raise RuntimeError("the window is gone")
+
+    setup.link.begin([EXHAUST], 0)
+    setup.fake.answers = False
+    start = clock.now
+
+    def come_back() -> None:
+        setup.fake.answers = clock.now > start + 60
+
+    clock.on_sleep = come_back
+    setup.link.end(fail)
+    assert told == [start], "once"
     setup.assert_given_back()
 
 

@@ -25,7 +25,12 @@ from .dotnet import connect_rpc
 from .findings import find_gaps
 from .floors import Floor
 from .following import Followed
-from .guards import list_temperatures, with_limits
+from .guards import (
+    GUARD_BAND_C,
+    LONG_TEST_BAND_C,
+    list_temperatures,
+    with_limits,
+)
 from .model import (
     Fan,
     FanControlError,
@@ -254,7 +259,10 @@ class FanControlLink:
             floors = self._floors(setup, fans, hold_others=hold_others)
             others = self._others(setup, fans, floors, air_cooled=air_cooled)
             tested = self._tested(setup, fans)
-            running = self._prepare(setup.config, tested, percent, awake, floors)
+            band_c = GUARD_BAND_C if limits is None else LONG_TEST_BAND_C
+            running = self._prepare(
+                setup.config, tested, percent, awake, floors, band_c
+            )
             self._running = replace(running, asleep=asleep)
             stopped = cancelled is not None and cancelled.is_set()
             loading = False
@@ -279,7 +287,9 @@ class FanControlLink:
                     )
                 checks: list[Check] = [
                     LostGuards(guards, values, stall.monotonic()),
-                    FrozenProcessor(guards, stall.monotonic()),
+                    FrozenProcessor(
+                        guards, stall.monotonic(), {} if limits is None else usual
+                    ),
                     others,
                 ]
                 others.begin(stall.monotonic())
@@ -492,6 +502,7 @@ class FanControlLink:
         percent: float,
         guards: Sequence[Temperature],
         floors: Mapping[str, Floor],
+        band_c: float,
     ) -> _Running:
         """floors: of the other fans that get one."""
         command = speed(percent)
@@ -501,7 +512,7 @@ class FanControlLink:
             self._user_config(), folder / f"acousticurve-test-{token}.json", tested
         )
         fans = [fan.control for fan in tested]
-        made = make_test_config(config, fans, guards, folder, floors)
+        made = make_test_config(config, fans, guards, folder, floors, band_c)
         floors = {f: replace(floors[f], file=file) for f, file in made.floors.items()}
         try:
             folder.mkdir(parents=True)

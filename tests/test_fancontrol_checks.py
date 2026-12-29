@@ -14,16 +14,21 @@ USAGE = "/intelcpu/0/load/0"
 type Course = Callable[[int], float]
 """What a sensor shows, by the second."""
 
+type Signs = dict[str, Course]
+
 
 def noticed_after(
     cpu: Course,
+    long_test: bool = False,
+    /,
     *,
     core: Course = lambda s: 45.0,
     power: Course | None = None,
     usage: Course | None = None,
 ) -> int | None:
     """Seconds until the test would end, or None within ten minutes."""
-    check = FrozenProcessor([Temperature(CPU, "Some CPU Package", 90)], 0.0)
+    guard = Temperature(CPU, "Some CPU Package", 90)
+    check = FrozenProcessor([guard], 0.0, {CPU: 90} if long_test else {})
     for second in range(600):
         sensors = [
             Sensor(CPU, "Temperature", "CPU Package", "Some CPU", cpu(second)),
@@ -61,7 +66,7 @@ def after(start: int, before: float, then: float) -> Course:
     ids=["power", "usage", "another sensor"],
 )
 def test_a_frozen_processor_is_noticed_once_it_should_get_warmer(
-    signs: dict[str, Course],
+    signs: Signs,
 ) -> None:
     seconds = noticed_after(stands_still, **signs)
     assert seconds is not None and 100 < seconds < 115
@@ -111,27 +116,55 @@ def test_a_processor_at_work_all_the_time_is_fine() -> None:
     )
 
 
-def test_a_faster_fan_lets_a_capped_processor_use_more_power() -> None:
-    """It is held at its highest temperature, so only its power can rise."""
-    assert (
-        noticed_after(
-            stands_still, power=after(100, 120, 140), usage=lambda s: 98.0 + s % 3
-        )
-        is None
-    )
+def around(percent: float) -> Course:
+    return lambda second: percent + second % 3
 
 
-def test_one_core_may_get_warmer_than_a_processor_in_whole_degrees() -> None:
-    assert (
-        noticed_after(
-            stands_still, core=after(100, 45, 52), usage=lambda s: 20.0 + s % 5
-        )
-        is None
-    )
+FASTER_FAN: Signs = {"power": after(100, 120, 140), "usage": around(97)}
+OTHER_CORE: Signs = {"core": after(100, 75, 82), "usage": around(20)}
 
 
-def test_power_and_a_little_more_usage_show_a_frozen_processor() -> None:
+@pytest.mark.parametrize("signs", [FASTER_FAN, OTHER_CORE], ids=["fan", "core"])
+def test_a_hot_processor_can_keep_its_temperature_in_a_long_test(
+    signs: Signs,
+) -> None:
+    """One that is held at its highest temperature uses more power when a fan gets
+    faster. And one core can get warmer while the whole stays at the same degree."""
+
+    def hot(second: int) -> float:
+        return 75.0
+
+    assert noticed_after(hot, True, **signs) is None
+    seconds = noticed_after(hot, **signs)
+    assert seconds is not None, "the sound test runs no load, so there it is a sign"
+
+
+@pytest.mark.parametrize("signs", [FASTER_FAN, OTHER_CORE], ids=["fan", "core"])
+def test_a_cool_processor_that_keeps_its_temperature_is_frozen(
+    signs: Signs,
+) -> None:
+    """Nothing holds it there."""
+    assert noticed_after(lambda s: 74.0, True, **signs) is not None
+
+
+@pytest.mark.parametrize("long_test", [True, False])
+def test_two_busy_threads_of_many_show_a_frozen_processor(long_test: bool) -> None:
+    """They are only 6% of the usage of 32 threads."""
     seconds = noticed_after(
-        stands_still, power=after(100, 20, 60), usage=after(100, 3, 18)
+        stands_still,
+        long_test,
+        power=after(100, 40, 85),
+        core=after(100, 45, 70),
+        usage=after(100, 2, 8),
+    )
+    assert seconds is not None and 100 < seconds < 115
+
+
+def test_more_usage_shows_a_hot_frozen_processor_in_a_long_test() -> None:
+    seconds = noticed_after(
+        lambda s: 80.0,
+        True,
+        power=after(100, 20, 60),
+        usage=after(100, 3, 18),
     )
     assert seconds is not None and 100 < seconds < 115

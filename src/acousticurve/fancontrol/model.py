@@ -254,5 +254,7 @@ class LongTestLink(FanLink, Protocol):
         cancelled: Event | None = None,
     ) -> None:
         """limits: the user's own, by temperature. They can only make the guard
-        stricter."""
+        stricter. With them, also with none in them, this is a long test under load: the
+        guard starts closer to the limits, and a processor may stay at one temperature
+        near its limit."""
         ...

@@ -26,11 +26,14 @@ def make_test_config(
     guards: Sequence[Temperature],
     folder: Path,
     held: Iterable[str] = (),
+    band_c: float = GUARD_BAND_C,
 ) -> Takeover:
     """Each fan gets the highest of its own speed file and all the guards.
 
     held: other fans, which get the higher of the user's own curve and a floor.
     Everything else stays as it was. The folder must be an absolute path.
+
+    band_c: how far below its limit a guard starts. At the limit it asks for 100%.
     """
     inner = section(config, "FanControl")
     prefix = _free_prefix(inner)
@@ -38,7 +41,7 @@ def make_test_config(
         _graph(
             f"{prefix} guard {number}",
             guard.identifier,
-            f"{guard.limit_c - GUARD_BAND_C:g},0",
+            f"{guard.limit_c - band_c:g},0",
             f"{guard.limit_c:g},100",
         )
         for number, guard in enumerate(guards, start=1)

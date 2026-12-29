@@ -97,7 +97,7 @@ def ended_by_heat(temperature: Temperature) -> str:
 
 
 def starts_below_c(temperature: Temperature) -> float:
-    """A test starts only below this, where the guard would act."""
+    """A test starts only below this. The guard of a sound test acts from there."""
     return temperature.limit_c - GUARD_BAND_C
 
 

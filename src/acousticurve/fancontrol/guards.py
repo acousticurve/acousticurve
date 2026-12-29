@@ -12,6 +12,9 @@ from .rpc import Sensor
 
 GUARD_BAND_C = 10.0
 """A guard starts this far below its limit."""
+LONG_TEST_BAND_C = 4.0
+"""In the cooling test, which measures slow fans under load. A guard that starts further
+from the limit would speed them up in most of its steps."""
 
 _CPU = re.compile(r"(amd|intel)cpu", re.IGNORECASE)
 _WHOLE_CPU = re.compile(r"CPU Package|Core \(T")
@@ -38,6 +41,11 @@ _NOT_MEASURED = re.compile(
 the device heats up."""
 _DEVICE_LIMIT = re.compile(r"CPU Temperature Limit|Warning Temperature", re.IGNORECASE)
 _BELOW_DEVICE_LIMIT_C = 5.0
+
+
+def guard_percent(celsius: float, limit_c: float, band_c: float) -> float:
+    """What a guard asks for at this temperature."""
+    return min(max(100 * (1 - (limit_c - celsius) / band_c), 0.0), 100.0)
 
 
 def is_believable(value: float | None) -> bool:

@@ -307,8 +307,11 @@ class _Once:
     def tell(self, what: object) -> None:
         if self._on_trouble is not None:
             _logger.warning("The fan settings are not restored yet: %s", what)
-            self._on_trouble()
-            self._on_trouble = None
+            tell, self._on_trouble = self._on_trouble, None
+            try:
+                tell()
+            except Exception:  # only the window's, and the fans cannot wait for it
+                _logger.exception("the trouble could not be told")
 
 
 def _load_own(
