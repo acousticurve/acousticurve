@@ -1,15 +1,20 @@
 """What the fans really do while the cooling test asks them for a speed."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
+from test_cooling_checked import Script
 
 from acousticurve.curves.effects import CoolingModel
 from acousticurve.measure.cooling import CoolingTest, CoolingTestError
-from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan
+from acousticurve.measure.cooling_model import (
+    CoolingResult,
+    CoolingTestPlan,
+    SpeedCheck,
+)
 from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.cooling_step import MeasuredStep
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
@@ -22,9 +27,22 @@ def run(
     pc: SimulatedPC,
     plan: CoolingTestPlan = PLAN,
     limits: Mapping[str, float] = LIMITS,
+    spins_from: Mapping[str, float] | None = None,
+    earlier: CoolingResult | None = None,
+    make_check: Callable[[CoolingResult], SpeedCheck] | None = None,
 ) -> CoolingResult:
-    test = CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, FakeMeter())
-    return test.run(lambda progress: None, lambda: False)
+    test = CoolingTest(
+        pc,
+        pc,
+        plan,
+        limits,
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        earlier=earlier,
+        spins_from=spins_from or {},
+    )
+    return test.run(lambda progress: None, lambda: False, None, make_check)
 
 
 def at(result: CoolingResult, fan: str | None, asked: float = 100) -> MeasuredStep:
@@ -104,8 +122,76 @@ def test_a_slow_board_is_waited_for() -> None:
 def test_a_drive_that_is_seldom_read_gets_time_for_a_new_reading() -> None:
     """It is read every 5 minutes, and full speed cools it at once."""
     drive = Part("Drive", {}, {"cpu": 6}, {"rear": 2}, always=20, read_every_s=300)
-    pc = SimulatedPC(parts={**PARTS, "drive": drive}, cooler_s=20)
+    pc = SimulatedPC(parts={**PARTS, "drive": drive}, cooler_s=20, guard_band_c=None)
     plan = replace(PLAN, percents=(25.0,), longest_step_s=1200)
     result = run(pc, plan, {**LIMITS, "drive": 58})
     assert [left.sensor for left in result.left_out] == ["drive"]
     assert not open_steps(plan, result)
+
+
+# What the sound test knows
+
+
+def weak() -> SimulatedPC:
+    """Its exhaust stops below 45%."""
+    return SimulatedPC(stops_below={"rear": 45}, starts_at={"rear": 60})
+
+
+QUICK = replace(PLAN, percents=(40.0,))
+
+
+def test_no_step_is_slower_than_a_fan_is_known_to_spin() -> None:
+    pc = weak()
+    stopped: list[float] = []
+    pc.on_read = lambda: stopped.append(pc.now) if pc.rpm("rear") == 0 else None
+    result = run(pc, QUICK, spins_from={"rear": 45, "front": 20})
+    assert not stopped and not result.notes
+    step = at(result, "rear", 40)
+    assert (step.percents["rear"], step.rpm["rear"]) == (45, 675)
+    assert at(result, "front", 40).percents["front"] == 40
+    # The plan's speed counts as done.
+    assert not open_steps(QUICK, result)
+
+
+def test_two_speeds_that_become_the_same_are_measured_once() -> None:
+    pc = SimulatedPC()
+    result = run(pc, spins_from={"rear": 55})
+    assert [event for event in pc.events if event.startswith("rear")] == [
+        "rear 55",
+        "rear 100",
+    ]
+    slow = at(result, "rear", 25)
+    assert replace(slow, asked=50.0) == at(result, "rear", 50)
+    assert slow.percents["rear"] == 55
+    assert not open_steps(PLAN, result)
+    model = CoolingModel(result.steps, result.left_out)
+    assert model.slowest("rear") == 55 and model.knows("rear", ("cpu",))
+
+
+def test_the_same_speed_is_not_tried_again_if_it_got_too_warm() -> None:
+    cpu = replace(PARTS["cpu"], fans={"rear": 0.8})
+    pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, guard_band_c=None)
+    result = run(pc, limits={**LIMITS, "cpu": 76}, spins_from={"rear": 55})
+    assert [event for event in pc.events if event.startswith("rear")] == [
+        "rear 55",
+        "rear 100",
+    ]
+    left = [(one.fan, one.percent, one.why) for one in result.left_out]
+    assert ("rear", 25, "too-warm") in left and ("rear", 50, "too-warm") in left
+    assert not open_steps(PLAN, result)
+
+
+def test_a_fan_that_only_spins_at_full_speed_has_a_step_all_the_same() -> None:
+    result = run(SimulatedPC(), QUICK, spins_from={"rear": 100})
+    assert at(result, "rear", 40).percents["rear"] == 100
+    assert not open_steps(QUICK, result)
+
+
+def test_the_check_tries_no_speed_at_which_a_fan_stands_still() -> None:
+    """Such as that of a fan that the sound test does not know, and that had stopped in
+    its step."""
+    check = Script({"front": 40.0, "rear": 40.0, "floor": 0.0})
+    result = run(weak(), QUICK, spins_from={"rear": 45}, make_check=check.make)
+    (step,) = result.checks
+    assert step.percents == {"front": 40, "rear": 45, "floor": 25}
+    assert result.checked == step.percents

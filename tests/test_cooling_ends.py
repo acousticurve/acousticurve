@@ -23,8 +23,10 @@ from acousticurve.measure.cooling_model import (
     ENDED_EARLY,
     CoolingResult,
     CoolingTestPlan,
+    Load,
 )
 from acousticurve.measure.cooling_resume import open_steps
+from acousticurve.measure.loads import LoadStuckError
 
 LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
 PLAN = CoolingTestPlan(tuple(FANS), (("cpu",),), (25.0,), everyday_s=60)
@@ -241,6 +243,140 @@ def test_one_wrong_reading_changes_nothing(at: float, celsius: float) -> None:
     assert [step.fan for step in result.steps] == [None, "front", "rear", "floor", None]
     assert result.load_share == 1
     assert not result.left_out and not result.notes
+
+
+@pytest.mark.parametrize("at", [200, 700, 1000])
+def test_a_wrong_reading_before_a_missed_answer_changes_nothing(at: float) -> None:
+    """What was read before then stays in use for a while."""
+    pc = SimulatedPC()
+
+    def go_wrong() -> None:
+        pc.stuck["cpu"] = 98.0
+
+    def fall_silent() -> None:
+        pc.stuck.clear()
+        pc.silent = True
+
+    later(pc, at, go_wrong)
+    later(pc, at + 1, fall_silent)
+    later(pc, at + 5, lambda: setattr(pc, "silent", False))
+    result = run(pc, AT_ONCE)
+    assert len(result.steps) == 5 and result.load_share == 1
+    assert not result.left_out and not result.notes
+
+
+DRIVE = Part("Drive", {}, {"cpu": 3}, {}, always=20, read_every_s=60)
+
+
+@pytest.mark.parametrize("at", [500, 900, 1300])
+def test_a_wrong_reading_that_stays_for_a_minute_changes_nothing(at: float) -> None:
+    """Drives are read seldom, and show their last value until then."""
+    pc = SimulatedPC(parts={**PARTS, "drive": DRIVE})
+    later(pc, at, lambda: pc.stuck.update(drive=88.0))
+    later(pc, at + 60, pc.stuck.clear)
+    result = run(pc, AT_ONCE, {**LIMITS, "drive": 70})
+    assert len(result.steps) == 5 and result.load_share == 1
+    assert not result.left_out
+
+
+def test_a_drive_that_stays_hot_makes_the_fans_faster() -> None:
+    """Also if it shows the same whole degree twice."""
+    pc = SimulatedPC(parts={**PARTS, "drive": DRIVE}, guard_band_c=None)
+    hot: list[float] = []
+
+    def heat() -> None:
+        if pc.percent["rear"] == 25 and not hot:
+            hot.append(pc.now)
+            pc.stuck["drive"] = 69.0
+        elif hot and pc.percent["rear"] == 100 and pc.stuck:
+            hot.append(pc.now)
+            pc.stuck.clear()
+
+    pc.on_read = heat
+    result = run(pc, AT_ONCE, {**LIMITS, "drive": 70})
+    assert [(left.fan, left.sensor) for left in result.left_out] == [("rear", "drive")]
+    assert hot[1] - hot[0] < 80
+
+
+# A cooler that takes long
+
+
+NEARLY_TOO_WARM = replace(
+    PARTS["cpu"], cooler={"cpu": 27}, fans={"front": 0.42, "rear": 0.42, "floor": 0.42}
+)
+"""69 degrees at full speed, 77.5 with one fan at 25%."""
+
+
+@pytest.mark.parametrize(
+    ("cooler_s", "cpu_limit", "matters", "jumps_c"),
+    [
+        (600.0, 77.2, 0.9, 1.0),
+        (600.0, 77.2, 0.42, 1.5),
+        (600.0, 79.0, 0.6, 1.5),
+        (600.0, 80.0, 0.9, 2.5),
+        (1200.0, 77.5, 0.9, 1.5),
+        (1200.0, 79.0, 0.9, 2.5),
+    ],
+)
+def test_a_slow_cooler_with_a_jumpy_reading_ends_nothing(
+    cooler_s: float, cpu_limit: float, matters: float, jumps_c: float
+) -> None:
+    """After a minute at full speed, the next fan began just below the threshold."""
+    cpu = replace(NEARLY_TOO_WARM, fans=dict.fromkeys(FANS, matters))
+    pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, cooler_s=cooler_s, jumps_c=jumps_c)
+    result = run(pc, AT_ONCE, {**LIMITS, "cpu": cpu_limit})
+    assert not open_steps(AT_ONCE, result)
+
+
+@pytest.mark.parametrize("cooler_s", [600.0, 1200.0])
+def test_the_next_fan_gets_slower_only_when_there_is_room(cooler_s: float) -> None:
+    pc = SimulatedPC(
+        parts={**PARTS, "cpu": NEARLY_TOO_WARM}, cooler_s=cooler_s, guard_band_c=None
+    )
+    begins: dict[str, float] = {}
+
+    def watch() -> None:
+        for fan, percent in pc.percent.items():
+            if pc.active and percent < 100:
+                begins.setdefault(fan, sum(pc.heat["cpu"]) + pc.room)
+
+    pc.on_read = watch
+    run(pc, AT_ONCE, {**LIMITS, "cpu": 79})
+    assert begins.keys() == FANS.keys() and max(begins.values()) < 74.1
+
+
+def test_a_part_that_full_speed_cannot_cool_that_far_is_not_waited_for() -> None:
+    board = Part("Board", {}, {}, {}, always=30)
+    pc = SimulatedPC(parts={**PARTS, "board": board})
+    later(pc, 700, lambda: pc.stuck.update(board=78.5))
+    result = run(pc, AT_ONCE, {**LIMITS, "board": 82})
+    assert not open_steps(AT_ONCE, result) and not result.left_out
+    calm = SimulatedPC(parts={**PARTS, "board": board})
+    run(calm, AT_ONCE, {**LIMITS, "board": 82})
+    assert pc.now - calm.now < 3 * 300
+
+
+# A load that does not end
+
+
+class StuckLoad(SimulatedPC):
+    @override
+    def stop(self) -> None:
+        super().stop()
+        if self.now > 1700:
+            raise LoadStuckError("the GPU load is still running")
+
+
+@pytest.mark.parametrize("loads", [(("cpu",),), (("cpu",), ("gpu",))])
+def test_a_load_that_does_not_end_is_told(loads: tuple[tuple[Load, ...], ...]) -> None:
+    """The fans cannot wait for it."""
+    pc = StuckLoad()
+    error = ends(pc, replace(AT_ONCE, loads=loads))
+    assert "The heat load did not stop: the GPU load is still running." in str(error)
+    assert "Restart the PC" in str(error) and "went wrong" not in str(error)
+    assert error.fans_back and pc.events[-1] == "end"
+    assert error.result is not None
+    assert {step.loads for step in error.result.steps} == {("cpu",)}
 
 
 def test_a_temperature_that_stays_wrong_ends_the_test() -> None:

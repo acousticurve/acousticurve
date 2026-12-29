@@ -133,13 +133,16 @@ follow your own curves. A fan or pump that follows a tested fan never runs slowe
    protection is part of the test config, so it also works without AcoustiCurve. It uses your limit, or its own if that
    is lower. It starts closer to the limit than in the sound test, because it would otherwise speed the fans up in most
    steps under load.
-2. **From 2 °C below a limit**, the app sets all fans in the test to 100% until the part has cooled down. It skips the
-   speed that was too slow. Two readings in a row have to be that high, because a single one can be wrong.
-3. **If a part is that hot although all fans run at 100%**, or keeps heating up, the test stops.
+2. **From 2 °C below a limit**, the app sets all fans in the test to 100% and skips the speed that was too slow. Two new
+   readings in a row have to be that high, because a single one can be wrong. The fans stay at 100% until every part is
+   5 °C below its limit, for 10 minutes at most. If 100% can't cool a part that far, the app waits until it stops
+   getting cooler.
+3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
-With all fans at 100%, every part has to stay 8 °C below its limit, or there would be no room to slow a fan down. If a
-part gets hotter, the app stops the load, lets the PC cool down, and starts again with 70% of the full load, then 50%,
-then 35%. If that is still too much, it leaves this load out.
+**Each load starts with all fans at 100%.** If a part then gets within 8 °C of its limit, there is no room to slow a fan
+down. The app stops the load, lets the PC cool down, and starts again with 70% of the full load, then 50%, then 35%. If
+that is still too much, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in
+the test.
 
 **The load always stops first.** When the test ends, for whatever reason, the app ends the load and then restores your
 fan settings. The load runs in separate programs at low priority, and they also end by themselves:
@@ -157,8 +160,8 @@ If the app can't end a load, the page tells you to restart the PC.
 - if Windows can't be set to [restore your settings after a restart](#after-a-restart-or-if-fancontrol-was-closed). The
   sound test starts anyway and tells you, but this test takes much longer.
 - if a laptop runs on battery when you want to start.
-- if a load has run for two minutes and the part it should heat hasn't warmed up. The reading may then be wrong, and
-  couldn't protect your PC.
+- if a load has run for two minutes with all fans at 100% and the part it should heat hasn't warmed up. The reading may
+  then be wrong, and couldn't protect your PC. The app checks this before it slows a fan down under that load.
 - if FanControl doesn't answer for 10 seconds, or a part with a limit shows no temperature for that long. A GPU in sleep
   mode is an exception, but not while the test puts it under load.
 - if the PC was asleep or frozen for more than 30 seconds.

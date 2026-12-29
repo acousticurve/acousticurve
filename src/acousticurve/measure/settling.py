@@ -18,6 +18,9 @@ _STEADY_POWER = 0.25
 _LEAST_SLOWING, _MOST_SLOWING = 0.5, 0.9
 """How much of one third's rise the next third has, at the end of a long step. Below the
 first, a part would have settled; above the second, nobody can tell where it ends."""
+_FALLS_C = 0.1
+"""From one window to the next. A slow cooler that cools less than that is nearly as
+cool as it gets."""
 _PARTS = 4
 """The window's power is compared in parts, so that short spikes do not count."""
 
@@ -103,6 +106,13 @@ class Recording:
             sensor: float(mean)
             for sensor, mean in zip(self._values, means, strict=True)
         }
+
+    def falls(self, sensor: str) -> bool:
+        """Whether it still gets cooler. Also true until there is enough to tell."""
+        seen = self._values[sensor][-2 * WINDOW :]
+        if len(seen) < 2 * WINDOW:
+            return True
+        return sum(seen[:WINDOW]) - sum(seen[WINDOW:]) >= _FALLS_C * WINDOW
 
     def ends_at(self) -> dict[str, float]:
         """Where each temperature ends up, for a step that ran out of time: rather too
