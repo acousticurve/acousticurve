@@ -63,7 +63,15 @@ def test_a_speed_that_got_too_hot_is_said() -> None:
     left = LeftOutStep(EXHAUST.loads, "a", 40.0, "too-warm", CPU)
     result = replace(result_of(full(), INTAKE, full()), left_out=[left])
     assert say(result) == "CPU got close to its limit at 40%."
-    assert fan_rows(result, fahrenheit=False)[0].name == "Exhaust"
+    assert fan_rows(result, fahrenheit=False, spins={})[0].name == "Exhaust"
+
+
+def test_a_speed_that_got_too_hot_is_the_real_one() -> None:
+    """The test runs no fan slower than it is known to spin, whatever it planned."""
+    left = LeftOutStep(EXHAUST.loads, "a", 40.0, "too-warm", CPU)
+    result = replace(result_of(full(), INTAKE, full()), left_out=[left])
+    row = fan_rows(result, fahrenheit=False, spins={"a": 45.0, "b": 20.0})[0]
+    assert row.message.text == "CPU got close to its limit at 45%."
 
 
 def test_only_what_was_measured_is_claimed() -> None:

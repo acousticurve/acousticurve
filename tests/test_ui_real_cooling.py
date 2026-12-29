@@ -17,6 +17,7 @@ from running_pc import RunningPC
 from test_curves_samples import FRONT, profile, sound
 from typical_pcs import TYPICAL_PCS
 
+from acousticurve.analysis import StepResult
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.plan import CurveError
 from acousticurve.fancontrol import restore
@@ -30,7 +31,8 @@ from acousticurve.measure.cooling_model import (
     TemperatureLog,
 )
 from acousticurve.ui import desktop, real_cooling
-from acousticurve.ui.services import SavedCurves
+from acousticurve.ui.cooling_results import spins_from
+from acousticurve.ui.services import CoolingSetup, SavedCurves
 
 GONE = "/gone"
 
@@ -78,7 +80,7 @@ def test_a_part_without_a_temperature_or_a_load_is_told(pc: RunningPC) -> None:
     known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
     config = read_config(pc.link.user_config())
     plan = build_plan(profile(known), measured(pc, gone=True), config)
-    proposed = real_cooling.propose(plan, config, pc.link)
+    proposed = real_cooling.propose(plan, config, pc.link, config)
     heat = {one.name: (one.celsius is None, one.heated) for one in proposed.expected}
     assert heat["CPU"] == (False, True)
     assert heat["Drive"] == (False, False)
@@ -167,3 +169,48 @@ def test_a_battery_is_only_told_when_windows_is_sure(
         ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False
     )
     assert desktop.on_battery() == battery
+
+
+def step(percent: float, rpm: float | None, *, masked: bool = False) -> StepResult:
+    return StepResult(percent, rpm, 30.0, 0.5, masked, True, [], [])
+
+
+@pytest.mark.parametrize(
+    ("steps", "known"),
+    [
+        ([step(20, 0), step(30, 400), step(100, 900)], {"a": 30.0}),
+        ([step(20, 0), step(30, 400, masked=True), step(100, 900)], {"a": 30.0}),
+        # The room hides it at 40%, so what was heard at 20% was not the fan.
+        (
+            [step(20, None), step(40, None, masked=True), step(60, None)],
+            {"a": 60.0},
+        ),
+        ([step(20, None, masked=True), step(100, None, masked=True)], {}),
+        ([step(20, 0), step(100, 0)], {}),
+    ],
+)
+def test_the_slowest_speed_at_which_a_fan_surely_spins(
+    steps: list[StepResult], known: dict[str, float]
+) -> None:
+    fan = replace(sound(FRONT), identifier="a", steps=steps)
+    assert spins_from(profile(fan)) == known
+
+
+def test_a_fan_without_an_identifier_is_left_out() -> None:
+    assert spins_from(profile(replace(sound(FRONT), identifier=None))) == {}
+
+
+def test_the_test_is_told_from_which_speed_each_fan_spins(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: dict[str, object] = {}
+
+    def make(*positional: object, **named: object) -> None:
+        given.update(named)
+
+    monkeypatch.setattr(real_cooling, "CoolingTest", make)
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    fan = replace(sound(FRONT), identifier="a", steps=[step(25, 0), step(35, 420)])
+    plan = CoolingTestPlan.quick(("a",))
+    services.prepare_test(pc.link, CoolingSetup(plan, {}, profile(fan)))
+    assert given["spins_from"] == {"a": 35.0}

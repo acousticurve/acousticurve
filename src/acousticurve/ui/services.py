@@ -148,6 +148,11 @@ class ProposedCurves:
     """What save_curves saves. The demo has none."""
     config: Mapping[str, object] = field(default_factory=dict)
     """The user's own, that the plan was made for."""
+    ours: str = ""
+    """The name of the config that FanControl uses now, if the app has saved it. The
+    plan is then made for the one that the user had before, if that is known."""
+    own: str = ""
+    """The name of the user's own, to go back to. Empty if nobody knows it."""
 
 
 @dataclass(frozen=True)
@@ -156,7 +161,7 @@ class SavedCurves:
     """Of the new config, as FanControl lists it."""
     path: Path
     before: str
-    """The name of the user's own config, to go back to."""
+    """The name of the user's own config, to go back to. Empty if nobody knows it."""
     notes: tuple[str, ...] = ()
     """Which of the user's settings the new config does without."""
 

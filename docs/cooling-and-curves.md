@@ -25,6 +25,8 @@ Under load, your PC gets hot and loud. Leave it alone until the test is over. Th
 | **Quick** (recommended) | Loads the CPU, GPU and RAM together, and runs each fan at 40%. |
 | **Full** | Loads the CPU, the GPU, and then everything together. Runs each fan at 25% and 50%. It shows more exactly which part needs which fan. |
 
+No fan runs slower in the test than the sound test found it spinning. If that is at 45%, it runs at 45% instead of 40%.
+
 How long it takes depends on the number of fans and on how quickly your PC reaches a steady temperature. The page shows
 an estimate for each test before you start, and the time left while it runs. Expect more than an hour for Quick and
 several hours for Full.
@@ -50,7 +52,9 @@ The test and the new curves keep each part below its limit.
 - If a device reports that it can stand less, its limit is lower from the start.
 
 Parts without a temperature in FanControl have no row, and neither the test nor the curves can protect them. Without a
-CPU temperature, the test doesn't start.
+CPU temperature, the test doesn't start. Without a GPU temperature, it skips the GPU load, and the new curves don't take
+the GPU into account. The page says so before the test, and [GPUs](fancontrol-settings.md#gpus) describes how to change
+it.
 
 ## What happens in the test
 
@@ -63,8 +67,9 @@ CPU temperature, the test doesn't start.
 5. Your fan settings are restored.
 
 If a part gets too close to its limit at a slower speed, all fans go to 100% until every part has cooled down enough,
-which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at 100%, the test uses less load, and the results
-say how much. [How your fans are protected](safety.md#the-cooling-test) explains the rest.
+which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at
+100%, the test uses less load, and the results say how much. [How your fans are
+protected](safety.md#the-cooling-test) explains the rest.
 
 ## Stop and continue
 
@@ -127,6 +132,12 @@ You can't edit curves here. Save them, then change them in FanControl.
 2. **Switch to it now** loads the new config in FanControl. Unsaved changes in FanControl are lost.
 3. **To go back**, load your own config in FanControl. The page shows its name.
 
+You can save curves for another option, or after a new test, while FanControl is using a config from AcoustiCurve. The
+new ones are then made for the config that you had before, and leave out changes that you have made to the one in use.
+The page still shows the name of your own config, also after AcoustiCurve was closed. If the app doesn't know which one
+it was, because the `data` folder is new or your own config is gone, the page says so. The new curves are then made for
+the config in use.
+
 FanControl runs the curves by itself, so AcoustiCurve doesn't have to be open.
 
 Fans that aren't in both tests keep their curves. If one of them follows a fan with a new curve, the new config makes
@@ -141,6 +152,7 @@ again so you can look at them once more.
 | Where | What |
 | --- | --- |
 | `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, and the recording of normal use. It is saved after every step. |
+| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path. |
 | FanControl's folder for configs | The new config, once you save it. |
 
 ## Test again

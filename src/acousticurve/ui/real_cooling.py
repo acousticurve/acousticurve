@@ -3,6 +3,7 @@
 import logging
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -23,7 +24,9 @@ from ..measure.cooling_store import load_cooling, save_cooling
 from ..measure.loads import ProcessLoads
 from ..measure.power import NvidiaPower
 from ..profile.store import Profile
+from .cooling_results import spins_from
 from .desktop import on_battery
+from .own_config import OwnConfigs, Used
 from .services import (
     CoolingServices,
     CoolingSetup,
@@ -47,20 +50,34 @@ def real_cooling(
     folder: Path, work: Path, own_config: Callable[[], Path]
 ) -> CoolingServices:
     """folder: for the results. work: the one that the fans were connected with.
-    own_config: the user's, as FanControlLink.user_config tells it."""
+    own_config: the one that FanControl uses, as FanControlLink.user_config tells it. It
+    can be one that the app has saved."""
+    configs = OwnConfigs(folder / "own-configs.json")
+
+    def used() -> Used:
+        return configs.look(own_config())
 
     def propose_curves(
         link: FanLink, sound: Profile, cooling: CoolingResult, cooler_c: float
     ) -> ProposedCurves:
-        config = read_config(own_config())
-        return propose(build_plan(sound, cooling, config, cooler_c), config, link)
+        found = used()
+        config = read_config(found.base)
+        plan = build_plan(sound, cooling, config, cooler_c)
+        proposed = propose(plan, config, link, read_config(own_config()))
+        return replace(proposed, ours=found.ours, own=found.own)
+
+    def save_curves(link: FanLink, proposed: ProposedCurves) -> SavedCurves:
+        found = used()
+        saved = _save_curves(link, proposed, found)
+        configs.remember(saved.path, found.base if found.own else None)
+        return saved
 
     return CoolingServices(
-        prepare_test=lambda link, setup: _Run(link, setup, work, own_config),
+        prepare_test=lambda link, setup: _Run(link, setup, work, lambda: used().base),
         save=lambda result, path: _save(result, path, folder),
         load_latest=lambda: _load_latest(folder),
         propose_curves=propose_curves,
-        save_curves=lambda link, proposed: _save_curves(link, proposed, own_config()),
+        save_curves=save_curves,
         use_curves=lambda link, saved: _use(saved),
         on_battery=on_battery,
     )
@@ -86,6 +103,7 @@ class _Run:
             graphics_power=NvidiaPower(),
             earlier=setup.earlier,
             air_cooled=setup.air_cooled,
+            spins_from=spins_from(setup.sound),
         )
 
     def skip_everyday(self) -> None:
@@ -133,9 +151,15 @@ def _load_latest(folder: Path) -> SavedCooling | None:
 
 
 def propose(
-    plan: CurvePlan, config: dict[str, object], link: FanLink
+    plan: CurvePlan,
+    config: dict[str, object],
+    link: FanLink,
+    now: dict[str, object],
 ) -> ProposedCurves:
-    """The plan, as the page shows it."""
+    """The plan, as the page shows it.
+
+    config: the user's own. now: the one that FanControl uses, with the current curves.
+    """
     parts = {
         sensor.identifier: part.name
         for part, sensors in by_part(link.temperatures())
@@ -149,7 +173,7 @@ def propose(
             fan.points,
             parts.get(fan.over[0], plan.names[fan.over[0]]),
             limits[fan.over[0]],
-            current_curve(config, fan.identifier) or (),
+            current_curve(now, fan.identifier) or (),
             fan.skips,
         )
         for fan in plan.fans
@@ -180,15 +204,15 @@ def _expected(plan: CurvePlan, parts: Mapping[str, str]) -> tuple[ExpectedHeat, 
     )
 
 
-def _save_curves(link: FanLink, proposed: ProposedCurves, own: Path) -> SavedCurves:
-    config = read_config(own)
+def _save_curves(link: FanLink, proposed: ProposedCurves, used: Used) -> SavedCurves:
+    config = read_config(used.base)
     if proposed.plan is None or config != proposed.config:
         # Its Start % and the speeds to skip have a part in the plan.
         raise CurveError(_CHANGED)
     names = {one.identifier: one.name for one in (*link.temperatures(), *link.fans())}
     made = export_config(proposed.plan, config, names)
-    path = save_beside(own, made.config, date.today())
-    return SavedCurves(path.stem, path, own.stem, made.notes)
+    path = save_beside(used.base, made.config, date.today())
+    return SavedCurves(path.stem, path, used.own, made.notes)
 
 
 def _use(saved: SavedCurves) -> None:

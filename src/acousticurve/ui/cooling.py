@@ -10,6 +10,7 @@ from queue import SimpleQueue
 from typing import Literal
 
 from ..fancontrol.model import Fan, Readings, Temperature
+from ..fancontrol.warmth import part_of
 from ..measure.cooling import NEAR_LIMIT, CoolingProgress, CoolingTestError
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.cooling_resume import open_steps
@@ -38,6 +39,7 @@ from .cooling_results import (
     is_unconfirmed,
     is_whole,
     notes,
+    spins_from,
     under_load,
 )
 from .cooling_running import CoolingHeat, RunningCooling
@@ -268,8 +270,11 @@ class Cooling:
         warning = self._fans.warning(self._limits_now())
         if self._battery():
             warning = _CHARGER
-        messages = [m for m in (warning, _SAVE_FIRST if fans else None) if m]
+        gpu = self._about_gpu() if fans else None
+        messages = [m for m in (warning, gpu, _SAVE_FIRST if fans else None) if m]
         plan = self._plan(full=self._full)
+        spins = self._spins()
+        held = any(spins.get(f, 0.0) > min(plan.percents) for f in plan.fans)
         return CoolingPage(
             state="before",
             title="Measure how well each fan cools",
@@ -281,8 +286,32 @@ class Cooling:
             tests=self._tests() if fans else (),
             limits=self._limit_rows() if fans else (),
             everyday=self._everyday,
-            steps=_steps(plan, [f.name for f in fans]) if fans else (),
+            steps=_steps(plan, [f.name for f in fans], held=held) if fans else (),
             fans_text=self._about_fans(fans),
+        )
+
+    def _spins(self) -> dict[str, float]:
+        """The slowest speed at which each fan surely spins."""
+        sound = self._sound()
+        return {} if sound is None else spins_from(sound)
+
+    def _about_gpu(self) -> Message | None:
+        """That the test is going to know nothing of it. Whether the PC has a graphics
+        card at all cannot be told from here."""
+        found = self._fans.found
+        if found is None or any(part_of(t).source == "gpu" for t in found.temperatures):
+            return None
+        text = (
+            "The cooling test will skip the GPU load, and the new curves will not take "
+            "the GPU into account. To change that, turn on GPU, NvAPI or ADLX in "
+            "FanControl's settings, then restart FanControl."
+        )
+        if any(finding.about == "card-temperature" for finding in found.findings):
+            return Message("problem", "FanControl is not set to read your GPU.", text)
+        return Message(
+            "problem",
+            "FanControl shows no GPU temperature.",
+            f"{text} If your PC has no graphics card, you can ignore this.",
         )
 
     def _way_before(self, fans: Sequence[Fan]) -> Way:
@@ -568,7 +597,7 @@ class Cooling:
             text=text,
             next=self._way_after(result).next,
             messages=tuple(messages),
-            fans=fan_rows(result, fahrenheit=fahrenheit),
+            fans=fan_rows(result, fahrenheit=fahrenheit, spins=self._spins()),
             again="Test again" if whole and result.checked else "Start again",
             notes=notes(result),
             heat=heat,
@@ -632,6 +661,11 @@ class Cooling:
         note = waits or _capital(time_text)
         return Way(Next(label, note, waits is None), "begin")
 
+    def way_to_check(self, result: CoolingResult) -> Way:
+        """The same from the page of the curves: trying their speeds together."""
+        unchecked = replace(result, checks=(), checked={})
+        return self._way_to_go_on(unchecked)
+
     def temperatures(self) -> HeatChart | None:
         """Of the test in this window."""
         if self._chart is None or self._choosing:
@@ -645,7 +679,10 @@ def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _steps(plan: CoolingTestPlan, fans: Sequence[str]) -> tuple[StepOfTest, ...]:
+def _steps(
+    plan: CoolingTestPlan, fans: Sequence[str], *, held: bool
+) -> tuple[StepOfTest, ...]:
+    """held: one of the fans may not spin at all of the speeds."""
     missing = open_steps(plan, None)
     warm_ups_s = len(missing) * (COOL_DOWN_S + BEFORE_LOAD_S)
     alone_s = estimate_seconds(plan, check=False)
@@ -657,6 +694,8 @@ def _steps(plan: CoolingTestPlan, fans: Sequence[str]) -> tuple[StepOfTest, ...]
         loads = "first the CPU, then the GPU, then both with the RAM"
     names = listed([isolated(name) for name in fans])
     others = " The other fans in the test stay at 100%." if len(fans) > 1 else ""
+    if held:
+        others += " No fan runs slower than the sound test found it spinning."
     steps = [
         StepOfTest(
             "All fans in the test run at 100%",

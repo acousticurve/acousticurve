@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from cooling_rig import (
     CHECKED,
+    GPU,
     HALF,
     PROPOSED,
     WHOLE,
@@ -16,7 +17,7 @@ from cooling_rig import (
 
 from acousticurve.curves.plan import CurveError
 from acousticurve.measure.cooling_model import CoolingResult
-from acousticurve.ui.pages import CurvesPage, Next
+from acousticurve.ui.pages import CurvesPage, Next, Page
 from acousticurve.ui.services import ExpectedHeat, ProposedCurves
 
 
@@ -226,3 +227,66 @@ def test_one_choice_that_is_not_possible_leaves_the_others(rig: CoolingRig) -> N
     rig.session.choose_curves("coolest")
     page = rig.session.curves_page()
     assert page.next is not None and not page.next.enabled and not page.fans
+
+
+@pytest.mark.parametrize("by_way_of", ["settings", "live"])
+def test_check_them_now_never_begins_a_new_test(
+    rig: CoolingRig, by_way_of: Page
+) -> None:
+    """ "Test again" was pressed, and then other pages were opened."""
+    rig.with_cooling(WHOLE)
+    session = rig.session
+    session.show("cooling")
+    session.begin_cooling_afresh()
+    session.show(by_way_of)
+    session.show("curves")
+    rig.until(lambda: session.curves_page().state != "making")
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].earlier == WHOLE
+
+
+def test_check_them_now_says_what_keeps_it_from_starting(rig: CoolingRig) -> None:
+    rig.battery = True
+    opened(rig, WHOLE)
+    session = rig.session
+    rig.later(2)
+
+    def note() -> tuple[str, bool]:
+        following = session.curves_page().next
+        assert following is not None and following.label == "Check them now"
+        return following.note, following.enabled
+
+    assert note() == ("Connect the charger first.", False)
+    rig.battery = False
+    rig.later(2)
+    assert note() == ("About 21 minutes", True)
+    rig.link.cpu_c = 78.0
+    rig.read(1)
+    assert note() == ("You can start once the CPU is below 70 °C.", False)
+    session.show_next()
+    assert not session.testing
+
+
+def test_a_fan_that_could_be_a_pump_is_asked_about_first(rig: CoolingRig) -> None:
+    opened(rig, WHOLE)
+    rig.session.answer_water("yes")
+    rig.session.tick("a", False)
+    curves = rig.session.curves_page().next
+    assert curves == rig.session.cooling_page().next
+    assert curves is not None and curves.label == "Go to the Fans page"
+    rig.session.show_next()
+    assert rig.session.page == "fans"
+
+
+def test_curves_that_know_nothing_of_the_gpu_say_so(rig: CoolingRig) -> None:
+    fact = "The new curves do not take a GPU into account."
+    assert fact not in [m.fact for m in opened(rig).messages]
+
+
+def test_curves_without_a_gpu_temperature_say_so(rig: CoolingRig) -> None:
+    limits = {s: c for s, c in CHECKED.limits.items() if s != GPU}
+    page = opened(rig, replace(CHECKED, limits=limits))
+    (message,) = [m for m in page.messages if "GPU" in m.fact]
+    assert message.fact == "The new curves do not take a GPU into account."
+    assert "run a new cooling test" in message.text

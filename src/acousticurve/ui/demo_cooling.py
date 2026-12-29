@@ -397,9 +397,9 @@ def _curve_now(percent: float) -> tuple[Point, ...]:
 
 
 def _propose(
-    profile: Profile, cooling: CoolingResult, cooler_c: float, impossible: bool
+    profile: Profile, cooling: CoolingResult, cooler_c: float, pc: DemoCooling
 ) -> ProposedCurves:
-    if impossible:
+    if pc.impossible:
         raise CurveError(
             "No fan was measured at enough speeds, so no new curves were created. Run "
             "the cooling test again."
@@ -407,8 +407,9 @@ def _propose(
     sounds = {fan.identifier: fan for fan in profile.fans}
     fans: list[FanCurve] = []
     limits = {"CPU": 85.0, "GPU": 80.0, "RAM": 65.0}
+    known = "GPU" if any("gpu" in sensor for sensor in cooling.limits) else "CPU"
     for i, (fan, name) in enumerate(cooling.fans.items()):
-        part = "GPU" if fan == "demo/front" else "CPU"
+        part = known if fan == "demo/front" else "CPU"
         limit = limits[part]
         checked = cooling.checked.get(fan, _needed(fan, 0.45))
         needed = min(FULL, checked + 2 * cooler_c)
@@ -426,7 +427,7 @@ def _propose(
         points += [(top, needed), (limit, FULL)]
         text = f"Follows the {part}."
         if part == "CPU" and i == 1:
-            text = "Follows the CPU, the RAM and the GPU."
+            text = "Follows the CPU and the RAM."
         if fan == "demo/top":
             text = (
                 f"Hardly cooled anything in the test, so it stays at {quiet:g}% until "
@@ -437,17 +438,20 @@ def _propose(
             text += f" Skips {skips[0][0]:g} to {skips[0][1]:g}%."
         now = () if fan == "demo/top" else _curve_now(40.0 + 5 * (i % 3))
         fans.append(FanCurve(name, text, tuple(points), part, limit, now, skips))
+    expected = (
+        ExpectedHeat("CPU", "CPU", 85, 79.0 - 0.8 * cooler_c, heated=True),
+        ExpectedHeat("GPU", "GPU", 80, 76.0 - 0.7 * cooler_c, heated=True),
+        ExpectedHeat("RAM", "RAM", 65, 55.0 - 0.3 * cooler_c, heated=True),
+        ExpectedHeat("Drive", "Drive", 70, 44.0, heated=False),
+    )
     return ProposedCurves(
         tuple(fans),
         -7.0 + 0.45 * cooler_c,
-        (
-            ExpectedHeat("CPU", "CPU", 85, 79.0 - 0.8 * cooler_c, heated=True),
-            ExpectedHeat("GPU", "GPU", 80, 76.0 - 0.7 * cooler_c, heated=True),
-            ExpectedHeat("RAM", "RAM", 65, 55.0 - 0.3 * cooler_c, heated=True),
-            ExpectedHeat("Drive", "Drive", 70, 44.0, heated=False),
-        ),
+        tuple(one for one in expected if one.part in (known, "CPU", "RAM", "Drive")),
         bool(cooling.checked),
         ("AIO pump has not finished both tests, so it keeps its current curve.",),
+        ours="" if pc.current == _CONFIG else pc.current.removesuffix(".json"),
+        own=_CONFIG.removesuffix(".json"),
     )
 
 
@@ -488,7 +492,7 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
         save=save,
         load_latest=lambda: pc.latest,
         propose_curves=lambda link, profile, cooling, cooler_c: _propose(
-            profile, cooling, cooler_c, pc.impossible
+            profile, cooling, cooler_c, pc
         ),
         save_curves=save_curves,
         use_curves=use_curves,
