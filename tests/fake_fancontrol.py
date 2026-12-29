@@ -10,7 +10,7 @@ from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
-from acousticurve.fancontrol.model import FanControlError
+from acousticurve.fancontrol.model import FanControlError, NoAnswerError
 from acousticurve.fancontrol.rpc import Sensor
 
 CPU = "/amdcpu/0/temperature/2"
@@ -213,7 +213,7 @@ class FakeFanControl:
 
     def _check(self) -> None:
         if not self.answers:
-            raise FanControlError("FanControl is not answering.")
+            raise NoAnswerError("FanControl is not answering.")
 
     def sensors(self) -> list[Sensor]:
         self._check()

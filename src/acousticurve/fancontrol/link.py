@@ -66,6 +66,7 @@ from .testconfig import make_test_config, offsets_of_holdable
 from .warmth import (
     NO_CPU_HELP,
     ended_by_heat,
+    starts_below_c,
     too_warm,
     why_unprotected,
 )
@@ -177,6 +178,10 @@ class FanControlLink:
         setup = self._setup or self._look()
         if self._running is not None:
             beat(self._state_file)
+            if self._running.watch is not None:
+                # First, as nothing below may get an answer, and a caller can wait for
+                # the next one.
+                self._running.watch.check()
             self._check_config(self._running.session)
             if self._running.watch is not None:
                 self._running.watch.look()
@@ -241,7 +246,8 @@ class FanControlLink:
                 raise FanControlError("Select the fans to test again.")
             guards = with_limits(setup.temperatures, limits or {})
             values = self._rpc.values([t.identifier for t in guards])
-            _refuse_unless_safe(guards, values, setup.fahrenheit)
+            usual = {t.identifier: t.limit_c for t in setup.temperatures}
+            _refuse_unless_safe(guards, values, usual, setup.fahrenheit)
             # Nobody knows what a guard on a sensor without a value does.
             asleep = [t for t in guards if values.get(t.identifier) is None]
             awake = [t for t in guards if t not in asleep]
@@ -564,21 +570,31 @@ def _own_curve(fan: Fan) -> str:
 def _refuse_unless_safe(
     guards: Sequence[Temperature],
     values: Mapping[str, float | None],
+    usual: Mapping[str, float],
     fahrenheit: bool,
 ) -> None:
+    """usual: the limits without the user's own."""
     if (why := why_unprotected(guards, values)) is not None:
         raise FanControlError(f"{why} {NO_CPU_HELP}")
     for temperature in guards:
         value = values.get(temperature.identifier)
         if value is not None and too_warm(temperature, value):
             shown = _in_unit(value, fahrenheit)
-            raise TooWarmError(
+            text = (
                 f"{temperature.name} is at {shown}, which is too hot to slow "
                 "the fans down. Close demanding programs, let the PC cool "
-                "down and try again.",
-                temperature,
-                value,
+                "down and try again."
             )
+            allowed = replace(temperature, limit_c=usual[temperature.identifier])
+            if not too_warm(allowed, value):
+                limit = _in_unit(temperature.limit_c, fahrenheit)
+                below = _in_unit(starts_below_c(temperature), fahrenheit)
+                text = (
+                    f"{temperature.name} is at {shown}. You set its limit to {limit}, "
+                    f"so the test can only start below {below}. Let the PC cool down "
+                    "or set a higher limit, then try again."
+                )
+            raise TooWarmError(text, temperature, value)
 
 
 def _highest(

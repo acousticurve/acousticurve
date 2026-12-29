@@ -34,6 +34,10 @@ _SAMPLES = 10
 _SHOULD_WARM = {"Power": 15.0, "UsagePercent": 25.0, "Temperature": 5.0}
 """When a processor's power, usage or another of its temperatures has risen by this
 much, its own temperature cannot stay the same, not even one in whole degrees."""
+_MORE_USAGE = 10.0
+"""Percent. Power and the temperature of a single core also rise without more to do:
+when a faster fan lets a processor that is held at its highest temperature use more
+power, or when a program moves to another core."""
 
 CPU_COOLER = re.compile(r"cpu|\baio|water|liquid|cooler", re.IGNORECASE)
 
@@ -372,8 +376,11 @@ class FrozenProcessor:
         return None
 
     def _has_more_to_do(self, processor: str, shown: Shown) -> bool:
+        """By its usage where FanControl shows that. The other signs then only add to a
+        smaller rise of it."""
         levels = self._levels[processor]
         risen = False
+        usage: float | None = None
         for sensor in shown.values():
             identifier, value = sensor.identifier, sensor.value
             if identifier == processor or value is None:
@@ -386,7 +393,9 @@ class FrozenProcessor:
             enough = _SHOULD_WARM.get(sensor.kind, math.inf)
             rise = levels.setdefault(identifier, _Level()).rise(value)
             risen = risen or rise >= enough
-        return risen
+            if sensor.kind == "UsagePercent":
+                usage = max(rise, usage or 0.0)
+        return risen and (usage is None or usage >= _MORE_USAGE)
 
 
 _WHOLE_PROCESSOR = {*WHOLE_POWER["cpu"], "CPU Total"}

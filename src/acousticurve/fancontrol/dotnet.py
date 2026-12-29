@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .find import fancontrol_folder
-from .model import FanControlError, WrongFanControlError
+from .model import FanControlError, NoAnswerError, WrongFanControlError
 from .rpc import Rpc, Sensor
 
 if TYPE_CHECKING:
@@ -165,6 +165,6 @@ def _ask[T](call: Callable[[CallOptions], T], seconds: float = _ANSWER_S) -> T:
             and error.StatusCode == StatusCode.Unimplemented
         ):
             raise _too_old() from error
-        raise FanControlError(
+        raise NoAnswerError(
             "FanControl is not responding. Start it if it is closed, then try again."
         ) from error
