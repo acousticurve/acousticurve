@@ -34,6 +34,7 @@ from .services import (
     CoolingSetup,
     ExpectedHeat,
     FanCurve,
+    GpuFound,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
@@ -44,6 +45,7 @@ _STEP_S = 540.0
 _WARMS_S = 70.0
 _MARGIN_C = 2.0
 _CONFIG = "Quiet.json"
+_GPU_FOUND = GpuFound(separate=True, runs_load=True)
 
 type Heats = Mapping[str, tuple[float, Mapping[str, float]]]
 """By temperature: how much warmer a load makes it with all fans at full speed, and what
@@ -104,6 +106,7 @@ class DemoCooling:
     latest: SavedCooling | None = None
     current: str = _CONFIG
     """The config that FanControl uses."""
+    gpu: GpuFound = _GPU_FOUND
 
 
 class _StoppedError(Exception):
@@ -349,6 +352,8 @@ def example_cooling(
 ) -> CoolingResult:
     """Made up: a whole quick test. sensors: name and usual temperature of each."""
     plan = CoolingTestPlan.quick(tuple(fans))
+    if not any("gpu" in sensor for sensor in sensors):
+        plan = replace(plan, loads=(("cpu", "ram"),))
     loads = plan.loads[0]
 
     def step(percents: Mapping[str, float], fan: str | None = None) -> CoolingStep:
@@ -378,6 +383,7 @@ def example_cooling(
         (),
         checks=(step(together),) if checked else (),
         checked=together if checked else {},
+        has_gpu=any("gpu" in sensor for sensor in sensors),
     )
 
 
@@ -496,5 +502,6 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
         ),
         save_curves=save_curves,
         use_curves=use_curves,
+        look_for_gpu=lambda: pc.gpu,
         on_battery=lambda: pc.battery,
     )

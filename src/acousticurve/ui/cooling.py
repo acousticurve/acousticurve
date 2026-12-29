@@ -10,7 +10,6 @@ from queue import SimpleQueue
 from typing import Literal
 
 from ..fancontrol.model import Fan, Readings, Temperature
-from ..fancontrol.warmth import part_of
 from ..measure.cooling import NEAR_LIMIT, CoolingProgress, CoolingTestError
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.cooling_resume import open_steps
@@ -44,6 +43,8 @@ from .cooling_results import (
 )
 from .cooling_running import CoolingHeat, RunningCooling
 from .fans import Fans, Found
+from .gpu import Gpu
+from .gpu_help import EXPLAINED_IN, NOT_SEEN, GpuHelp
 from .pages import (
     CoolingPage,
     HeatChart,
@@ -77,6 +78,14 @@ _SAVE_FIRST = Message(
     "Have you changed anything in FanControl?",
     "Save it in FanControl first. Unsaved changes are lost when the test starts.",
 )
+_SOURCES = {"memory": ("RAM", "Memory"), "drives": ("drives", "Storage")}
+"""What a source shows, and its name in FanControl, by what a finding is about."""
+_NO_CURVES = Message(
+    "problem",
+    "This test gives no curves.",
+    "It did not measure a separate GPU under load, or it is from before AcoustiCurve "
+    "asked for one.",
+)
 _NO_SOUND = "Run the sound test first."
 
 _logger = logging.getLogger(__name__)
@@ -87,8 +96,9 @@ class Way:
     """The main button, and what it does."""
 
     next: Next
-    leads_to: Page | Literal["begin", "choose", "limits"]
-    """Another page, a test, what can be chosen before one, or only the limits."""
+    leads_to: Page | Literal["begin", "choose", "limits", "look"]
+    """Another page, a test, what can be chosen before one, only the limits, or another
+    look for the GPU."""
 
 
 @dataclass(frozen=True)
@@ -112,6 +122,7 @@ class Cooling:
         self,
         services: CoolingServices,
         fans: Fans,
+        gpu: Gpu,
         inbox: SimpleQueue[Action],
         clock: Callable[[], float],
         today: Callable[[], date],
@@ -120,6 +131,7 @@ class Cooling:
         """sound: the latest sound test."""
         self._services = services
         self._fans = fans
+        self._gpu = gpu
         self._inbox = inbox
         self._clock = clock
         self._today = today
@@ -187,11 +199,14 @@ class Cooling:
     def left(self) -> None:
         """People went to another page."""
         self._choosing = self._nothing = self._limits_only = False
+        self._gpu.left()
 
     @property
     def is_done(self) -> bool:
         result = self.result
-        return self.running is None and result is not None and bool(result.checked)
+        if self.running is not None or result is None:
+            return False
+        return bool(result.checked) and self._gpu.was_seen(result)
 
     @property
     def is_choosing(self) -> bool:
@@ -245,14 +260,17 @@ class Cooling:
         warning = _CHARGER
         if not self._battery():
             warning = self._fans.warning(self._limits_now())
+        question, gpu = self._gpu.question()
         return CoolingPage(
             state="before",
             title="Change your temperature limits",
             text=f"What was measured of each fan stays. {then} A limit can be at "
             f"most {space} below that of the overheat protection.",
-            next=self._way_to_go_on(result).next,
+            next=self._way_with_limits(result).next,
             messages=(_SAVE_FIRST,) if warning is None else (warning, _SAVE_FIRST),
             limits=self._limit_rows(),
+            question=question,
+            gpu=gpu,
         )
 
     def _limit_rows(self) -> tuple[LimitRow, ...]:
@@ -264,14 +282,21 @@ class Cooling:
         )
 
     def _before(self) -> CoolingPage:
+        fans = self._chosen()
+        limits_only = self._limits_only and self.result is not None
+        # Kept while FanControl restarts, when it shows no fans.
+        if (fans or limits_only or self._fans.found is None) and (
+            help := self._gpu.help()
+        ) is not None:
+            return self._gpu_page(help)
         if self._limits_only and self.result is not None:
             return self._limits_page(self.result)
-        fans = self._chosen()
         warning = self._fans.warning(self._limits_now())
         if self._battery():
             warning = _CHARGER
-        gpu = self._about_gpu() if fans else None
-        messages = [m for m in (warning, gpu, _SAVE_FIRST if fans else None) if m]
+        off = self._sources_off() if fans else None
+        messages = [m for m in (warning, off, _SAVE_FIRST if fans else None) if m]
+        question, gpu = self._gpu.question() if fans else (None, "")
         plan = self._plan(full=self._full)
         spins = self._spins()
         held = any(spins.get(f, 0.0) > min(plan.percents) for f in plan.fans)
@@ -288,6 +313,30 @@ class Cooling:
             everyday=self._everyday,
             steps=_steps(plan, [f.name for f in fans], held=held) if fans else (),
             fans_text=self._about_fans(fans),
+            question=question,
+            gpu=gpu,
+        )
+
+    def _sources_off(self) -> Message | None:
+        """Many PCs have no sensor there. If only the source is off, that is easy to
+        change."""
+        found = self._fans.found
+        if found is None:
+            return None
+        off = [
+            _SOURCES[finding.about]
+            for finding in found.findings
+            if finding.about in _SOURCES and finding.cannot == "protect"
+        ]
+        if not off:
+            return None
+        parts, sources = (listed([one[i] for one in off]) for i in (0, 1))
+        return Message(
+            "unknown",
+            f"FanControl is not set to read your {parts}.",
+            "If you want the new curves to take them into account, turn on "
+            f"{sources} in FanControl's settings and restart FanControl. You can also "
+            "start without that.",
         )
 
     def _spins(self) -> dict[str, float]:
@@ -295,24 +344,36 @@ class Cooling:
         sound = self._sound()
         return {} if sound is None else spins_from(sound)
 
-    def _about_gpu(self) -> Message | None:
-        """That the test is going to know nothing of it. Whether the PC has a graphics
-        card at all cannot be told from here."""
-        found = self._fans.found
-        if found is None or any(part_of(t).source == "gpu" for t in found.temperatures):
-            return None
-        text = (
-            "The cooling test will skip the GPU load, and the new curves will not take "
-            "the GPU into account. To change that, turn on GPU, NvAPI or ADLX in "
-            "FanControl's settings, then restart FanControl."
+    def _gpu_page(self, help: GpuHelp) -> CoolingPage:
+        still = self._gpu.still_missing()
+        question, answer = self._gpu.question()
+        return CoolingPage(
+            state="before",
+            title=help.title,
+            text=help.text,
+            next=self._gpu_way().next,
+            messages=help.messages if still is None else (still, *help.messages),
+            steps=help.steps,
+            steps_title="What to do",
+            question=question,
+            gpu=answer,
+            explained_in=EXPLAINED_IN,
         )
-        if any(finding.about == "card-temperature" for finding in found.findings):
-            return Message("problem", "FanControl is not set to read your GPU.", text)
-        return Message(
-            "problem",
-            "FanControl shows no GPU temperature.",
-            f"{text} If your PC has no graphics card, you can ignore this.",
-        )
+
+    def _gpu_way(self) -> Way:
+        """While something about a separate GPU keeps every test from starting."""
+        label = "Start the cooling test"
+        match self._gpu.missing():
+            case "looking":
+                note = self._fans.why_not_ready() or "Looking for your GPU..."
+                return Way(Next(label, note, enabled=False), "begin")
+            case "answer":
+                note = "Answer the question about your GPU first."
+                return Way(Next(label, note, enabled=False), "begin")
+            case _:
+                checks = self._gpu.is_checking
+                note = "Checking..." if checks else self._fans.why_not_ready() or ""
+                return Way(Next("Check again", note, enabled=not checks), "look")
 
     def _way_before(self, fans: Sequence[Fan]) -> Way:
         sound = self._sound()
@@ -325,6 +386,8 @@ class Cooling:
                 return Way(Next("Go to the sound test", why), "test")
             why = self._fans.why_not_go_on(tested, elsewhere=True)
             return Way(Next("Go to the Fans page", why), "fans")
+        if self._gpu.missing():
+            return self._gpu_way()
         waits = self._why_not_run()
         time_text = hours_text(estimate_seconds(self._plan(full=self._full)))
         note = waits or _capital(time_text)
@@ -381,9 +444,10 @@ class Cooling:
     def setup(self) -> CoolingSetup | None:
         """For the test that the main button of the page starts; None if it cannot."""
         sound = self._sound()
-        if sound is None or self._why_not_run() is not None:
+        if sound is None or self._gpu.missing() or self._why_not_run() is not None:
             return None
         limits, air = self._limits_now(), self._fans.air_cooled
+        gpu = self._gpu.separate
         if self._goes_on and self.result is not None:
             if self._waiting():
                 return None
@@ -392,10 +456,10 @@ class Cooling:
             if is_whole(earlier):
                 # Else there would be nothing left to do.
                 earlier = replace(earlier, checks=(), checked={})
-            return CoolingSetup(plan, limits, sound, earlier, air)
+            return CoolingSetup(plan, limits, sound, earlier, air, gpu)
         if not (plan := self._plan(full=self._full)).fans:
             return None
-        return CoolingSetup(plan, limits, sound, air_cooled=air)
+        return CoolingSetup(plan, limits, sound, air_cooled=air, has_gpu=gpu)
 
     @property
     def _goes_on(self) -> bool:
@@ -590,6 +654,10 @@ class Cooling:
             messages.append(
                 Message("problem", "This result could not be saved.", self._save_error)
             )
+        again = "Test again" if whole and result.checked else "Start again"
+        if not self._gpu.was_seen(result):
+            messages.insert(0, _NO_CURVES)
+            again = ""  # that is what the main button does
         heat_title, heat = under_load(result, fahrenheit=fahrenheit)
         return CoolingPage(
             state="after",
@@ -598,7 +666,7 @@ class Cooling:
             next=self._way_after(result).next,
             messages=tuple(messages),
             fans=fan_rows(result, fahrenheit=fahrenheit, spins=self._spins()),
-            again="Test again" if whole and result.checked else "Start again",
+            again=again,
             notes=notes(result),
             heat=heat,
             heat_title=heat_title,
@@ -627,7 +695,7 @@ class Cooling:
         if self._nothing:
             return self._way_from_nothing()
         if self._limits_only and self.result is not None:
-            return self._way_to_go_on(self.result)
+            return self._way_with_limits(self.result)
         if self.result is None or self._choosing:
             return self._way_before(self._chosen())
         return self._way_after(self.result)
@@ -637,7 +705,15 @@ class Cooling:
             return Way(Next("Go to the Start page", why), "start")
         return Way(Next("Start again"), "choose")
 
+    def _way_with_limits(self, result: CoolingResult) -> Way:
+        """From the page with only the limits."""
+        if self._gpu.missing():
+            return self._gpu_way()
+        return self._way_to_go_on(result)
+
     def _way_after(self, result: CoolingResult) -> Way:
+        if not self._gpu.was_seen(result):
+            return Way(Next("Start a new test"), "choose")
         whole = is_whole(result)
         if whole and result.checked:
             return Way(Next("Create curves"), "curves")
@@ -652,12 +728,20 @@ class Cooling:
         if waiting := self._waiting():
             why = self._fans.why_not_go_on(waiting, elsewhere=True)
             return Way(Next("Go to the Fans page", why), "fans")
+        missing = self._gpu.missing()
+        if missing in NOT_SEEN:
+            return Way(Next("Show what to do", NOT_SEEN[missing]), "limits")
+        if missing == "answer":
+            why = "Answer the question about your GPU first."
+            return Way(Next("Show the question", why), "limits")
         label = "Continue the test"
         if is_whole(result):
             again = is_unconfirmed(result) and not self._limits_only
             label = "Check again" if again else "Check the new speeds"
         time_text = hours_text(estimate_seconds(result.plan, result))
         waits = self._why_not_run()
+        if missing == "looking":
+            waits = waits or "Looking for your GPU..."
         note = waits or _capital(time_text)
         return Way(Next(label, note, waits is None), "begin")
 

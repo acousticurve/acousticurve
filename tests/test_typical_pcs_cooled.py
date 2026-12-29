@@ -77,6 +77,8 @@ class Window:
         monkeypatch.setattr(real_cooling, "ProcessLoads", loads)
         monkeypatch.setattr(real_cooling, "NvidiaPower", lambda: FakeMeter(None))
         monkeypatch.setattr(real_cooling, "connect_rpc", lambda: pc.fake)
+        monkeypatch.setattr(real_cooling, "has_separate_gpu", lambda: True)
+        monkeypatch.setattr(real_cooling, "has_graphics_card", lambda: True)
         names = {fan.identifier: fan.name for fan in pc.link.fans()}
         self.fans = [*pc.pc.fans[:2]]
         sounds = profile(

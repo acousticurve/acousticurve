@@ -1,14 +1,16 @@
 import QtQuick
 
-// What is known about the CPU's cooler, and two answers while that is a question.
+// Something about the PC that only people know, and two answers while it is a question.
 Rectangle {
     id: question
 
     required property var message
     // "ask", "yes", "no", or empty when there is nothing to answer.
-    required property string water
+    required property string answer
+    property string no: "No"
+    property string yes: "Yes"
 
-    signal answered(string water)
+    signal answered(string answer)
 
     border.color: Theme.line
     border.width: Theme.contrast ? 1 : 0
@@ -31,17 +33,17 @@ Rectangle {
 
         Row {
             spacing: Theme.px(12)
-            visible: question.water === "ask"
+            visible: question.answer === "ask"
             x: Theme.px(32) // below the words, not below their mark
 
             Push {
-                text: "No, air-cooled"
+                text: question.no
 
                 onClicked: question.answered("no")
             }
 
             Push {
-                text: "Yes, water-cooled"
+                text: question.yes
 
                 onClicked: question.answered("yes")
             }
@@ -49,7 +51,7 @@ Rectangle {
 
         LinkButton {
             text: "Change answer"
-            visible: question.water === "yes" || question.water === "no"
+            visible: question.answer === "yes" || question.answer === "no"
 
             onClicked: question.answered("ask")
         }

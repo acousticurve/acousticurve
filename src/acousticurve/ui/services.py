@@ -65,6 +65,17 @@ class CoolingSetup:
     """To go on with. One with all its steps goes straight to the speeds together."""
     air_cooled: bool = False
     """People have said that no water cools the processor."""
+    has_gpu: bool | None = None
+    """A separate one, as Windows or people have said."""
+
+
+@dataclass(frozen=True)
+class GpuFound:
+    separate: bool | None
+    """Whether Windows lists a GPU that is not a part of the CPU. None if that cannot be
+    told."""
+    runs_load: bool
+    """Whether the cooling test can put a GPU under load."""
 
 
 class CoolingRun(Protocol):
@@ -183,6 +194,8 @@ class CoolingServices:
     or OSError."""
     use_curves: Callable[[FanLink, SavedCurves], None]
     """Has FanControl load that config. Raises FanControlError."""
+    look_for_gpu: Callable[[], GpuFound]
+    """Takes about a second. On a thread of its own."""
     on_battery: Callable[[], bool]
     """Asked every second or so on the window's own thread."""
 

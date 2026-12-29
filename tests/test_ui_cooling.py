@@ -8,9 +8,8 @@ import pytest
 from cooling_rig import CHECKED, CPU, EVERYDAY, GPU, HALF, STEP, WHOLE, CoolingRig
 from test_ui_session import EXHAUST, INTAKE
 
-from acousticurve.fancontrol.model import Finding
 from acousticurve.measure.cooling_model import CoolingResult
-from acousticurve.ui.pages import Message, Next
+from acousticurve.ui.pages import Next
 
 CLOSE = (
     "CPU Package got close to its limit with every tested fan at full speed, so the "
@@ -94,43 +93,6 @@ def test_a_plan_that_every_fan_can_follow_needs_no_words(rig: CoolingRig) -> Non
     rig.with_sound()
     rig.session.show("cooling")
     assert "slower than the sound test" not in rig.session.cooling_page().steps[1].text
-
-
-def without_gpu(rig: CoolingRig) -> list[Message]:
-    """What the page says before the test on a PC whose GPU shows no temperature."""
-    shown = [t for t in rig.link.temperatures() if t.identifier != GPU]
-    vars(rig.link)["temperatures"] = lambda: shown
-    rig.with_sound()
-    rig.session.show("cooling")
-    page = rig.session.cooling_page()
-    assert page.next.enabled, "the other parts can be tested"
-    return [m for m in page.messages if "GPU" in m.fact]
-
-
-def test_a_gpu_that_fancontrol_is_not_set_to_read(rig: CoolingRig) -> None:
-    names = ("GPU", "NvAPI", "ADLX")
-    rig.link.gaps = [Finding("card-temperature", "protect", "It is off.", names)]
-    (message,) = without_gpu(rig)
-    assert message.mark == "problem"
-    assert message.fact == "FanControl is not set to read your GPU."
-    assert message.text == (
-        "The cooling test will skip the GPU load, and the new curves will not take "
-        "the GPU into account. To change that, turn on GPU, NvAPI or ADLX in "
-        "FanControl's settings, then restart FanControl."
-    )
-
-
-def test_a_gpu_that_shows_no_temperature(rig: CoolingRig) -> None:
-    (message,) = without_gpu(rig)
-    assert message.fact == "FanControl shows no GPU temperature."
-    assert "will skip the GPU load" in message.text
-    assert "If your PC has no graphics card, you can ignore this." in message.text
-
-
-def test_a_gpu_with_a_temperature_needs_no_words(rig: CoolingRig) -> None:
-    rig.with_sound()
-    rig.session.show("cooling")
-    assert not [m for m in rig.session.cooling_page().messages if "GPU" in m.fact]
 
 
 def test_the_test_gets_what_was_chosen(rig: CoolingRig) -> None:

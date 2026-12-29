@@ -238,6 +238,11 @@ class Fans:
         warm_for_s = 0.0 if since is None else self._clock() - since
         return obstacle(temperatures, self.readings, self.fahrenheit, warm_for_s)
 
+    @property
+    def is_connecting(self) -> bool:
+        """Also while the window shows what it showed before."""
+        return self._connecting > 0
+
     def why_not_ready(self) -> str | None:
         """What to do before a test can use FanControl; None when it can."""
         match self._state:

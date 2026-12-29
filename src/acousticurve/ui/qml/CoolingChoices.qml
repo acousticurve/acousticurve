@@ -8,6 +8,7 @@ Column {
 
     required property var cooling
     required property var actions
+    required property var desktop
 
     Column {
         visible: choices.cooling.tests.length > 0
@@ -151,7 +152,7 @@ Column {
         Gap {}
 
         Heading {
-            text: "What happens"
+            text: choices.cooling.steps_title
         }
 
         Gap {
@@ -174,7 +175,16 @@ Column {
         Words {
             color: Theme.ink2
             text: choices.cooling.fans_text
+            visible: text !== ""
             width: parent.width
+        }
+
+        LinkButton {
+            sign: "right"
+            text: "More about FanControl's settings"
+            visible: choices.cooling.explained_in !== ""
+
+            onClicked: choices.desktop.show_help(choices.cooling.explained_in)
         }
     }
 }

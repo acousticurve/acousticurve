@@ -61,6 +61,7 @@ def result_of(
         NOTHING,
         (),
         notes=notes,
+        has_gpu=True,
     )
 
 

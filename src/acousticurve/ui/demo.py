@@ -51,7 +51,14 @@ from .demo_cooling import (
     cooling_services,
     example_cooling,
 )
-from .services import LiveMicrophone, OnBlock, SavedCooling, SavedResult, Services
+from .services import (
+    GpuFound,
+    LiveMicrophone,
+    OnBlock,
+    SavedCooling,
+    SavedResult,
+    Services,
+)
 from .session import Session
 
 type DemoState = Literal[
@@ -114,7 +121,11 @@ type DemoState = Literal[
     "cooling-full",
     "cooling-water",
     "cooling-battery",
-    "cooling-no-gpu",
+    "cooling-gpu-off",
+    "cooling-gpu-silent",
+    "cooling-gpu-load",
+    "cooling-gpu-ask",
+    "cooling-ram-off",
     "cooling-warm",
     "cooling-everyday",
     "cooling-soon",
@@ -137,7 +148,7 @@ type DemoState = Literal[
     "curves-saved",
     "curves-in-use",
     "curves-again",
-    "curves-no-gpu",
+    "curves-gpu-unseen",
     "curves-impossible",
 ]
 
@@ -188,6 +199,13 @@ _TEMPERATURES = (
     (Temperature("demo/memory/1", "Memory module 1", 70), 42.0),
     (Temperature("demo/memory/2", "Memory module 2", 70), 41.0),
 )
+_HIDDEN: Mapping[str, str] = {
+    "cooling-gpu-off": _GPU_ID,
+    "cooling-gpu-silent": _GPU_ID,
+    "curves-gpu-unseen": _GPU_ID,
+    "cooling-ram-off": "demo/memory",
+}
+"""In which states FanControl does not show which temperatures."""
 _DRIVE = Temperature("/nvme/0/temperature/0", "SSD", 80)
 
 _WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, _RATE)
@@ -220,6 +238,7 @@ class DemoPc:
     far_db: float = 0.0
     """How much weaker it hears them than close to the PC."""
     unplugged: bool = False
+    findings: Sequence[Finding] = ()
     gives_back: bool = True
     """Whether FanControl switches back at the end of a test."""
     latest: SavedResult | None = None
@@ -258,6 +277,10 @@ class DemoPc:
         self._skipped_s += seconds * (1 - self.pace)
 
 
+def _off(about: Literal["card-temperature", "memory"], source: str) -> Finding:
+    return Finding(about, "protect", f"{source} is turned off.", (source,))
+
+
 def _nearer(warmer_c: float, slow: float, seconds: float) -> float:
     """slow: 0 with the fans at full speed, 1 with all of them off."""
     goal = _WARMS_C * slow
@@ -283,10 +306,7 @@ class _DemoLink:
         return [t for t, _ in self._pc.temperatures]
 
     def findings(self) -> list[Finding]:
-        if any("gpu" in t.identifier for t in self.temperatures()):
-            return []
-        text = "FanControl is not set to read your GPU."
-        return [Finding("card-temperature", "protect", text, ("GPU",))]
+        return [*self._pc.findings]
 
     def uses_fahrenheit(self) -> bool:
         return False
@@ -744,9 +764,11 @@ class DemoSession(Session):
             *others,
             (_DRIVE, 38.0),
         )
-        if state.endswith("no-gpu"):
+        if (hidden := _HIDDEN.get(state)) is not None:
             self._pc.temperatures = tuple(
-                one for one in self._pc.temperatures if one[0].identifier != _GPU_ID
+                one
+                for one in self._pc.temperatures
+                if not one[0].identifier.startswith(hidden)
             )
         whole = example_cooling(
             {f.fan.identifier: f.fan.name for f in _FANS[:4]},
@@ -768,6 +790,16 @@ class DemoSession(Session):
                 cooling.waits = threading.Event()
             case "curves-impossible":
                 cooling.impossible = True
+            case "cooling-gpu-off":
+                self._pc.findings = [_off("card-temperature", "GPU")]
+            case "cooling-gpu-load":
+                cooling.gpu = GpuFound(separate=True, runs_load=False)
+            case "cooling-gpu-ask":
+                cooling.gpu = GpuFound(separate=None, runs_load=False)
+            case "cooling-ram-off":
+                self._pc.findings = [_off("memory", "Memory")]
+            case "curves-gpu-unseen":
+                whole = replace(whole, has_gpu=True)
             case "curves-again":
                 cooling.current = "AcoustiCurve quiet (28 December).json"
             case _:
@@ -787,6 +819,7 @@ class DemoSession(Session):
             yield lambda: self._cooling.result is not None
         if state == "cooling-water":
             self.answer_water("yes")
+        yield lambda: "Looking" not in self.cooling_page().next.note
         if state.startswith("curves"):
             self.show("curves")
             yield lambda: self.curves_page().state != "making"
