@@ -631,6 +631,16 @@ cooled nothing in the test, because a load that the test does not have can still
 its limit with all fans at 100%, the test lowers the load (to 70, 50, then 35%) and starts that load again: many CPUs are made
 to run at 95 °C under full load, and there would be nothing to measure. The result says how much load it was.
 
+**After the first run on a real PC (2026-12-30, Ryzen 9 9900X, RTX 3080 Ti, six fans):** it ended without a result.
+
+- *The GPU load did nothing beside the others*: 41 W instead of 340 W. It had the same low priority as 30 threads of the CPU
+  and RAM loads on 24 logical processors, so its measured times were those of the queue, and its pieces of work never grew.
+  At normal priority it reached 340 W within two seconds. It now has that; it hardly uses the CPU itself.
+- *All loads were lowered together, with a cooldown before each try.* The GPU was within 8 °C of its limit at 100, 70 and
+  50%, which took 31 minutes. At 35% of everything the RAM was, at 57 °C, while the CPU had 14 °C to spare. Now only the load
+  that heats the hot part is lowered. RAM can go without a load of its own if there are others. The tries follow each other
+  without a cooldown, and the step then begins from cold, as its rise shows how fast each part warms.
+
 A fan whose every slower speed got a part too hot gets a curve as well: quiet while the PC is cool, 100% under load. Its old
 curve may be just as slow as what was too hot.
 

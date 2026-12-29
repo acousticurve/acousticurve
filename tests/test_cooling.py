@@ -292,7 +292,7 @@ def test_a_load_that_cannot_start_stops_the_test(
 ) -> None:
     pc = SimulatedPC()
 
-    def start(loads: object, seconds: float, share: float) -> None:
+    def start(shares: object, seconds: float) -> None:
         raise OSError("no such file")
 
     monkeypatch.setattr(pc, "start", start)

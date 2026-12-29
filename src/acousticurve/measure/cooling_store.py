@@ -47,7 +47,7 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         "notes": list(result.notes),
         "checks": [_step_data(step) for step in result.checks],
         "checked": _pairs(result.checked),
-        "load_share": result.load_share,
+        "load_shares": _pairs(result.load_shares),
         "has_gpu": result.has_gpu,
         "gpu_sensor": result.gpu_sensor,
     }
@@ -65,7 +65,7 @@ def load_cooling(path: Path) -> CoolingResult:
             {
                 "checks": [],
                 "checked": [],
-                "load_share": 1.0,
+                "load_shares": [],
                 "has_gpu": None,
                 "gpu_sensor": "",
             }
@@ -106,7 +106,7 @@ def load_cooling(path: Path) -> CoolingResult:
             notes,
             data.many("checks", _step),
             _read_pairs(data, "checked"),
-            data.number("load_share"),
+            _read_shares(data, "load_shares"),
             data.optional_flag("has_gpu"),
             data.text("gpu_sensor"),
         )
@@ -118,7 +118,7 @@ def _step_data(step: CoolingStep) -> dict[str, object]:
     more: dict[str, object] = {}
     if isinstance(step, MeasuredStep):
         more["measured"] = {
-            "load_share": step.load_share,
+            "shares": _pairs(step.shares),
             "rpm": _pairs(step.rpm),
             "others": _pairs(step.others),
         }
@@ -164,6 +164,12 @@ def _read_pairs(data: JsonObject, key: str) -> dict[str, float]:
     )
 
 
+def _read_shares(data: JsonObject, key: str) -> dict[Load, float]:
+    return dict(
+        data.many(key, lambda i: (_load(i.text("identifier")), i.number("value")))
+    )
+
+
 def _step(data: JsonObject) -> CoolingStep:
     step = replace(
         _step_of_version_1(data),
@@ -185,7 +191,7 @@ def _step(data: JsonObject) -> CoolingStep:
             step.asked,
             step.power_change,
             step.part,
-            more.number("load_share"),
+            _read_shares(more, "shares"),
             _read_pairs(more, "rpm"),
             _read_pairs(more, "others"),
         )

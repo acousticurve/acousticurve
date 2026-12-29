@@ -140,12 +140,14 @@ follow your own curves. A fan or pump that follows a tested fan never runs slowe
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
 **Each load starts with all fans at 100%.** If a part then gets within 8 °C of its limit, there is no room to slow a fan
-down. The app stops the load, lets the PC cool down, and starts again with 70% of the full load, then 50%, then 35%. If
-that is still too much, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in
-the test.
+down. The app then lowers the load on that part to 70%, then 50%, then 35%, until every part stays cool enough. Your RAM
+can go without a load of its own, because the CPU and the GPU warm it too. If a part still gets too hot, the other loads
+are lowered as well. Then the PC cools down once, and the test starts again with the load it found. If even 35% is too
+much, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
 
 **The load always stops first.** When the test ends, for whatever reason, the app ends the load and then restores your
-fan settings. The load runs in separate programs at low priority, and they also end by themselves:
+fan settings. The load runs in separate programs, and they also end by themselves. The CPU and RAM loads have a low
+priority, so Windows and your own programs come first:
 
 - as soon as AcoustiCurve is closed, crashes or is ended in Task Manager;
 - when AcoustiCurve hasn't responded for a minute. This is also when the safety helper restores your settings;

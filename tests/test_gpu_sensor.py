@@ -109,6 +109,14 @@ def test_the_whole_test_with_such_a_sensor(tmp_path: Path) -> None:
     assert loaded.gpu_sensor == PLUGIN and gpu_was_seen(loaded)
 
 
+def test_people_are_told_about_their_gpu_not_about_a_plugin() -> None:
+    hot = replace(PARTS["gpu"], chip={"gpu": 45}, cooler={"gpu": 20})
+    seen: list[str] = []
+    run(plugin_pc(hot), tell=lambda now: seen.append(now.message))
+    assert any(". Your GPU came close to its limit" in message for message in seen)
+    assert not any("Virtual 1" in message for message in seen)
+
+
 def test_results_from_before_have_no_such_sensor(tmp_path: Path) -> None:
     path = tmp_path / "it.json"
     save_cooling(run(SimulatedPC()), path)

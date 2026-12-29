@@ -40,6 +40,14 @@ def warmed(recording: Recording, source: HeatSource, sensors: Iterable[str]) -> 
     return False
 
 
+def stayed_idle(recording: Recording, source: HeatSource) -> bool:
+    """Whether the load hardly made the part draw more power. False if nobody knows."""
+    before_w, now_w = recording.power_around_start(source, _BEFORE, _LATEST)
+    if before_w is None or now_w is None or before_w >= _BUSY_W:
+        return False
+    return now_w - before_w < _REAL_LOAD_W
+
+
 def _was_busy(celsius: float, before_w: float | None, now_w: float | None) -> bool:
     if before_w is None or now_w is None:
         return celsius >= _BUSY_C

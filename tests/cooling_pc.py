@@ -17,7 +17,7 @@ from acousticurve.fancontrol.model import (
     TooWarmError,
     UnusedHeader,
 )
-from acousticurve.measure.cooling_model import HeatSource, Load
+from acousticurve.measure.cooling_model import HeatSource, Load, Shares, full_load
 
 FULL = 100.0
 _WARMER_PER_WATT = 0.15
@@ -43,13 +43,14 @@ class Part:
     guarded: bool = True
     read_every_s: float = 1.0
 
-    def aims(self, loads: Sequence[Load], percent: Mapping[str, float]) -> list[float]:
+    def aims(self, shares: Shares, percent: Mapping[str, float]) -> list[float]:
         slower = sum(
             share * (1 - percent[fan] / FULL) for fan, share in self.fans.items()
         )
         return [
-            sum(self.chip.get(load, 0) for load in loads),
-            sum(self.cooler.get(load, 0) for load in loads) * (1 + slower),
+            sum(self.chip.get(load, 0) * much for load, much in shares.items()),
+            sum(self.cooler.get(load, 0) * much for load, much in shares.items())
+            * (1 + slower),
         ]
 
 
@@ -98,8 +99,8 @@ class SimulatedPC:
     ends_at: float = 0.0
     extra_w: dict[HeatSource, float] = field(default_factory=dict)
     """What another program adds to the power, and so to the heat."""
-    share: float = 1.0
-    """Of a full load."""
+    runs: Shares = field(default_factory=dict)
+    """How much of each load, while they run."""
     stops_below: dict[str, float] = field(default_factory=dict)
     """Percent at which a fan stops turning."""
     starts_at: dict[str, float] = field(default_factory=dict)
@@ -121,7 +122,8 @@ class SimulatedPC:
     jumps_c: float = 0.0
     """How much the reading of a processor under load jumps about, as one sigma."""
     shares: list[float] = field(default_factory=list)
-    """Of each load that was started."""
+    """The least of each load that was started."""
+    started: list[Shares] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.percent = dict.fromkeys(FANS, self.curve_percent)
@@ -152,7 +154,7 @@ class SimulatedPC:
             self._card_at = self.now
         for key, part in self.parts.items():
             blows = {f: p if self._turns[f] else 0 for f, p in self.actual().items()}
-            aims = [aim * self.share for aim in part.aims(self.active, blows)]
+            aims = part.aims(self.runs, blows)
             aims[1] += _WARMER_PER_WATT * sum(
                 watts for source, watts in self.extra_w.items() if source == key
             )
@@ -190,7 +192,7 @@ class SimulatedPC:
     ) -> dict[str, float]:
         """Where the temperatures end up."""
         return {
-            key: self.room + part.always + sum(part.aims(loads, percent))
+            key: self.room + part.always + sum(part.aims(full_load(loads), percent))
             for key, part in self.parts.items()
         }
 
@@ -247,8 +249,8 @@ class SimulatedPC:
     def steady_power(self, source: HeatSource) -> float:
         extra = self.extra_w.get(source, 0)
         if source == "gpu":
-            return extra + (15.0 + 285.0 * self.share if "gpu" in self.active else 15.0)
-        return extra + (40.0 + 100.0 * self.share if "cpu" in self.active else 40.0)
+            return extra + 15.0 + 285.0 * self.runs.get("gpu", 0)
+        return extra + 40.0 + 100.0 * self.runs.get("cpu", 0)
 
     def begin(
         self,
@@ -307,11 +309,12 @@ class SimulatedPC:
     def available(self) -> list[Load]:
         return self.can
 
-    def start(self, loads: Sequence[Load], seconds: float, share: float = 1.0) -> None:
-        self.events.append("start " + "+".join(loads))
-        self.shares.append(share)
-        self.share = share
-        self.active = tuple(loads)
+    def start(self, shares: Shares, seconds: float) -> None:
+        self.started.append(shares)
+        self.shares.append(min(shares.values()))
+        self.runs = {load: share for load, share in shares.items() if share}
+        self.active = tuple(self.runs)
+        self.events.append("start " + "+".join(self.active))
         self.ends_at = self.now + seconds
 
     def running(self) -> bool:
@@ -320,6 +323,7 @@ class SimulatedPC:
     def stop(self) -> None:
         self.events.append("stop")
         self.active = ()
+        self.runs = {}
 
 
 @dataclass

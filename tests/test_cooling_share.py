@@ -1,5 +1,6 @@
 """A load that is too much for a PC, even with all of its fans at full speed."""
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -16,8 +17,11 @@ from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingTestPlan,
     Load,
+    Shares,
+    less_load,
 )
 from acousticurve.measure.cooling_resume import open_steps
+from acousticurve.measure.cooling_step import lowered
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 
 LIMITS = {"cpu": 85.0, "gpu": 80.0, "ram": 65.0}
@@ -67,8 +71,10 @@ def test_a_load_that_gets_too_hot_is_lowered(
 ) -> None:
     pc = pc_with(degrees)
     result = run(pc)
-    assert pc.shares == [*shares, 1]
-    assert result.load_share == shares[-1]
+    # The load that fits runs again, from cold. Then comes the GPU load.
+    again = shares[-1:] if len(shares) > 1 else []
+    assert pc.shares == [*shares, *again, 1]
+    assert result.load_shares == {"cpu": shares[-1], "gpu": 1}
     assert not open_steps(result.plan, result)
     steps = [step for step in result.steps if step.loads == ("cpu",)]
     assert len(steps) == 5, "none of a load that was too much"
@@ -77,10 +83,72 @@ def test_a_load_that_gets_too_hot_is_lowered(
         22 + degrees * shares[-1], abs=0.4
     )
     assert len(result.load_rises) == 2
-    notes = [note for note in result.notes if "% of the full load" in note]
+    notes = [note for note in result.notes if ", so the test used " in note]
     assert len(notes) == (len(shares) > 1)
     if notes:
         assert notes[0].startswith("CPU load") and f"{shares[-1]:.0%}" in notes[0]
+
+
+AT_ONCE = replace(PLAN, loads=(("cpu", "gpu", "ram"),))
+DIMM = "/memory/dimm/1/temperature/0"
+
+
+def run_with_ram(
+    ram: Part, plan: CoolingTestPlan, gpu: Part = PARTS["gpu"]
+) -> tuple[SimulatedPC, CoolingResult]:
+    parts = {"cpu": PARTS["cpu"], "gpu": gpu, DIMM: ram}
+    pc = SimulatedPC(parts=parts, cooler_s=120)
+    limits = {"cpu": 85.0, "gpu": 80.0, DIMM: 65.0}
+    result = build(pc, plan, limits=limits).run(lambda now: None, lambda: False)
+    for step in result.steps:
+        assert all(step.temperatures[s] < limit for s, limit in limits.items())
+    return pc, result
+
+
+def test_each_part_gets_only_as_much_less_load_as_it_needs() -> None:
+    """As on the first real PC: its GPU was too warm at half its load, its RAM warmed
+    slowly and was too warm with any load of its own, and its CPU had room."""
+    gpu = Part("GPU", {"gpu": 40}, {"gpu": 25}, {"front": 0.3})
+    ram = Part("RAM", {"ram": 2}, {"ram": 45, "cpu": 6, "gpu": 8}, {"rear": 0.5})
+    pc, result = run_with_ram(ram, AT_ONCE, gpu)
+    assert result.load_shares["cpu"] == 1
+    assert result.load_shares["gpu"] in (0.5, 0.7)
+    assert result.load_shares["ram"] < 1
+    assert pc.started[-1] == result.load_shares, "from cold, and until the end"
+    assert not open_steps(result.plan, result)
+    (note,) = [note for note in result.notes if ", so the test used " in note]
+    assert "GPU and RAM each came close to its limit" in note
+    assert f"{result.load_shares['gpu']:.0%} of the GPU load" in note
+    # One cooldown in all, not one for each try.
+    longest = 60 * 15 * (len(AT_ONCE.fans) + 2)
+    assert pc.now - 1000 < longest + 60 * 25
+
+
+def test_ram_that_the_others_warm_needs_no_load_of_its_own() -> None:
+    ram = Part("RAM", {"ram": 2}, {"ram": 110, "cpu": 6}, {"rear": 0.5})
+    _, result = run_with_ram(ram, AT_ONCE)
+    assert result.load_shares == {"cpu": 1, "gpu": 1, "ram": 0}
+    assert any("used no RAM load." in note for note in result.notes)
+    alone = replace(PLAN, loads=(("gpu",), ("ram",)))
+    _, result = run_with_ram(ram, alone)
+    assert result.plan.loads == (("gpu",),), "nothing is left of a RAM load alone"
+
+
+@pytest.mark.parametrize(
+    ("shares", "hot", "then"),
+    [
+        ({"cpu": 1, "gpu": 1}, "gpu", {"cpu": 1, "gpu": 0.7}),
+        ({"cpu": 1, "gpu": 0.35}, "gpu", {"cpu": 0.7, "gpu": 0.35}),
+        ({"cpu": 0.35, "gpu": 0.35}, "gpu", None),
+        ({"cpu": 1, "ram": 0.35}, "ram", {"cpu": 1, "ram": 0}),
+        ({"cpu": 1, "ram": 0}, "ram", {"cpu": 0.7, "ram": 0}),
+        ({"ram": 0.35}, "ram", None),
+        ({"cpu": 1, "gpu": 0.5}, None, {"cpu": 0.7, "gpu": 0.35}),
+        ({"cpu": 0.5}, "ram", {"cpu": 0.35}),
+    ],
+)
+def test_the_next_lower_load(shares: Shares, hot: Load | None, then: object) -> None:
+    assert lowered(shares, hot) == then
 
 
 def test_the_pc_cools_down_before_the_load_starts_again() -> None:
@@ -93,10 +161,36 @@ def test_the_pc_cools_down_before_the_load_starts_again() -> None:
 
     pc.on_read = watch
     result = run(pc)
-    assert pc.events[:5] == ["begin 100", "start cpu", "stop", "start cpu", "front 40"]
+    tries = ["start cpu", "stop"] * 2
+    assert pc.events[:7] == ["begin 100", *tries, "start cpu", "front 40"]
     rise = result.load_rises[0].values["cpu"]
     assert rise[:30].max() < 26
     assert max(stops) < 85
+
+
+def test_the_page_and_the_log_say_why_the_load_starts_again(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    pc = pc_with(60)
+    seen: list[str] = []
+    build(pc).run(lambda now: seen.append(now.message), lambda: False)
+    name = PARTS["cpu"].name
+    finds = (
+        f"Finding a load that your PC can cool. {name} came close to its limit even "
+        "with all fans at 100%"
+    )
+    why = (
+        f"Letting the PC cool down. {name} came close to its limit even with all fans "
+        "at 100%, so there is less load now"
+    )
+    assert why in seen and why in caplog.messages
+    assert seen.index("Letting the PC cool down") < seen.index(finds) < seen.index(why)
+    assert "Letting the PC cool down" in seen[seen.index(why) :], "not the next load"
+    steps = [m for m in caplog.messages if "ettled, " in m]
+    assert len(steps) == 2 * (len(FANS) + 2)
+    assert "settled, 70% of the CPU load; " in steps[0] and " °C" in steps[0]
+    assert "settled, full load; " in steps[-1]
 
 
 def test_a_load_that_is_always_too_much_is_left_out() -> None:
@@ -106,7 +200,7 @@ def test_a_load_that_is_always_too_much_is_left_out() -> None:
     assert pc.shares == [1, 0.7, 0.5, 0.35, 1]
     assert result.plan.loads == (("gpu",),)
     assert {step.loads for step in result.steps} == {("gpu",)}
-    assert result.load_share == 1, "of what was measured"
+    assert result.load_shares == {"gpu": 1}, "of what was measured"
     assert not open_steps(result.plan, result)
     (note,) = result.notes
     assert note.startswith("CPU load: left out") and "35%" in note
@@ -133,7 +227,7 @@ def test_a_part_that_was_warm_before_does_not_lower_the_load() -> None:
     result = build(pc, limits={**LIMITS, "board": 82}).run(
         lambda progress: None, lambda: False
     )
-    assert result.load_share == 1 and not result.notes
+    assert not less_load(result.load_shares) and not result.notes
 
 
 def stopped_at(message: str, pc: SimulatedPC) -> CoolingResult:
@@ -147,11 +241,11 @@ def stopped_at(message: str, pc: SimulatedPC) -> CoolingResult:
 def test_a_test_goes_on_with_the_share_it_had(tmp_path: Path) -> None:
     save_cooling(stopped_at("CPU load, Exhaust at 40%", pc_with(60)), tmp_path / "a")
     earlier = load_cooling(tmp_path / "a")
-    assert earlier.load_share == 0.7
+    assert earlier.load_shares == {"cpu": 0.7}
     pc = pc_with(60)
     result = run(pc, earlier.plan, earlier)
     assert pc.shares == [0.7, 1]
-    assert result.load_share == 0.7
+    assert result.load_shares == {"cpu": 0.7, "gpu": 1}
     assert not open_steps(result.plan, result)
 
 
@@ -166,7 +260,7 @@ def test_a_share_that_has_become_too_much_begins_that_load_afresh() -> None:
     steps = [step for step in result.steps if step.loads == ("cpu",)]
     assert {step.part for step in steps} == {1}
     assert [step.fan for step in steps] == [None, "front", "rear", "floor", None]
-    assert result.load_share == 0.5
+    assert result.load_shares["cpu"] == 0.5
     (note,) = [note for note in result.notes if "before the test was stopped" in note]
     assert note.startswith("CPU load: ") and "CPU came close to its limit" in note
 

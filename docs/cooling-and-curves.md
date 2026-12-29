@@ -72,7 +72,7 @@ either. If only the source for your RAM or drives is turned off in FanControl, t
 
 If a part gets too close to its limit at a slower speed, all fans go to 100% until every part has cooled down enough,
 which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at
-100%, the test uses less load, and the results say how much. [How your fans are
+100%, the test puts less load on that part, and the results say how much. [How your fans are
 protected](safety.md#the-cooling-test) explains the rest.
 
 ## Stop and continue

@@ -11,6 +11,7 @@ from ..measure.cooling_model import (
     MATTERS_C,
     CoolingResult,
     CoolingStep,
+    less_load,
 )
 from ..measure.cooling_resume import FULL, open_steps
 from ..measure.cooling_time import estimate_seconds
@@ -280,11 +281,11 @@ def notes(result: CoolingResult) -> tuple[str, ...]:
         for note in result.notes
         if not note.startswith((ENDED_EARLY, ENDED_EARLY_0_0_1, *_UNCHECKED))
     ]
-    if result.load_share < 1:
+    if less := less_load(result.load_shares):
         found.insert(
             0,
-            f"The load ran at {result.load_share:.0%}, because at full load a part got "
-            "close to its limit even with all fans at 100%.",
+            f"The test used {less}, because with more a part got close to its limit "
+            "even with all fans at 100%.",
         )
     if about_power := _without_power(result):
         found.append(about_power)

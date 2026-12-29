@@ -45,10 +45,11 @@ def not_heated(names: Sequence[str]) -> str:
     )
 
 
-def part_of_full_load(share: float) -> str:
+def part_of_full_load(less: str) -> str:
+    """less: how much ran, as less_load says it."""
     return (
-        f"The test ran at {share:.0%} of a full load, because a part got too hot with "
-        "more. Under a full load, your fans run faster than planned here."
+        f"The test used {less}, because a part got too hot with more. Under a full "
+        "load, your fans run faster than planned here."
     )
 
 

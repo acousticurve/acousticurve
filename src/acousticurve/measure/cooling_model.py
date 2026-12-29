@@ -4,7 +4,7 @@ Percent, degrees Celsius and seconds throughout. Fans and temperatures go by the
 FanControl identifiers.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, Self
 
@@ -29,6 +29,27 @@ def load_name(loads: Sequence[Load]) -> str:
     """Such as "CPU, GPU and RAM load"."""
     *others, last = (_LOAD_NAMES[load] for load in loads)
     return f"{', '.join(others)} and {last} load" if others else f"{last} load"
+
+
+type Shares = Mapping[Load, float]
+"""How much of each full load runs. None of a load is 0."""
+
+
+def full_load(loads: Iterable[Load]) -> Shares:
+    return dict.fromkeys(loads, 1.0)
+
+
+def less_load(shares: Shares) -> str:
+    """Such as "35% of the GPU load and no RAM load". Empty if all are full loads."""
+    parts = [
+        f"{share:.0%} of the {_LOAD_NAMES[load]} load"
+        if share
+        else f"no {_LOAD_NAMES[load]} load"
+        for load, share in shares.items()
+        if share < 1
+    ]
+    *others, last = parts or [""]
+    return f"{', '.join(others)} and {last}" if others else last
 
 
 class SpeedCheck(Protocol):
@@ -65,10 +86,8 @@ class LoadRunner(Protocol):
 
     def available(self) -> list[Load]: ...
 
-    def start(self, loads: Sequence[Load], seconds: float, share: float = 1.0) -> None:
-        """They end by themselves after this time, even if the app is gone.
-
-        share: of a full load."""
+    def start(self, shares: Shares, seconds: float) -> None:
+        """They end by themselves after this time, even if the app is gone."""
         ...
 
     def running(self) -> bool:
@@ -195,8 +214,8 @@ class CoolingResult:
     model: with them, it would find ever slower speeds."""
     checked: Mapping[str, float] = field(default_factory=dict)
     """The speed of each fan that the last round confirmed; empty without that."""
-    load_share: float = 1.0
-    """Of a full load. Less where that got too hot even with all fans at 100%."""
+    load_shares: Shares = field(default_factory=dict)
+    """Less than 1 where that got too hot even with all fans at 100%."""
     has_gpu: bool | None = None
     """A separate one, whose heat the curves have to know. None: not known, as in
     results from before this was asked."""
