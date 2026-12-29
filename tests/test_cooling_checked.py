@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import override
 
 import pytest
 from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
@@ -128,6 +129,44 @@ def test_what_the_overheat_protection_made_of_the_speeds_is_what_counts() -> Non
     assert result.checked == {"front": 40.0, "rear": 35.0, "floor": 35.0}
 
 
+def test_the_protection_leaves_speeds_alone_that_keep_a_part_cool_enough() -> None:
+    """The processor gets to 5 degrees below its limit."""
+    result = run(SimulatedPC(), Script(MEDIUM).make, limits=HOT)
+    assert result.checked == MEDIUM
+
+
+def test_the_protection_holds_fans_that_would_be_too_slow() -> None:
+    """The processor would get to its limit."""
+    pc = SimulatedPC()
+    result = run(pc, Script(SLOW).make, limits=HOT)
+    assert min(result.checked.values()) > 40
+    end = pc.steady(("cpu",), result.checked)["cpu"]
+    assert HOT["cpu"] - 4 < end < HOT["cpu"] - 2
+
+
+def test_a_speed_that_the_protection_raises_a_little_is_not_confirmed() -> None:
+    """A few percent decide at slow speeds, so they are no rounding."""
+    result = run(SimulatedPC(), Script(SLOW).make, limits={**LIMITS, "cpu": 79.5})
+    celsius = result.checks[0].temperatures["cpu"]
+    held = 100 * (celsius - 75.5) / 4
+    assert 31 < held < 33
+    assert result.checked["front"] == 40
+    assert result.checked["rear"] == pytest.approx(held)
+    assert result.checked["floor"] == pytest.approx(held)
+
+
+def test_a_warming_loop_that_the_protection_will_hold() -> None:
+    """The fans get faster until it is warm, so the speeds at the end count."""
+    cpu = replace(LOOP, cooler={"cpu": 27}, fans=dict.fromkeys(FANS, 0.3))
+    pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, cooler_s=1500)
+    speeds = dict.fromkeys(FANS, 20.0)
+    end = pc.steady(("cpu",), speeds)["cpu"]
+    result = run(pc, Script(speeds).make, plan=CPU_ONLY)
+    assert end > 88 and not result.checks[0].settled
+    assert result.checked
+    assert pc.steady(("cpu",), result.checked)["cpu"] < 87.3
+
+
 def test_all_fans_run_at_full_speed_for_a_minute_first() -> None:
     pc, check = SimulatedPC(), Script(SLOW)
     speeds: list[tuple[tuple[Load, ...], bool]] = []
@@ -170,7 +209,8 @@ HOT = {**LIMITS, "cpu": 77.0}
 
 
 def test_a_part_that_comes_close_to_its_limit_ends_the_round() -> None:
-    pc, check = SimulatedPC(), Script(SLOW, MEDIUM)
+    """Also if FanControl's protection does not help in time."""
+    pc, check = SimulatedPC(guard_band_c=None), Script(SLOW, MEDIUM)
     warm: list[float] = []
     full: list[float] = []
 
@@ -198,10 +238,73 @@ def test_a_round_that_was_not_good_enough_is_followed_by_another() -> None:
 
 def test_speeds_that_are_never_confirmed_are_not_called_checked() -> None:
     check = Script(SLOW)
-    result = run(SimulatedPC(), check.make, limits=HOT)
+    result = run(SimulatedPC(guard_band_c=None), check.make, limits=HOT)
     assert check.over and not result.checked and not result.checks
     (note,) = result.notes
     assert "not confirmed" in note
+
+
+LOOP = replace(PARTS["cpu"], cooler={"cpu": 27}, fans=dict.fromkeys(FANS, 0.9))
+"""On a water cooler whose fans all matter: 69 degrees at full speed, 98 at 60%."""
+CPU_ONLY = replace(PLAN, loads=(("cpu",),))
+
+
+@pytest.mark.parametrize("cooler_s", [900.0, 1500.0])
+def test_a_big_water_loop_is_not_confirmed_before_it_is_warm(cooler_s: float) -> None:
+    pc = SimulatedPC(parts={**PARTS, "cpu": LOOP}, cooler_s=cooler_s)
+    speeds = dict.fromkeys(FANS, 72.0)
+    end = pc.steady(("cpu",), speeds)["cpu"]
+    assert 89.2 < end < 90
+    check = Script(speeds, FAST)
+    result = run(pc, check.make, plan=CPU_ONLY)
+    first = check.seen[0]
+    assert not isinstance(first, str)
+    assert end - 0.3 < first["cpu"] < end + 3
+    assert result.checked == FAST
+    assert 80 < result.checks[0].temperatures["cpu"] < end, "what was measured"
+    (note,) = [note for note in result.notes if "round 1" in note]
+    assert "30 minutes" in note and "CPU" in note and "estimate" in note
+
+
+def test_a_loop_that_settles_within_half_an_hour_is_waited_for() -> None:
+    pc = SimulatedPC(parts={**PARTS, "cpu": LOOP}, cooler_s=360)
+    speeds = dict.fromkeys(FANS, 80.0)
+    result = run(pc, Script(speeds).make, plan=CPU_ONLY)
+    (step,) = result.checks
+    assert step.settled and result.checked == speeds
+    assert step.temperatures["cpu"] == pytest.approx(
+        pc.steady(("cpu",), speeds)["cpu"], abs=0.8
+    )
+
+
+def test_a_calculation_that_fails_leaves_the_test_finished(
+    tested: CoolingResult,
+) -> None:
+    class Fails(Script):
+        @override
+        def _next(self) -> None:
+            raise CurveError("The search took too long.")
+
+    check = Fails(SLOW, limits=dict.fromkeys(LIMITS, 50.0))
+    result = run(SimulatedPC(), check.make)
+    assert result.steps == tested.steps and not result.checked
+    (note,) = result.notes
+    assert "not checked" in note and note.endswith("The search took too long.")
+
+
+def test_a_slow_calculation_is_not_taken_for_sleep() -> None:
+    class Slow(Script):
+        @override
+        def _next(self) -> None:
+            pc.sleep(40)
+            super()._next()
+
+    pc = SimulatedPC(guard_band_c=None)
+    check = Slow(SLOW, {**SLOW, "front": 45.0}, MEDIUM, limits=HOT)
+    assert run(pc, check.make).checked == MEDIUM
+    pc = SimulatedPC(guard_band_c=None)
+    check = Slow(SLOW, MEDIUM, limits=HOT)
+    assert run(pc, check.make, limits=HOT).checked == MEDIUM
 
 
 def test_a_check_that_cannot_be_made_leaves_the_test_finished(
@@ -282,7 +385,7 @@ def test_the_time_left_includes_the_check(tested: CoolingResult) -> None:
     assert estimate_seconds(PLAN, tested, check=False) == 0
     assert estimate_seconds(PLAN, replace(tested, checked=SLOW)) == 0
 
-    pc, check = SimulatedPC(), Script(SLOW, MEDIUM)
+    pc, check = SimulatedPC(guard_band_c=None), Script(SLOW, MEDIUM)
     seen: list[tuple[float, CoolingProgress]] = []
     run(pc, check.make, limits=HOT, tell=lambda now: seen.append((pc.now, now)))
     left = [now.seconds_left for _, now in seen]

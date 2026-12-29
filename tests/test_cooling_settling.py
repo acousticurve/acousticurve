@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 
@@ -78,3 +80,44 @@ def test_a_drive_that_was_not_read_twice_has_not_settled() -> None:
 def test_a_drive_does_not_make_the_others_settle() -> None:
     values = {"cpu": ramp(0.5, 200), "drive": [40.0] * 200}
     assert not filled(values, {"drive": 60.0}).settled()
+
+
+def warming(towards: float, minutes: float, seconds: int = 1800) -> list[float]:
+    """From 50, by a cooler that takes this long."""
+    return [
+        towards - (towards - 50) * math.exp(-second / 60 / minutes)
+        for second in range(seconds)
+    ]
+
+
+@pytest.mark.parametrize("minutes", [10, 15, 25, 40])
+def test_where_a_slow_cooler_ends_up_is_estimated(minutes: float) -> None:
+    recording = filled({"cpu": warming(80, minutes)})
+    assert 79.7 < recording.ends_at()["cpu"] < 82
+
+
+def test_the_estimate_is_no_lower_with_a_fast_part_in_front() -> None:
+    fast, slow = warming(65, 1), warming(65, 20)
+    both = [a + b for a, b in zip(fast, slow, strict=True)]
+    assert 129.7 < filled({"cpu": both}).ends_at()["cpu"] < 132
+
+
+def test_a_rise_that_does_not_slow_down_ends_far_higher() -> None:
+    recording = filled({"cpu": ramp(0.5, 1800)})
+    assert recording.ends_at()["cpu"] > 65 + 20
+
+
+def test_the_estimate_is_never_below_the_last_value() -> None:
+    values = [*warming(80, 15), 95.0]
+    assert filled({"cpu": values}).ends_at()["cpu"] >= 95
+
+
+def test_a_part_that_does_not_get_warmer_stays_at_its_average() -> None:
+    recording = filled({"cpu": [70.0] * 1800, "ram": ramp(-0.5, 1800)})
+    assert recording.ends_at() == pytest.approx(recording.averages())
+
+
+def test_noise_hardly_changes_the_estimate() -> None:
+    noise = np.random.default_rng(2).normal(0, 0.5, 1800)
+    values = (np.array(warming(80, 15)) + noise).tolist()
+    assert 78.5 < filled({"cpu": values}).ends_at()["cpu"] < 82.5

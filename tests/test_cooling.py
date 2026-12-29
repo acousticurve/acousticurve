@@ -197,7 +197,7 @@ def test_loads_would_end_by_themselves_only_after_the_test() -> None:
 
 
 def test_a_step_that_gets_too_warm_is_left_out() -> None:
-    pc = SimulatedPC()
+    pc = SimulatedPC(guard_band_c=None)
     warm: list[float] = []
 
     def watch() -> None:
@@ -216,7 +216,7 @@ def test_a_step_that_gets_too_warm_is_left_out() -> None:
 
 
 def test_fans_run_at_full_speed_for_a_minute_after_a_warm_step() -> None:
-    pc = SimulatedPC()
+    pc = SimulatedPC(guard_band_c=None)
     changes: list[tuple[float, float, float]] = []
 
     def watch() -> None:

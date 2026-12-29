@@ -15,6 +15,9 @@ _OFTEN_S = 10.0
 """Sensors read less often repeat their last value for a while."""
 _STEADY_PER_MINUTE = 0.1
 _STEADY_POWER = 0.25
+_LEAST_SLOWING, _MOST_SLOWING = 0.5, 0.9
+"""How much of one third's rise the next third has, at the end of a long step. Below the
+first, a part would have settled; above the second, nobody can tell where it ends."""
 _PARTS = 4
 """The window's power is compared in parts, so that short spikes do not count."""
 
@@ -100,6 +103,36 @@ class Recording:
             sensor: float(mean)
             for sensor, mean in zip(self._values, means, strict=True)
         }
+
+    def ends_at(self) -> dict[str, float]:
+        """Where each temperature ends up, for a step that ran out of time: rather too
+        high than too low. One that no longer rises ends at its average.
+
+        The nearer a cooler gets to its final temperature, the slower it warms. So the
+        rises over the thirds of the step get smaller by the same factor each time.
+        """
+        third = self.step_length // 3
+        width = min(third, WINDOW)
+        found = self.averages()
+        if not width:
+            return found
+        for sensor, seen in self._values.items():
+            first, second, last = (
+                sum(seen[end - width : end]) / width
+                for end in (
+                    self._length - 2 * third,
+                    self._length - third,
+                    self._length,
+                )
+            )
+            rise = last - second
+            if rise <= 0:
+                continue
+            before = second - first
+            factor = rise / before if before > 0 else 1.0
+            factor = min(max(factor, _LEAST_SLOWING), _MOST_SLOWING)
+            found[sensor] = max(last + rise * factor / (1 - factor), seen[-1])
+        return found
 
     def power(self) -> dict[HeatSource, float]:
         """Averages of the sources that were known at least half of the time."""

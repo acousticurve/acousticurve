@@ -582,6 +582,18 @@ to run at 95 °C under full load, and there would be nothing to measure. The res
 A fan whose every slower speed got a part too hot gets a curve as well: quiet while the PC is cool, 100% under load. Its old
 curve may be just as slow as what was too hot.
 
+**After the safety review of 2026-12-29:**
+
+- In the cooling test the overheat protection of the test config starts 4 °C below a limit, not 10 °C as in the sound test,
+  and still reaches 100% at the limit. With 10 °C it sped the fans up in most steps under load. The test itself acts at 2 °C,
+  and still starts only 10 °C below every limit.
+- The check confirms the speeds that the fans really ran at, also when that protection raised them by only a few percent.
+- A step of the check lasts up to 30 minutes, as a big water loop takes that long to get warm. If a part still gets warmer
+  then, an estimate of its final temperature counts, and a note says so.
+- One reading alone never counts as too warm, and a number that no part can have counts as missing.
+- A CPU under load can hold itself at one temperature near its limit. Within 15 °C of its usual limit, and only in the cooling
+  test, a stuck reading therefore counts only once the CPU usage has risen too.
+
 **A curve that was not checked is not offered as finished.** The page says "not checked yet" and offers the check run.
 
 ## 10. Changes from the idea document

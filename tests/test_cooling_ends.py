@@ -1,11 +1,11 @@
 """How a cooling test ends, and what must not end it."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import override
 
 import pytest
-from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
+from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
 
 from acousticurve.fancontrol.model import (
     FanControlError,
@@ -112,7 +112,7 @@ def test_a_failed_restore_does_not_hide_the_heat() -> None:
     pc.on_read = heat_wave
     error = ends(pc, AT_ONCE)
     assert not error.fans_back
-    assert str(LOST) in str(error) and "CPU kept heating up" in str(error)
+    assert str(LOST) in str(error) and error.ended in str(error)
     assert error.ended_by == "heat" and "CPU" in error.ended
     hot = next(one for one in error.heat if one.identifier == "cpu")
     assert (hot.name, hot.limit_c) == ("CPU", 90) and hot.celsius > 88
@@ -226,6 +226,43 @@ def test_a_changed_config_ends_the_test_at_once() -> None:
     assert len(changed) == 1
 
 
+# Readings that cannot be right
+
+
+@pytest.mark.parametrize("celsius", [127.0, 0.0, 98.0])
+@pytest.mark.parametrize("at", [50, 200, 700, 1000])
+def test_one_wrong_reading_changes_nothing(at: float, celsius: float) -> None:
+    """While the PC cools down, while the load starts, and with a slower fan. A sensor
+    shows a number like 127 when it could not be read, and anything can show a peak."""
+    pc = SimulatedPC()
+    later(pc, at, lambda: pc.stuck.update(cpu=celsius))
+    later(pc, at + 1, pc.stuck.clear)
+    result = run(pc, AT_ONCE)
+    assert [step.fan for step in result.steps] == [None, "front", "rear", "floor", None]
+    assert result.load_share == 1
+    assert not result.left_out and not result.notes
+
+
+def test_a_temperature_that_stays_wrong_ends_the_test() -> None:
+    pc = SimulatedPC()
+    later(pc, 700, lambda: pc.stuck.update(cpu=127.0))
+    error = ends(pc, AT_ONCE)
+    assert "no longer shows a value for CPU" in str(error)
+    assert error.ended_by == "fault" and pc.now - 1700 < 15
+
+
+def test_a_wrong_reading_is_in_no_average() -> None:
+    pc = SimulatedPC()
+    second = iter(range(10**9))
+    pc.on_read = lambda: (
+        pc.stuck.update(cpu=127.0) if next(second) % 9 == 5 else pc.stuck.clear()
+    )
+    steps = run(pc, AT_ONCE).steps
+    assert steps[0].temperatures["cpu"] == pytest.approx(
+        pc.steady(("cpu",), dict.fromkeys(FANS, 100.0))["cpu"], abs=0.5
+    )
+
+
 # A graphics card that sleeps
 
 
@@ -282,6 +319,86 @@ def test_a_card_that_does_not_wake_up_is_left_out() -> None:
     assert result.plan.loads == (("cpu",),)
     assert "GPU load was skipped" in result.notes[0]
     never_measured(result)
+
+
+BOTH = replace(AT_ONCE, loads=(("cpu",), ("gpu",)))
+
+
+def test_a_card_that_vanishes_under_its_own_load_ends_the_test() -> None:
+    """It cannot be asleep then."""
+    pc = SimulatedPC()
+    vanished: list[float] = []
+
+    def vanish() -> None:
+        if "gpu" in pc.active and pc.percent["rear"] == 25 and not vanished:
+            vanished.append(pc.now)
+            pc.missing.add("gpu")
+
+    pc.on_read = vanish
+    error = ends(pc, BOTH)
+    assert "Graphics card" in str(error) and "GPU load" in str(error)
+    assert error.ended_by == "fault" and pc.now - vanished[0] < 15
+
+
+def test_a_card_that_vanishes_as_its_load_starts_ends_the_test_too() -> None:
+    pc = SimulatedPC()
+    pc.on_read = lambda: pc.missing.add("gpu") if "gpu" in pc.active else None
+    error = ends(pc, BOTH)
+    assert "Graphics card" in str(error) and error.ended_by == "fault"
+
+
+def test_a_second_card_may_sleep_while_the_first_works() -> None:
+    """The load runs on one of them only."""
+    second = Part("Second card", {}, {}, {}, always=20)
+    pc = SimulatedPC(parts={**PARTS, "gpu2": second})
+
+    def sleep() -> None:
+        if "gpu" in pc.active and pc.percent["rear"] == 25:
+            pc.missing.add("gpu2")
+
+    pc.on_read = sleep
+    result = run(pc, BOTH)
+    assert not open_steps(BOTH, result)
+    (note,) = result.notes
+    assert note.startswith("Second card") and "asleep" in note
+
+
+# The heat after a load that was too much
+
+
+def test_a_part_that_is_still_too_hot_when_the_load_has_stopped() -> None:
+    """A chip can jump far above its limit, and FanControl shows it a little later."""
+    hot = replace(PARTS["cpu"], chip={"cpu": 70}, cooler={"cpu": 6})
+    pc = LateReadings(parts={**PARTS, "cpu": hot}, chip_s=1)
+    result = run(pc, AT_ONCE)
+    assert result.load_share < 1 and not open_steps(AT_ONCE, result)
+
+
+class LateReadings(SimulatedPC):
+    """Temperatures of three seconds ago."""
+
+    @override
+    def read(self) -> Readings:
+        readings = super().read()
+        self.kept = [*self.kept[-3:], readings.temperatures]
+        return replace(readings, temperatures=self.kept[0])
+
+    kept: Sequence[Mapping[str, float | None]] = ()
+
+
+def test_a_part_that_goes_on_heating_up_still_ends_the_test() -> None:
+    pc = SimulatedPC()
+
+    def burn() -> None:
+        if pc.percent["rear"] == 25:
+            pc.stuck["cpu"] = 91
+        elif pc.stuck:
+            pc.stuck["cpu"] += 0.1
+
+    pc.on_read = burn
+    error = ends(pc, AT_ONCE)
+    assert "kept heating up" in str(error) and error.ended_by == "heat"
+    assert pc.stuck["cpu"] < 93
 
 
 # Heat from before

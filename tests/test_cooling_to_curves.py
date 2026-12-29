@@ -33,9 +33,12 @@ def measure(
     limits: Mapping[str, float],
     seconds: float | None = None,
     plan: CoolingTestPlan = PLAN,
+    *,
+    protected: bool = True,
 ) -> CoolingResult:
-    """Stopped after that many seconds."""
-    pc = SimulatedPC()
+    """Stopped after that many seconds. protected: by the test config, which keeps some
+    parts from getting too warm at all."""
+    pc = SimulatedPC() if protected else SimulatedPC(guard_band_c=None)
     stop_at = float("inf") if seconds is None else pc.now + seconds
     test = CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, FakeMeter())
     try:
@@ -130,15 +133,17 @@ def notes_on(plan: CurvePlan, fan: str) -> list[str]:
 
 def test_a_fan_whose_slower_speeds_got_too_warm_runs_fast_under_load() -> None:
     slow = replace(PLAN, percents=(25.0, 30.0))
-    plan = build_plan(SOUNDS, measure(EXHAUST_TOO_WARM, plan=slow), {})
+    plan = build_plan(SOUNDS, measure(EXHAUST_TOO_WARM, plan=slow, protected=False), {})
     stays_cool(plan, EXHAUST_TOO_WARM)
     assert [fan.identifier for fan in plan.fans] == ["front", "rear", "floor"]
     needed = {fan.identifier: fan.needed_percent for fan in plan.fans}
     assert needed["rear"] == FULL
 
 
-def test_a_speed_that_got_too_warm_is_too_slow() -> None:
-    plan = build_plan(SOUNDS, measure(SLOWEST_TOO_WARM), {})
+@pytest.mark.parametrize("protected", [True, False])
+def test_a_speed_that_got_too_warm_is_too_slow(protected: bool) -> None:
+    measured = measure(SLOWEST_TOO_WARM, protected=protected)
+    plan = build_plan(SOUNDS, measured, {})
     stays_cool(plan, SLOWEST_TOO_WARM)
     needed = {fan.identifier: fan.needed_percent for fan in plan.fans}
     assert needed["front"] >= 50 and needed["rear"] >= 50
@@ -177,11 +182,12 @@ def test_a_load_that_was_never_run_leaves_every_fan_as_it_is() -> None:
 
 @pytest.mark.parametrize("limits", [EXHAUST_TOO_WARM, SLOWEST_TOO_WARM])
 @pytest.mark.parametrize("seconds", range(400, 5000, 300))
+@pytest.mark.parametrize("protected", [True, False])
 def test_a_test_that_was_stopped_gives_no_unsafe_curve(
-    limits: Mapping[str, float], seconds: float
+    limits: Mapping[str, float], seconds: float, protected: bool
 ) -> None:
     try:
-        plan = build_plan(SOUNDS, measure(limits, seconds), {})
+        plan = build_plan(SOUNDS, measure(limits, seconds, protected=protected), {})
     except CurveError as error:
         assert "cooling test" in str(error)
         return

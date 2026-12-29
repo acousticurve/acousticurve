@@ -159,3 +159,19 @@ def test_a_share_that_has_become_too_much_begins_that_load_afresh() -> None:
     assert {step.part for step in steps} == {1}
     assert [step.fan for step in steps] == [None, "front", "rear", "floor", None]
     assert result.load_share == 0.5
+    (note,) = [note for note in result.notes if "before the test was stopped" in note]
+    assert note.startswith("CPU load: ") and "CPU came close to its limit" in note
+
+
+def test_notes_on_steps_that_no_longer_count_are_gone() -> None:
+    earlier = stopped_at("CPU load, Exhaust at 40%", pc_with(60))
+    old = "CPU load, Front intakes at 40%: the load kept changing."
+    kept = "GPU load, Front intakes at 40%: the load kept changing."
+    earlier = replace(earlier, notes=(*earlier.notes, old, kept))
+    pc = pc_with(60, room=37)
+    result = run(pc, earlier.plan, earlier)
+    assert kept in result.notes and old not in result.notes
+
+
+def test_a_test_in_one_go_measures_nothing_again() -> None:
+    assert not any("measured again" in note for note in run(pc_with(60)).notes)

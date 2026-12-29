@@ -5,6 +5,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+from acousticurve.fancontrol.guards import LONG_TEST_BAND_C
 from acousticurve.fancontrol.model import (
     Fan,
     FanControlError,
@@ -69,7 +70,10 @@ class SimulatedPC:
     curve_percent: float = 40.0
     """Of every fan while the user's own config is in charge."""
     guard_percent: float = 0.0
-    """The guard holds every fan at this or higher."""
+    """Something holds every fan at this or higher, whatever the temperatures are."""
+    guard_band_c: float | None = LONG_TEST_BAND_C
+    """So far below the limits the test config's protection starts to speed the fans up.
+    None: there is no protection."""
     chip_s: float = 3.0
     cooler_s: float = 60.0
     can: list[Load] = field(default_factory=lambda: ["cpu", "gpu", "ram"])
@@ -123,6 +127,8 @@ class SimulatedPC:
         self.heat = {part: [0.0, 0.0] for part in self.parts}
         self._shown: dict[str, tuple[float, float]] = {}
         """When each temperature was last read, and what it was."""
+        self._guards: dict[str, float] = {}
+        """The limits in the test's config, while that is loaded."""
 
     def clock(self) -> float:
         return self.now
@@ -153,7 +159,20 @@ class SimulatedPC:
         return self._wanted() if self.slew == math.inf else dict(self._gets)
 
     def _wanted(self) -> dict[str, float]:
-        return {fan: max(p, self.guard_percent) for fan, p in self.percent.items()}
+        least = max(self.guard_percent, self._protection())
+        return {fan: max(p, least) for fan, p in self.percent.items()}
+
+    def _protection(self) -> float:
+        """What the hottest part asks for, by the temperatures that FanControl shows."""
+        band = self.guard_band_c
+        if band is None:
+            return 0.0
+        asked = [
+            FULL * (1 - (limit - self._shown[key][1]) / band)
+            for key, limit in self._guards.items()
+            if key in self._shown and not self._is_missing(key)
+        ]
+        return min(max([0.0, *asked]), FULL)
 
     def rpm(self, fan: str) -> float | None:
         if fan in self.no_rpm:
@@ -251,6 +270,12 @@ class SimulatedPC:
             raise FanControlError("The test was stopped before it started.")
         self.events.append(f"begin {percent:.0f}")
         self.guarded_at_begin.append({k for k in self.parts if not self._is_missing(k)})
+        self._guards = {
+            t.identifier: min(t.limit_c, self.guard_limits.get(t.identifier, t.limit_c))
+            for t in self.temperatures()
+            if t.identifier in self.guarded_at_begin[-1]
+            and (t.guarded or t.identifier in self.guard_limits)
+        }
         self.restart_covered = self.can_cover_restart
         for fan in fans:
             self.percent[fan] = percent
@@ -265,6 +290,7 @@ class SimulatedPC:
         if failure is not None and on_trouble is not None:
             on_trouble()
         self.percent = dict.fromkeys(FANS, self.curve_percent)
+        self._guards = {}
         if failure is not None:
             raise failure
 
