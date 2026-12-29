@@ -128,14 +128,13 @@ def notes_on(plan: CurvePlan, fan: str) -> list[str]:
     return [note for note in plan.notes if note.startswith(FANS[fan])]
 
 
-def test_a_fan_whose_slower_speeds_got_too_warm_keeps_its_curve() -> None:
+def test_a_fan_whose_slower_speeds_got_too_warm_runs_fast_under_load() -> None:
     slow = replace(PLAN, percents=(25.0, 30.0))
     plan = build_plan(SOUNDS, measure(EXHAUST_TOO_WARM, plan=slow), {})
     stays_cool(plan, EXHAUST_TOO_WARM)
-    assert [fan.identifier for fan in plan.fans] == ["front", "floor"]
-    (note,) = notes_on(plan, "rear")
-    assert "too hot" in note and "CPU load" in note
-    assert "keeps its current curve" in note
+    assert [fan.identifier for fan in plan.fans] == ["front", "rear", "floor"]
+    needed = {fan.identifier: fan.needed_percent for fan in plan.fans}
+    assert needed["rear"] == FULL
 
 
 def test_a_speed_that_got_too_warm_is_too_slow() -> None:

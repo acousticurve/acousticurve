@@ -26,7 +26,12 @@ from test_curves_samples import (
 
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.check import CONFIRMED_C, MOST_ROUNDS, CurveCheck
-from acousticurve.measure.cooling_model import CoolingResult, CoolingStep, Load
+from acousticurve.measure.cooling_model import (
+    CoolingResult,
+    CoolingStep,
+    LeftOutStep,
+    Load,
+)
 from acousticurve.profile.store import Profile
 
 ALL: tuple[Load, ...] = ("cpu", "gpu", "ram")
@@ -128,6 +133,32 @@ def test_no_round_uses_a_speed_that_hums() -> None:
             for fan, percent in check.speeds.items():
                 assert not pc.hums[fan] <= percent <= pc.hums[fan] + 5, FAN_NAMES[fan]
             check.measured(pc.step(check.speeds).temperatures)
+
+
+@pytest.mark.parametrize("everything_measured", [True, False])
+def test_no_round_repeats_a_speed_that_got_too_hot(
+    *, everything_measured: bool
+) -> None:
+    """It was cool enough under the CPU load alone. Also not for a fan that keeps the
+    user's curve, as one of the loads was not measured: every round would fail."""
+    pc = Pc(5)
+    test = pc.quick_test()
+    others = [FULL, *({**FULL, fan: 40.0} for fan in (REAR, FLOOR))]
+    slow = {**FULL, FRONT: 40.0}
+    steps = [s for s in test.steps if s.percents[FRONT] == 100]
+    steps += [replace(pc.step(s), loads=("cpu",)) for s in (*others, slow)]
+    loads: list[tuple[Load, ...]] = [ALL, ("cpu",)]
+    if not everything_measured:
+        steps += [replace(pc.step(s), loads=("gpu",)) for s in others]
+        loads.append(("gpu",))
+    test = replace(
+        test,
+        plan=replace(test.plan, loads=tuple(loads)),
+        steps=steps,
+        left_out=[LeftOutStep(ALL, FRONT, 40, "too-warm", GPU)],
+    )
+    check = CurveCheck(pc.sounds(), test)
+    assert check.speeds[FRONT] == 100
 
 
 def test_a_temperature_that_is_missing_confirms_nothing() -> None:

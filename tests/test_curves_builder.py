@@ -387,6 +387,29 @@ def test_a_speed_left_out_for_heat_counts_although_faster_ones_change_little() -
     assert graph(made, "Floor intake from GPU").points[-1] == (80, 100)
 
 
+def too_hot_when_slow(fan: str) -> CoolingResult:
+    """Every slower speed of this fan got the graphics card too hot."""
+    full = dict.fromkeys((FRONT, REAR, FLOOR), 100.0)
+    settings = [full, *({**full, one: 40.0} for one in full if one != fan)]
+    steps = [CoolingStep(EVERYTHING, s, with_floor(s), settled=True) for s in settings]
+    left_out = [LeftOutStep(EVERYTHING, fan, 40, "too-warm", GPU)]
+    return cooling(steps, LIMITS, left_out=left_out)
+
+
+def test_a_fan_that_was_too_hot_at_every_slower_speed_gets_full_speed_under_load() -> (
+    None
+):
+    """Its old curve may be just as slow. It can still be quiet while the PC is cool."""
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, too_hot_when_slow(FRONT), {})
+    front = next(fan for fan in made.fans if fan.identifier == FRONT)
+    assert front.needed_percent == 100
+    assert front.quiet_percent < 50
+    for part, limit in LIMITS.items():
+        assert value(graph(made, f"Front intakes from {NAMES[part]}"), limit) == 100
+    assert not any("keeps its current curve" in note for note in made.notes)
+
+
 def test_a_fan_held_at_a_high_speed_is_not_known() -> None:
     held = [
         replace(s, percents={**s.percents, FLOOR: max(s.percents[FLOOR], 78)})

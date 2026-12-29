@@ -100,8 +100,7 @@ def find_basis(
         raise CurveError(
             "No fan was measured at enough speeds, so no new curves were "
             "created. If the cooling test was stopped or disturbed, "
-            "continue it. If it is finished, the slower speeds exceeded "
-            "your temperature limits."
+            "continue it. If it is finished, run the test again."
         )
     limited = [s for s in cooling.limits if s in cooling.names]
     sensors = [s for s in limited if s in model.sensors]
@@ -121,7 +120,11 @@ def find_basis(
         fan: tuple(model.effect(fan, sensor, one.quiet) for sensor in sensors)
         for fan, one in speeds.items()
     }
-    others = {f: model.slowest(f) for f in model.fans if f not in fans}
+    others = {
+        f: max(model.slowest(f), model.slowest_safe(f))
+        for f in model.fans
+        if f not in fans
+    }
     at_full = {**dict.fromkeys(fans, FULL), **others}
     coolest = {sensor: model.temperature(sensor, at_full) for sensor in sensors}
     targets = _targets(cooling, coolest, effects, notes)
@@ -224,23 +227,32 @@ def _known_fans(
     cooling: CoolingResult,
     notes: list[str],
 ) -> dict[str, FanResult]:
-    """Those whose cooling was measured well enough under every load."""
+    """Those whose cooling was measured well enough under every load.
+
+    Also if every slower speed got a part too hot under one: that says enough, as the
+    fan then runs at the slowest speed that did not.
+    """
     known: dict[str, FanResult] = {}
     for fan, result in fans.items():
-        unknown = [loads for loads in cooling.plan.loads if not model.knows(fan, loads)]
+        unknown = [
+            loads
+            for loads in cooling.plan.loads
+            if not model.knows(fan, loads) and not model.got_too_warm(fan, loads)
+        ]
         if not unknown:
             known[fan] = result
             continue
         under = " and the ".join(load_name(loads) for loads in unknown)
-        why = (
-            (f"{result.name}: a part got too hot at slower speeds under the {under}")
-            if all(model.got_too_warm(fan, loads) for loads in unknown)
-            else f"{result.name} was not measured at enough speeds under the {under}"
-        )
         notes.append(
-            f"{why}, so it keeps its current curve. The temperature "
-            "estimates do not include this curve."
+            f"{result.name} was not measured at enough speeds under the {under}, so it "
+            "keeps its current curve. The temperature estimates do not include this "
+            "curve."
         )
+        if (safe := model.slowest_safe(fan)) > model.slowest(fan):
+            notes.append(
+                f"{result.name}: a part got too hot at slower speeds. Make sure that "
+                f"its current curve reaches {safe:g}% when the PC is hot."
+            )
     return known
 
 
