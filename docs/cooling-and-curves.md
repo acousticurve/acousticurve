@@ -25,6 +25,8 @@ Under load, your PC gets hot and loud. Leave it alone until the test is over. Th
 | **Quick** (recommended) | Loads the CPU, GPU and RAM together, and runs each fan at 40%. |
 | **Full** | Loads the CPU, the GPU, and then everything together. Runs each fan at 25% and 50%. It shows more exactly which part needs which fan. |
 
+No fan runs slower in the test than the sound test found it spinning. If that is at 45%, it runs at 45% instead of 40%.
+
 How long it takes depends on the number of fans and on how quickly your PC reaches a steady temperature. The page shows
 an estimate for each test before you start, and the time left while it runs. Expect more than an hour for Quick and
 several hours for Full.
@@ -65,8 +67,9 @@ it.
 5. Your fan settings are restored.
 
 If a part gets too close to its limit at a slower speed, all fans go to 100% until every part has cooled down enough,
-which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at 100%, the test uses less load, and the results
-say how much. [How your fans are protected](safety.md#the-cooling-test) explains the rest.
+which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at
+100%, the test uses less load, and the results say how much. [How your fans are
+protected](safety.md#the-cooling-test) explains the rest.
 
 ## Stop and continue
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from cooling_results import CHECKED, CPU, GPU, HALF, WHOLE
 from test_ui_session import EXHAUST, INTAKE, Rig, result_with
 
+from acousticurve.analysis import FanResult
 from acousticurve.curves.plan import CurveError
 from acousticurve.fancontrol.model import (
     FanControlError,
@@ -194,9 +195,9 @@ class CoolingRig(Rig):
         if self.curve_error is not None:
             raise self.curve_error
 
-    def with_sound(self) -> None:
+    def with_sound(self, *fans: FanResult) -> None:
         """Both fans have a finished sound test."""
-        saved = result_with(EXHAUST, INTAKE)
+        saved = result_with(*(fans or (EXHAUST, INTAKE)))
         self.latest = SavedResult(saved, self.folder / "Results 28 December.json")
         self.connected()
         self.until(lambda: self.session.results_page().rows != ())

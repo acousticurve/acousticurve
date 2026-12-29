@@ -14,6 +14,7 @@ from ..measure.cooling_model import (
 )
 from ..measure.cooling_resume import FULL, open_steps
 from ..measure.cooling_time import estimate_seconds
+from ..profile.store import Profile
 from ..units import format_temperature
 from .heat import heat_rows
 from .pages import CoolingFan, HeatRow, Message
@@ -59,12 +60,33 @@ class FanFinding:
         return self.percent is None and not self.too_hot
 
 
+def spins_from(sound: Profile) -> dict[str, float]:
+    """The slowest speed at which each fan surely spins, by identifier. Without those of
+    which nothing is known.
+
+    It had an RPM, or it was heard. A fan is louder the faster it runs, so if the
+    background noise masks one speed, what was heard at a slower one was not the fan.
+    """
+    found: dict[str, float] = {}
+    for fan in sound.fans:
+        steps = [s for s in fan.steps if s.steady] or fan.steps
+        masked = max((s.percent for s in steps if s.at_background), default=-1.0)
+        spins = [s.percent for s in steps if s.percent > masked]
+        if any(s.rpm is not None for s in steps):
+            spins = [s.percent for s in steps if s.rpm]
+        if fan.identifier is not None and spins:
+            found[fan.identifier] = min(spins)
+    return found
+
+
 def is_whole(result: CoolingResult) -> bool:
     """All steps are measured. The speeds together may still be missing."""
     return not open_steps(result.plan, result)
 
 
-def finding(result: CoolingResult, fan: str) -> FanFinding:
+def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFinding:
+    """spins_at: the slowest speed at which it surely spins. The test runs it no slower,
+    but a speed that it left out is noted as it was planned."""
     steps = [s for s in result.steps if s.fan == fan]
     good = [s for s in steps if s.power_change != "disturbed"]
     names = _part_names(result)
@@ -84,7 +106,7 @@ def finding(result: CoolingResult, fan: str) -> FanFinding:
                 percent = slowest.percents.get(fan, slowest.asked)
                 most[part] = Warmer(part, degrees, percent, slowest.settled)
     left = {
-        names[one.sensor]: one.percent
+        names[one.sensor]: max(one.percent, spins_at)
         for one in sorted(result.left_out, key=lambda one: one.percent)
         if one.fan == fan and one.why == "too-warm" and one.sensor in names
     }
@@ -155,9 +177,11 @@ def answer(result: CoolingResult, *, fahrenheit: bool) -> tuple[str, str]:
     return f"{len(matter)} of your {count} fans make a difference", text
 
 
-def fan_rows(result: CoolingResult, *, fahrenheit: bool) -> tuple[CoolingFan, ...]:
-    """The fan that makes the largest difference first."""
-    found = {fan: finding(result, fan) for fan in result.plan.fans}
+def fan_rows(
+    result: CoolingResult, *, fahrenheit: bool, spins: Mapping[str, float]
+) -> tuple[CoolingFan, ...]:
+    """The fan that makes the largest difference first. spins: as spins_from says."""
+    found = {f: finding(result, f, spins.get(f, 0.0)) for f in result.plan.fans}
 
     def most(fan: str) -> float:
         if found[fan].too_hot:

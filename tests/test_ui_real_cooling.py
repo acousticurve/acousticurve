@@ -31,7 +31,8 @@ from acousticurve.measure.cooling_model import (
     TemperatureLog,
 )
 from acousticurve.ui import desktop, real_cooling
-from acousticurve.ui.services import SavedCurves
+from acousticurve.ui.cooling_results import spins_from
+from acousticurve.ui.services import CoolingSetup, SavedCurves
 
 GONE = "/gone"
 
@@ -192,10 +193,24 @@ def test_the_slowest_speed_at_which_a_fan_surely_spins(
     steps: list[StepResult], known: dict[str, float]
 ) -> None:
     fan = replace(sound(FRONT), identifier="a", steps=steps)
-    assert real_cooling.spins_from(profile(fan)) == known
+    assert spins_from(profile(fan)) == known
 
 
 def test_a_fan_without_an_identifier_is_left_out() -> None:
-    assert (
-        real_cooling.spins_from(profile(replace(sound(FRONT), identifier=None))) == {}
-    )
+    assert spins_from(profile(replace(sound(FRONT), identifier=None))) == {}
+
+
+def test_the_test_is_told_from_which_speed_each_fan_spins(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: dict[str, object] = {}
+
+    def make(*positional: object, **named: object) -> None:
+        given.update(named)
+
+    monkeypatch.setattr(real_cooling, "CoolingTest", make)
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    fan = replace(sound(FRONT), identifier="a", steps=[step(25, 0), step(35, 420)])
+    plan = CoolingTestPlan.quick(("a",))
+    services.prepare_test(pc.link, CoolingSetup(plan, {}, profile(fan)))
+    assert given["spins_from"] == {"a": 35.0}

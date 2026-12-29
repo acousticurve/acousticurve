@@ -12,7 +12,7 @@ from ..measure.cooling_resume import OpenSteps, open_steps
 from ..measure.cooling_time import COOL_DOWN_S, count_steps
 from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
 from ..units import format_temperature
-from .cooling_results import finding, finding_text
+from .cooling_results import finding, finding_text, spins_from
 from .heat_chart import NO_READING, ChartWords, heat_chart, spoken_now
 from .pages import CoolingFan, CoolingPage, HeatChart, Message, Next, PartOfTest
 from .services import CoolingSetup
@@ -96,6 +96,7 @@ class RunningCooling:
     ) -> None:
         """names: of the fans. temperatures: the ones that the window shows."""
         self._setup = setup
+        self._spins = spins_from(setup.sound)
         self._names = names
         self._temperatures = [t for t in temperatures if t.identifier in setup.limits]
         self._clock = clock
@@ -369,7 +370,7 @@ class RunningCooling:
         now, readings = self._now, self._readings
         found = ""
         if self.result is not None:
-            one = finding(self.result, fan)
+            one = finding(self.result, fan, self._spins.get(fan, 0.0))
             found = finding_text(one, fahrenheit=fahrenheit)
         measuring = now is not None and now.fan == fan
         if readings is not None and (measuring or self._checking):

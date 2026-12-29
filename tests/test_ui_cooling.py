@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from cooling_rig import CHECKED, CPU, EVERYDAY, GPU, HALF, STEP, WHOLE, CoolingRig
+from test_ui_session import EXHAUST, INTAKE
 
 from acousticurve.fancontrol.model import Finding
 from acousticurve.measure.cooling_model import CoolingResult
@@ -79,6 +80,20 @@ def test_before_the_test(rig: CoolingRig) -> None:
     rig.session.record_everyday(True)
     page = rig.session.cooling_page()
     assert page.everyday and page.steps[0].title == "You use your PC as usual"
+
+
+def test_a_fan_that_does_not_spin_so_slowly_runs_faster(rig: CoolingRig) -> None:
+    said = "No fan runs slower than the sound test found it spinning."
+    steps = [replace(s, rpm=500 if s.percent > 40 else 0) for s in EXHAUST.steps]
+    rig.with_sound(replace(EXHAUST, steps=steps), INTAKE)
+    rig.session.show("cooling")
+    assert said in rig.session.cooling_page().steps[1].text
+
+
+def test_a_plan_that_every_fan_can_follow_needs_no_words(rig: CoolingRig) -> None:
+    rig.with_sound()
+    rig.session.show("cooling")
+    assert "slower than the sound test" not in rig.session.cooling_page().steps[1].text
 
 
 def without_gpu(rig: CoolingRig) -> list[Message]:

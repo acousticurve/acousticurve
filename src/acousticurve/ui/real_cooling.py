@@ -24,6 +24,7 @@ from ..measure.cooling_store import load_cooling, save_cooling
 from ..measure.loads import ProcessLoads
 from ..measure.power import NvidiaPower
 from ..profile.store import Profile
+from .cooling_results import spins_from
 from .desktop import on_battery
 from .own_config import OwnConfigs, Used
 from .services import (
@@ -102,6 +103,7 @@ class _Run:
             graphics_power=NvidiaPower(),
             earlier=setup.earlier,
             air_cooled=setup.air_cooled,
+            spins_from=spins_from(setup.sound),
         )
 
     def skip_everyday(self) -> None:
@@ -200,25 +202,6 @@ def _expected(plan: CurvePlan, parts: Mapping[str, str]) -> tuple[ExpectedHeat, 
         )
         for part, one in zip(of_part, plan.temperatures, strict=True)
     )
-
-
-def spins_from(sound: Profile) -> dict[str, float]:
-    """The slowest speed at which each fan surely spins, by identifier. Without those of
-    which nothing is known.
-
-    It had an RPM, or it was heard. A fan is louder the faster it runs, so if the
-    background noise masks one speed, what was heard at a slower one was not the fan.
-    """
-    found: dict[str, float] = {}
-    for fan in sound.fans:
-        steps = [s for s in fan.steps if s.steady] or fan.steps
-        masked = max((s.percent for s in steps if s.at_background), default=-1.0)
-        spins = [s.percent for s in steps if s.percent > masked]
-        if any(s.rpm is not None for s in steps):
-            spins = [s.percent for s in steps if s.rpm]
-        if fan.identifier is not None and spins:
-            found[fan.identifier] = min(spins)
-    return found
 
 
 def _save_curves(link: FanLink, proposed: ProposedCurves, used: Used) -> SavedCurves:
