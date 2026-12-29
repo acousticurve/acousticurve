@@ -130,22 +130,6 @@ PageFrame {
             "text": ""
         })
 
-    readonly property var nothingRead: ({
-            "minutes": [],
-            "lines": [],
-            "bands": [],
-            "present": "",
-            "guards": [],
-            "speeds_up_from": null,
-            "limits": [0, 100],
-            "levels": [],
-            "unit": "",
-            "until": 1,
-            "times": [],
-            "key": [],
-            "spoken": ""
-        })
-
     Column {
         visible: page.test.running
         width: parent.width
@@ -172,45 +156,21 @@ PageFrame {
                 }
             }
 
-            Column {
+            Countdown {
                 id: countdown
 
-                readonly property string spoken: `${page.minutes} ${unit.text}`
-
-                Accessible.name: spoken
-                Accessible.role: Accessible.StaticText
                 anchors.bottom: parent.bottom
                 anchors.right: parent.right
+                number: page.minutes
+                unit: page.minutes === 1 ? "minute left" : "minutes left"
                 visible: page.minutes >= 0
-
-                Words {
-                    Accessible.ignored: true
-                    anchors.right: parent.right
-                    font.family: Theme.titleFont
-                    font.features: ({
-                            "tnum": 1
-                        })
-                    font.letterSpacing: -0.9
-                    line: 44
-                    size: 44
-                    strong: true
-                    text: page.minutes
-                }
-
-                Words {
-                    id: unit
-
-                    Accessible.ignored: true
-                    anchors.right: parent.right
-                    color: Theme.ink2
-                    text: page.minutes === 1 ? "minute left" : "minutes left"
-                }
             }
         }
 
         Gap {}
 
         PartBar {
+            name: "Sound test"
             parts: page.test.parts
             width: parent.width
         }
@@ -219,10 +179,9 @@ PageFrame {
             size: 16
         }
 
-        HeatChart {
-            heat: page.shown.temperatures ?? page.nothingRead
-            plotHeight: Math.max(Theme.px(110), Math.min(Theme.px(260), page.spare))
-            title: "Temperatures"
+        HeatNow {
+            spare: page.spare
+            temperatures: page.shown.temperatures ?? null
             visible: !page.finding
             width: parent.width
         }

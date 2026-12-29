@@ -1,15 +1,20 @@
 """What the window needs from outside. The demo gives it stand-ins."""
 
 import threading
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Protocol
 
 from ..audio.devices import InputDevice
+from ..curves.plan import CurvePlan, Point
 from ..dsp.arrays import Floats
-from ..fancontrol.model import FanLink
+from ..fancontrol.model import FanLink, LongTestLink
+from ..measure.cooling import CoolingProgress
+from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.model import Microphone, Progress, SoundTestPlan, SoundTestResult
+from ..profile.store import Profile
 
 type OnBlock = Callable[[Floats, bool], None]
 """Gets each block of samples and whether it clipped, on any thread."""
@@ -48,11 +53,142 @@ class SavedResult:
 
 
 @dataclass(frozen=True)
-class Services:
-    """All but settings_path may be slow, and are called on worker threads.
+class CoolingSetup:
+    plan: CoolingTestPlan
+    limits: Mapping[str, float]
+    """By temperature, each at least 5 degrees below the one of the overheat
+    protection."""
+    sound: Profile
+    """Which speeds are quiet, for the speeds that the test tries together at the
+    end."""
+    earlier: CoolingResult | None = None
+    """To go on with. One with all its steps goes straight to the speeds together."""
+    air_cooled: bool = False
+    """People have said that no water cools the processor."""
 
-    FanControl and the sound test share one thread, so their calls never overlap.
-    So do the calls about microphones, and those about saved results.
+
+class CoolingRun(Protocol):
+    """One cooling test, for one use."""
+
+    def run(
+        self,
+        on_progress: Callable[[CoolingProgress], None],
+        cancelled: threading.Event,
+        save: Callable[[CoolingResult], None],
+    ) -> CoolingResult:
+        """Takes hours. Raises CoolingTestError with what was measured by then.
+
+        However this ends, the loads have stopped and link.end() was called.
+
+        save: gets the result so far after every step. It may raise OSError, and the
+        test then goes on.
+        """
+        ...
+
+    def skip_everyday(self) -> None:
+        """Go on with what was recorded of normal use so far. From any thread, and
+        also before run()."""
+        ...
+
+
+@dataclass(frozen=True)
+class SavedCooling:
+    result: CoolingResult
+    path: Path
+    measured: date | None = None
+
+
+@dataclass(frozen=True)
+class FanCurve:
+    """One fan's new curve beside the one it has, in Celsius and percent."""
+
+    name: str
+    text: str
+    """What it follows, and which speeds it skips."""
+    new: tuple[Point, ...]
+    """Against the temperature of the part that this fan cools most. Other parts can
+    only make it faster."""
+    part: str
+    """That part, such as "GPU"."""
+    limit_c: float
+    """Of that part."""
+    now: tuple[Point, ...] = ()
+    """The curve in the user's config, if that follows the same part. Else empty."""
+    skips: tuple[tuple[float, float], ...] = ()
+    """The speeds that the new curve jumps over, from and to."""
+
+
+@dataclass(frozen=True)
+class ExpectedHeat:
+    """One part with a limit, under the test's load with the new curves."""
+
+    name: str
+    part: str
+    """Shorter, such as "GPU"."""
+    limit_c: float
+    celsius: float | None
+    """None if the test did not measure it."""
+    heated: bool
+    """False: no load of the test heated it, so other programs can get it hotter."""
+
+
+@dataclass(frozen=True)
+class ProposedCurves:
+    fans: tuple[FanCurve, ...]
+    change_db: float
+    """Under the test's load, all fans together, against full speed. Below zero is
+    quieter."""
+    expected: tuple[ExpectedHeat, ...]
+    """Every part with a limit."""
+    checked: bool
+    """These speeds were tried together, or no fan is slower than it was then."""
+    notes: tuple[str, ...]
+    """For the user."""
+    plan: CurvePlan | None = None
+    """What save_curves saves. The demo has none."""
+    config: Mapping[str, object] = field(default_factory=dict)
+    """The user's own, that the plan was made for."""
+
+
+@dataclass(frozen=True)
+class SavedCurves:
+    name: str
+    """Of the new config, as FanControl lists it."""
+    path: Path
+    before: str
+    """The name of the user's own config, to go back to."""
+    notes: tuple[str, ...] = ()
+    """Which of the user's settings the new config does without."""
+
+
+@dataclass(frozen=True)
+class CoolingServices:
+    """What the cooling test and the curves need. See Services for the threads."""
+
+    prepare_test: Callable[[LongTestLink, CoolingSetup], CoolingRun]
+    """Nothing starts before run()."""
+    save: Callable[[CoolingResult, Path | None], Path]
+    """Like Services.save_profile. Called on the thread of the test, while it runs."""
+    load_latest: Callable[[], SavedCooling | None]
+    propose_curves: Callable[[FanLink, Profile, CoolingResult, float], ProposedCurves]
+    """The last one: how many degrees the parts are to stay further below their limits.
+    Raises CurveError with a text for the user."""
+    save_curves: Callable[[FanLink, ProposedCurves], SavedCurves]
+    """As a new config beside the user's own, which does not change. Raises CurveError
+    or OSError."""
+    use_curves: Callable[[FanLink, SavedCurves], None]
+    """Has FanControl load that config. Raises FanControlError."""
+    on_battery: Callable[[], bool]
+    """Asked every second or so on the window's own thread."""
+
+
+@dataclass(frozen=True)
+class Services:
+    """All but settings_path, cooling.prepare_test and cooling.on_battery may be slow,
+    and are called on worker threads.
+
+    FanControl, both tests and the curves share one thread, so their calls never
+    overlap. So do the calls about microphones, and those about saved results.
     """
 
     list_microphones: Callable[[], list[InputDevice]]
@@ -60,7 +196,7 @@ class Services:
     """Called only while no microphone is open."""
     open_microphone: Callable[[InputDevice, OnBlock], LiveMicrophone]
     """Returns it running, or raises MicrophoneError."""
-    connect: Callable[[], FanLink]
+    connect: Callable[[], LongTestLink]
     """Raises FanControlError."""
     run_sound_test: RunSoundTest
     save_profile: Callable[[SoundTestResult, Path | None], Path]
@@ -68,4 +204,5 @@ class Services:
     load_latest: Callable[[], SavedResult | None]
     save_report: Callable[[Path, Path | None, Sequence[str]], None]
     """Where to, the file of the result, and what Results says. Raises OSError."""
+    cooling: CoolingServices
     settings_path: Path

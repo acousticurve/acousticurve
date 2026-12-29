@@ -13,17 +13,9 @@ from datetime import date
 from pathlib import Path
 from queue import SimpleQueue
 
-from ..fancontrol.model import (
-    Fan,
-    FanControlError,
-    FanLink,
-    FansStandStillError,
-    Finding,
-    Readings,
-    Temperature,
-    UnusedHeader,
-)
+from ..fancontrol.model import Fan, FanControlError, FanLink, Readings
 from ..fancontrol.options import is_drive
+from ..measure.cooling import CoolingProgress
 from ..measure.heat_history import HeatHistory
 from ..measure.model import (
     MicrophoneKind,
@@ -34,14 +26,20 @@ from ..measure.model import (
     Wish,
 )
 from ..measure.soundtest import estimate_seconds, fan_shares
+from ..profile.store import Profile
 from ..settings import Settings, load_settings, save_settings
 from ..units import TemperatureUnit
 from .card import cards
-from .fans import Fans
+from .cooling import Cooling, CoolingEnded
+from .cooling_running import LOST
+from .curves import Curves
+from .fans import Fans, Found
 from .heat_chart import heat_chart, spoken_whole
 from .microphones import Microphones
 from .pages import (
     Colours,
+    CoolingPage,
+    CurvesPage,
     FanPage,
     FansPage,
     FansStatus,
@@ -73,6 +71,7 @@ from .results import (
 )
 from .running import RunningTest
 from .services import LiveMicrophone, SavedResult, Services
+from .shared_link import SharedLink
 from .state import duration_text, listed, number_of
 from .worker import Action, Worker
 
@@ -82,14 +81,18 @@ _AT_ONCE_S = 1.0
 """How long the window stands still for the fans to come back."""
 _SAVING_S = 30.0
 
-_STEPS: tuple[tuple[Page, str], ...] = (
-    ("start", "Start"),
-    ("microphone", "Microphone"),
-    ("fans", "Fans"),
-    ("test", "Sound test"),
-    ("results", "Results"),
+_FIND, _QUIET = "Find the hum", "Make it quiet"
+_STEPS: tuple[tuple[Page, str, str], ...] = (
+    ("start", "Start", _FIND),
+    ("microphone", "Microphone", _FIND),
+    ("fans", "Fans", _FIND),
+    ("test", "Sound test", _FIND),
+    ("results", "Results", _FIND),
+    ("cooling", "Cooling test", _QUIET),
+    ("curves", "Curves", _QUIET),
 )
-_PATH = [page for page, _ in _STEPS]
+_PATH = [page for page, _, _ in _STEPS]
+_NAMES = {page: name for page, name, _ in _STEPS}
 _HELPER = (
     "AcoustiCurve keeps trying while this window is open. A "
     "background helper also keeps trying for about 10 minutes, "
@@ -140,6 +143,16 @@ class Session:
         self._microphones = Microphones(services, self._inbox)
         self._fans = Fans(services.connect, self._fan_worker, clock)
         self._report = Report(services, self._file_worker, today)
+        self._cooling = Cooling(
+            services.cooling, self._fans, self._inbox, clock, today, self._sound_profile
+        )
+        self._curves = Curves(
+            services.cooling,
+            self._fans,
+            self._fan_worker,
+            self._sound_profile,
+            lambda: self._cooling.result,
+        )
         self._settings = Settings()
 
         self.page: Page = "start"
@@ -154,6 +167,8 @@ class Session:
         self._wishes: SimpleQueue[Wish] = SimpleQueue()
         self._cancelled = threading.Event()
         self._given_back = threading.Event()
+        self._link: SharedLink | None = None
+        """Of the test that runs, or of the latest one."""
         self._just_ended = False
         """The result is from a test in this window."""
         self._nothing: _Ended | None = None
@@ -175,7 +190,7 @@ class Session:
         self._can_save = False
         self._saved = ""
         self._saved_file: Path | None = None
-        self._curves: tuple[SoundTestResult, SoundCurves | None] | None = None
+        self._sound_curves: tuple[SoundTestResult, SoundCurves | None] | None = None
         """Of this result, as drawing asks 30 times a second."""
         self._heat: tuple[HeatHistory, bool, HeatChart] | None = None
         """The same for its temperatures, in Fahrenheit or not."""
@@ -194,6 +209,7 @@ class Session:
         self._file_worker.submit(
             self._services.load_latest, self._loaded, _logger.warning
         )
+        self._cooling.load(self._file_worker)
         self._microphones.start()
         self._fans.connect()
 
@@ -211,10 +227,20 @@ class Session:
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
             self._fans.ask_for_readings()
+            if self.page == "curves":
+                self._curves.look()
 
     @property
     def testing(self) -> bool:
-        return self._test is not None
+        return self._test is not None or self._cooling.running is not None
+
+    @property
+    def _tested_page(self) -> Page:
+        """Where the test runs."""
+        return "test" if self._cooling.running is None else "cooling"
+
+    def _sound_profile(self) -> Profile | None:
+        return None if self._result is None else self._result.profile
 
     # Moving around
 
@@ -224,22 +250,28 @@ class Session:
             "start": self._fans.found is not None,
             "microphone": self._microphones.hears,
             "fans": bool(self._fans.chosen) and "test" in (here, self._came_from),
-            "test": self._result is not None and not self.testing,
+            "test": self._result is not None and self._test is None,
             "results": False,
+            "cooling": self._cooling.is_done,
+            "curves": self._curves.is_done,
         }
+        sound = self._sound_profile()
+        # Without a fan whose sound is known, there is nothing to do in these two yet.
+        early = () if sound is not None and sound.fans else ("cooling", "curves")
         return tuple(
             RailStep(
                 page,
                 label,
                 "current" if page == here else "done" if done[page] else "later",
-                page == "test" or not self.testing,
-                running=page == "test" and self.testing,
+                page == self._tested_page if self.testing else page not in early,
+                running=self.testing and page == self._tested_page,
+                group=group,
             )
-            for page, label in _STEPS
+            for page, label, group in _STEPS
         )
 
     def show(self, page: Page) -> None:
-        if self.testing and page not in ("test", "live"):
+        if self.testing and page not in (self._tested_page, "live"):
             return
         if page == "fan" and self._result is None:
             return
@@ -265,6 +297,10 @@ class Session:
                 self.start_test()
             case "results":
                 self._go_on()
+            case "cooling":
+                self._press_cooling()
+            case "curves":
+                self._press_curves()
             case _:
                 pass
 
@@ -280,6 +316,8 @@ class Session:
             self.show("results")
         elif self.page in ("live", "settings"):
             self.show(self._came_from)
+        elif self.page == "cooling" and self._cooling.is_choosing:
+            self._cooling.left()
         elif self.page != "start":
             self.show(_PATH[_PATH.index(self.page) - 1])
 
@@ -287,6 +325,10 @@ class Session:
         if self.page not in ("live", "settings"):
             self._came_from = self.page
         self._sharing = False
+        if self.page == "cooling" and page not in ("cooling", "live", "settings"):
+            self._cooling.left()
+        if page == "curves" and self.page != page:
+            self._curves.again()
         self.page = page
         if page in ("start", "microphone", "fans") and not self._fans_lost:
             self._nothing = None
@@ -309,6 +351,11 @@ class Session:
     def status(self) -> FansStatus:
         if self._test is not None and self._test.lost:
             return FansStatus("lost", "Fans may be stopped", "Start FanControl now")
+        cooling = self._cooling.running
+        if cooling is not None and cooling.lost:
+            return FansStatus("lost", "Fans may be slow", "Start FanControl now")
+        if cooling is not None and cooling.in_everyday and not self._stopping:
+            return self._fans.status()
         if self._stopping:
             return FansStatus("test", "Restoring", "Your fan settings")
         if self.testing:
@@ -559,21 +606,10 @@ class Session:
         tested = listed([names[fan] for fan in plan.still_to_test])
         _logger.info("Sound test of %s, %s", tested, plan.microphone_kind)
         self._test = test = RunningTest(plan, names, self._clock)
-        self._stopping = self._resuming = False
-        self._nothing = self._about_fans = None
-        self._unseen = [
-            f.name
-            for f in found.fans
-            if f.identifier in plan.fans and not f.has_speed_signal
-        ]
-        self._cancelled.clear()
-        self._given_back.clear()
+        self._resuming = False
+        self._nothing = None
         self._go("test")
-        link = _SharedLink(
-            found.link,
-            lambda now: self._inbox.put(lambda: self._fans.show(now)),
-            self._given_back,
-        )
+        link = self._take(found, plan.fans, self._fans.show)
 
         def progressed(progress: Progress) -> None:
             self._inbox.put(lambda: self._progressed(test, progress))
@@ -591,6 +627,40 @@ class Session:
         self._fan_worker.submit(
             run, self._ended, lambda text: self._ended(_Ended(None, text, False))
         )
+
+    def _take(
+        self,
+        found: Found,
+        fans: Sequence[str],
+        show: Callable[[Readings], None],
+        take_down: Callable[[Readings], None] = lambda now: None,
+        *,
+        tells_still: bool = False,
+    ) -> SharedLink:
+        """The connection for a test of these fans. show gets each reading, and before
+        that take_down, on the thread of the test."""
+
+        def read(now: Readings) -> None:
+            take_down(now)
+            self._inbox.put(lambda: show(now))
+
+        self._stopping = False
+        self._about_fans = None
+        self._unseen = [
+            f.name
+            for f in found.fans
+            if f.identifier in fans and not f.has_speed_signal
+        ]
+        self._cancelled.clear()
+        self._given_back.clear()
+        self._link = SharedLink(
+            found.link,
+            read,
+            self._given_back,
+            lambda: self._inbox.put(self._lost_during_cooling),
+            tells_still=tells_still,
+        )
+        return self._link
 
     def _run(
         self,
@@ -649,14 +719,23 @@ class Session:
             self._result = result
             if changed:
                 self._save(result)
-        self._fans_lost = not ended.fans_back
-        if ended.fans_back and (ended.still or (test is not None and test.lost)):
-            self._came_back(ended.still)
-        if self._fans_lost:
-            self._fans.lose(ended.text)
-            fact, rest = split_reason(ended.text)
-            self._about_fans = Message("problem", fact, f"{rest} {_HELPER}".strip())
+        self._after_test(
+            "" if ended.fans_back else ended.text,
+            ended.still,
+            late=test is not None and test.lost,
+        )
         self._go("results")
+
+    def _after_test(self, lost: str, still: str, *, late: bool) -> None:
+        """lost: why the fans are not back, still: that one does not turn. late: people
+        were told that they are not back, but now they are."""
+        self._fans_lost = bool(lost)
+        if lost:
+            self._fans.lose(lost)
+            fact, rest = split_reason(lost)
+            self._about_fans = Message("problem", fact, f"{rest} {_HELPER}".strip())
+        elif still or late:
+            self._came_back(still)
 
     def _came_back(self, still: str) -> None:
         if still:
@@ -694,8 +773,8 @@ class Session:
         messages = (*about_fans, *page.messages)
         if not self._restart_covered:
             messages = (*messages, Message("unknown", "", _AFTER_A_RESTART))
-        if self._curves is None or self._curves[0] is not self._result:
-            self._curves = self._result, sound_curves(self._result)
+        if self._sound_curves is None or self._sound_curves[0] is not self._result:
+            self._sound_curves = self._result, sound_curves(self._result)
         return replace(
             page,
             messages=messages,
@@ -704,10 +783,15 @@ class Session:
             saved_file=None if self._saved_file is None else str(self._saved_file),
             next=following,
             again=again,
-            sound=self._curves[1],
+            sound=self._sound_curves[1],
+            onward="Continue to the cooling test"
+            if following is None and self._result.profile.fans
+            else "",
         )
 
     def temperatures(self) -> HeatChart | None:
+        if self._cooling.running is not None or self.page == "cooling":
+            return self._cooling.temperatures()
         fahrenheit = self._fans.fahrenheit
         if self._test is not None:
             return self._test.temperatures(fahrenheit=fahrenheit)
@@ -736,12 +820,10 @@ class Session:
         if waiting:
             if first == "fans":
                 waits = self._fans.why_not_go_on(waiting, elsewhere=True)
-            return Next(
-                f"Go to the {dict(_STEPS)[first or 'fans']} page", waits or ""
-            ), ""
+            return Next(f"Go to the {_NAMES[first or 'fans']} page", waits or ""), ""
         if first is not None:
             again = (label or "Start again") if waits is None else ""
-            return Next(f"Go to the {dict(_STEPS)[first]} page", waits or ""), again
+            return Next(f"Go to the {_NAMES[first]} page", waits or ""), again
         if not label:
             return Next("Start again", waits or "", waits is None), ""
         plan = self._remaining_plan()
@@ -777,6 +859,8 @@ class Session:
     def _go_on(self) -> None:
         following, _ = self._following()
         if following is None:
+            if self.results_page().onward:
+                self.show("cooling")
             return
         label = "" if self._nothing is not None else self._remaining_label()
         if (first := self._first_page(label)) is not None:
@@ -785,6 +869,123 @@ class Session:
             self._resuming = goes_on
         else:
             self.resume_test() if label else self.start_test()
+
+    # The cooling test
+
+    def cooling_page(self) -> CoolingPage:
+        says_back = self._just_ended and self._about_fans is None
+        page = self._cooling.page(
+            stopping=self._stopping,
+            about_fans=self._about_fans,
+            back=back_text(self._unseen) if says_back else "",
+            still="" if self._link is None else self._link.still,
+        )
+        if page.state == "after" and self._just_ended and not self._restart_covered:
+            restart = Message("unknown", "", _AFTER_A_RESTART)
+            return replace(page, messages=(*page.messages, restart))
+        return page
+
+    def choose_cooling_test(self, key: str) -> None:
+        if not self.testing:
+            self._cooling.choose_test(key)
+
+    def set_limit(self, part: str, degrees: int) -> None:
+        if not self.testing:
+            self._cooling.set_limit(part, degrees)
+
+    def record_everyday(self, wanted: bool) -> None:
+        if not self.testing:
+            self._cooling.record_everyday(wanted)
+
+    def begin_cooling_afresh(self) -> None:
+        if not self.testing:
+            self._cooling.begin_afresh()
+
+    def skip_everyday(self) -> None:
+        self._cooling.skip_everyday()
+
+    def _press_cooling(self) -> None:
+        if self.testing:
+            return
+        way = self._cooling.way()
+        if not way.next.enabled:
+            return
+        if way.leads_to == "begin":
+            self._begin_cooling()
+        elif way.leads_to == "choose":
+            self._cooling.begin_afresh()
+        elif way.leads_to == "limits":
+            self._cooling.change_limits()
+        else:
+            self.show(way.leads_to)
+
+    def _begin_cooling(self) -> None:
+        setup, found = self._cooling.setup(), self._fans.found
+        if self.testing or self.closing or setup is None or found is None:
+            return
+
+        def show(now: Readings) -> None:
+            self._fans.show(now)
+            self._cooling.read(now)
+
+        link = self._take(
+            found, setup.plan.fans, show, self._cooling.take_down, tells_still=True
+        )
+        self._cooling.begin(setup, found, link)
+        self._go("cooling")
+
+        def progressed(progress: CoolingProgress) -> None:
+            self._inbox.put(lambda: self._cooling.progressed(progress))
+
+        def run() -> CoolingEnded:
+            ended = self._cooling.work(progressed, self._cancelled)
+            covered = link.restart_covered
+            self._inbox.put(lambda: self._covered(covered))
+            return ended
+
+        self._fan_worker.submit(
+            run,
+            self._cooling_ended,
+            lambda text: self._cooling_ended(CoolingEnded(None, text, text)),
+        )
+
+    def _lost_during_cooling(self) -> None:
+        """The sound test tells of this itself."""
+        if (running := self._cooling.running) is not None:
+            running.lost = True
+            self._go("cooling")
+
+    def _cooling_ended(self, ended: CoolingEnded) -> None:
+        running = self._cooling.running
+        self._stopping = False
+        self._just_ended = True
+        self._cooling.ended(ended)
+        self._after_test(
+            ended.lost, ended.still, late=running is not None and running.lost
+        )
+        self._go("cooling")
+
+    # The curves
+
+    def curves_page(self) -> CurvesPage:
+        return self._curves.page()
+
+    def choose_curves(self, key: str) -> None:
+        if not self.testing:
+            self._curves.choose(key)
+
+    def _press_curves(self) -> None:
+        if self.testing:
+            return
+        match self._curves.press():
+            case "cooling":
+                self.show("cooling")
+            case "start":
+                self.show("start")
+            case "check":
+                self._begin_cooling()
+            case _:
+                pass
 
     def fan_page(self) -> FanPage:
         result = self._result
@@ -890,6 +1091,8 @@ class Session:
         """What happened and what to do, while the fans are not back after a test."""
         if self._test is not None and self._test.lost:
             return Message("problem", f"{self._test.title}.", self._test.text)
+        if self._cooling.running is not None and self._cooling.running.lost:
+            return LOST
         return self._about_fans if self._fans_lost or self._untold else None
 
     def ask_to_close(self) -> None:
@@ -929,73 +1132,6 @@ class Session:
     def _drain(self) -> None:
         while not self._inbox.empty():
             self._inbox.get()()
-
-
-class _SharedLink:
-    """The test's connection. The window shows what the test reads."""
-
-    def __init__(
-        self,
-        link: FanLink,
-        show: Callable[[Readings], None],
-        given_back: threading.Event,
-    ) -> None:
-        self._link = link
-        self._show = show
-        self._given_back = given_back
-        self.still = ""
-        """That a fan does not turn, although the user's settings are back."""
-
-    @property
-    def restart_covered(self) -> bool:
-        return self._link.restart_covered
-
-    def fans(self) -> list[Fan]:
-        return self._link.fans()
-
-    def unused_headers(self) -> list[UnusedHeader]:
-        return self._link.unused_headers()
-
-    def temperatures(self) -> list[Temperature]:
-        return self._link.temperatures()
-
-    def findings(self) -> list[Finding]:
-        return self._link.findings()
-
-    def uses_fahrenheit(self) -> bool:
-        return self._link.uses_fahrenheit()
-
-    def read(self) -> Readings:
-        readings = self._link.read()
-        self._show(readings)
-        return readings
-
-    def begin(
-        self,
-        fans: Sequence[str],
-        percent: float,
-        *,
-        hold_others: bool = False,
-        air_cooled: bool = False,
-        cancelled: threading.Event | None = None,
-    ) -> None:
-        self._link.begin(
-            fans,
-            percent,
-            hold_others=hold_others,
-            air_cooled=air_cooled,
-            cancelled=cancelled,
-        )
-
-    def set_percent(self, fan: str, percent: float) -> None:
-        self._link.set_percent(fan, percent)
-
-    def end(self, on_trouble: Callable[[], None] | None = None) -> None:
-        try:
-            self._link.end(on_trouble)
-        except FansStandStillError as error:
-            self.still = str(error)
-        self._given_back.set()
 
 
 def _remaining_button(count: int) -> str:

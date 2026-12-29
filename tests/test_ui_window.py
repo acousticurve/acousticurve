@@ -872,3 +872,66 @@ def test_the_window_closes_when_people_close_it(
     session = Faulty(tmp_path, "start", "")
     assert show_pages(session, tmp_path) == 0
     assert session.closed == 1
+
+
+def test_the_limits_can_be_changed_with_the_keyboard_alone(opened: Open) -> None:
+    window = opened("cooling-check-failed")
+    window.tab_to("Change the limits")
+    window.press(Qt.Key.Key_Return)
+    assert window.focused() == "Change your temperature limits"
+    window.tab_to("Drive limit, 70 °C")
+    window.press(Qt.Key.Key_Down)
+    window.refresh()
+    assert window.focused() == "Drive limit, 69 °C"
+    for _ in range(3):
+        window.press(Qt.Key.Key_Up)
+    window.refresh()
+    assert window.focused() == "Drive limit, 72 °C"
+    assert {"CPU limit, 85 °C", "Check the new speeds"} <= {*window.names()}
+    assert not any(name.startswith("Record normal use") for name in window.names())
+
+
+def test_arrows_choose_the_kind_of_curves(opened: Open) -> None:
+    window = opened("curves")
+    chosen = next(name for name in window.names() if name.startswith("Balanced"))
+    window.tab_to(chosen)
+    window.press(Qt.Key.Key_Left)
+    assert window.focused().startswith("Quietest")
+    window.until(lambda: window.session.curves_page().state == "ready")
+    assert [o.chosen for o in window.session.curves_page().options] == [
+        True,
+        False,
+        False,
+    ]
+    assert window.focused().startswith("Quietest"), "the page was calculated again"
+
+
+def test_a_stray_key_does_not_stop_a_cooling_test(opened: Open) -> None:
+    window = opened("cooling")
+    window.tab_to("Start the cooling test")
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Return, Qt.Key.Key_Space):
+        window.press(key)
+    assert window.session.testing
+    assert not window.session.cooling_page().stopping
+    window.press(Qt.Key.Key_Escape)
+    assert window.session.testing and window.session.page == "cooling"
+    assert "Cooling test, running, open now" in window.names()
+
+
+def test_closing_during_a_cooling_test_waits_for_the_fans(opened: Open) -> None:
+    window = opened("cooling-running")
+    ends: list[bool] = []
+    window.bridge.ended.connect(lambda: ends.append(True))
+    window.view.close()
+    wait(30)
+    assert window.view.isVisible() and ends == []
+    window.until(lambda: ends != [])
+    assert window.session.status().lamp == "own"
+
+
+def test_nobody_is_told_to_stop_while_the_fans_are_lost(opened: Open) -> None:
+    text = "You can stop at any time."
+    lost = opened("cooling-lost")
+    assert not any(name.startswith(text) for name in lost.names())
+    running = opened("cooling-running")
+    assert any(name.startswith(text) for name in running.names())

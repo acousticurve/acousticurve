@@ -4,6 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from unicodedata import bidirectional
 
 from ..audio.devices import InputDevice
 from ..fancontrol.model import UnusedHeader
@@ -170,6 +171,21 @@ def number_of(count: int, thing: str) -> str:
 
 def duration_text(seconds: float) -> str:
     return f"about {number_of(max(1, round(seconds / 60)), 'minute')}"
+
+
+def hours_text(seconds: float) -> str:
+    """For a test that can take most of a day."""
+    halves = round(seconds / 1800)
+    if seconds < 55 * 60:
+        return duration_text(seconds)
+    return "about 1 hour" if halves <= 2 else f"about {halves / 2:g} hours"
+
+
+def isolated(name: str) -> str:
+    """For within a sentence: a name that is read from right to left would otherwise
+    turn the words and numbers beside it around."""
+    turns = any(bidirectional(letter) in ("R", "AL") for letter in name)
+    return f"\u2068{name}\u2069" if turns else name
 
 
 def day_name(day: date) -> str:

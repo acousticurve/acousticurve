@@ -6,6 +6,7 @@ from collections.abc import Callable
 from queue import SimpleQueue
 
 from ..audio.capture import MicrophoneError
+from ..curves.plan import CurveError
 from ..fancontrol.model import FanControlError
 from ..measure.cooling import CoolingTestError
 from ..measure.model import SoundTestError
@@ -15,6 +16,7 @@ type Action = Callable[[], None]
 _logger = logging.getLogger(__name__)
 _FOR_THE_USER = (
     CoolingTestError,
+    CurveError,
     FanControlError,
     MicrophoneError,
     SoundTestError,

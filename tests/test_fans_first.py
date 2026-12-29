@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fake_cooling import no_cooling
 from fake_fancontrol import EXHAUST, FakeFanControl, FakeStartup
 
 from acousticurve.audio.devices import InputDevice
@@ -82,6 +83,7 @@ class App:
                 save_profile=save,
                 load_latest=lambda: None,
                 save_report=lambda place, result, said: None,
+                cooling=no_cooling(),
                 settings_path=folder / "settings.json",
             )
         )

@@ -1,0 +1,496 @@
+"""The cooling test and the curves of the demo: a small PC that gets warm on paper."""
+
+import math
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from ..curves.plan import CurveError, Point
+from ..fancontrol.model import FanControlError, FanLink, LongTestLink, Readings
+from ..measure.cooling import CoolingProgress, CoolingStage, CoolingTestError
+from ..measure.cooling_model import (
+    ENDED_EARLY,
+    CoolingResult,
+    CoolingStep,
+    CoolingTestPlan,
+    Load,
+    TemperatureLog,
+    load_name,
+)
+from ..measure.cooling_resume import FULL, open_steps
+from ..measure.cooling_store import save_cooling
+from ..measure.cooling_time import COOL_DOWN_S, TimeLeft
+from ..measure.model import STOPPED
+from ..profile.store import HeatAtEnd, Profile
+from .services import (
+    CoolingRun,
+    CoolingServices,
+    CoolingSetup,
+    ExpectedHeat,
+    FanCurve,
+    ProposedCurves,
+    SavedCooling,
+    SavedCurves,
+)
+
+_READ_S = 10.0
+_STEP_S = 540.0
+_WARMS_S = 70.0
+_MARGIN_C = 2.0
+_CONFIG = "Quiet.json"
+
+type Heats = Mapping[str, tuple[float, Mapping[str, float]]]
+"""By temperature: how much warmer a load makes it with all fans at full speed, and what
+each fan adds to that when it stops."""
+
+HEATS: Heats = {
+    "demo/cpu-temp": (27.0, {"demo/cpu": 17.0, "demo/rear": 5.0, "demo/top": 1.0}),
+    "demo/gpu-temp": (30.0, {"demo/front": 8.0, "demo/rear": 2.5}),
+    "demo/memory/1": (8.0, {"demo/front": 3.0, "demo/rear": 4.0}),
+    "demo/memory/2": (9.0, {"demo/front": 3.0, "demo/rear": 4.0}),
+}
+
+
+@dataclass
+class DemoHeat:
+    """How much warmer the PC is than usual, for its load and its fans."""
+
+    clock: Callable[[], float]
+    heats: Heats = field(default_factory=lambda: HEATS)
+    under_load: bool = False
+    faster: float = 1.0
+    """More heat than the usual load gives, for a test that ends by itself."""
+    _warmer: dict[str, float] = field(default_factory=dict)
+    _at: float | None = None
+
+    def warmer(self, percents: Mapping[str, float]) -> Mapping[str, float]:
+        now, before = self.clock(), self._at
+        self._at = now
+        share = 1.0 if before is None else 1 - math.exp((before - now) / _WARMS_S)
+        for sensor, (load, fans) in self.heats.items():
+            goal = 0.0
+            if self.under_load:
+                goal = load * self.faster + sum(
+                    degrees * (1 - percents.get(fan, FULL) / FULL)
+                    for fan, degrees in fans.items()
+                )
+            now_c = self._warmer.get(sensor, 0.0)
+            self._warmer[sensor] = now_c + (goal - now_c) * share
+        return self._warmer
+
+
+@dataclass
+class DemoCooling:
+    """What goes wrong with the cooling test and the curves."""
+
+    heat: DemoHeat
+    sleep: Callable[[float], None]
+    battery: bool = False
+    fails_check: bool = False
+    impossible: bool = False
+    """No curves can be made."""
+    until: Callable[[CoolingProgress], bool] = lambda now: False
+    """The test tells this once it has got there."""
+    then: Callable[[], None] = lambda: None
+    """Called at that moment, on the thread of the test."""
+    waits: threading.Event | None = None
+    """Saving and switching take until this is set."""
+    latest: SavedCooling | None = None
+    current: str = _CONFIG
+    """The config that FanControl uses."""
+
+
+class _StoppedError(Exception):
+    """The text is for the user."""
+
+
+class _DemoRun:
+    """Satisfies CoolingRun, with a tenth of the readings of a real test."""
+
+    def __init__(
+        self, link: LongTestLink, setup: CoolingSetup, pc: DemoCooling
+    ) -> None:
+        self._link = link
+        self._setup = setup
+        self._pc = pc
+        self._skip = threading.Event()
+        self._plan = setup.plan
+        self._names = {f.identifier: f.name for f in link.fans()}
+        missing = open_steps(self._plan, setup.earlier)
+        self._missing = missing
+        everyday_s = self._plan.everyday_s if setup.earlier is None else 0.0
+        self._time = TimeLeft(self._plan, missing, everyday_s, check=True)
+        slower = len(self._plan.fans) * len(self._plan.percents)
+        self._total = len(self._plan.loads) * (slower + 2)
+        earlier = setup.earlier
+        self._steps = [] if earlier is None else [*earlier.steps]
+        self._checks: list[CoolingStep] = []
+        self._checked: Mapping[str, float] = {}
+        self._notes: tuple[str, ...] = ()
+        self._heat: tuple[HeatAtEnd, ...] = ()
+        self._part = max((step.part + 1 for step in self._steps), default=0)
+        self._now = CoolingProgress("checking", "", 0, 0)
+        self._told: tuple[str, int] | None = None
+        self._percents: dict[str, float] = {}
+
+    def skip_everyday(self) -> None:
+        self._skip.set()
+
+    def run(
+        self,
+        on_progress: Callable[[CoolingProgress], None],
+        cancelled: threading.Event,
+        save: Callable[[CoolingResult], None],
+    ) -> CoolingResult:
+        self._tell_people, self._cancelled, self._save = on_progress, cancelled, save
+        why = ""
+        try:
+            self._measure()
+        except _StoppedError as stopped:
+            why = str(stopped)
+        self._pc.heat.under_load = False
+        self._pc.heat.faster = 1.0
+        self._tell("restoring", "Restoring your fan settings")
+        lost = ""
+        try:
+            self._link.end()
+        except FanControlError as error:
+            lost = str(error)
+        if not why and not lost:
+            return self._result()
+        ended = (f"{ENDED_EARLY} {why}",) if why else ()
+        measured = self._result(*ended) if self._steps else None
+        raise CoolingTestError(
+            f"{lost} {why}".strip(),
+            measured,
+            fans_back=not lost,
+            ended=why,
+            heat=self._heat,
+        )
+
+    def _measure(self) -> None:
+        plan = self._plan
+        if self._time.everyday_s:
+            while self._time.everyday_s > 0 and not self._skip.is_set():
+                self._tell("everyday", "Use your PC as usual")
+                self._read()
+            self._time.everyday_over()
+        self._link.begin(plan.fans, FULL, self._setup.limits)
+        self._percents = dict.fromkeys(plan.fans, FULL)
+        for loads, fans in self._missing.items():
+            self._cool_down(loads)
+            name = load_name(loads)
+            self._step("load-rise", f"{name}, all fans at 100%", loads)
+            for fan, percents in fans.items():
+                for percent in percents:
+                    message = f"{name}, {self._names[fan]} at {percent:.0f}%"
+                    self._step("step", message, loads, fan, percent)
+            self._step("repeat", f"{name}, all fans at 100% again", loads)
+            self._pc.heat.under_load = False
+        self._check()
+
+    def _cool_down(self, loads: tuple[Load, ...]) -> None:
+        self._pc.heat.under_load = False
+        for _ in range(round(COOL_DOWN_S / _READ_S / 2)):
+            self._tell("cool-down", "Letting the PC cool down", loads)
+            self._read()
+
+    def _check(self) -> None:
+        """The first round is a bit too hot, as fans do more together than alone."""
+        loads = self._plan.loads[-1]
+        if not self._missing:
+            self._cool_down(loads)
+        self._pc.heat.under_load = True
+        for number, share in enumerate((0.35, 0.45), 1):
+            speeds = {fan: _needed(fan, share) for fan in self._plan.fans}
+            message = f"Checking the new speeds together (round {number})"
+            self._set(speeds)
+            self._checks.append(self._settle("check", message, loads, which=number))
+            self._time.check_step_finished()
+        if self._pc.fails_check:
+            self._notes = (
+                (
+                    "The new speeds are not confirmed: with them, a part still came "
+                    "too close to its limit under load. Set a higher limit if the "
+                    "part allows it, then check again."
+                ),
+            )
+        else:
+            self._checked = {f: round(p, 1) for f, p in self._percents.items()}
+        self._save(self._result())
+
+    def _step(
+        self,
+        stage: CoolingStage,
+        message: str,
+        loads: tuple[Load, ...],
+        fan: str | None = None,
+        percent: float = FULL,
+    ) -> None:
+        self._pc.heat.under_load = True
+        self._time.step_started()
+        self._set({fan: percent} if fan is not None else {})
+        self._steps.append(self._settle(stage, message, loads, fan, percent))
+        self._time.step_finished()
+        self._save(self._result())
+
+    def _settle(
+        self,
+        stage: CoolingStage,
+        message: str,
+        loads: tuple[Load, ...],
+        fan: str | None = None,
+        percent: float = FULL,
+        *,
+        which: int = 0,
+    ) -> CoolingStep:
+        readings = self._read()
+        for _ in range(round(_STEP_S / _READ_S)):
+            self._tell(stage, message, loads, fan, percent, which=which)
+            readings = self._read()
+        shown = {s: c for s, c in readings.temperatures.items() if c is not None}
+        return CoolingStep(
+            loads,
+            dict(self._percents),
+            shown,
+            True,
+            fan=fan,
+            asked=percent,
+            part=self._part,
+        )
+
+    def _set(self, slower: Mapping[str, float]) -> None:
+        for fan in self._plan.fans:
+            self._percents[fan] = slower.get(fan, FULL)
+            self._link.set_percent(fan, self._percents[fan])
+
+    def _read(self) -> Readings:
+        if self._cancelled.is_set():
+            raise _StoppedError(STOPPED)
+        self._pc.sleep(_READ_S)
+        readings = self._link.read()
+        loaded = self._pc.heat.under_load
+        self._time.tick(_READ_S, loaded=loaded)
+        names = {t.identifier: t.name for t in self._link.temperatures()}
+        for sensor, limit in self._setup.limits.items():
+            value = readings.temperatures.get(sensor)
+            if loaded and value is not None and value >= limit - _MARGIN_C:
+                self._heat = (HeatAtEnd(sensor, names[sensor], value, limit),)
+                raise _StoppedError(
+                    f"{names[sensor]} got close to its limit with every tested fan at "
+                    "full speed, so the test stopped. You can set a higher limit if "
+                    "the part allows it."
+                )
+        return readings
+
+    def _tell(
+        self,
+        stage: CoolingStage,
+        message: str,
+        loads: tuple[Load, ...] = (),
+        fan: str | None = None,
+        percent: float | None = None,
+        *,
+        which: int = 0,
+    ) -> None:
+        left = self._time.seconds
+        if (told := (message, math.ceil(left / 60))) == self._told:
+            return
+        self._told = told
+        now = CoolingProgress(
+            stage,
+            message,
+            self._total - self._time.steps,
+            self._total,
+            left,
+            self._time.everyday_s,
+            loads,
+            fan,
+            percent if fan is not None else None,
+            which,
+        )
+        if self._pc.until(now):
+            self._pc.then()
+        self._tell_people(now)
+
+    def _result(self, *notes: str) -> CoolingResult:
+        temperatures = self._link.temperatures()
+        return CoolingResult(
+            self._plan,
+            {fan: self._names[fan] for fan in self._plan.fans},
+            {t.identifier: t.name for t in temperatures},
+            self._setup.limits,
+            tuple(self._steps),
+            _nothing(),
+            (),
+            notes=(*self._notes, *notes),
+            checks=tuple(self._checks),
+            checked=self._checked,
+        )
+
+
+def _nothing() -> TemperatureLog:
+    return TemperatureLog(1.0, {})
+
+
+def _needed(fan: str, share: float) -> float:
+    """share: 0 as slow as can be, 1 full speed."""
+    slowest = {"demo/cpu": 40.0, "demo/rear": 25.0, "demo/front": 35.0}.get(fan, 20.0)
+    return round((slowest + (FULL - slowest) * share) / 5) * 5.0
+
+
+def example_cooling(
+    fans: Mapping[str, str],
+    sensors: Mapping[str, tuple[str, float]],
+    heats: Heats = HEATS,
+    *,
+    checked: bool = True,
+) -> CoolingResult:
+    """Made up: a whole quick test. sensors: name and usual temperature of each."""
+    plan = CoolingTestPlan.quick(tuple(fans))
+    loads = plan.loads[0]
+
+    def step(percents: Mapping[str, float], fan: str | None = None) -> CoolingStep:
+        shown = {
+            sensor: usual
+            + heats[sensor][0]
+            + sum(
+                degrees * (1 - percents.get(f, FULL) / FULL)
+                for f, degrees in heats[sensor][1].items()
+            )
+            for sensor, (_, usual) in sensors.items()
+            if sensor in heats
+        }
+        everything = dict.fromkeys(fans, FULL) | dict(percents)
+        asked = FULL if fan is None else percents[fan]
+        return CoolingStep(loads, everything, shown, True, fan=fan, asked=asked)
+
+    limits = {"cpu": 85.0, "gpu": 80.0, "memory": 65.0}
+    together = {fan: _needed(fan, 0.45) for fan in fans}
+    return CoolingResult(
+        plan,
+        dict(fans),
+        {sensor: name for sensor, (name, _) in sensors.items()},
+        {s: limit for s in sensors for key, limit in limits.items() if key in s},
+        (step({}), *(step({fan: 40.0}, fan) for fan in fans), step({})),
+        _nothing(),
+        (),
+        checks=(step(together),) if checked else (),
+        checked=together if checked else {},
+    )
+
+
+def stopped(result: CoolingResult, why: str, fans: int = 2) -> CoolingResult:
+    """The same after so many fans."""
+    return replace(
+        result,
+        steps=result.steps[: fans + 1],
+        notes=(f"{ENDED_EARLY} {why}",),
+        checks=(),
+        checked={},
+    )
+
+
+def _curve_now(percent: float) -> tuple[Point, ...]:
+    return ((20.0, percent - 10), (50.0, percent), (75.0, 85.0), (85.0, 100.0))
+
+
+def _propose(
+    profile: Profile, cooling: CoolingResult, cooler_c: float, impossible: bool
+) -> ProposedCurves:
+    if impossible:
+        raise CurveError(
+            "No fan was measured at enough speeds, so no new curves were created. Run "
+            "the cooling test again."
+        )
+    sounds = {fan.identifier: fan for fan in profile.fans}
+    fans: list[FanCurve] = []
+    limits = {"CPU": 85.0, "GPU": 80.0, "RAM": 65.0}
+    for i, (fan, name) in enumerate(cooling.fans.items()):
+        part = "GPU" if fan == "demo/front" else "CPU"
+        limit = limits[part]
+        checked = cooling.checked.get(fan, _needed(fan, 0.45))
+        needed = min(FULL, checked + 2 * cooler_c)
+        quiet = min(30.0, needed)
+        top = limit - 3
+        points: list[Point] = [(20.0, quiet), (top - 20, quiet)]
+        skips: tuple[tuple[float, float], ...] = ()
+        sound = sounds.get(fan)
+        if sound is not None and sound.bad:
+            low, high = sound.bad[0].low_percent - 5, sound.bad[0].high_percent + 5
+            needed = max(needed, high)
+            jump = top - 20 + 20 * (low - quiet) / max(needed - quiet, 1.0)
+            points += [(jump, low), (jump + 0.001, high)]
+            skips = ((sound.bad[0].low_percent, sound.bad[0].high_percent),)
+        points += [(top, needed), (limit, FULL)]
+        text = f"Follows the {part}."
+        if part == "CPU" and i == 1:
+            text = "Follows the CPU, the RAM and the GPU."
+        if fan == "demo/top":
+            text = (
+                f"Hardly cooled anything in the test, so it stays at {quiet:g}% until "
+                "a part gets close to its limit."
+            )
+            points = [(20.0, quiet), (top, quiet), (limit, FULL)]
+        if skips:
+            text += f" Skips {skips[0][0]:g} to {skips[0][1]:g}%."
+        now = () if fan == "demo/top" else _curve_now(40.0 + 5 * (i % 3))
+        fans.append(FanCurve(name, text, tuple(points), part, limit, now, skips))
+    return ProposedCurves(
+        tuple(fans),
+        -7.0 + 0.45 * cooler_c,
+        (
+            ExpectedHeat("CPU", "CPU", 85, 79.0 - 0.8 * cooler_c, heated=True),
+            ExpectedHeat("GPU", "GPU", 80, 76.0 - 0.7 * cooler_c, heated=True),
+            ExpectedHeat("RAM", "RAM", 65, 55.0 - 0.3 * cooler_c, heated=True),
+            ExpectedHeat("Drive", "Drive", 70, 44.0, heated=False),
+        ),
+        bool(cooling.checked),
+        ("AIO pump has not finished both tests, so it keeps its current curve.",),
+    )
+
+
+def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
+    def prepare(link: LongTestLink, setup: CoolingSetup) -> CoolingRun:
+        return _DemoRun(link, setup, pc)
+
+    def save(result: CoolingResult, path: Path | None) -> Path:
+        path = path or folder / "Cooling 29 December.json"
+        save_cooling(result, path)
+        return path
+
+    def wait() -> None:
+        if pc.waits is not None:
+            pc.waits.wait(10)
+
+    def save_curves(link: FanLink, proposed: ProposedCurves) -> SavedCurves:
+        wait()
+        name = "AcoustiCurve quiet (29 December)"
+        return SavedCurves(
+            name,
+            folder / f"{name}.json",
+            _CONFIG.removesuffix(".json"),
+            (
+                (
+                    "Rear exhaust: the new config leaves out its offset of 5%, because "
+                    "the new curve was calculated without it."
+                ),
+            ),
+        )
+
+    def use_curves(link: FanLink, saved: SavedCurves) -> None:
+        wait()
+        pc.current = saved.path.name
+
+    return CoolingServices(
+        prepare_test=prepare,
+        save=save,
+        load_latest=lambda: pc.latest,
+        propose_curves=lambda link, profile, cooling, cooler_c: _propose(
+            profile, cooling, cooler_c, pc.impossible
+        ),
+        save_curves=save_curves,
+        use_curves=use_curves,
+        on_battery=lambda: pc.battery,
+    )

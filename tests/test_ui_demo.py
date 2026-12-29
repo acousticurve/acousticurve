@@ -72,6 +72,24 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         session.close()
 
 
+def test_the_demo_runs_from_the_cooling_test_to_new_curves(tmp_path: Path) -> None:
+    session = DemoSession(tmp_path, "cooling")
+    try:
+        session.start()
+        until(session, lambda: session.arrived, 20)
+        session.show_next()
+        assert session.testing
+        until(session, lambda: not session.testing, 240)
+        assert session.cooling_page().next.label == "Create curves"
+        assert list(tmp_path.glob("Cooling*.json"))
+        session.show_next()
+        for state in ("ready", "saved", "in-use"):
+            until(session, lambda state=state: session.curves_page().state == state, 20)
+            session.show_next()
+    finally:
+        session.close()
+
+
 @pytest.mark.parametrize("way", ["stop", "close"])
 def test_leaving_the_guide_gives_the_fans_back_at_once(
     tmp_path: Path, way: str
@@ -298,6 +316,84 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "report-logs": (lambda s: len(s.report_panel().parts), 2),
     "report-saved": (lambda s: s.report_panel().title, "Saved in Downloads"),
     "report-failed": (lambda s: s.report_panel().state, "failed"),
+    "cooling-no-sound": (
+        lambda s: (s.cooling_page().next.label, s.cooling_page().limits),
+        ("Go to the sound test", ()),
+    ),
+    "cooling": (
+        lambda s: (
+            s.cooling_page().next.note,
+            [o.chosen for o in s.cooling_page().tests],
+        ),
+        ("About 1.5 hours", [True, False]),
+    ),
+    "cooling-full": (lambda s: s.cooling_page().next.note, "About 6 hours"),
+    "cooling-water": (lambda s: s.cooling_page().next.label, "Go to the Fans page"),
+    "cooling-battery": (
+        lambda s: s.cooling_page().next.note,
+        "Connect the charger first.",
+    ),
+    "cooling-warm": (
+        lambda s: s.cooling_page().next.note,
+        "You can start once the CPU is below 75 °C.",
+    ),
+    "cooling-everyday": (
+        lambda s: (s.cooling_page().title, s.cooling_page().can_skip),
+        ("Use your PC as usual", True),
+    ),
+    "cooling-soon": (lambda s: s.cooling_page().starts_soon, True),
+    "cooling-down": (lambda s: s.cooling_page().title, "Letting the PC cool down"),
+    "cooling-running": (
+        lambda s: (s.cooling_page().title, s.cooling_page().fans[0].message.text),
+        ("Measuring Rear exhaust at 40%", "CPU 10 °C warmer at 40%."),
+    ),
+    "cooling-check": (
+        lambda s: (s.cooling_page().title, s.cooling_page().time_left != ""),
+        ("Checking the new speeds together (round 2)", True),
+    ),
+    "cooling-stopping": (lambda s: s.cooling_page().stopping, True),
+    "cooling-lost": (
+        lambda s: (s.status().lamp, s.cooling_page().title),
+        ("lost", "Your fans may still run at the speeds of the test"),
+    ),
+    "cooling-stopped": (
+        lambda s: (s.cooling_page().title, s.cooling_page().next.label),
+        ("You stopped the test", "Continue the test"),
+    ),
+    "cooling-hot": (
+        lambda s: (
+            "close to its limit" in s.cooling_page().messages[0].fact,
+            s.cooling_page().next.label,
+        ),
+        (True, "Change the limits"),
+    ),
+    "cooling-nothing": (lambda s: s.cooling_page().text, "Nothing was measured."),
+    "cooling-not-back": (lambda s: s.fans_left is not None, True),
+    "cooling-unchecked": (
+        lambda s: s.cooling_page().next.label,
+        "Check the new speeds",
+    ),
+    "cooling-check-failed": (
+        lambda s: s.cooling_page().next.label,
+        "Change the limits",
+    ),
+    "cooling-results": (lambda s: s.cooling_page().next.label, "Create curves"),
+    "curves-none": (lambda s: s.curves_page().state, "none"),
+    "curves-unchecked": (
+        lambda s: getattr(s.curves_page().next, "label", ""),
+        "Check them now",
+    ),
+    "curves": (
+        lambda s: (s.curves_page().state, s.curves_page().heat[-1].reading),
+        ("ready", "Not known"),
+    ),
+    "curves-saving": (lambda s: s.curves_page().state, "saving"),
+    "curves-saved": (lambda s: s.curves_page().state, "saved"),
+    "curves-in-use": (lambda s: s.curves_page().next, None),
+    "curves-impossible": (
+        lambda s: s.curves_page().title,
+        "The curves could not be created",
+    ),
 }
 
 

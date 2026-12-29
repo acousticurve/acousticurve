@@ -16,7 +16,7 @@ from ..dsp.spectrum import Spectrum
 from ..dsp.thresholds import Thresholds
 from ..fancontrol import link as fancontrol
 from ..fancontrol import single
-from ..fancontrol.model import FanLink
+from ..fancontrol.model import FanControlError, FanLink, LongTestLink
 from ..log import log_to
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.power import NvidiaPower
@@ -24,6 +24,7 @@ from ..measure.soundtest import SoundTest
 from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, load_spectra, save_profile
 from ..report import save_report
+from .real_cooling import real_cooling
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
 from .state import day_name
@@ -68,9 +69,17 @@ def real_services(folder: Path) -> Services:
     """folder: where the app keeps everything it writes."""
     work = folder / "fancontrol"
 
-    def connect() -> FanLink:
+    connected: list[fancontrol.FanControlLink] = []
+
+    def connect() -> LongTestLink:
         fancontrol.recover(work)
-        return fancontrol.connect(work)
+        connected[:] = [fancontrol.connect(work)]
+        return connected[0]
+
+    def own_config() -> Path:
+        if not connected:
+            raise FanControlError("FanControl is not connected. Try again.")
+        return connected[0].user_config()
 
     return Services(
         list_microphones=list_inputs,
@@ -83,6 +92,7 @@ def real_services(folder: Path) -> Services:
         save_report=lambda place, result, said: save_report(
             place, folder, result, said
         ),
+        cooling=real_cooling(folder, work, own_config),
         settings_path=folder / "settings.json",
     )
 

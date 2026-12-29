@@ -1,19 +1,33 @@
 """The temperatures during a sound test, ready to draw."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 from ..measure.heat_history import HeatHistory, HeatPhase, PartHeat, PhaseKind
 from ..units import format_temperature
 from .pages import HeatBand, HeatChart, HeatKey, HeatLine
 from .state import number_of
 
-_WORDS: dict[PhaseKind, str] = {
-    "full speed": "Selected fans at full speed",
-    "off": "Selected fans stopped",
-    "slow": "Selected fans stopped or slow",
-    "break": "Test resumed later",
-}
+
+@dataclass(frozen=True)
+class ChartWords:
+    """What the bands behind the lines stand for."""
+
+    phases: Mapping[PhaseKind, str] = field(
+        default_factory=lambda: {
+            "full speed": "Selected fans at full speed",
+            "off": "Selected fans stopped",
+            "slow": "Selected fans stopped or slow",
+            "break": "Test resumed later",
+        }
+    )
+    fan: str = "Fan name: the fan being measured"
+    always: tuple[PhaseKind, ...] = ("full speed", "off", "fan")
+    """In the key also before there is such a band."""
+
+
+SOUND_TEST = ChartWords()
 _WORDS_C = 8.0
 """Above where the guard starts, for the words there."""
 _ENDS_MIN = (5, 10, 15, 20, 30, 45, 60, 90, 120)
@@ -45,8 +59,14 @@ def heat_chart(
     live: bool = False,
     going: bool = False,
     spoken: str = "",
+    words: ChartWords = SOUND_TEST,
+    limit: tuple[str, float] | None = None,
 ) -> HeatChart:
-    """live: the chart still grows. going: so does its last phase."""
+    """live: the chart still grows. going: so does its last phase.
+
+    limit: what to call a line at this temperature, instead of the one from which the
+    overheat protection speeds up the fans.
+    """
     parts = _read(history)
     if not parts:
         return NO_READING
@@ -62,6 +82,9 @@ def heat_chart(
         for part in parts
     )
     guard = next((p.guard_from_c for p in parts if p.name == "CPU"), None)
+    line_text = HeatChart.line_text
+    if limit is not None:
+        line_text, guard = limit
     shown = [v for line in lines for v in line.values if v is not None]
     if guard is not None:
         shown.append(_degrees(guard + _WORDS_C, fahrenheit=fahrenheit))
@@ -69,7 +92,7 @@ def heat_chart(
     until = history.end_s / 60
     if live:
         until = next((float(end) for end in _ENDS_MIN if end >= until), _hours(until))
-    bands = tuple(_band(phase) for phase in history.phases)
+    bands = tuple(_band(phase, words) for phase in history.phases)
     return HeatChart(
         minutes=tuple(at / 60 for at in history.at_s),
         lines=lines,
@@ -84,17 +107,23 @@ def heat_chart(
         unit="°F" if fahrenheit else "°C",
         until=until or 1.0,
         times=_times(until),
-        key=_key(history),
+        key=_key(history, words),
         spoken=spoken,
+        line_text=line_text,
     )
 
 
-def spoken_now(history: HeatHistory, *, fahrenheit: bool) -> str:
+def spoken_now(
+    history: HeatHistory, *, fahrenheit: bool, words: ChartWords = SOUND_TEST
+) -> str:
     phase = ""
     if history.phases:
         now = history.phases[-1]
-        words = f"measuring {now.fan}" if now.kind == "fan" else _in_text(now.kind)
-        phase = f" Now: {words}."
+        text = f"measuring {now.fan}"
+        if now.kind != "fan":
+            text = words.phases[now.kind]
+            text = text[0].lower() + text[1:]
+        phase = f" Now: {text}."
     readings = ", ".join(
         f"{p.name} {format_temperature(p.celsius[-1], fahrenheit=fahrenheit)}"
         for p in _read(history)
@@ -127,32 +156,30 @@ def _read(history: HeatHistory) -> list[PartHeat]:
     return [p for p in history.parts if any(c is not None for c in p.celsius)]
 
 
-def _band(phase: HeatPhase) -> HeatBand:
+def _band(phase: HeatPhase, words: ChartWords) -> HeatBand:
     return HeatBand(
         "off" if phase.kind == "slow" else phase.kind,
         phase.start_s / 60,
         phase.end_s / 60,
-        phase.fan if phase.kind == "fan" else _WORDS[phase.kind],
+        phase.fan if phase.kind == "fan" else words.phases[phase.kind],
     )
 
 
-def _key(history: HeatHistory) -> tuple[HeatKey, ...]:
+def _key(history: HeatHistory, words: ChartWords) -> tuple[HeatKey, ...]:
     kinds = {phase.kind for phase in history.phases}
-    key = [
-        HeatKey("full speed", _WORDS["full speed"]),
-        HeatKey("off", _WORDS["slow" if "slow" in kinds else "off"]),
-        HeatKey("fan", "Fan name: the fan being measured"),
-    ]
+    shown = kinds.union(words.always)
+    key: list[HeatKey] = []
+    if "full speed" in shown:
+        key.append(HeatKey("full speed", words.phases["full speed"]))
+    if not shown.isdisjoint(("off", "slow")):
+        key.append(HeatKey("off", words.phases["slow" if "slow" in kinds else "off"]))
+    if "fan" in shown:
+        key.append(HeatKey("fan", words.fan))
     if history.guards_s:
         key.append(HeatKey("guard", "Too hot: fans sped up"))
     if "break" in kinds:
-        key.append(HeatKey("break", _WORDS["break"]))
+        key.append(HeatKey("break", words.phases["break"]))
     return tuple(key)
-
-
-def _in_text(kind: PhaseKind) -> str:
-    words = _WORDS[kind]
-    return words[0].lower() + words[1:]
 
 
 def _degrees(celsius: float, *, fahrenheit: bool) -> float:

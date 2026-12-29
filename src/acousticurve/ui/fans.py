@@ -3,14 +3,14 @@
 import logging
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from ..fancontrol.model import (
     Fan,
-    FanLink,
     FansStandStillError,
     Finding,
+    LongTestLink,
     Readings,
     Temperature,
     UnusedHeader,
@@ -47,7 +47,7 @@ _BUSY_READINGS = 5
 class Found:
     """What FanControl says once, on connecting."""
 
-    link: FanLink
+    link: LongTestLink
     fans: list[Fan]
     unused: list[UnusedHeader]
     temperatures: list[Temperature]
@@ -63,7 +63,7 @@ class Fans:
 
     def __init__(
         self,
-        connect: Callable[[], FanLink],
+        connect: Callable[[], LongTestLink],
         worker: Worker,
         clock: Callable[[], float],
     ) -> None:
@@ -221,15 +221,22 @@ class Fans:
         """The processor, as people have said."""
         return self._water() == "no"
 
-    def obstacle(self) -> Obstacle | None:
-        """What about the temperatures keeps a test from starting."""
+    def obstacle(self, limits: Mapping[str, float] | None = None) -> Obstacle | None:
+        """What about the temperatures keeps a test from starting.
+
+        limits: lower ones than those of the overheat protection, by temperature.
+        """
         if self.found is None:
             return None
+        temperatures = self.found.temperatures
+        if limits:
+            temperatures = [
+                replace(t, limit_c=min(t.limit_c, limits.get(t.identifier, t.limit_c)))
+                for t in temperatures
+            ]
         since = self._warm_since
         warm_for_s = 0.0 if since is None else self._clock() - since
-        return obstacle(
-            self.found.temperatures, self.readings, self.fahrenheit, warm_for_s
-        )
+        return obstacle(temperatures, self.readings, self.fahrenheit, warm_for_s)
 
     def why_not_ready(self) -> str | None:
         """What to do before a test can use FanControl; None when it can."""
@@ -243,8 +250,8 @@ class Fans:
             case "connected":
                 return None
 
-    def warning(self) -> Message | None:
-        found = self.obstacle()
+    def warning(self, limits: Mapping[str, float] | None = None) -> Message | None:
+        found = self.obstacle(limits)
         if found is None:
             return None
         help_text = found.help

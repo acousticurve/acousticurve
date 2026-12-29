@@ -22,6 +22,8 @@ _PAGES: tuple[Page, ...] = (
     "test",
     "results",
     "fan",
+    "cooling",
+    "curves",
     "live",
     "settings",
 )
@@ -41,7 +43,7 @@ class Bridge(QObject):
     test_ended = Signal(str, str)
     """What came of it, as a title and a sentence."""
     needs_people = Signal(str, str)
-    """The test cannot go on without them, as a title and a sentence."""
+    """Something waits for them or concerns them now, as a title and a sentence."""
     ended = Signal()
     """Close the window: people asked for it, or `error` says what went wrong."""
 
@@ -59,12 +61,15 @@ class Bridge(QObject):
             "test": pages.test_page,
             "results": pages.results_page,
             "fan": pages.fan_page,
+            "cooling": pages.cooling_page,
+            "curves": pages.curves_page,
             "live": pages.live_page,
         }
         self._known: dict[str, object] = {}
         self._logged: set[str] = set()
         """Faults that were shown, without their numbers, which keep changing."""
-        self._looks_for_place = False
+        self._calls = False
+        """Whether people were called by needs_people already."""
         self._ended = False
         self._timer = QTimer(self)
         self._timer.setInterval(_EVERY_MS)
@@ -155,6 +160,30 @@ class Bridge(QObject):
     @Slot()
     def resume_test(self) -> None:
         self._do(self._pages.resume_test)
+
+    @Slot(str)
+    def choose_cooling_test(self, key: str) -> None:
+        self._do(lambda: self._pages.choose_cooling_test(key))
+
+    @Slot(str, int)
+    def set_limit(self, part: str, degrees: int) -> None:
+        self._do(lambda: self._pages.set_limit(part, degrees))
+
+    @Slot(bool)
+    def record_everyday(self, wanted: bool) -> None:
+        self._do(lambda: self._pages.record_everyday(wanted))
+
+    @Slot()
+    def skip_everyday(self) -> None:
+        self._do(self._pages.skip_everyday)
+
+    @Slot()
+    def begin_cooling_afresh(self) -> None:
+        self._do(self._pages.begin_cooling_afresh)
+
+    @Slot(str)
+    def choose_curves(self, key: str) -> None:
+        self._do(lambda: self._pages.choose_curves(key))
 
     @Slot()
     def save_result(self) -> None:
@@ -250,11 +279,10 @@ class Bridge(QObject):
         self._show("page", pages.page)  # last, so that a new page has all it draws
         if tested and self.test_share is None:
             self.test_ended.emit(*_outcome(pages))
-        looked, self._looks_for_place = self._looks_for_place, False
-        if pages.testing and (test := pages.test_page()).place is not None:
-            self._looks_for_place = True
-            if not looked:
-                self.needs_people.emit(test.title, test.text)
+        call = _call(pages)
+        if call is not None and not self._calls:
+            self.needs_people.emit(*call)
+        self._calls = call is not None
 
     def _show(self, name: str, value: object) -> None:
         if name in self._known and self._known[name] == value:
@@ -270,14 +298,35 @@ class Bridge(QObject):
 
 
 def _share(pages: Pages) -> float:
-    return sum(part.share * part.done for part in pages.test_page().parts)
+    cooling = pages.cooling_page()
+    parts = pages.test_page().parts if cooling.state != "running" else cooling.parts
+    return sum(part.share * part.done for part in parts)
+
+
+def _call(pages: Pages) -> tuple[str, str] | None:
+    """What people have to know although they may be at another program."""
+    if not pages.testing:
+        return None
+    test, cooling = pages.test_page(), pages.cooling_page()
+    if test.place is not None:
+        return test.title, test.text
+    if cooling.starts_soon:
+        message = cooling.messages[-1]
+        return message.fact.rstrip("."), message.text
+    return None
 
 
 def _outcome(pages: Pages) -> tuple[str, str]:
-    page = pages.results_page()
+    """Of the test that has just ended, whose page is open."""
     message = pages.fans_left
-    if message is None and page.next is not None and page.messages:
-        message = page.messages[0]
+    if pages.page == "cooling":
+        page = pages.cooling_page()
+        if message is None and page.messages and page.messages[0].mark == "problem":
+            message = page.messages[0]
+    else:
+        page = pages.results_page()
+        if message is None and page.next is not None and page.messages:
+            message = page.messages[0]
     if message is None:
         return page.title, page.text
     return page.title, f"{message.fact} {message.text}".strip()

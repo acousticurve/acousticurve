@@ -3,7 +3,9 @@
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
+from threading import Event
 from typing import get_args
 
 from acousticurve.audio.devices import InputDevice
@@ -14,19 +16,31 @@ from acousticurve.ui.demo import (
     DemoState,
     demo_services,
     example_result,
+    usual_result,
 )
-from acousticurve.ui.services import SavedResult
+from acousticurve.ui.demo_cooling import example_cooling
+from acousticurve.ui.services import SavedCooling, SavedResult
 from acousticurve.ui.session import Session
 
 DEMO: tuple[DemoState, ...] = get_args(DemoState.__value__)
 MANY = ("many-microphones", "many-fans", "many-running", "many-results")
-STATES: tuple[str, ...] = (*DEMO, *MANY)
+MANY_COOLED = (
+    "many-cooling",
+    "many-cooling-running",
+    "many-cooling-results",
+    "many-curves",
+)
+"""In Fahrenheit too, which makes the longest texts."""
+STATES: tuple[str, ...] = (*DEMO, *MANY, *MANY_COOLED)
 LONG_NAME = "Gehäuselüfter <b>hinten</b> & oben, 机箱风扇, вентилятор корпуса"
+RIGHT_TO_LEFT = ("مروحة الهيكل الأمامية", "מאוורר אחורי 2")
 
 
 def session_in(state: str, folder: Path, turn: Callable[[], object] = bool) -> Session:
     """turn: what else to do between two looks at the session."""
     known = next((s for s in DEMO if s == state), None)
+    if state in MANY_COOLED:
+        return _with_many_cooled(state, folder, turn)
     if known is None:
         return _with_many(state, folder, turn)
     session = DemoSession(folder, known)
@@ -113,4 +127,71 @@ def _with_many(state: str, folder: Path, turn: Callable[[], object]) -> Session:
         session.start_test()
         until(session, lambda: session.test_page().title.startswith("Measuring"), turn)
         pc.pace = 1
+    return session
+
+
+def _with_many_cooled(state: str, folder: Path, turn: Callable[[], object]) -> Session:
+    usual = DemoPc()
+    result = usual_result()
+    names = [*RIGHT_TO_LEFT, *(f"{LONG_NAME} {i}" for i in range(2, 6))]
+    fans = {f"demo/{i}": name for i, name in enumerate(names)}
+    tested = [
+        replace(result.profile.fans[i % 4], identifier=fan, name=name)
+        for i, (fan, name) in enumerate(fans.items())
+    ]
+    pc = DemoPc(
+        pace=0.05,
+        fans=[
+            replace(usual.fans[0], fan=Fan(fan, name, True, False))
+            for fan, name in fans.items()
+        ],
+        temperatures=[
+            (replace(t, limit_c=t.limit_c + 5), degrees)
+            for t, degrees in usual.temperatures
+        ],
+        latest=SavedResult(
+            replace(result, profile=replace(result.profile, fans=tested)),
+            folder / "Results 28 December.json",
+        ),
+    )
+    heats = {
+        "demo/cpu-temp": (27.0, {"demo/0": 12.0, "demo/2": 5.0}),
+        "demo/gpu-temp": (30.0, {"demo/1": 8.0, "demo/2": 2.5}),
+        "demo/memory/1": (8.0, {"demo/0": 3.0, "demo/1": 4.0, "demo/3": 3.0}),
+    }
+    pc.cooling.heat.heats = heats
+    if state in ("many-cooling-results", "many-curves"):
+        sensors = {t.identifier: (t.name, usual) for t, usual in pc.temperatures}
+        pc.cooling.latest = SavedCooling(
+            example_cooling(fans, sensors, heats),
+            folder / "Cooling 29 December.json",
+            date.today(),
+        )
+    session = Session(demo_services(folder, pc=pc), pc.clock)
+    session.choose_unit("fahrenheit")
+    session.start()
+    until(session, lambda: session.status().detail != "", turn)
+    until(session, lambda: session.results_page().rows != (), turn)
+    session.answer_water("no")
+    for fan in fans:
+        session.tick(fan, True)
+    session.show("cooling")
+    if state == "many-cooling-running":
+        there = Event()
+
+        def arrived() -> None:
+            pc.pace = 0.05
+            there.set()
+
+        pc.pace = 0
+        pc.cooling.until = lambda now: now.fan == "demo/2"
+        pc.cooling.then = arrived
+        session.show_next()
+        until(session, there.is_set, turn)
+        until(session, lambda: session.cooling_page().time_left != "", turn)
+    elif state != "many-cooling":
+        until(session, lambda: session.cooling_page().state == "after", turn)
+    if state == "many-curves":
+        session.show("curves")
+        until(session, lambda: session.curves_page().fans != (), turn)
     return session

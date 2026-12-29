@@ -32,18 +32,26 @@ from ..fancontrol.model import (
     FanControlError,
     FanLink,
     Finding,
+    LongTestLink,
     Readings,
     Temperature,
     UnusedHeader,
     WrongFanControlError,
 )
 from ..fancontrol.warmth import too_warm
+from ..measure.cooling import CoolingProgress
 from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
 from ..profile.store import FanToTest, Profile, save_profile
 from ..report import save_report
-from .services import LiveMicrophone, OnBlock, SavedResult, Services
+from .demo_cooling import (
+    DemoCooling,
+    DemoHeat,
+    cooling_services,
+    example_cooling,
+)
+from .services import LiveMicrophone, OnBlock, SavedCooling, SavedResult, Services
 from .session import Session
 
 type DemoState = Literal[
@@ -101,6 +109,33 @@ type DemoState = Literal[
     "report-logs",
     "report-saved",
     "report-failed",
+    "cooling-no-sound",
+    "cooling",
+    "cooling-full",
+    "cooling-water",
+    "cooling-battery",
+    "cooling-warm",
+    "cooling-everyday",
+    "cooling-soon",
+    "cooling-down",
+    "cooling-running",
+    "cooling-check",
+    "cooling-stopping",
+    "cooling-lost",
+    "cooling-stopped",
+    "cooling-hot",
+    "cooling-nothing",
+    "cooling-not-back",
+    "cooling-unchecked",
+    "cooling-check-failed",
+    "cooling-results",
+    "curves-none",
+    "curves-unchecked",
+    "curves",
+    "curves-saving",
+    "curves-saved",
+    "curves-in-use",
+    "curves-impossible",
 ]
 
 _RATE = 48000
@@ -149,6 +184,7 @@ _TEMPERATURES = (
     (Temperature("demo/memory/1", "Memory module 1", 70), 42.0),
     (Temperature("demo/memory/2", "Memory module 2", 70), 41.0),
 )
+_DRIVE = Temperature("/nvme/0/temperature/0", "SSD", 80)
 
 _WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, _RATE)
 _MEASURING = InputDevice(1, "Measurement Mic (Umik-1  Gain: 18dB)", 1, _RATE)
@@ -184,9 +220,16 @@ class DemoPc:
     """Whether FanControl switches back at the end of a test."""
     latest: SavedResult | None = None
     taken: dict[str, float] = field(default_factory=dict)
+    long_test: bool = False
+    """It is the cooling test that has the fans."""
+    hangs: threading.Event | None = None
+    """FanControl does not answer at the end of a test until this is set."""
     _skipped_s: float = 0.0
     _warmer_c: float = 0.0
     _warmed_at: float | None = None
+
+    def __post_init__(self) -> None:
+        self.cooling = DemoCooling(DemoHeat(self.clock), self.sleep)
 
     def warmer_c(self) -> float:
         """Than on the user's own curves."""
@@ -245,8 +288,15 @@ class _DemoLink:
         percents = self._pc.percents()
         usual = {t.identifier: value for t, value in self._pc.temperatures}
         cpu_c = self._pc.cpu_c
-        if cpu_c is not None and self._pc.taken:
+        if cpu_c is not None and self._pc.taken and not self._pc.long_test:
             cpu_c += self._pc.warmer_c()
+        shown = usual | {_CPU.identifier: cpu_c}
+        if self._pc.long_test:
+            warmer = self._pc.cooling.heat.warmer(percents)
+            shown = {
+                name: None if c is None else c + warmer.get(name, 0.0)
+                for name, c in shown.items()
+            }
         return Readings(
             {
                 f.fan.identifier: f.full_rpm * percents[f.fan.identifier] / 100
@@ -255,7 +305,7 @@ class _DemoLink:
                 for f in self._pc.fans
             },
             percents,
-            usual | {_CPU.identifier: cpu_c},
+            shown,
             {"cpu": 38.0, "gpu": 21.0},
             {"cpu": self._pc.cpu_percent, "gpu": 2.0},
             {"GPU fan": 0.0},
@@ -265,23 +315,30 @@ class _DemoLink:
         self,
         fans: Sequence[str],
         percent: float,
+        limits: Mapping[str, float] | None = None,
         *,
         hold_others: bool = False,
         air_cooled: bool = False,
         cancelled: threading.Event | None = None,
     ) -> None:
         self._pc.taken = dict.fromkeys(fans, percent)
+        self._pc.long_test = limits is not None
 
     def set_percent(self, fan: str, percent: float) -> None:
         self._pc.taken = self._pc.taken | {fan: percent}
 
     def end(self, on_trouble: Callable[[], None] | None = None) -> None:
+        if self._pc.hangs is not None and self._pc.taken:
+            if on_trouble is not None:
+                on_trouble()
+            self._pc.hangs.wait(60)
         if not self._pc.gives_back:
             raise FanControlError(
                 "Your fans are still using the test config and may be stopped. "
                 "Start FanControl now, or load your config Quiet.json in FanControl."
             )
         self._pc.taken = {}
+        self._pc.long_test = False
 
 
 class _Sound:
@@ -390,7 +447,7 @@ def demo_services(
             raise MicrophoneError(f"Could not open {device.name}. Is it plugged in?")
         return _DemoMicrophone(device, on_block, pc)
 
-    def connect() -> FanLink:
+    def connect() -> LongTestLink:
         if pc.fancontrol == "missing" or (pc.taken and not pc.gives_back):
             raise FanControlError("FanControl isn't running. Start it, then try again.")
         if pc.fancontrol == "old":
@@ -425,6 +482,7 @@ def demo_services(
         save_report=lambda place, result, said: save_report(
             place, folder, result, said
         ),
+        cooling=cooling_services(pc.cooling, folder),
         settings_path=folder / "settings.json",
     )
 
@@ -528,6 +586,14 @@ def _heard() -> dict[str, Spectrum]:
     }
 
 
+def usual_result() -> SoundTestResult:
+    """Four fans whose sound is known at every speed."""
+    result = example_result()
+    cpu, rear, front, *_ = result.profile.fans
+    fans = [cpu, rear, front, _made_up(_FANS[3], _QUIET, 30)]
+    return replace(result, profile=replace(result.profile, fans=fans))
+
+
 def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
     """The others were not tested yet."""
     profile = result.profile
@@ -545,6 +611,14 @@ def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
     )
 
 
+_SLOW: dict[DemoState, float] = {
+    "cooling-everyday": 0.05,
+    "cooling-soon": 0.05,
+    "cooling-down": 0.05,
+    "cooling-running": 0.05,
+    "cooling-check": 0.05,
+}
+"""The states in which the test goes on."""
 _ASK: tuple[DemoState, ...] = ("fans", "ordinary-fans")
 """They show the question about the CPU's cooler. All others have an answer."""
 
@@ -616,9 +690,7 @@ class DemoSession(Session):
             ):
                 latest = result
             case "share":
-                cpu, rear, front, *_ = result.profile.fans
-                usual = [cpu, rear, front, _made_up(_FANS[3], _QUIET, 30)]
-                latest = replace(result, profile=replace(result.profile, fans=usual))
+                latest = usual_result()
             case "share-not-clear":
                 covered = [
                     _made_up(fan, [db / 2 for db in _QUIET], 75) for fan in _FANS[:4]
@@ -647,10 +719,129 @@ class DemoSession(Session):
                 latest = _only(result, "CPU cooler", "Rear exhaust")
             case _:
                 pass
+        if state.startswith(("cooling", "curves")) and state != "cooling-no-sound":
+            latest = usual_result()
+            self._change_cooling(state, folder)
         if latest is not None:
             path = folder / "Results 28 December.json"
             save_profile(latest.profile, latest.spectra, path)
             pc.latest = SavedResult(latest, path)
+
+    def _change_cooling(self, state: DemoState, folder: Path) -> None:
+        cooling = self._pc.cooling
+        # With the limits of the overheat protection on a real PC.
+        (cpu, cpu_c), (gpu, gpu_c), *others = _TEMPERATURES
+        self._pc.temperatures = (
+            (replace(cpu, limit_c=90), cpu_c),
+            (replace(gpu, limit_c=85), gpu_c),
+            *others,
+            (_DRIVE, 38.0),
+        )
+        whole = example_cooling(
+            {f.fan.identifier: f.fan.name for f in _FANS[:4]},
+            {t.identifier: (t.name, usual) for t, usual in self._pc.temperatures},
+            checked=state not in ("cooling-unchecked", "curves-unchecked"),
+        )
+        match state:
+            case "cooling-battery":
+                cooling.battery = True
+            case "cooling-warm":
+                self._pc.cpu_c = 84
+            case "cooling-lost":
+                self._pc.hangs, self._pc.gives_back = threading.Event(), False
+            case "cooling-not-back":
+                self._pc.gives_back = False
+            case "cooling-check-failed":
+                cooling.fails_check = True
+            case "curves-saving":
+                cooling.waits = threading.Event()
+            case "curves-impossible":
+                cooling.impossible = True
+            case _:
+                pass
+        if state in ("cooling-unchecked", "cooling-results") or (
+            state.startswith("curves") and state != "curves-none"
+        ):
+            cooling.latest = SavedCooling(
+                whole, folder / "Cooling 29 December.json", datetime.now().date()
+            )
+        if state == "cooling-check-failed":
+            unchecked = replace(whole, checks=(), checked={})
+            cooling.latest = SavedCooling(unchecked, folder / "Cooling.json")
+
+    def _show_cooling(self, state: DemoState) -> Iterator[Callable[[], bool]]:
+        if self._pc.cooling.latest is not None:
+            yield lambda: self._cooling.result is not None
+        if state == "cooling-water":
+            self.answer_water("yes")
+        if state.startswith("curves"):
+            self.show("curves")
+            yield lambda: self.curves_page().state != "making"
+            if state in ("curves-saving", "curves-saved", "curves-in-use"):
+                self.show_next()
+                if state == "curves-saving":
+                    return
+                yield lambda: self.curves_page().state == "saved"
+            if state == "curves-in-use":
+                self.show_next()
+                yield lambda: self.curves_page().state == "in-use"
+            return
+        self.show("cooling")
+        if state == "cooling-full":
+            self.choose_cooling_test("full")
+        elif state in ("cooling-everyday", "cooling-soon"):
+            self.record_everyday(True)
+        yield from self._run_cooling_to(state)
+
+    def _run_cooling_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
+        """There the simulated time stands nearly still, or something goes wrong."""
+        cooling = self._pc.cooling
+
+        def rear(now: CoolingProgress) -> bool:
+            return now.fan == "demo/rear"
+
+        def cools_down(now: CoolingProgress) -> bool:
+            return now.stage == "cool-down"
+
+        until: dict[DemoState, Callable[[CoolingProgress], bool]] = {
+            "cooling-everyday": lambda now: now.stage == "everyday",
+            "cooling-soon": lambda now: 0 < now.everyday_left_s <= 60,
+            "cooling-down": cools_down,
+            "cooling-running": rear,
+            "cooling-check": lambda now: now.round == 2,
+            "cooling-stopping": rear,
+            "cooling-lost": rear,
+            "cooling-stopped": rear,
+            "cooling-hot": rear,
+            "cooling-nothing": cools_down,
+            "cooling-not-back": rear,
+            "cooling-check-failed": lambda now: False,
+        }
+        if state not in until:
+            return
+        there = threading.Event()
+
+        def arrived() -> None:
+            self._pc.pace = _SLOW.get(state, 0.0005)
+            if state == "cooling-hot":
+                self._pc.cooling.heat.faster = 1.6
+            there.set()
+
+        self._pc.pace = 0
+        cooling.until, cooling.then = until[state], arrived
+        self.show_next()
+        if state in ("cooling-hot", "cooling-check-failed"):
+            yield lambda: not self.testing
+            return
+        yield there.is_set
+        if state in _SLOW:
+            yield lambda: self.cooling_page().time_left != ""
+            return
+        self.stop_test()
+        if state == "cooling-lost":
+            yield lambda: self.status().lamp == "lost"
+        elif state != "cooling-stopping":
+            yield lambda: not self.testing
 
     def _go_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         """Yields what to wait for before the next step."""
@@ -724,6 +915,8 @@ class DemoSession(Session):
             ):
                 yield from self._listen()
                 yield from self._run_to(state)
+            case _ if state.startswith(("cooling", "curves")):
+                yield from self._show_cooling(state)
             case "share-ended":
                 yield from self._listen()
                 yield from self._run_to("ended-microphone")

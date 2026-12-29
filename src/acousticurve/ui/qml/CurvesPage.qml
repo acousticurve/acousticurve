@@ -1,0 +1,131 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+// The new curves beside those of now, and saving them.
+PageFrame {
+    id: page
+
+    required property var shown
+    required property var actions
+    readonly property var curves: shown.curves
+    readonly property bool wide: columnWidth >= Theme.type(700)
+
+    function toTitle() {
+        if (!shown.closing)
+            title.forceActiveFocus(Qt.OtherFocusReason);
+    }
+
+    goBack: () => actions.back()
+    note: curves.next?.note ?? ""
+    opening: title
+
+    footer: Push {
+        anchors.verticalCenter: parent?.verticalCenter
+        enabled: page.curves.next?.enabled ?? false
+        look: "primary"
+        text: page.curves.next?.label ?? ""
+        visible: page.curves.next ? true : false
+
+        onClicked: {
+            page.actions.show_next();
+            page.toTitle();
+        }
+    }
+
+    Title {
+        id: title
+
+        text: page.curves.title
+
+        // Saving and switching take a moment, and end on this page.
+        onTextChanged: Accessible.announce([title.text, ...page.curves.messages.map(m => m.fact)].filter(t => t).join(". "), Accessible.Polite)
+    }
+
+    Gap {
+        size: 8
+        visible: page.curves.text !== ""
+    }
+
+    Lead {
+        text: page.curves.text
+        visible: text !== ""
+    }
+
+    Notices {
+        messages: page.curves.messages
+        width: parent.width
+    }
+
+    Column {
+        visible: page.curves.options.length > 0
+        width: parent.width
+
+        Gap {}
+
+        OptionCards {
+            enabled: !["saving", "switching"].includes(page.curves.state)
+            name: "How cool"
+            options: page.curves.options
+            width: parent.width
+
+            onChosen: key => page.actions.choose_curves(key)
+        }
+    }
+
+    Column {
+        visible: page.curves.fans.length > 0
+        width: parent.width
+
+        Gap {}
+
+        CurveKey {
+            hums: page.curves.fans.some(fan => fan.skips.length > 0)
+            now: page.curves.fans.some(fan => fan.now.length > 0)
+            width: parent.width
+        }
+
+        Gap {
+            size: 12
+        }
+
+        Grid {
+            id: charts
+
+            columnSpacing: Theme.px(16)
+            columns: page.wide ? 2 : 1
+            rowSpacing: Theme.px(16)
+            width: parent.width
+
+            Repeater {
+                model: page.curves.fans.length
+
+                CurveChart {
+                    required property int index
+
+                    fan: page.curves.fans[index] ?? null
+                    width: (charts.width - (charts.columns - 1) * charts.columnSpacing) / charts.columns
+                }
+            }
+        }
+    }
+
+    HeatPanel {
+        heat: page.curves.heat
+        title: "What to expect under load"
+        visible: page.curves.heat.length > 0
+        width: parent.width
+    }
+
+    Column {
+        visible: page.curves.notes.length > 0
+        width: parent.width
+
+        Gap {}
+
+        Remarks {
+            notes: page.curves.notes
+            width: parent.width
+        }
+    }
+}

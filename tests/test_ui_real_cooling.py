@@ -1,0 +1,169 @@
+"""What the window gets from the real cooling test and curves, on a fake FanControl."""
+
+import ctypes
+import json
+import os
+import sys
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from cooling_results import CHECKED, HALF, NOTHING
+from fake_fancontrol import Clock
+from running_pc import RunningPC
+from test_curves_samples import FRONT, profile, sound
+from typical_pcs import TYPICAL_PCS
+
+from acousticurve.curves.builder import build_plan
+from acousticurve.curves.plan import CurveError
+from acousticurve.fancontrol import restore
+from acousticurve.fancontrol.config import read_config
+from acousticurve.fancontrol.model import FanControlError
+from acousticurve.measure.cooling_model import (
+    CoolingResult,
+    CoolingStep,
+    CoolingTestPlan,
+    Load,
+    TemperatureLog,
+)
+from acousticurve.ui import desktop, real_cooling
+from acousticurve.ui.services import SavedCurves
+
+GONE = "/gone"
+
+
+@pytest.fixture
+def pc(tmp_path: Path) -> RunningPC:
+    return RunningPC(TYPICAL_PCS[0], tmp_path / "pc")
+
+
+def measured(pc: RunningPC, *, gone: bool = False) -> CoolingResult:
+    """One fan, which cools the CPU by 10 degrees, and a drive that no load heats.
+    gone: also a temperature that was never shown."""
+    fan = pc.pc.fans[0]
+    names = {t.identifier: t.name for t in pc.link.temperatures()}
+    processor = next(t for t in pc.link.temperatures() if "cpu" in t.identifier)
+    known = processor.identifier
+    drive = drive_of(pc)
+    loads: tuple[tuple[Load, ...], ...] = (("cpu", "gpu", "ram"),)
+    steps = [
+        CoolingStep(loads[0], {fan: p}, {known: c, drive: 40.0}, settled=True)
+        for p, c in ((100.0, 60.0), (50.0, 64.0), (25.0, 70.0))
+    ]
+    plan = CoolingTestPlan((fan,), loads, (50.0, 25.0), everyday_s=0)
+    return CoolingResult(
+        plan,
+        {fan: name_of(pc, fan)},
+        {**names, GONE: "VRM"} if gone else names,
+        {known: 85.0, drive: 70.0} | ({GONE: 80.0} if gone else {}),
+        steps,
+        NOTHING,
+        (TemperatureLog(1.0, {known: np.linspace(40, 60, 60)}),),
+    )
+
+
+def drive_of(pc: RunningPC) -> str:
+    return next(t.identifier for t in pc.link.temperatures() if "nvme" in t.identifier)
+
+
+def name_of(pc: RunningPC, fan: str) -> str:
+    return next(f.name for f in pc.link.fans() if f.identifier == fan)
+
+
+def test_a_part_without_a_temperature_or_a_load_is_told(pc: RunningPC) -> None:
+    fan = pc.pc.fans[0]
+    known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
+    config = read_config(pc.link.user_config())
+    plan = build_plan(profile(known), measured(pc, gone=True), config)
+    proposed = real_cooling.propose(plan, config, pc.link)
+    heat = {one.name: (one.celsius is None, one.heated) for one in proposed.expected}
+    assert heat["CPU"] == (False, True)
+    assert heat["Drive"] == (False, False)
+    assert heat["VRM"][0], "it was never measured"
+    (curve,) = proposed.fans
+    assert (curve.name, curve.part, curve.limit_c) == (name_of(pc, fan), "CPU", 85)
+    assert curve.now, "the user's own curve is drawn too"
+    assert proposed.plan is plan and proposed.config == config
+
+
+def test_curves_are_not_saved_over_a_config_that_changed(
+    pc: RunningPC, tmp_path: Path
+) -> None:
+    services = real_cooling.real_cooling(
+        tmp_path, tmp_path / "work", pc.link.user_config
+    )
+    fan = pc.pc.fans[0]
+    known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
+    proposed = services.propose_curves(pc.link, profile(known), measured(pc), 0)
+    own = pc.link.user_config()
+    before = own.read_bytes()
+    content = json.loads(before.decode("utf-8-sig"))
+    own.write_text(json.dumps({**content, "New": 1}), encoding="utf-8-sig")
+    with pytest.raises(CurveError, match="has changed since"):
+        services.save_curves(pc.link, proposed)
+    assert [*own.parent.glob("AcoustiCurve*")] == []
+
+    own.write_bytes(before)
+    saved = services.save_curves(pc.link, proposed)
+    assert saved.path.parent == own.parent and saved.before == own.stem
+    assert own.read_bytes() == before
+
+
+def test_a_config_that_fancontrol_does_not_load_is_told(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock()
+    monkeypatch.setattr(restore, "sleep", clock.sleep)
+    monkeypatch.setattr(restore, "monotonic", clock)
+    monkeypatch.setattr(real_cooling, "connect_rpc", lambda: pc.fake)
+    pc.fake.load_is_lost = True
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    path = pc.fake.config.with_name("AcoustiCurve quiet.json")
+    path.write_text("{}", encoding="utf-8")
+    saved = SavedCurves("AcoustiCurve quiet", path, "Mine", ())
+    with pytest.raises(FanControlError, match="Load it in FanControl yourself"):
+        services.use_curves(pc.link, saved)
+
+
+def test_results_are_kept_by_day_and_the_latest_is_loaded(
+    pc: RunningPC, tmp_path: Path
+) -> None:
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    assert services.load_latest() is None
+    first = services.save(HALF, None)
+    assert first.name.startswith("Cooling ") and first.parent == tmp_path
+    assert services.save(HALF, first) == first, "one test has one file"
+    second = services.save(CHECKED, None)
+    assert second != first
+    os.utime(first, (1_000_000, 1_000_000))
+    (tmp_path / "Cooling broken.json").write_text("{", encoding="utf-8")
+    latest = services.load_latest()
+    assert latest is not None and latest.path == second
+    assert latest.result.checked == CHECKED.checked
+    assert latest.measured == date.today()
+
+
+@pytest.mark.parametrize(
+    ("answers", "line", "battery"),
+    [(1, 0, True), (1, 1, False), (1, 255, False), (0, 0, False)],
+)
+def test_a_battery_is_only_told_when_windows_is_sure(
+    answers: int, line: int, battery: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def status(place: ctypes.Array[ctypes.c_ubyte]) -> int:
+        place[0] = line
+        return answers
+
+    def as_it_is(place: object) -> object:
+        return place
+
+    kernel32 = SimpleNamespace(GetSystemPowerStatus=status)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "byref", as_it_is)
+    monkeypatch.setattr(
+        ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False
+    )
+    assert desktop.on_battery() == battery

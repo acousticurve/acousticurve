@@ -6,6 +6,7 @@ import QtQuick
 Item {
     id: bar
 
+    required property string name
     required property var parts
     readonly property real gap: 4
     readonly property real room: width - gap * (parts.length - 1)
@@ -18,7 +19,7 @@ Item {
         return place;
     }
 
-    Accessible.name: `Sound test, ${done}% done`
+    Accessible.name: `${name}, ${done}% done`
     Accessible.role: Accessible.ProgressBar
     implicitHeight: Theme.px(16) + Theme.type(19)
 

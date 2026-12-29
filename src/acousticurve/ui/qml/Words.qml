@@ -10,6 +10,8 @@ Text {
     Accessible.name: text
     Accessible.role: Accessible.StaticText
     color: Theme.ink
+    // Else a name that is read from right to left would leave its place in the row.
+    horizontalAlignment: Text.AlignLeft
     // Without this, the last line of large letters is higher than the others. And
     // never 0, in which a text that may be shortened would find no room for a line.
     height: Math.max(1, lineCount) * lineHeight + topPadding + bottomPadding

@@ -1,0 +1,232 @@
+"""The window's session with a cooling test and curves that the tests control."""
+
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date
+from pathlib import Path
+
+from cooling_results import CHECKED, CPU, GPU, HALF, WHOLE
+from test_ui_session import EXHAUST, INTAKE, Rig, result_with
+
+from acousticurve.curves.plan import CurveError
+from acousticurve.fancontrol.model import (
+    FanControlError,
+    FanLink,
+    FansStandStillError,
+    LongTestLink,
+)
+from acousticurve.measure.cooling import CoolingProgress, CoolingTestError
+from acousticurve.measure.cooling_model import CoolingResult
+from acousticurve.profile.store import HeatAtEnd, Profile
+from acousticurve.ui.services import (
+    CoolingServices,
+    CoolingSetup,
+    ExpectedHeat,
+    FanCurve,
+    ProposedCurves,
+    SavedCooling,
+    SavedCurves,
+    SavedResult,
+)
+
+__all__ = ["CHECKED", "CPU", "GPU", "HALF", "WHOLE"]
+
+LOADS = ("cpu", "gpu", "ram")
+STEP = CoolingProgress(
+    "step",
+    "CPU, GPU and RAM load, Exhaust at 40%",
+    1,
+    4,
+    seconds_left=1800,
+    loads=LOADS,
+    fan="a",
+    percent=40,
+)
+EVERYDAY = CoolingProgress(
+    "everyday", "Use your PC as usual", 0, 4, seconds_left=5400, everyday_left_s=1800
+)
+PROPOSED = ProposedCurves(
+    (
+        FanCurve(
+            "Exhaust",
+            "Follows the CPU. Skips 45 to 55%.",
+            ((20.0, 30.0), (62.0, 30.0), (70.0, 43.0), (70.1, 57.0), (85.0, 100.0)),
+            "CPU",
+            85.0,
+            ((20.0, 40.0), (80.0, 100.0)),
+            ((45.0, 55.0),),
+        ),
+        FanCurve(
+            "Intake",
+            "Hardly cooled anything in the test, so it stays at 25% until a part gets "
+            "close to its limit.",
+            ((20.0, 25.0), (77.0, 25.0), (80.0, 100.0)),
+            "GPU",
+            80.0,
+        ),
+    ),
+    -7.2,
+    (
+        ExpectedHeat("CPU", "CPU", 85, 79, heated=True),
+        ExpectedHeat("GPU", "GPU", 80, 76, heated=True),
+        ExpectedHeat("RAM", "RAM", 65, None, heated=False),
+        ExpectedHeat("Drive", "Drive", 70, 44, heated=False),
+    ),
+    True,
+    ("A note.",),
+)
+
+
+class _Run:
+    """Goes on until the rig ends it, or people stop it."""
+
+    def __init__(
+        self, rig: CoolingRig, link: LongTestLink, setup: CoolingSetup
+    ) -> None:
+        self._rig = rig
+        self._link = link
+        self._setup = setup
+
+    def skip_everyday(self) -> None:
+        self._rig.skipped = True
+
+    def run(
+        self,
+        on_progress: Callable[[CoolingProgress], None],
+        cancelled: threading.Event,
+        save: Callable[[CoolingResult], None],
+    ) -> CoolingResult:
+        rig = self._rig
+        rig.tell, rig.keep = on_progress, save
+        self._link.begin(self._setup.plan.fans, 100, self._setup.limits)
+        self._link.read()
+        on_progress(rig.first)
+        why = ""
+        while not why and not rig.let_go.wait(0.005):
+            if cancelled.is_set():
+                why = "You stopped the test."
+        rig.let_go.clear()
+        if rig.crash is not None:
+            raise rig.crash
+        lost = still = ""
+        try:
+            self._link.end()
+        except FansStandStillError as error:  # as only the cooling test gets to know
+            still = str(error)
+        except FanControlError as error:
+            lost = str(error)
+        why = why or rig.why
+        if why or lost or still or rig.trouble:
+            text = " ".join(t for t in (lost, still, rig.trouble, why) if t)
+            raise CoolingTestError(
+                text, rig.measured, ended=why, still=still, heat=rig.heat
+            )
+        assert rig.measured is not None
+        return rig.measured
+
+
+@dataclass
+class Asked:
+    """What the window asked the curves' side to do."""
+
+    proposed: int = 0
+    saved: int = 0
+    used: int = 0
+
+
+class CoolingRig(Rig):
+    def __init__(self, folder: Path) -> None:
+        self.setups: list[CoolingSetup] = []
+        self.first = STEP
+        self.tell: Callable[[CoolingProgress], None] = lambda now: None
+        self.keep: Callable[[CoolingResult], None] = lambda result: None
+        self.let_go = threading.Event()
+        self.measured: CoolingResult | None = None
+        self.why = self.trouble = ""
+        self.heat: list[HeatAtEnd] = []
+        self.crash: Exception | None = None
+        self.skipped = False
+        self.battery = False
+        self.kept: list[tuple[CoolingResult, Path | None]] = []
+        self.keep_error: OSError | None = None
+        self.latest_cooling: SavedCooling | None = None
+        self.asked = Asked()
+        self.proposed: Callable[[float], ProposedCurves] = lambda cooler_c: PROPOSED
+        self.curve_error: Exception | None = None
+        super().__init__(
+            folder,
+            CoolingServices(
+                prepare_test=self.prepare,
+                save=self.save_cooling,
+                load_latest=lambda: self.latest_cooling,
+                propose_curves=self.propose,
+                save_curves=self.save_curves,
+                use_curves=self.use_curves,
+                on_battery=lambda: self.battery,
+            ),
+        )
+
+    def prepare(self, link: LongTestLink, setup: CoolingSetup) -> _Run:
+        self.setups.append(setup)
+        return _Run(self, link, setup)
+
+    def save_cooling(self, result: CoolingResult, path: Path | None) -> Path:
+        if self.keep_error is not None:
+            raise self.keep_error
+        self.kept.append((result, path))
+        return path or self.folder / "Cooling 28 December.json"
+
+    def propose(
+        self, link: FanLink, sound: Profile, cooling: CoolingResult, cooler_c: float
+    ) -> ProposedCurves:
+        self.asked.proposed += 1
+        proposed = self.proposed(cooler_c)
+        return replace(proposed, checked=proposed.checked and bool(cooling.checked))
+
+    def save_curves(self, link: FanLink, proposed: ProposedCurves) -> SavedCurves:
+        self.asked.saved += 1
+        if self.curve_error is not None:
+            raise self.curve_error
+        name = "AcoustiCurve quiet (28 December)"
+        return SavedCurves(name, self.folder / f"{name}.json", "Mine", ("Reset.",))
+
+    def use_curves(self, link: FanLink, saved: SavedCurves) -> None:
+        self.asked.used += 1
+        if self.curve_error is not None:
+            raise self.curve_error
+
+    def with_sound(self) -> None:
+        """Both fans have a finished sound test."""
+        saved = result_with(EXHAUST, INTAKE)
+        self.latest = SavedResult(saved, self.folder / "Results 28 December.json")
+        self.connected()
+        self.until(lambda: self.session.results_page().rows != ())
+        self.session.tick("a", True)
+        self.session.tick("b", True)
+
+    def with_cooling(self, result: CoolingResult) -> None:
+        path = self.folder / "Cooling 27 December.json"
+        self.latest_cooling = SavedCooling(result, path, date(2026, 12, 27))
+        self.with_sound()
+        self.until(lambda: self.session.cooling_page().fans != ())
+
+    def begin_cooling(self) -> None:
+        self.session.show("cooling")
+        self.session.show_next()
+        self.until(lambda: self.session.cooling_page().title != "Starting")
+
+    def end_cooling(self, result: CoolingResult | None, why: str = "") -> None:
+        self.measured, self.why = result, why
+        self.let_go.set()
+        self.until(lambda: not self.session.testing)
+
+    def later(self, seconds: float) -> None:
+        self.ahead_s += seconds
+        time.sleep(0.01)
+        self.session.pump()
+
+
+def no_curves(cooler_c: float) -> ProposedCurves:
+    raise CurveError("No fan was measured well enough.")
