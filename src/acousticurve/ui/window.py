@@ -22,6 +22,7 @@ from PySide6.QtQuick import QQuickWindow
 from ..assistant.pipe import Pipe
 from .bridge import Bridge
 from .desktop import ICON, Desktop, Notification, Taskbar, has_direct3d
+from .garbage import GarbageCollector
 from .pages import Colours, Pages
 
 _QML = Path(__file__).with_name("qml")
@@ -105,6 +106,7 @@ def make_application() -> QGuiApplication:
     application.setWindowIcon(QIcon(str(ICON)))
     # Closing the window waits for the fans; the bridge says when it is time.
     application.setQuitOnLastWindowClosed(False)
+    GarbageCollector(application)
     return application
 
 
