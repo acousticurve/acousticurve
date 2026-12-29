@@ -555,7 +555,27 @@ def test_a_part_that_no_load_heated_is_named_and_protected_earlier() -> None:
     for fan in ("Front intakes", "Exhaust", "Floor intake"):
         curve = graph(made, f"{fan} from GPU")
         assert value(curve, 70) == 20, "normal use does not get louder"
-        assert value(curve, 73) > 40 and value(curve, 77) >= 70
+        assert value(curve, 73) > 30 and value(curve, 77) >= 55
+
+
+def test_fans_speed_up_early_for_a_part_that_stayed_cool_in_the_test() -> None:
+    """Nobody knows how well they cool it, so they get more degrees for that. But the
+    load that the test did have must not get louder by it."""
+
+    def with_gpu(degrees: float) -> CurvePlan:
+        steps = [
+            replace(step, temperatures={**step.temperatures, GPU: degrees})
+            for step in STEPS
+        ]
+        fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+        return build_plan(fans, heated_only(steps, CPU, RAM), {})
+
+    for degrees, starts in ((45, 65), (67, 67), (74, 70)):
+        curve = graph(with_gpu(degrees), "Floor intake from GPU")
+        assert value(curve, starts) == 20 < value(curve, starts + 1)
+        assert value(curve, 75) >= 40 and curve.points[-1] == (80, 100)
+        assert curve.slower_after_c == 10
+    assert graph(with_gpu(45), "Floor intake from CPU").slower_after_c == 7
 
 
 def test_a_gpu_that_only_warmed_with_the_case_was_not_heated() -> None:

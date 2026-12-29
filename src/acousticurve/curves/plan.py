@@ -50,6 +50,8 @@ class GraphCurve:
     points: tuple[Point, ...]
     response_up_s: float
     response_down_s: float
+    slower_after_c: float
+    """A fan only slows down once it is so much cooler, FanControl's hysteresis."""
 
 
 @dataclass(frozen=True)
@@ -128,7 +130,8 @@ class CurvePlan:
     names: Mapping[str, str]
     """Of FanControl's own sensors that the curves rest on, when they were measured."""
     checked: bool
-    """The speeds were tried together, and no fan is planned slower than it ran then."""
+    """The speeds were tried together, no fan is planned slower than it ran then, and no
+    other fan is known to run slower now."""
     change_db: float
     """How much louder all these fans together are at the speeds they need than at full
     speed, from the loudness of each. Below zero is quieter."""
