@@ -6,10 +6,13 @@ are in docs/superpowers/specs/2026-12-28-ui-design.md.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from ..measure.model import MicrophoneKind
 from ..units import TemperatureUnit
+
+if TYPE_CHECKING:
+    from ..assistant.desk import Desk
 
 type Page = Literal[
     "start",
@@ -581,6 +584,40 @@ class ReportPanel:
     """Where it is, once it is saved."""
 
 
+@dataclass(frozen=True)
+class Fact:
+    name: str
+    text: str
+
+
+@dataclass(frozen=True)
+class AssistantRequest:
+    """What an AI assistant asks for, with everything that would happen."""
+
+    number: int
+    """For Desk.accept."""
+    title: str
+    text: str
+    accept: Next
+    messages: tuple[Message, ...] = ()
+    facts: tuple[Fact, ...] = ()
+    steps: tuple[StepOfTest, ...] = ()
+
+
+@dataclass(frozen=True)
+class Assistants:
+    connected: str = ""
+    """Who is, for the rail. Empty if nobody is."""
+    line: str = ""
+    """Above every page while a request is open. Nothing in it is by the assistant but
+    its name."""
+    request: AssistantRequest | None = None
+    is_open: bool = False
+    """People look at the request."""
+    news: Message | None = None
+    """What an assistant did, or what became of a request, until people close it."""
+
+
 type Colours = Literal["windows", "light", "dark"]
 
 
@@ -610,6 +647,15 @@ class Pages(Protocol):
     def temperature_unit(self) -> TemperatureUnit: ...
     @property
     def colours(self) -> Colours: ...
+    @property
+    def assistants(self) -> bool:
+        """AI assistants may connect."""
+        ...
+
+    @property
+    def desk(self) -> Desk:
+        """Where assistants ask, and where people accept or decline."""
+        ...
 
     def rail(self) -> tuple[RailStep, ...]:
         """The steps of the path that are built; Live spectrum and Settings are not."""
@@ -698,6 +744,7 @@ class Pages(Protocol):
     def reset_peaks(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...
     def choose_colours(self, colours: Colours) -> None: ...
+    def choose_assistants(self, allowed: bool) -> None: ...
     def give_back(self) -> None: ...
     def ask_to_close(self) -> None: ...
     def close(self) -> None: ...

@@ -2,7 +2,7 @@
 
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -87,6 +87,11 @@ _NO_CURVES = Message(
     "asked for one.",
 )
 _NO_SOUND = "Run the sound test first."
+_WHAT_HAPPENS = (
+    "Your PC runs under heavy load while AcoustiCurve slows down one fan at a time. "
+    "Then it tries the new speeds together. Your PC gets hot and loud. Save your work "
+    "and leave the PC alone."
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -238,13 +243,13 @@ class Cooling:
             return CoolingTestPlan(fans, everyday_s=everyday_s)
         return CoolingTestPlan.quick(fans, everyday_s)
 
-    def _why_not_run(self) -> str | None:
-        """What to do before any cooling test can run."""
+    def _why_not_run(self, limits: Mapping[str, float] | None = None) -> str | None:
+        """What to do before any cooling test can run. limits: if not the page's."""
         if (waits := self._fans.why_not_ready()) is not None:
             return waits
         if self._battery():
             return "Connect the charger first."
-        obstacle = self._fans.obstacle(self._limits_now())
+        obstacle = self._fans.obstacle(self._limits_now() if limits is None else limits)
         return None if obstacle is None else obstacle.note
 
     def _battery(self) -> bool:
@@ -305,9 +310,7 @@ class Cooling:
         return CoolingPage(
             state="before",
             title="Measure how well each fan cools",
-            text="Your PC runs under heavy load while AcoustiCurve slows down one fan "
-            "at a time. Then it tries the new speeds together. Your PC gets hot and "
-            "loud. Save your work and leave the PC alone.",
+            text=_WHAT_HAPPENS,
             next=self._way_before(fans).next,
             messages=tuple(messages),
             tests=self._tests() if fans else (),
@@ -462,6 +465,78 @@ class Cooling:
         if not (plan := self._plan(full=self._full)).fans:
             return None
         return CoolingSetup(plan, limits, sound, air_cooled=air, has_gpu=gpu)
+
+    def setup_for(
+        self, fans: Sequence[str], limits_c: Mapping[str, int], *, full: bool
+    ) -> CoolingSetup | None:
+        """For a new test that somebody asks for from outside of the page. None if there
+        is nothing to test.
+
+        limits_c: by part, for those that are to stay cooler than on the page.
+        """
+        sound, found = self._sound(), self._fans.found
+        chosen = tuple(f.identifier for f in self._chosen() if f.identifier in fans)
+        if sound is None or found is None or not chosen:
+            return None
+        limits = self._limits.lowered(limits_c, found.temperatures)
+        return CoolingSetup(
+            replace(self._plan(full=full), fans=chosen),
+            limits.by_sensor(found.temperatures),
+            sound,
+            air_cooled=self._fans.air_cooled,
+            has_gpu=self._gpu.separate,
+        )
+
+    def why_not_start(self, setup: CoolingSetup | None) -> str:
+        """What to do before this new test can start. Empty if it can."""
+        sound = self._sound()
+        if sound is None or not sound.fans:
+            return _NO_SOUND
+        if missing := self._gpu.missing():
+            return NOT_SEEN.get(missing) or self._gpu_way().next.note
+        if setup is None:
+            return self._way_before(()).next.note
+        return self._why_not_run(setup.limits) or ""
+
+    def before(self, setup: CoolingSetup, limits_c: Mapping[str, int]) -> CoolingPage:
+        """What this new test does. limits_c: as for setup_for."""
+        found = self._fans.found
+        spins = self._spins()
+        limits: tuple[LimitRow, ...] = ()
+        if found is not None:
+            limits = self._limits.lowered(limits_c, found.temperatures).rows(
+                found.temperatures,
+                self._fans.readings,
+                fahrenheit=self._fans.fahrenheit,
+            )
+        names = [f.name for f in self._chosen() if f.identifier in setup.plan.fans]
+        slowest = min(setup.plan.percents)
+        held = any(spins.get(f, 0.0) > slowest for f in setup.plan.fans)
+        return CoolingPage(
+            state="before",
+            title="Start the cooling test",
+            text=_WHAT_HAPPENS,
+            next=Next(
+                "Start the cooling test",
+                _capital(hours_text(estimate_seconds(setup.plan))),
+            ),
+            messages=tuple(m for m in (self._sources_off(), _SAVE_FIRST) if m),
+            limits=limits,
+            steps=_steps(setup.plan, names, held=held),
+        )
+
+    def fans_for_test(self) -> tuple[str, ...]:
+        return tuple(f.identifier for f in self._chosen())
+
+    def limit_rows(self) -> tuple[LimitRow, ...]:
+        return self._limit_rows()
+
+    def take_over(self, limits_c: Mapping[str, int], *, full: bool) -> None:
+        """People have accepted a test like this, so the page goes on with it."""
+        if self._fans.found is not None:
+            temperatures = self._fans.found.temperatures
+            self._limits = self._limits.lowered(limits_c, temperatures)
+        self._full = full
 
     @property
     def _goes_on(self) -> bool:

@@ -194,6 +194,9 @@ class CoolingServices:
     or OSError."""
     use_curves: Callable[[FanLink, SavedCurves], None]
     """Has FanControl load that config. Raises FanControlError."""
+    use_own_config: Callable[[FanLink, str], None]
+    """Has FanControl load the user's own config of that name again, while it uses one
+    that the app has saved. Raises FanControlError, also if it does not."""
     look_for_gpu: Callable[[], GpuFound]
     """Takes about a second. On a thread of its own."""
     on_battery: Callable[[], bool]

@@ -8,11 +8,16 @@ class DataFolderError(OSError):
     """The app cannot save its files. The text is for the user."""
 
 
-def data_folder() -> Path:
+def where_data_is() -> Path:
     """Beside the program, so that deleting its folder removes everything."""
     packaged = bool(getattr(sys, "frozen", False))
     home = Path(sys.executable).parent if packaged else Path.cwd()
-    folder = home / "data"
+    return home / "data"
+
+
+def data_folder() -> Path:
+    """The same, made and tried."""
+    folder = where_data_is()
     probe = folder / ".write-test"
     try:
         folder.mkdir(exist_ok=True)

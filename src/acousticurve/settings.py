@@ -22,6 +22,8 @@ class Settings:
     """The fans that were there then, by identifier. Another one asks again."""
     has_gpu: bool | None = None
     """What people said of a separate one. None until they had to be asked."""
+    assistants: bool = False
+    """AI assistants on this PC may connect. The MCP server reads this too, by name."""
 
 
 def load_settings(path: Path) -> Settings:
@@ -43,6 +45,7 @@ def load_settings(path: Path) -> Settings:
         water if isinstance(water, bool) else None,
         tuple(f for f in fans if isinstance(f, str)) if isinstance(fans, list) else (),
         gpu if isinstance(gpu, bool) else None,
+        values.get("assistants") is True,
     )
 
 

@@ -1,7 +1,8 @@
 """The new fan curves: which ones to choose from, and what became of them."""
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from copy import copy
 from dataclasses import replace
 from itertools import pairwise
 from typing import Literal
@@ -91,6 +92,8 @@ class Curves:
         self._saved: SavedCurves | None = None
         self._failed = ""
         """Why the last thing that people asked for did not work."""
+        self._went_back = False
+        """FanControl has the user's own config again, by a request from here."""
 
     def look(self) -> None:
         """While the page is open: calculate what is missing."""
@@ -132,6 +135,8 @@ class Curves:
 
     def again(self) -> None:
         """Forget what did not work, such as when the page is opened anew."""
+        if self.is_busy:
+            return
         proposed = self._proposed.values()
         if self._broken or any(isinstance(p, str) for p in proposed):
             self._made_from, self._broken = None, ""
@@ -191,6 +196,104 @@ class Curves:
             self._switch()
         return ""
 
+    # For an assistant's request, which a person has to accept
+
+    def proposed(self) -> Mapping[Choice, ProposedCurves | str]:
+        """For each choice, or why there are none. Empty before look()."""
+        return self._proposed
+
+    def saved(self) -> SavedCurves | None:
+        return self._saved
+
+    def page_for(self, key: Choice) -> CurvesPage:
+        """What the page would show with this choice."""
+        return self._with(key).page()
+
+    def why_not_save(self, key: Choice) -> str:
+        """Empty if the page would offer to save this choice."""
+        page = self._with(key).page()
+        if page.state == "making":
+            return "The curves are still being calculated. Try again in a few seconds."
+        if page.state == "ready" and page.next is not None:
+            if not page.next.enabled:
+                why = [m.text for m in page.messages if m.mark == "problem"]
+                return " ".join([*why, page.next.note]).strip() or page.title
+            if self._with(key)._is_checked(self._cooling()):
+                return ""
+        if page.state in ("saved", "in-use") and self._saved is not None:
+            return f'These curves are already saved as "{self._saved.name}".'
+        facts = [f"{m.fact} {m.text}".strip() for m in page.messages]
+        return " ".join([page.title.rstrip(".") + ".", page.text, *facts]).strip()
+
+    def save(self, key: Choice) -> None:
+        if not self.why_not_save(key):
+            self.choose(key)
+            self.press()
+
+    def why_not_switch(self) -> str:
+        """Empty if the page offers to switch to the new config."""
+        page = self.page()
+        if self._saved is None:
+            return "No new curves have been saved since AcoustiCurve was opened."
+        if page.state == "saved" and page.next is not None:
+            return "" if page.next.enabled else page.next.note
+        return f"{page.title}."
+
+    @property
+    def own_config(self) -> str:
+        """The name of the user's own, while FanControl uses one that was saved here.
+        Empty if it does not, or if nobody knows the name."""
+        if self._state == "in-use" and self._saved is not None:
+            return self._saved.before
+        made = [p for p in self._proposed.values() if isinstance(p, ProposedCurves)]
+        return next((p.own for p in made if p.ours), "")
+
+    def why_not_go_back(self) -> str:
+        if self.is_busy:
+            return "FanControl is busy with another config. Try again in a few seconds."
+        if (waits := self._fans.why_not_ready()) is not None:
+            return waits
+        if self.own_config:
+            return ""
+        if self._went_back:
+            return "FanControl already uses the person's own config again."
+        if self._making:
+            return "AcoustiCurve is still looking. Try again in a few seconds."
+        return (
+            "As far as AcoustiCurve knows, FanControl uses no config that AcoustiCurve "
+            "has saved, or nobody knows which one was used before it."
+        )
+
+    def go_back(self, done: Callable[[str], None]) -> None:
+        """done: gets what went wrong, or nothing."""
+        found, own = self._fans.found, self.own_config
+        if found is None or self.why_not_go_back():
+            return
+        before, self._state = self._state, "switching"
+
+        def went_back(_: None) -> None:
+            self._state, self._saved, self._failed = "", None, ""
+            self._made_from, self._went_back = None, True
+            self._proposed = dict[Choice, ProposedCurves | str]()
+            self._fans.connect(quietly=True)  # its fans have other curves now
+            done("")
+
+        def failed(text: str) -> None:
+            self._state = before
+            done(text)
+
+        self._worker.submit(
+            lambda: self._services.use_own_config(found.link, own), went_back, failed
+        )
+
+    def _with(self, key: Choice) -> Curves:
+        """Only to look at: a copy on which this one is chosen."""
+        other = copy(self)
+        other.choose(key)
+        return other
+
+    # What the button does
+
     def _is_checked(self, cooling: CoolingResult | None) -> bool:
         """Both have to say so: nothing is saved that was not tried."""
         proposed = self._proposed.get(self._chosen)
@@ -226,6 +329,7 @@ class Curves:
 
         def switched(_: None) -> None:
             self._state = "in-use"
+            self._went_back = False
             self._fans.connect(quietly=True)  # its fans have other curves now
 
         def failed(text: str) -> None:
@@ -362,6 +466,8 @@ class Curves:
                     following = replace(following, label="Check them now")
         elif state == "saving":
             following = Next("Save as a new config", "Saving...", enabled=False)
+        elif state == "switching" and self._saved is None:  # back to the own config
+            following = Next("Save as a new config", "Switching...", enabled=False)
         elif self._saved is not None:
             saved = self._saved
             notes = (*saved.notes, *notes)

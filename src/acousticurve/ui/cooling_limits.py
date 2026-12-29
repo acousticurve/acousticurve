@@ -69,6 +69,18 @@ class PartLimits:
                 limits[one.identifier] = float(own - lower)
         return limits
 
+    def lowered(
+        self, limits_c: Mapping[str, int], temperatures: Sequence[Temperature]
+    ) -> PartLimits:
+        """A copy with lower limits for some parts. A higher one than now has no effect:
+        only people at the window may raise a limit."""
+        copy = PartLimits()
+        copy._chosen, copy._earlier = dict(self._chosen), self._earlier
+        for part, sensors in _parts(temperatures):
+            if (wanted := limits_c.get(part.name)) is not None:
+                copy._chosen[part.name] = min(wanted, self._limit(part, sensors))
+        return copy
+
     def _limit(self, part: Part, sensors: Sequence[Temperature]) -> int:
         coolest = min(sensors, key=lambda t: t.limit_c).identifier
         wanted = self._chosen.get(part.name)

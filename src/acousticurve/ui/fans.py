@@ -420,6 +420,17 @@ class Fans:
             return is_graphics(identifier) or self._water() == "no"
         return ticked
 
+    def may_be_asked_for(self, identifier: str) -> bool:
+        """By an assistant. It cannot know which one is a pump, so only what people have
+        selected, or what the app selects by itself or leaves out only for the noise."""
+        found: Sequence[Fan] = () if self.found is None else self.found.fans
+        fan = next((f for f in found if f.identifier == identifier), None)
+        if fan is None:
+            return False
+        return self._is_ticked(fan) or (
+            not fan.maybe_pump and self.may_go_on(identifier)
+        )
+
     def why_not_go_on(self, fans: Sequence[str], *, elsewhere: bool) -> str:
         """What to do when a test from before may go on with none of these."""
         if self._water() == "ask":
