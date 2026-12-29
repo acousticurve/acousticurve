@@ -215,8 +215,8 @@ class Desk:
         return {
             "request": self._told(),
             "next": "Tell the person to press Show request at the top of the window of "
-            "AcoustiCurve, and what they will see there. Then follow it with "
-            "get_test_progress.",
+            "AcoustiCurve. A panel says all that would happen, and only its button "
+            "accepts it. Then follow it with get_test_progress.",
         }
 
     def _withdraw(self) -> Mapping[str, object]:

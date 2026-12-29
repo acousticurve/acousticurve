@@ -107,5 +107,9 @@ ordinary resources.
   `get_test_progress` why it had stopped, took an unfinished result for a result, and requested the same test again. Now the
   progress has the messages of the page, `get_status` has `result_is_complete`, and the guide says not to repeat a test that
   ended twice for the same reason.
+- **The second trial went through to the new curves** (2026-12-30, another fresh assistant, a simulated PC that stays
+  cooler): sound test, cooling test, saving and switching, each accepted in the window. The person did not name an option, and
+  the assistant took one after saying so. Now the guide says that "go on" is not a choice. The status asked for the
+  microphone after a finished sound test, although nothing needed it any more. Now it does not.
 - **Only the person names the sensor that shows the GPU.** An assistant sees that the question is open, and which sensor was
   named. A wrong one would leave the GPU unwatched.

@@ -26,8 +26,9 @@ for later. Setting up now is fine.
 Skip what `get_status` shows as done. If something is in the way, it is in `waits_for` and `open_questions`: tell the
 person what it says and where to answer it. The guide `fix-setup` has the rest.
 
-After each request, call `get_test_progress` with `wait_seconds` 45 until the person has decided, and again until the test
-has ended. Request the next step only when `get_status` shows that the one before is done.
+After each request, tell the person to press **Show request** at the top of the window. The panel says all that would happen,
+and only its button accepts it. Then call `get_test_progress` with `wait_seconds` 45 until the person has decided, and
+again until the test has ended. Request the next step only when `get_status` shows that the one before is done.
 
 ## Before each request, tell the person
 
@@ -57,7 +58,10 @@ source in FanControl on, and that you can request the switch back to their own c
 
 Suggest an option with `tried_together_under_load` true. Give the predicted temperature and the limit of each part, and name
 the parts without a prediction. `calculated_change_db_against_full_speed` compares with all fans at full speed, not with how
-the PC sounds today. The person chooses.
+the PC sounds today.
+
+**The person names the option, not you.** You can suggest one. "Go on" or no clear answer is not a choice: ask again, and
+request nothing until they have named one.
 
 ## When something ends early
 

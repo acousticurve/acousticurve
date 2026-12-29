@@ -324,13 +324,13 @@ def _button(session: Session) -> Mapping[str, object] | None:
 def _sound(session: Session) -> Facts:
     sound = session.sound
     following = session.test_page().next
+    complete = sound is not None and bool(sound.fans) and not sound.remaining
     return {
         "has_result": sound is not None and bool(sound.fans),
-        "result_is_complete": sound is not None
-        and bool(sound.fans)
-        and not sound.remaining,
+        "result_is_complete": complete,
         "fans_left_to_test": list(session.left_to_test()),
-        "waits_for": following.note if not following.enabled else "",
+        # Only another test would need the microphone again.
+        "waits_for": "" if complete or following.enabled else following.note,
     }
 
 

@@ -528,3 +528,16 @@ def test_why_a_test_ended_can_be_followed(reach: Reach) -> None:
     found = ask(session, "progress")
     assert "too hot" in str(found["sound_test"])
     assert all(m.text in str(found) for m in session.results_page().messages)
+
+
+def test_a_finished_sound_test_waits_for_nothing(reach: Reach) -> None:
+    """The window lets go of the microphone when no fan is left, so that an assistant
+    would have it switched on again."""
+    session = reach("results")
+    let_in(session)
+    session.stop_microphone()
+    until(session, lambda: session.microphone_page().state == "off")
+    sound = ask(session, "status")["sound_test"]
+    assert isinstance(sound, dict) and sound["result_is_complete"]
+    assert session.test_page().next.note
+    assert sound["waits_for"] == ""
