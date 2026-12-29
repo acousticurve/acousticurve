@@ -114,6 +114,7 @@ type DemoState = Literal[
     "cooling-full",
     "cooling-water",
     "cooling-battery",
+    "cooling-no-gpu",
     "cooling-warm",
     "cooling-everyday",
     "cooling-soon",
@@ -135,6 +136,8 @@ type DemoState = Literal[
     "curves-saving",
     "curves-saved",
     "curves-in-use",
+    "curves-again",
+    "curves-no-gpu",
     "curves-impossible",
 ]
 
@@ -178,9 +181,10 @@ _ORDINARY_FANS = (
 )
 """As FanControl names them itself, one of them without a speed signal."""
 _CPU = Temperature("demo/cpu-temp", "CPU package", 85)
+_GPU_ID = "demo/gpu-temp"
 _TEMPERATURES = (
     (_CPU, 45.0),
-    (Temperature("demo/gpu-temp", "GPU core", 80), 40.0),
+    (Temperature(_GPU_ID, "GPU core", 80), 40.0),
     (Temperature("demo/memory/1", "Memory module 1", 70), 42.0),
     (Temperature("demo/memory/2", "Memory module 2", 70), 41.0),
 )
@@ -279,7 +283,10 @@ class _DemoLink:
         return [t for t, _ in self._pc.temperatures]
 
     def findings(self) -> list[Finding]:
-        return []
+        if any("gpu" in t.identifier for t in self.temperatures()):
+            return []
+        text = "FanControl is not set to read your GPU."
+        return [Finding("card-temperature", "protect", text, ("GPU",))]
 
     def uses_fahrenheit(self) -> bool:
         return False
@@ -737,6 +744,10 @@ class DemoSession(Session):
             *others,
             (_DRIVE, 38.0),
         )
+        if state.endswith("no-gpu"):
+            self._pc.temperatures = tuple(
+                one for one in self._pc.temperatures if one[0].identifier != _GPU_ID
+            )
         whole = example_cooling(
             {f.fan.identifier: f.fan.name for f in _FANS[:4]},
             {t.identifier: (t.name, usual) for t, usual in self._pc.temperatures},
@@ -757,6 +768,8 @@ class DemoSession(Session):
                 cooling.waits = threading.Event()
             case "curves-impossible":
                 cooling.impossible = True
+            case "curves-again":
+                cooling.current = "AcoustiCurve quiet (28 December).json"
             case _:
                 pass
         if state in ("cooling-unchecked", "cooling-results") or (

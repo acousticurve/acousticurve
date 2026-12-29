@@ -152,6 +152,7 @@ class Session:
             self._fan_worker,
             self._sound_profile,
             lambda: self._cooling.result,
+            self._cooling.way_to_check,
         )
         self._settings = Settings()
 
@@ -325,7 +326,8 @@ class Session:
         if self.page not in ("live", "settings"):
             self._came_from = self.page
         self._sharing = False
-        if self.page == "cooling" and page not in ("cooling", "live", "settings"):
+        if page not in ("cooling", "live", "settings"):
+            # Also by way of those two, which lead back to it.
             self._cooling.left()
         if page == "curves" and self.page != page:
             self._curves.again()
@@ -982,6 +984,8 @@ class Session:
                 self.show("cooling")
             case "start":
                 self.show("start")
+            case "fans":
+                self.show("fans")
             case "check":
                 self._begin_cooling()
             case _:

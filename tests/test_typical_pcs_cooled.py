@@ -1,6 +1,7 @@
 """The window with the real cooling test, the real curves and the wiring of the app, on
 a typical PC that is simulated."""
 
+import json
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
@@ -27,6 +28,7 @@ from acousticurve.measure.cooling_store import load_cooling
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.settings import Settings, save_settings
 from acousticurve.ui import real_cooling
+from acousticurve.ui.pages import CurvesPage
 from acousticurve.ui.services import SavedResult, Services
 from acousticurve.ui.session import Session
 
@@ -86,6 +88,13 @@ class Window:
         latest = SavedResult(SoundTestResult(sounds, {}), folder / "Results.json")
         answered = Settings(water_cooled=False, water_fans=tuple(names))
         save_settings(answered, folder / "settings.json")
+        self._latest = latest
+        self.open()
+        self.session.show("cooling")
+
+    def open(self) -> None:
+        """The app starts, also once more, with nothing but its files."""
+        pc, folder, latest = self.pc, self.folder, self._latest
         self.session = Session(
             Services(
                 list_microphones=list,
@@ -106,9 +115,8 @@ class Window:
         self.session.start()
         self.until(lambda: self.session.page == "results")
         self.until(lambda: self.session.fans_page().fans != ())
-        for fan in names:
-            self.session.tick(fan, fan in self.fans)
-        self.session.show("cooling")
+        for fan in pc.link.fans():
+            self.session.tick(fan.identifier, fan.identifier in self.fans)
 
     def until(self, condition: Callable[[], bool]) -> None:
         deadline = time.monotonic() + 120
@@ -174,6 +182,71 @@ def test_from_the_cooling_test_to_the_new_config(window: Window) -> None:
     assert used.parent == window.pc.fake.config.parent
     assert used.name.startswith("AcoustiCurve quiet (")
     assert window.pc.fake.config.read_bytes() == before
+
+
+def saved_curves(window: Window) -> CurvesPage:
+    """As soon as they can be, by the main button."""
+    session = window.session
+    session.show("curves")
+    window.until(lambda: session.curves_page().state == "ready")
+    session.show_next()
+    window.until(lambda: session.curves_page().state != "saving")
+    return session.curves_page()
+
+
+def switched(window: Window) -> CurvesPage:
+    window.session.show_next()
+    window.until(lambda: window.session.curves_page().state == "in-use")
+    return window.session.curves_page()
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_going_back_always_leads_to_the_users_own_config(
+    window: Window, *, restarted: bool
+) -> None:
+    window.run()
+    back = "To go back, load mine in FanControl."
+    assert back in saved_curves(window).messages[1].text
+    assert back in switched(window).messages[0].text
+    first = window.pc.fake.current_config()
+
+    if restarted:
+        window.session.close()
+        window.open()
+        window.session.show("curves")
+    window.session.choose_curves("quietest")
+    window.until(lambda: window.session.curves_page().state == "ready")
+    page = window.session.curves_page()
+    used = f'FanControl is using "{first.stem}" from AcoustiCurve.'
+    assert (used, True) in [(m.fact, back in m.text) for m in page.messages]
+    assert page.fans[0].now, "the curve in use is the current one"
+    page = saved_curves(window)
+    assert page.state == "saved" and back in page.messages[1].text
+    assert back in switched(window).messages[0].text
+    second = window.pc.fake.current_config()
+    assert second not in (first, window.pc.fake.config)
+    curves = json.loads(second.read_text(encoding="utf-8"))["FanControl"]["FanCurves"]
+    names = [curve["Name"] for curve in curves]
+    before = json.loads(first.read_text(encoding="utf-8"))["FanControl"]["FanCurves"]
+    assert len(names) == len(before), "the first one's curves are not in it"
+
+
+def test_an_original_that_nobody_knows_is_said_to_be_unknown(window: Window) -> None:
+    window.run()
+    saved_curves(window)
+    switched(window)
+    window.session.close()
+    (window.folder / "own-configs.json").unlink()
+    window.open()
+    window.session.show("curves")
+    window.until(lambda: window.session.curves_page().state == "ready")
+    unknown = "does not know which config you used before"
+    ours = window.pc.fake.current_config().stem
+    messages = window.session.curves_page().messages
+    assert any(ours in m.fact and unknown in m.text for m in messages)
+    for page in (saved_curves(window), switched(window)):
+        said = " ".join(m.text for m in page.messages)
+        assert unknown in said and f"load {ours}" not in said
 
 
 @pytest.mark.parametrize("way", ["stop", "close"])

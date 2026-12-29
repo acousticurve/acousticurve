@@ -50,7 +50,9 @@ The test and the new curves keep each part below its limit.
 - If a device reports that it can stand less, its limit is lower from the start.
 
 Parts without a temperature in FanControl have no row, and neither the test nor the curves can protect them. Without a
-CPU temperature, the test doesn't start.
+CPU temperature, the test doesn't start. Without a GPU temperature, it skips the GPU load, and the new curves don't take
+the GPU into account. The page says so before the test, and [GPUs](fancontrol-settings.md#gpus) describes how to change
+it.
 
 ## What happens in the test
 
@@ -127,6 +129,12 @@ You can't edit curves here. Save them, then change them in FanControl.
 2. **Switch to it now** loads the new config in FanControl. Unsaved changes in FanControl are lost.
 3. **To go back**, load your own config in FanControl. The page shows its name.
 
+You can save curves for another option, or after a new test, while FanControl is using a config from AcoustiCurve. The
+new ones are then made for the config that you had before, and leave out changes that you have made to the one in use.
+The page still shows the name of your own config, also after AcoustiCurve was closed. If the app doesn't know which one
+it was, because the `data` folder is new or your own config is gone, the page says so. The new curves are then made for
+the config in use.
+
 FanControl runs the curves by itself, so AcoustiCurve doesn't have to be open.
 
 Fans that aren't in both tests keep their curves. If one of them follows a fan with a new curve, the new config makes
@@ -141,6 +149,7 @@ again so you can look at them once more.
 | Where | What |
 | --- | --- |
 | `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, and the recording of normal use. It is saved after every step. |
+| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path. |
 | FanControl's folder for configs | The new config, once you save it. |
 
 ## Test again

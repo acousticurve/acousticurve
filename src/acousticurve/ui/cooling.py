@@ -10,6 +10,7 @@ from queue import SimpleQueue
 from typing import Literal
 
 from ..fancontrol.model import Fan, Readings, Temperature
+from ..fancontrol.warmth import part_of
 from ..measure.cooling import NEAR_LIMIT, CoolingProgress, CoolingTestError
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.cooling_resume import open_steps
@@ -268,7 +269,8 @@ class Cooling:
         warning = self._fans.warning(self._limits_now())
         if self._battery():
             warning = _CHARGER
-        messages = [m for m in (warning, _SAVE_FIRST if fans else None) if m]
+        gpu = self._about_gpu() if fans else None
+        messages = [m for m in (warning, gpu, _SAVE_FIRST if fans else None) if m]
         plan = self._plan(full=self._full)
         return CoolingPage(
             state="before",
@@ -283,6 +285,25 @@ class Cooling:
             everyday=self._everyday,
             steps=_steps(plan, [f.name for f in fans]) if fans else (),
             fans_text=self._about_fans(fans),
+        )
+
+    def _about_gpu(self) -> Message | None:
+        """That the test is going to know nothing of it. Whether the PC has a graphics
+        card at all cannot be told from here."""
+        found = self._fans.found
+        if found is None or any(part_of(t).source == "gpu" for t in found.temperatures):
+            return None
+        text = (
+            "The cooling test will skip the GPU load, and the new curves will not take "
+            "the GPU into account. To change that, turn on GPU, NvAPI or ADLX in "
+            "FanControl's settings, then restart FanControl."
+        )
+        if any(finding.about == "card-temperature" for finding in found.findings):
+            return Message("problem", "FanControl is not set to read your GPU.", text)
+        return Message(
+            "problem",
+            "FanControl shows no GPU temperature.",
+            f"{text} If your PC has no graphics card, you can ignore this.",
         )
 
     def _way_before(self, fans: Sequence[Fan]) -> Way:
@@ -631,6 +652,11 @@ class Cooling:
         waits = self._why_not_run()
         note = waits or _capital(time_text)
         return Way(Next(label, note, waits is None), "begin")
+
+    def way_to_check(self, result: CoolingResult) -> Way:
+        """The same from the page of the curves: trying their speeds together."""
+        unchecked = replace(result, checks=(), checked={})
+        return self._way_to_go_on(unchecked)
 
     def temperatures(self) -> HeatChart | None:
         """Of the test in this window."""

@@ -33,7 +33,8 @@ FanControl can read a GPU in several ways. **GPU** works for most cards, **NvAPI
 
 If all of them are off, the Fans page shows: "Your GPU fans are not listed because FanControl is not set to read your
 GPU." You can still test all other fans. The cooling test will skip the GPU load, because the GPU temperature couldn't
-be monitored, and the new curves won't take the GPU into account.
+be monitored, and the new curves won't take the GPU into account. The Cooling test page and the Curves page say so too.
+To change that, turn on one of the sources and restart FanControl.
 
 ### Why some people turn them off
 

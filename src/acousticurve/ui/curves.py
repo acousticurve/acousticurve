@@ -7,10 +7,12 @@ from itertools import pairwise
 from typing import Literal
 
 from ..curves.plan import CurveError, Point
+from ..fancontrol.model import Temperature
+from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import CoolingResult
-from ..measure.cooling_time import estimate_seconds
 from ..profile.store import Profile
 from ..units import format_temperature
+from .cooling import Way
 from .cooling_advice import unconfirmed_advice
 from .cooling_results import (
     checked_message,
@@ -28,7 +30,7 @@ from .services import (
     ProposedCurves,
     SavedCurves,
 )
-from .state import hours_text, isolated, listed
+from .state import isolated, listed
 from .worker import Worker
 
 type Choice = Literal["quietest", "balanced", "coolest"]
@@ -43,6 +45,15 @@ _LEAST_DB = 0.5
 _COLDEST_C = 20.0
 _ABOVE_LIMIT_C = 5.0
 
+_NO_GPU = Message(
+    "problem",
+    "The new curves do not take a GPU into account.",
+    "FanControl showed no GPU temperature in the cooling test, so the fans will not "
+    "speed up when a GPU gets hot. To change that, turn on GPU, NvAPI or ADLX in "
+    "FanControl's settings, restart FanControl and run a new cooling test. If your PC "
+    "has no graphics card, you can ignore this.",
+)
+
 type _State = Literal["", "saving", "saved", "switching", "in-use"]
 
 
@@ -56,8 +67,11 @@ class Curves:
         worker: Worker,
         sound: Callable[[], Profile | None],
         cooling: Callable[[], CoolingResult | None],
+        way_to_check: Callable[[CoolingResult], Way],
     ) -> None:
-        """worker: the thread that FanControl has. sound, cooling: the latest tests."""
+        """worker: the thread that FanControl has. sound, cooling: the latest tests.
+        way_to_check: what the cooling page offers for trying the speeds together."""
+        self._way_to_check = way_to_check
         self._services = services
         self._fans = fans
         self._worker = worker
@@ -115,10 +129,14 @@ class Curves:
 
     def again(self) -> None:
         """Forget what did not work, such as when the page is opened anew."""
-        if self._broken or any(isinstance(p, str) for p in self._proposed.values()):
+        proposed = self._proposed.values()
+        if self._broken or any(isinstance(p, str) for p in proposed):
             self._made_from, self._broken = None, ""
         if self._saved is None:
             self._failed = ""
+            if any(isinstance(p, ProposedCurves) and p.ours for p in proposed):
+                # People may have gone back to their own config by now.
+                self._made_from = None
 
     @property
     def is_done(self) -> bool:
@@ -135,6 +153,10 @@ class Curves:
             return
         if chosen != self._chosen:
             self._chosen = chosen
+            if self._state == "in-use":
+                # The current curves are others now.
+                self._made_from = None
+                self._proposed = dict[Choice, ProposedCurves | str]()
             self._state, self._saved, self._failed = "", None, ""
 
     def _whole(self) -> CoolingResult | None:
@@ -142,7 +164,7 @@ class Curves:
         known = cooling is not None and is_whole(cooling) and self._sound() is not None
         return cooling if known else None
 
-    def press(self) -> Literal["cooling", "check", "start", ""]:
+    def press(self) -> Literal["cooling", "check", "fans", "start", ""]:
         """The main button. Returns what else has to follow."""
         page = self.page()
         if page.next is None or not page.next.enabled:
@@ -156,7 +178,10 @@ class Curves:
         if page.state == "ready":
             cooling = self._cooling()
             if cooling is not None and not self._is_checked(cooling):
-                return "cooling" if is_unconfirmed(cooling) else "check"
+                if is_unconfirmed(cooling):
+                    return "cooling"
+                way = self._way_to_check(cooling)
+                return "fans" if way.leads_to == "fans" else "check"
             self._save()
         elif page.state == "saved":
             self._switch()
@@ -319,15 +344,16 @@ class Curves:
             if is_unconfirmed(cooling):
                 following = Next("Go to the cooling test")
             else:
-                time_text = hours_text(estimate_seconds(cooling.plan, cooling))
-                note = waits or f"{time_text[0].upper()}{time_text[1:]}"
-                following = Next("Check them now", note, waits is None)
+                way = self._way_to_check(cooling)
+                following = way.next
+                if way.leads_to == "begin":
+                    following = replace(following, label="Check them now")
         elif state == "saving":
             following = Next("Save as a new config", "Saving...", enabled=False)
         elif self._saved is not None:
             saved = self._saved
             notes = (*saved.notes, *notes)
-            back = f"To go back, load {isolated(saved.before)} in FanControl."
+            back = _to_go_back(saved.before)
             if state == "in-use":
                 title, text = "Your new curves are in use", ""
                 messages.append(
@@ -357,6 +383,10 @@ class Curves:
                     "Switching..." if switching else waits or "",
                     enabled=not switching and waits is None,
                 )
+        if state == "ready":
+            messages += _about_configs(proposed)
+            if not _knows_gpu(cooling):
+                messages.append(_NO_GPU)
         if self._failed:
             fact = (
                 "FanControl did not switch to the new config."
@@ -376,6 +406,38 @@ class Curves:
             heat,
             notes,
         )
+
+
+def _to_go_back(own: str) -> str:
+    """own: the name of the user's own config, or empty."""
+    if own:
+        return f"To go back, load {isolated(own)} in FanControl."
+    return (
+        "AcoustiCurve does not know which config you used before its own. To go back, "
+        "load that one in FanControl."
+    )
+
+
+def _about_configs(proposed: ProposedCurves) -> list[Message]:
+    """If FanControl uses a config that was saved here."""
+    if not proposed.ours:
+        return []
+    base = "The new curves are made for this one."
+    if proposed.own:
+        base = (
+            f"The new curves are made for your own config, {isolated(proposed.own)}. "
+            "Changes that you have made to the config in use are not in them."
+        )
+    fact = f'FanControl is using "{proposed.ours}" from AcoustiCurve.'
+    return [Message("unknown", fact, f"{base} {_to_go_back(proposed.own)}")]
+
+
+def _knows_gpu(cooling: CoolingResult) -> bool:
+    return any(
+        part_of(Temperature(sensor, cooling.names.get(sensor, sensor), limit)).source
+        == "gpu"
+        for sensor, limit in cooling.limits.items()
+    )
 
 
 def _expected(

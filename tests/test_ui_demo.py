@@ -333,6 +333,10 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: s.cooling_page().next.note,
         "Connect the charger first.",
     ),
+    "cooling-no-gpu": (
+        lambda s: (s.cooling_page().messages[0].fact, s.cooling_page().next.enabled),
+        ("FanControl is not set to read your GPU.", True),
+    ),
     "cooling-warm": (
         lambda s: s.cooling_page().next.note,
         "You can start once the CPU is below 75 °C.",
@@ -390,6 +394,14 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "curves-saving": (lambda s: s.curves_page().state, "saving"),
     "curves-saved": (lambda s: s.curves_page().state, "saved"),
     "curves-in-use": (lambda s: s.curves_page().next, None),
+    "curves-again": (
+        lambda s: s.curves_page().messages[-1].fact,
+        'FanControl is using "AcoustiCurve quiet (28 December)" from AcoustiCurve.',
+    ),
+    "curves-no-gpu": (
+        lambda s: (s.curves_page().messages[-1].fact, len(s.curves_page().heat)),
+        ("The new curves do not take a GPU into account.", 3),
+    ),
     "curves-impossible": (
         lambda s: s.curves_page().title,
         "The curves could not be created",
