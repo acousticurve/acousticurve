@@ -6,7 +6,7 @@ FanControl identifiers.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Literal, Protocol, Self
 
 from ..dsp.arrays import Floats
 
@@ -28,6 +28,30 @@ def load_name(loads: Sequence[Load]) -> str:
     """Such as "CPU, GPU and RAM load"."""
     *others, last = (_LOAD_NAMES[load] for load in loads)
     return f"{', '.join(others)} and {last} load" if others else f"{last} load"
+
+
+class SpeedCheck(Protocol):
+    """Says at which speeds to run all fans together, until those are confirmed.
+
+    curves.check.CurveCheck is one. Speeds only rise from round to round.
+    """
+
+    @property
+    def speeds(self) -> Mapping[str, float]:
+        """Of every fan of the test, for the next round or as the result."""
+        ...
+
+    @property
+    def over(self) -> bool: ...
+
+    @property
+    def confirmed(self) -> bool: ...
+
+    def measured(self, temperatures: Mapping[str, float]) -> None: ...
+
+    def too_hot(self, sensor: str) -> None:
+        """This came too close to its limit, and the round was ended for that."""
+        ...
 
 
 class LoadRunner(Protocol):
@@ -72,6 +96,13 @@ class CoolingTestPlan:
     everyday_s: float = 1800.0
     """Temperatures of normal use, recorded with the fans on the user's own curves."""
     longest_step_s: float = 600.0
+
+    @classmethod
+    def quick(cls, fans: Sequence[str], everyday_s: float = 0.0) -> Self:
+        """About an hour for four fans. As good as the full test once its curves have
+        been checked: design, 9.12."""
+        everything: tuple[Load, ...] = ("cpu", "gpu", "ram")
+        return cls(tuple(fans), (everything,), (40.0,), everyday_s)
 
 
 @dataclass(frozen=True, eq=False)
@@ -147,3 +178,10 @@ class CoolingResult:
     left_out: Sequence[LeftOutStep] = ()
     notes: Sequence[str] = ()
     """For the user: what was left out or is less certain."""
+    checks: Sequence[CoolingStep] = ()
+    """The rounds in which the calculated speeds were tried together. Not for the
+    model: with them, it would find ever slower speeds."""
+    checked: Mapping[str, float] = field(default_factory=dict)
+    """The speed of each fan that the last round confirmed; empty without that."""
+    load_share: float = 1.0
+    """Of a full load. Less where that got too hot even with all fans at 100%."""

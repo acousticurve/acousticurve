@@ -570,6 +570,14 @@ Simulated on 400 PCs with four fans whose effects multiply, 0.25 °C of noise, a
 The check took two rounds at most. 25% makes the curves louder, because the straight line down to it overestimates the
 heat at medium speeds. 40% is as quiet as the full test. These are made-up PCs; real ones come next.
 
+**The check follows the test by itself**, so that one start is enough. `CoolingTest.run` gets a function that makes the
+`SpeedCheck` from the result; an earlier, complete result without a confirmed check goes straight to it.
+
+**Rulings after the audit of 2026-12-29:** every curve reaches 100% at the limit of every limited part, also for a fan that
+cooled nothing in the test, because a load that the test does not have can still heat a part. If a part comes within 8 °C of
+its limit with all fans at 100%, the test lowers the load (to 70, 50, then 35%) and starts that load again: many CPUs are made
+to run at 95 °C under full load, and there would be nothing to measure. The result says how much load it was.
+
 **A curve that was not checked is not offered as finished.** The page says "not checked yet" and offers the check run.
 
 ## 10. Changes from the idea document
