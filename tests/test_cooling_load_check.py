@@ -15,7 +15,9 @@ PLAN = CoolingTestPlan(("floor",), (("cpu",), ("gpu",)), (25.0,), everyday_s=20)
 
 
 def run(pc: SimulatedPC, plan: CoolingTestPlan = PLAN) -> CoolingResult:
-    test = CoolingTest(pc, pc, plan, {}, pc.clock, pc.sleep, FakeMeter(None))
+    test = CoolingTest(
+        pc, pc, plan, {}, pc.clock, pc.sleep, FakeMeter(None), has_gpu=False
+    )
     return test.run(lambda progress: None, lambda: False)
 
 

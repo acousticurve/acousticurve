@@ -37,7 +37,15 @@ def run(
         on_message(progress.message)
 
     test = CoolingTest(
-        pc, pc, plan, LIMITS, pc.clock, pc.sleep, FakeMeter(), earlier=earlier
+        pc,
+        pc,
+        plan,
+        LIMITS,
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        earlier=earlier,
+        has_gpu=False,
     )
     return test.run(tell, lambda: False)
 

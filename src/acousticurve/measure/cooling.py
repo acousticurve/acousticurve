@@ -4,7 +4,7 @@ import logging
 import math
 import time
 from collections import deque
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from itertools import pairwise
@@ -27,7 +27,7 @@ from ..fancontrol.model import (
     Temperature,
     TooWarmError,
 )
-from ..fancontrol.warmth import part_of, starts_below_c
+from ..fancontrol.warmth import part_of, separate_gpus, starts_below_c
 from ..profile.store import HeatAtEnd
 from . import system
 from .cooling_fans import SpeedRecord, number
@@ -113,6 +113,12 @@ _LONGEST_GAP_S = 10
 _LONGEST_PAUSE_S = 30.0
 _NAP_S = 0.25
 _WAKE_S = 20.0
+_TRY_S = 10.0
+"""For the GPU load to start, and to end again with an error if it cannot run here."""
+_SPARE_S = 10.0
+"""A load that nobody stops ends so much later than it had to."""
+_STILL_WARM_C = 3.0
+"""Warmer than before that try. The test must not refuse to start because of it."""
 _COOL_FOR_START_S = 600.0
 """How long a PC that is warm from everyday use gets to cool down."""
 _COOLER_C = 2.0
@@ -218,6 +224,14 @@ class _HotError(_StoppedError):
     def __init__(self, text: str, sensor: str) -> None:
         super().__init__(text)
         self.sensor = sensor
+
+
+class _GpuError(_StoppedError):
+    """Nothing would be known about the heat of a separate GPU."""
+
+    def __init__(self, text: str, trouble: GpuTrouble) -> None:
+        super().__init__(text)
+        self.trouble: GpuTrouble = trouble
 
 
 class _TooWarmError(Exception):
@@ -329,6 +343,9 @@ class CoolingTest:
         """Where the protection in the test's config has every fan at 100%."""
         self._heated_by: dict[str, HeatSource] = {}
         """The guarded temperatures of the processor and graphics cards."""
+        self._cards: set[str] = set()
+        """Those that the GPU load has to warm. One in the processor is not among them
+        if there may be a card besides."""
         self._read_every_s: dict[str, float] = {}
         self._latest: dict[str, float] = {}
         self._before: dict[str, float] = {}
@@ -462,6 +479,7 @@ class CoolingTest:
             ended_by=ended_by,
             still=after.still,
             heat=self._heat_at_end(why) if ended_by == "heat" else (),
+            gpu=why.trouble if isinstance(why, _GpuError) else None,
         ) from why
 
     def _heat_at_end(self, why: Exception | None) -> list[HeatAtEnd]:
@@ -475,6 +493,13 @@ class CoolingTest:
         ]
 
     def _measure(self, make_check: MakeCheck | None) -> None:
+        # As far as it is known before anything was looked at.
+        self._time = TimeLeft(
+            self._plan,
+            open_steps(self._plan, self._earlier),
+            self._plan.everyday_s if self._earlier is None else 0.0,
+            check=make_check is not None,
+        )
         self._prepare()
         missing = open_steps(self._plan, self._earlier)
         if self._checked and not missing:
@@ -533,6 +558,8 @@ class CoolingTest:
         try:
             # FanControl can only protect what shows a temperature when this begins.
             self._wake(cards)
+            if self._needs_gpu and self._shows_nothing(self._cards):
+                raise _no_gpu_value()
             self._link.begin(
                 self._plan.fans,
                 FULL,
@@ -570,33 +597,94 @@ class CoolingTest:
             # Its own curve may well stop it.
             self._note(f"Before normal use was recorded: {error}")
 
-    def _wake(self, sensors: Collection[str]) -> None:
+    @property
+    def _needs_gpu(self) -> bool:
+        return self._has_gpu is not False
+
+    def _look_for_gpu(self, listed: Sequence[Temperature]) -> None:
+        """Raises _GpuError if the test could not show how warm a separate GPU gets."""
+        gpus = [t for t in listed if part_of(t).source == "gpu"]
+        cards = separate_gpus(gpus) if self._needs_gpu else gpus
+        self._cards = {t.identifier for t in cards if t.guarded}
+        if not self._needs_gpu:
+            return
+        if not self._cards:
+            unsure = self._has_gpu is None
+            raise _GpuError(
+                (
+                    "AcoustiCurve could not find out whether your PC has a separate "
+                    "GPU, and FanControl shows no temperature of one. "
+                    if unsure
+                    else "FanControl shows no temperature of your separate GPU. "
+                )
+                + "The cooling test needs it to protect the GPU and to calculate new "
+                "curves. Turn on GPU, NvAPI or ADLX in FanControl's settings, restart "
+                "FanControl, then try again.",
+                "not-listed",
+            )
+        if "gpu" not in self._can:
+            raise _no_gpu_load()
+        if self._earlier is not None and not _loads_gpu(self._plan.loads):
+            raise _gpu_not_in_test()
+
+    def _shows_nothing(self, sensors: Collection[str]) -> bool:
+        shown = self._read().temperatures
+        return all(_celsius(shown.get(sensor)) is None for sensor in sensors)
+
+    def _wake(self, sensors: Collection[str], *, least_s: float = 0.0) -> None:
         """A GPU in sleep mode shows no temperature. If a load is going to run on it, it
-        gets something to do until it shows one. Call _end_wake afterwards."""
-        if "gpu" not in self._can or not any("gpu" in s for s in self._plan.loads):
+        gets something to do until it shows one. Call _end_wake afterwards.
+
+        least_s: how long the load runs in any case, to see whether it can."""
+        if "gpu" not in self._can or not _loads_gpu(self._plan.loads):
             return
 
         def asleep() -> bool:
-            shown = self._read().temperatures
-            return any(_celsius(shown.get(sensor)) is None for sensor in sensors)
+            return any(self._shows_nothing([sensor]) for sensor in sensors)
 
-        if not asleep():
+        if not (least_s or asleep()):
             return
-        self._tell("checking", "Waking up the GPU")
+        self._tell("checking", "Trying the GPU load")
         self._waking = True
         try:
-            self._loads.start(("gpu",), _WAKE_S)
-        except OSError:
-            _logger.warning("the GPU could not be woken up", exc_info=True)
+            # A little is enough, and the fans are on the user's own curves.
+            self._loads.start(("gpu",), _WAKE_S + _SPARE_S, SHARES[-1])
+        except OSError as error:
+            _logger.warning("the GPU load could not start", exc_info=True)
+            if self._needs_gpu:
+                raise _no_gpu_load() from error
             return
-        until = self._clock() + _WAKE_S
-        while self._clock() < until and asleep():
+        began = self._clock()
+        while (passed := self._clock() - began) < _WAKE_S and (
+            passed < least_s or asleep()
+        ):
             self._pause(INTERVAL_S)
+            if not self._loads.running():
+                if self._needs_gpu:
+                    raise _no_gpu_load()
+                return
 
     def _end_wake(self) -> None:
         if self._waking:
             self._waking = False
             self._stop_load()
+
+    def _read_once_cool(self, before: Mapping[str, float | None]) -> Readings:
+        """After the GPU load was tried. A card that slept is not waited for, as it
+        would sleep again."""
+        until = self._clock() + _WAKE_S
+        while True:
+            readings = self._read()
+            warm = [
+                card
+                for card in self._cards
+                if (now := _celsius(readings.temperatures.get(card))) is not None
+                and (old := _celsius(before.get(card))) is not None
+                and now >= old + _STILL_WARM_C
+            ]
+            if not warm or self._clock() >= until:
+                return readings
+            self._pause(INTERVAL_S)
 
     def _start_clock(self) -> None:
         """Something took its time, and nobody had to read meanwhile."""
@@ -648,11 +736,15 @@ class CoolingTest:
 
         listed = self._link.temperatures()
         self._can = self._loads.available()
+        self._look_for_gpu(listed)
+        before = self._read().temperatures if self._needs_gpu else {}
         try:
-            self._wake([t.identifier for t in listed if part_of(t).source == "gpu"])
+            self._wake(self._cards, least_s=_TRY_S if self._needs_gpu else 0.0)
             readings = self._read()
         finally:
             self._end_wake()
+        if any(_celsius(before.get(card)) is not None for card in self._cards):
+            readings = self._read_once_cool(before)
         first = readings.temperatures
         if number(readings.power_w.get("gpu")) is None:
             self._metered = True
@@ -679,6 +771,8 @@ class CoolingTest:
                 if source == "gpu":
                     # Asleep. FanControl's side ends the test if it wakes up too warm.
                     self._limits.pop(sensor, None)
+        if self._needs_gpu and not self._cards & self._heated_by.keys():
+            raise _no_gpu_value()
         if not self._names:
             raise _StoppedError("FanControl shows no temperatures.")
         if self._limits.keys() - self._names.keys():
@@ -692,6 +786,8 @@ class CoolingTest:
         self._total = len(self._plan.loads) * (slower + 2)
         if self._earlier is not None:
             self._go_on_from(self._earlier)
+            if self._needs_gpu and not self._cards & self._heated_by.keys():
+                raise _gpu_not_in_test()
 
     def _possible_loads(self) -> tuple[tuple[Load, ...], ...]:
         """Without those that heat a part whose temperature nobody knows."""
@@ -918,18 +1014,22 @@ class CoolingTest:
     ) -> None:
         """It is no longer part of the plan, so the test can finish without it."""
         missing = self._begin_afresh(name, loads, missing, hot)
+        rest = tuple(one for one in self._plan.loads if one != loads)
+        even = f"{hot} came {NEAR_LIMIT} even at {share:.0%} load with all fans at 100%"
+        sensor = next((s for s, one in self._names.items() if one == hot), "")
+        if self._needs_gpu and rest and not _loads_gpu(rest):
+            # It stays in the plan, to be tried again when the test goes on.
+            raise _HotError(
+                f"{even}, so the GPU could not be tested under load. Without that, "
+                "AcoustiCurve cannot create new curves.",
+                sensor,
+            )
         steps = len(self._fans) * len(slower_percents(self._plan)) + 2
         self._total -= steps
         self._time.load_left_out(sum(map(len, missing.values())) + 2)
-        rest = tuple(one for one in self._plan.loads if one != loads)
         self._plan = replace(self._plan, loads=rest)
-        even = f"{hot} came {NEAR_LIMIT} even at {share:.0%} load with all fans at 100%"
         if not rest:
-            sensor = next(s for s, one in self._names.items() if one == hot)
-            raise _HotError(
-                f"{even}, so nothing could be measured.",
-                sensor,
-            )
+            raise _HotError(f"{even}, so nothing could be measured.", sensor)
         self._note(f"{name}: left out, because {even}.")
         self._keep()
 
@@ -1129,7 +1229,11 @@ class CoolingTest:
         self, loads: tuple[Load, ...], recording: Recording
     ) -> None:
         for source in heat_sources(loads):
-            sensors = [s for s, heat in self._heated_by.items() if heat == source]
+            sensors = [
+                s
+                for s, heat in self._heated_by.items()
+                if heat == source and (source != "gpu" or s in self._cards)
+            ]
             if warmed(recording, source, sensors):
                 self._warmed.add(source)
                 continue
@@ -1584,15 +1688,13 @@ class CoolingTest:
                     "measurements."
                 )
             else:
-                running = (
-                    " while the GPU load is running"
-                    if self._heated_by.get(sensor) == "gpu"
-                    else ""
-                )
-                raise _StoppedError(
-                    f"FanControl no longer shows a value for {name}{running}, so the "
-                    "test stopped."
-                )
+                lost = f"FanControl no longer shows a value for {name}"
+                if self._heated_by.get(sensor) == "gpu":
+                    raise _GpuError(
+                        f"{lost} while the GPU load is running, so the test stopped.",
+                        "lost",
+                    )
+                raise _StoppedError(f"{lost}, so the test stopped.")
         self._check_that_they_spin(readings)
         if readings.standing and min(self._percents.values(), default=FULL) < FULL:
             self._look_into(readings.standing)
@@ -1612,6 +1714,8 @@ class CoolingTest:
         return self._clock() - self._read_at[sensor] >= every_s + _NEW_READING_S
 
     def _look_for_the_busy_card(self, sensor: str) -> None:
+        if sensor not in self._cards:
+            return
         started_at = self._started_at.get(sensor, math.inf)
         if "gpu" in self._active and self._lately(sensor) >= started_at + _WARMED_C:
             self._busy_cards.add(sensor)
@@ -1746,10 +1850,41 @@ def _heats(load: Load) -> HeatSource:
     return "gpu" if load == "gpu" else "cpu"
 
 
+def _loads_gpu(loads: Iterable[tuple[Load, ...]]) -> bool:
+    return any("gpu" in one for one in loads)
+
+
+def _no_gpu_value() -> _GpuError:
+    return _GpuError(
+        "FanControl shows no temperature of your GPU, even while the GPU is under "
+        "load. The cooling test needs it to protect the GPU and to calculate new "
+        "curves. Restart FanControl, then try again.",
+        "no-value",
+    )
+
+
+def _no_gpu_load() -> _GpuError:
+    return _GpuError(
+        "The GPU load does not run on this PC, so the cooling test could not measure "
+        "how warm the GPU gets. Update your GPU driver, then try again.",
+        "no-load",
+    )
+
+
+def _gpu_not_in_test() -> _GpuError:
+    return _GpuError(
+        "The earlier test did not measure your GPU under load, so its results are not "
+        "enough for new curves. Start a new cooling test.",
+        "not-in-test",
+    )
+
+
 def _ended_by(why: Exception | None) -> EndedBy | None:
     match why:
         case None:
             return None
+        case _GpuError():
+            return "gpu"
         case _HotError() | TooWarmError():
             return "heat"
         case _:

@@ -36,7 +36,7 @@ def build(
     meter: FakeMeter | None = None,
 ) -> CoolingTest:
     meter = meter or FakeMeter()
-    return CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, meter)
+    return CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, meter, has_gpu=False)
 
 
 def run(

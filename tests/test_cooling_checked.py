@@ -92,7 +92,15 @@ def run(
     save: Callable[[CoolingResult], None] | None = None,
 ) -> CoolingResult:
     test = CoolingTest(
-        pc, pc, plan, limits, pc.clock, pc.sleep, FakeMeter(), earlier=earlier
+        pc,
+        pc,
+        plan,
+        limits,
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        earlier=earlier,
+        has_gpu=False,
     )
     return test.run(tell, cancelled, save, make_check)
 
