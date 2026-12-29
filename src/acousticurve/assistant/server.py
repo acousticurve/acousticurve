@@ -246,7 +246,8 @@ class Tools:
     ) -> Facts:
         """Ask the person to start a new cooling test. If they accept, the PC runs
         under heavy load for more than an hour, gets hot and loud, and has to be left
-        alone with the person nearby."""
+        alone with the person nearby. This always starts afresh: only the person can
+        continue an unfinished test, with the button in the window."""
         return await self._live(
             ctx,
             "request-cooling-test",
