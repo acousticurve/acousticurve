@@ -66,13 +66,13 @@ def _steep(needed: float, needed_c: float, limit_c: float) -> list[Point]:
     return [
         (
             needed_c + (limit_c - needed_c) * share,
-            round(_towards_full(needed, share), 1),
+            round(towards_full(needed, share), 1),
         )
         for share in shares
     ]
 
 
-def _towards_full(percent: float, share: float) -> float:
+def towards_full(percent: float, share: float) -> float:
     """The speed that brings this share of all the cooling up to full speed."""
     return 1 / ((1 - share) / max(percent, 1.0) + share / FULL)
 

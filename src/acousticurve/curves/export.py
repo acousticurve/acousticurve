@@ -35,8 +35,6 @@ STEP_UP = 8
 STEP_DOWN = 3
 """Percent a second: quick up, slow down."""
 _HYSTERESIS_UP_C = 2
-_HYSTERESIS_DOWN_C = 7
-"""More than a curve's steepest part cools at once, or the fans would hunt there."""
 
 _NEUTRAL: Mapping[str, tuple[int, str]] = {
     "SelectedOffset": (0, "its offset of"),
@@ -366,7 +364,7 @@ def _curve(
             "ResponseTimeUp": _number(curve.response_up_s),
             "ResponseTimeDown": _number(curve.response_down_s),
             "HysteresisValueUp": _HYSTERESIS_UP_C,
-            "HysteresisValueDown": _HYSTERESIS_DOWN_C,
+            "HysteresisValueDown": _number(curve.slower_after_c),
             "IgnoreHysteresisAtLimits": True,
         },
     }

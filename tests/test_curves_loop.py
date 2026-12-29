@@ -547,13 +547,32 @@ def test_fans_do_not_hunt_at_a_constant_load(seed: int) -> None:
     pc = random_airflow(seed)
     config = shared_config(pc.tested(watts, ("cpu", "gpu", "ram")))
     for warmer_c in (0, 3, 5):
-        warm, control = SharedAirflow(24 + warmer_c, pc.shares), FanControl(config)
-        percents: Mapping[str, float] = dict.fromkeys(FOUR, 20.0)
-        seen: list[list[float]] = []
-        for _ in range(5400):
-            warm.tick(watts, percents)
-            percents = control.tick(warm.readings())
-            seen.append([percents[fan] for fan in FOUR])
-        last = np.array(seen, dtype=np.float64)[-1800:]
-        for number in range(len(FOUR)):
-            assert count_turns(last[:, number], 5) < 3, f"{warmer_c} degrees warmer"
+        warm = SharedAirflow(24 + warmer_c, pc.shares)
+        assert most_turns(config, watts, warm) < 3, f"{warmer_c} degrees warmer"
+
+
+@pytest.mark.parametrize("graphics_w", [130, 190])
+def test_fans_do_not_hunt_for_a_part_that_the_test_did_not_heat(
+    graphics_w: float,
+) -> None:
+    """A jump over humming speeds then cooled the graphics card by more than the
+    hysteresis, again and again."""
+    pc = random_airflow(0)
+    config = shared_config(pc.tested((60.0, 25.0)))
+    warm = SharedAirflow(24, pc.shares)
+    assert most_turns(config, (30.0, graphics_w), warm) < 3
+
+
+def most_turns(
+    config: Mapping[str, object], watts: tuple[float, float], pc: SharedAirflow
+) -> int:
+    """By 5% or more, of any fan in the last half an hour of this constant load."""
+    control = FanControl(config)
+    percents: Mapping[str, float] = dict.fromkeys(FOUR, 20.0)
+    seen: list[list[float]] = []
+    for _ in range(5400):
+        pc.tick(watts, percents)
+        percents = control.tick(pc.readings())
+        seen.append([percents[fan] for fan in FOUR])
+    last = np.array(seen, dtype=np.float64)[-1800:]
+    return max(count_turns(last[:, number], 5) for number in range(len(FOUR)))

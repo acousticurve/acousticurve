@@ -18,7 +18,8 @@ from .plan import (
     unique_name,
 )
 from .sensors import Followed, follow, group_alike, part_name, was_heated
-from .shape import curve_points
+from .shape import curve_points, towards_full
+from .since_check import check_again, slower_since
 from .speeds import FULL, Speeds, next_from, total_level
 
 _NARROWEST_C = 10.0
@@ -26,6 +27,17 @@ _NARROWEST_C = 10.0
 _WIDEST_C = 20.0
 _CLOSE_C = 5.0
 """Everyday use may come this near to the limit of a part that the test did not heat."""
+
+_UNKNOWN_C = 15.0
+"""So far below its limit, fans begin to speed up for a part that the test did not
+heat."""
+_UNKNOWN_SHARE = 2 / 3
+"""Of all the cooling up to full speed, that such a part has before the steep end."""
+_SLOWER_AFTER_C = 7.0
+"""More than a curve's steepest part cools at once, or the fans would hunt there."""
+_UNKNOWN_SLOWER_AFTER_C = 10.0
+"""Where nobody knows how much the fans cool. A jump over humming speeds can cool more
+than the other one allows for."""
 
 _UP_S, _DOWN_S = 2.0, 10.0
 _SLOW_UP_S, _SLOW_DOWN_S = 5.0, 30.0
@@ -50,6 +62,7 @@ def build_plan(
     if cooler_c > 0:
         needed = basis.cooler(model, needed, cooler_c)
     everything = {**basis.others, **needed}
+    slower = slower_since(cooling, config, fans) if confirmed else []
 
     taken: set[str] = set()
     limited = [*basis.sensors, *basis.unmeasured]
@@ -68,7 +81,10 @@ def build_plan(
             result.name,
             speeds[fan],
             needed[fan],
-            [(one, _most(effects[fan], one) is not None) for one in followed],
+            [
+                (one, _most(effects[fan], one) is not None, expected.predicted_c)
+                for one, expected in zip(followed, temperatures, strict=True)
+            ],
             cooling,
             {curve.name.lower() for curve in curves},
         )
@@ -104,6 +120,8 @@ def build_plan(
         )
 
     notes = [*basis.notes]
+    if slower:
+        notes.append(check_again(slower))
     if cold := [cooling.names[s] for s in limited if not was_heated(s, cooling)]:
         notes.append(not_heated(cold))
     if cooling.load_share < 1:
@@ -116,7 +134,7 @@ def build_plan(
         curves=tuple(curves),
         savings=_savings(basis.model, basis.sensors, speeds, basis.others),
         names={sensor: cooling.names[sensor] for sensor in limited},
-        checked=confirmed is not None,
+        checked=confirmed is not None and not slower,
         change_db=total_level(levels[fan][needed[fan]] for fan in fans)
         - total_level(levels[fan][FULL] for fan in fans),
         notes=tuple(notes),
@@ -142,16 +160,21 @@ def _graphs(
     fan: str,
     speeds: Speeds,
     needed: float,
-    followed: Sequence[tuple[Followed, bool]],
+    followed: Sequence[tuple[Followed, bool, float | None]],
     cooling: CoolingResult,
     taken: set[str],
 ) -> list[GraphCurve]:
     """One for each part, also for those that this fan did not cool in the test: another
-    load may heat what it does cool."""
+    load may heat what it does cool. followed: also whether it did, and how warm the
+    part gets under the load of the test."""
     made: list[GraphCurve] = []
-    for one, cools in followed:
+    for one, cools, expected_c in followed:
         limit = cooling.limits[one.sensors[0]]
-        start, at_top = _rise(one, limit, speeds, needed, cools=cools)
+        start, at_top = (
+            _rise(one, limit, needed, speeds, cools=cools)
+            if one.heated
+            else _rise_for_unknown(one, limit, needed, speeds, expected_c)
+        )
         up, down = (_UP_S, _DOWN_S) if one.sudden else (_SLOW_UP_S, _SLOW_DOWN_S)
         name = unique_name(f"{fan} from {one.name}", taken)
         taken = taken | {name.lower()}
@@ -165,29 +188,42 @@ def _graphs(
                 # Averaging already holds back short spikes.
                 0.0 if one.averaging.seconds is not None else up,
                 down,
+                _SLOWER_AFTER_C if one.heated else _UNKNOWN_SLOWER_AFTER_C,
             )
         )
     return made
 
 
 def _rise(
-    followed: Followed, limit: float, speeds: Speeds, needed: float, *, cools: bool
+    followed: Followed, limit: float, needed: float, speeds: Speeds, *, cools: bool
 ) -> tuple[float, float]:
     """Where a curve leaves the quiet speed, and its speed just under the limit."""
     top = limit - MARGIN_C
     usual = followed.everyday_c
-    if not followed.heated:
-        # Nobody knows which speed this part needs, so it rises straight to full speed.
-        # A gentler start would be a little quieter, but this speed is only a guess.
-        start = max(limit - _NARROWEST_C, min(usual or 0.0, limit - _CLOSE_C))
-        share = (top - start) / (limit - start)
-        straight = speeds.quiet + (FULL - speeds.quiet) * share
-        return start, next_from(speeds, max(needed, straight))
     if cools:
         latest, earliest = top - _NARROWEST_C, top - _WIDEST_C
         return max(earliest, min(earliest if usual is None else usual, latest)), needed
     # Faster would only be louder: the test had this part under load.
     return top if needed <= speeds.quiet else top - _NARROWEST_C, needed
+
+
+def _rise_for_unknown(
+    followed: Followed,
+    limit: float,
+    needed: float,
+    speeds: Speeds,
+    expected_c: float | None,
+) -> tuple[float, float]:
+    """The same for a part that the test did not heat. Nobody knows which speed it
+    needs, so the curve goes all the way to full speed, and begins early for that."""
+    # But it must not make normal use louder, or the load that the test did have.
+    start = max(
+        limit - _UNKNOWN_C,
+        min(expected_c or 0.0, limit - _NARROWEST_C),
+        min(followed.everyday_c or 0.0, limit - _CLOSE_C),
+    )
+    at_top = towards_full(speeds.quiet, _UNKNOWN_SHARE)
+    return start, next_from(speeds, max(needed, at_top))
 
 
 def _predict(

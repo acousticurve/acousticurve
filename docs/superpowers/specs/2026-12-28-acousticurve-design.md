@@ -601,8 +601,24 @@ with the first row. These PCs were not used to choose the shape or the 7 °C.
 needed speed, and that has to be below the point where the overheat protection of the test starts, 4 °C below the limit.
 A hysteresis of 6 °C is too little (6.2% in a room 5 °C warmer); 8 °C is as good as 7.
 
-If the load of the graphics card was skipped in the test, 7.2% of the PCs hunt under a load that includes it in the test's
-room, 2.8% in a room 5 °C warmer (17.8% and 26.0% before): nothing is known then about the speed that this part needs.
+**A part that no load of the test heated** (a skipped GPU load, or a drive) has other curves, as nothing is known about the
+speed that it needs. A jump over humming speeds could cool it by more than 7 °C, and the fans hunted. Fans now begin to
+speed up for it 15 °C below its limit instead of 10, reach two thirds of all their cooling 5 °C below it, and slow down
+only after 10 °C less. They never begin at a temperature that the part had in the test or in everyday use (up to 10 and
+5 °C below the limit), so neither gets louder. Simulated on 400 other PCs whose test had no GPU load; in brackets, only
+those with humming ranges:
+
+| Load | Hunts before | Hunts now | Louder |
+| --- | --- | --- | --- |
+| Full load with the GPU, the test's room | 6.5% (13.0%) | 0.5% (1.0%) | 0.4 dB |
+| The same, 5 °C warmer | 3.2% (6.5%) | 0.5% (1.0%) | -0.2 dB |
+| The same, 10 °C warmer | 0.8% (1.5%) | 0.5% (1.0%) | -0.4 dB |
+| GPU at full load, CPU at 30% | 10.2% (19.0%) | 0.2% (0.5%) | 1.1 dB |
+| GPU at 50%, CPU at 30% | 0.5% (1.0%) | 0% | 0.1 dB |
+| Normal use | 0% | 0% | 0 dB |
+
+Starting at 15 °C with a hysteresis of 7 °C still left 9.5% of the PCs with humming ranges hunting while only the GPU was
+busy, and 9 °C left 5.0% (400 PCs of another set).
 
 In these simulations a part was over its limit by at most 0.01 °C, for at most 9 seconds, before all fans were at 100%.
 That is the time FanControl takes to react.
@@ -631,6 +647,11 @@ curve may be just as slow as what was too hot.
   test, a stuck reading therefore counts only once the CPU usage has risen too.
 
 **A curve that was not checked is not offered as finished.** The page says "not checked yet" and offers the check run.
+
+**Fans outside the test cooled in the check too.** Each step has their speeds. If the user's config now runs one of them
+more than 5% slower at the temperatures of the last round, the plan is not checked any more, and a note names the fan. The
+new speeds stay as they were confirmed. This works for a speed set by hand and for the curves that the page can draw; for
+others, such as Sync or Trigger curves, nothing can be said.
 
 ## 10. Changes from the idea document
 
