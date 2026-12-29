@@ -538,6 +538,40 @@ uploaded or hosted by the project.
 After that: before and after, from two speeds of one fan within one test, once repeated tests of the same PC have shown how
 much results differ by themselves. Not planned: uploads, accounts, rankings, comparisons between PCs.
 
+### 9.12 Quick test and check run **[owner, 2026-12-29]**
+
+**Quick test, the default.** One load (CPU, GPU and RAM together) and one slower speed per fan, 40%. With the two steps
+at full speed that is fans + 2 steps of about 9 minutes: about 1 hour for four fans. The full test keeps its three loads
+and two slower speeds (about 5 hours). Recording everyday use is optional; without it, no averaged sensor is made.
+
+**Check run, after either test.** Both tests slow one fan at a time, but the new curves slow several at once, and fans
+that share an airflow do more together than the sum says. So the calculated speeds are tried together under load before
+anything is saved:
+
+1. Set all fans to the calculated speeds, under the same loads, until temperatures settle.
+2. Every part at least 1 °C below its limit: the speeds are confirmed.
+3. Otherwise subtract the error (measured minus calculated) from that part's target and search again, **with every fan
+   at its current speed or faster**. If that changes nothing, use full speed. At most four rounds.
+4. A part within 2 °C of its limit ends the round at once, as in the test. All fans go to full speed for a minute first.
+
+**Fans only ever get faster from round to round.** Feeding the check into the model as another measurement and searching
+again does not work: it makes ever slower speeds look good, and went up to 52 °C over the limit in simulation.
+
+Simulated on 400 PCs with four fans whose effects multiply, 0.25 °C of noise, and one humming range per fan:
+
+| Test | Over a limit if only calculated | Over a limit after the check | Quieter than full speed |
+| --- | --- | --- | --- |
+| Full, 25 and 50% | 10%, by up to 4.8 °C | none | 24.2 dB |
+| Quick at 25% | 5%, by up to 4.8 °C | none | 21.1 dB |
+| Quick at 30% | 9%, by up to 3.6 °C | none | 22.8 dB |
+| Quick at 40% | 19%, by up to 12.1 °C | none | 24.1 dB |
+| Quick at 50% | 20%, by up to 11.0 °C | none | 24.2 dB |
+
+The check took two rounds at most. 25% makes the curves louder, because the straight line down to it overestimates the
+heat at medium speeds. 40% is as quiet as the full test. These are made-up PCs; real ones come next.
+
+**A curve that was not checked is not offered as finished.** The page says "not checked yet" and offers the check run.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |

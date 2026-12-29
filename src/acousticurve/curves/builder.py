@@ -1,16 +1,13 @@
 """From the sound test and the cooling test to a set of curves."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 
-from ..analysis import FanResult
-from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
-from ..measure.cooling_model import CoolingResult, load_name
+from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
+from .basis import MARGIN_C, find_basis
 from .effects import MATTERS_C, CoolingModel, Effect
 from .plan import (
     Curve,
-    CurveError,
     CurvePlan,
     FanPlan,
     FlatCurve,
@@ -20,13 +17,10 @@ from .plan import (
     TemperaturePlan,
     unique_name,
 )
-from .search import quietest_speeds
 from .sensors import Followed, follow, group_alike
 from .shape import curve_points
-from .speeds import FULL, Speeds, at_least, total_level, usable_speeds
+from .speeds import FULL, Speeds, total_level
 
-MARGIN_C = 3.0
-"""The needed speed keeps temperatures this far under their limits."""
 _NARROWEST_C = 10.0
 """Steeper curves make a fan swing."""
 _WIDEST_C = 20.0
@@ -39,57 +33,10 @@ def build_plan(
     profile: Profile, cooling: CoolingResult, config: Mapping[str, object]
 ) -> CurvePlan:
     """config: the user's own, in which a fitting averaged sensor may already exist."""
-    model = CoolingModel(cooling.steps, cooling.left_out)
-    notes: list[str] = []
-    measured = _measured_fans(profile, model, notes)
-    if not measured:
-        raise CurveError(
-            "No fan has finished both a sound test and a cooling test "
-            "yet. Run both tests first."
-        )
-    fans = _known_fans(measured, model, cooling, notes)
-    if not fans:
-        raise CurveError(
-            "No fan was measured at enough speeds, so no new curves were "
-            "created. If the cooling test was stopped or disturbed, "
-            "continue it. If it is finished, the slower speeds exceeded "
-            "your temperature limits."
-        )
-    sensors = _limited_sensors(cooling, model, notes)
-    if not sensors:
-        raise CurveError(
-            "None of the measured temperatures has a limit. Set at least "
-            "one, then try again."
-        )
-
-    speeds = {
-        fan: usable_speeds(result, model.slowest(fan)) for fan, result in fans.items()
-    }
-    notes += [f"{fan.name}: {note}." for fan in fans.values() for note in fan.notes]
-    notes += [
-        (f"{fans[fan].name} hums at every speed tested, so it uses its quietest one.")
-        for fan, one in speeds.items()
-        if one.hums_everywhere
-    ]
-    effects = {
-        fan: tuple(model.effect(fan, sensor, one.quiet) for sensor in sensors)
-        for fan, one in speeds.items()
-    }
-    # A fan without results in both tests stays on the user's curve. Assume it is slow.
-    others = {f: model.slowest(f) for f in model.fans if f not in fans}
-
-    targets = _targets(cooling, model, sensors, effects, others, notes)
-    idle = {f: speeds[f].quiet for f in fans if not any(e.matters for e in effects[f])}
-    needed = idle | quietest_speeds(
-        model,
-        {
-            fan: at_least(one, model.slowest_safe(fan))
-            for fan, one in speeds.items()
-            if fan not in idle
-        },
-        others | idle,
-        targets,
-    )
+    basis = find_basis(profile, cooling)
+    model, fans, speeds = basis.model, basis.fans, basis.speeds
+    sensors, effects, others = basis.sensors, basis.effects, basis.others
+    needed = basis.quietest()
 
     taken: set[str] = set()
     followed = [
@@ -119,7 +66,7 @@ def build_plan(
         )
 
     used = {c.sensor for c in curves if isinstance(c, GraphCurve)}
-    everything = others | needed
+    everything = {**others, **needed}
     driving = [f for f in followed if f.source in used]
     return CurvePlan(
         fans=tuple(planned),
@@ -130,110 +77,8 @@ def build_plan(
         curves=tuple(curves),
         savings=_savings(model, sensors, speeds, others),
         names={s: cooling.names[s] for one in driving for s in one.sensors},
-        notes=tuple(notes),
+        notes=tuple(basis.notes),
     )
-
-
-def _that_it_can_run(fan: FanResult) -> FanResult:
-    """An older result can have speeds that the fan did not really run at."""
-    if fan.identifier is None or not is_nvidia(fan.identifier):
-        return fan
-    return replace(fan, steps=[s for s in fan.steps if s.percent >= NVIDIA_SLOWEST])
-
-
-def _measured_fans(
-    profile: Profile, model: CoolingModel, notes: list[str]
-) -> dict[str, FanResult]:
-    fans: dict[str, FanResult] = {}
-    for fan in map(_that_it_can_run, profile.fans):
-        if fan.identifier is not None and fan.identifier in model.fans and fan.steps:
-            fans[fan.identifier] = fan
-        else:
-            notes.append(
-                f"{fan.name} has not finished both tests, so it keeps its "
-                "current curve."
-            )
-    return fans
-
-
-def _known_fans(
-    fans: Mapping[str, FanResult],
-    model: CoolingModel,
-    cooling: CoolingResult,
-    notes: list[str],
-) -> dict[str, FanResult]:
-    """Those whose cooling was measured well enough under every load."""
-    known: dict[str, FanResult] = {}
-    for fan, result in fans.items():
-        unknown = [loads for loads in cooling.plan.loads if not model.knows(fan, loads)]
-        if not unknown:
-            known[fan] = result
-            continue
-        under = " and the ".join(load_name(loads) for loads in unknown)
-        why = (
-            (f"{result.name}: a part got too hot at slower speeds under the {under}")
-            if all(model.got_too_warm(fan, loads) for loads in unknown)
-            else f"{result.name} was not measured at enough speeds under the {under}"
-        )
-        notes.append(
-            f"{why}, so it keeps its current curve. The temperature "
-            "estimates do not include this curve."
-        )
-    return known
-
-
-def _limited_sensors(
-    cooling: CoolingResult, model: CoolingModel, notes: list[str]
-) -> list[str]:
-    known = [s for s in cooling.limits if s in cooling.names]
-    notes += [
-        f"{cooling.names[sensor]} was not measured in the cooling "
-        "test, so no curve takes it into account."
-        for sensor in known
-        if sensor not in model.sensors
-    ]
-    return [sensor for sensor in known if sensor in model.sensors]
-
-
-def _targets(
-    cooling: CoolingResult,
-    model: CoolingModel,
-    sensors: Sequence[str],
-    effects: Mapping[str, tuple[Effect, ...]],
-    others: Mapping[str, float],
-    notes: list[str],
-) -> dict[str, float]:
-    """What each temperature that fans can change should stay under."""
-    at_full = {**dict.fromkeys(effects, FULL), **others}
-    coolest = {sensor: model.temperature(sensor, at_full) for sensor in sensors}
-    too_warm = [cooling.names[s] for s in sensors if coolest[s] >= cooling.limits[s]]
-    if too_warm:
-        raise CurveError(
-            "Even with every fan at full speed, these exceed the limit "
-            f"you set: {', '.join(too_warm)}. Set a higher limit or "
-            "improve the cooling, then try again."
-        )
-    targets: dict[str, float] = {}
-    for sensor in sensors:
-        name, limit = cooling.names[sensor], cooling.limits[sensor]
-        close = coolest[sensor] > limit - MARGIN_C
-        if not any(
-            e.matters for es in effects.values() for e in es if e.sensor == sensor
-        ):
-            if close:
-                notes.append(
-                    f"{name} gets close to its limit, and your fans make little "
-                    "difference to it."
-                )
-            continue
-        if close:
-            notes.append(
-                f"{name} gets close to its limit even with the fans at full speed."
-            )
-        # The last degree would cost a lot of noise and is within measuring error.
-        nearly = min(coolest[sensor] + MATTERS_C, (coolest[sensor] + limit) / 2)
-        targets[sensor] = max(limit - MARGIN_C, nearly)
-    return targets
 
 
 def _affects(effects: Sequence[Effect], followed: Followed) -> bool:

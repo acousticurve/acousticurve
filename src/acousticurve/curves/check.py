@@ -1,0 +1,76 @@
+"""Tries the calculated speeds together, before anything is saved.
+
+The cooling test slows one fan at a time. Fans that share an airflow do more together
+than the sum says, so the speeds that come out of it can be too slow.
+"""
+
+import math
+from collections.abc import Mapping
+
+from ..measure.cooling_model import CoolingResult
+from ..profile.store import Profile
+from .basis import find_basis
+from .search import quietest_speeds
+from .speeds import FULL, at_least
+
+CONFIRMED_C = 1.0
+"""So far under its limit has every part to stay."""
+MOST_ROUNDS = 4
+_TOO_HOT_C = 5.0
+"""How far over its limit a part would have got that came too close to it: a guess, as
+that round ended early."""
+
+
+class CurveCheck:
+    """Says which speeds to try next. The measuring is somebody else's.
+
+    Fans only get faster from round to round. With each check as one more measurement
+    for the model, the search would find ever slower speeds that look good.
+    """
+
+    def __init__(self, profile: Profile, cooling: CoolingResult) -> None:
+        self._basis = find_basis(profile, cooling)
+        self._limits = {s: cooling.limits[s] for s in self._basis.sensors}
+        self._targets = dict(self._basis.targets)
+        self._known = self._basis.quietest()
+        self.rounds = 0
+        self.confirmed = False
+        self.over = False
+
+    @property
+    def speeds(self) -> Mapping[str, float]:
+        """Of every fan of the cooling test, for the next round or as the result."""
+        return {**self._basis.others, **self._known}
+
+    def measured(self, temperatures: Mapping[str, float]) -> None:
+        """What the speeds led to, once it had settled."""
+        values = {s: temperatures.get(s, math.nan) for s in self._limits}
+        if not all(map(math.isfinite, values.values())):
+            raise ValueError("A temperature with a limit has no value")
+        if all(values[s] <= limit - CONFIRMED_C for s, limit in self._limits.items()):
+            self.rounds += 1
+            self.confirmed = self.over = True
+            return
+        self._go_faster(values)
+
+    def too_hot(self, sensor: str) -> None:
+        """This came too close to its limit, and the round was ended for that."""
+        self._go_faster({sensor: self._limits[sensor] + _TOO_HOT_C})
+
+    def _go_faster(self, values: Mapping[str, float]) -> None:
+        self.rounds += 1
+        before, model = self.speeds, self._basis.model
+        for sensor in self._targets.keys() & values.keys():
+            error = values[sensor] - model.temperature(sensor, before)
+            wanted = self._basis.targets[sensor] - max(0.0, error)
+            self._targets[sensor] = min(self._targets[sensor], wanted)
+        choices = {f: at_least(s, before[f]) for f, s in self._basis.speeds.items()}
+        found = quietest_speeds(model, choices, self._basis.others, self._targets)
+        self.over = self.rounds >= MOST_ROUNDS or _all_full(before)
+        if self.over or {**self._basis.others, **found} == before:
+            found = dict.fromkeys(self._known, FULL)
+        self._known = found
+
+
+def _all_full(speeds: Mapping[str, float]) -> bool:
+    return all(percent >= FULL for percent in speeds.values())
