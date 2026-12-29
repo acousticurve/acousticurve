@@ -19,6 +19,7 @@ from .plan import (
 )
 from .sensors import Followed, follow, group_alike, part_name, was_heated
 from .shape import curve_points, towards_full
+from .since_check import check_again, slower_since
 from .speeds import FULL, Speeds, next_from, total_level
 
 _NARROWEST_C = 10.0
@@ -61,6 +62,7 @@ def build_plan(
     if cooler_c > 0:
         needed = basis.cooler(model, needed, cooler_c)
     everything = {**basis.others, **needed}
+    slower = slower_since(cooling, config, fans) if confirmed else []
 
     taken: set[str] = set()
     limited = [*basis.sensors, *basis.unmeasured]
@@ -118,6 +120,8 @@ def build_plan(
         )
 
     notes = [*basis.notes]
+    if slower:
+        notes.append(check_again(slower))
     if cold := [cooling.names[s] for s in limited if not was_heated(s, cooling)]:
         notes.append(not_heated(cold))
     if cooling.load_share < 1:
@@ -130,7 +134,7 @@ def build_plan(
         curves=tuple(curves),
         savings=_savings(basis.model, basis.sensors, speeds, basis.others),
         names={sensor: cooling.names[sensor] for sensor in limited},
-        checked=confirmed is not None,
+        checked=confirmed is not None and not slower,
         change_db=total_level(levels[fan][needed[fan]] for fan in fans)
         - total_level(levels[fan][FULL] for fan in fans),
         notes=tuple(notes),
