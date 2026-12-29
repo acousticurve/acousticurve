@@ -540,9 +540,10 @@ much results differ by themselves. Not planned: uploads, accounts, rankings, com
 
 ### 9.12 Quick test and check run **[owner, 2026-12-29]**
 
-**Quick test, the default.** One load (CPU, GPU and RAM together) and one slower speed per fan, 40%. With the two steps
-at full speed that is fans + 2 steps of about 9 minutes: about 1 hour for four fans. The full test keeps its three loads
-and two slower speeds (about 5 hours). Recording everyday use is optional; without it, no averaged sensor is made.
+**Quick test, the default.** One load (CPU, GPU and RAM together) and one slower speed per fan, 40%. With the two steps at
+full speed that is fans + 2 steps of about 9 minutes, or about 80 minutes for four fans with the check run. The full test
+keeps its three loads and two slower speeds: about 6 hours with the check run. Recording everyday use is optional; without
+it, no averaged sensor is made.
 
 **Check run, after either test.** Both tests slow one fan at a time, but the new curves slow several at once, and fans
 that share an airflow do more together than the sum says. So the calculated speeds are tried together under load before
@@ -577,6 +578,9 @@ heat at medium speeds. 40% is as quiet as the full test. These are made-up PCs; 
 cooled nothing in the test, because a load that the test does not have can still heat a part. If a part comes within 8 °C of
 its limit with all fans at 100%, the test lowers the load (to 70, 50, then 35%) and starts that load again: many CPUs are made
 to run at 95 °C under full load, and there would be nothing to measure. The result says how much load it was.
+
+A fan whose every slower speed got a part too hot gets a curve as well: quiet while the PC is cool, 100% under load. Its old
+curve may be just as slow as what was too hot.
 
 **A curve that was not checked is not offered as finished.** The page says "not checked yet" and offers the check run.
 
