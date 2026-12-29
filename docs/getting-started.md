@@ -88,7 +88,8 @@ Results are saved in the `data` folder next to the program.
 
 **Continue to the cooling test** measures how much each fan cools. The app then calculates new fan curves that skip the
 humming speeds, and saves them as a new FanControl config. This takes much longer than the sound test, and has only run
-in simulation so far. See [Cooling test and new curves](cooling-and-curves.md).
+in simulation so far. If your PC has a separate GPU, FanControl has to [show its
+temperature](fancontrol-settings.md#gpus). See [Cooling test and new curves](cooling-and-curves.md).
 
 ## Test again
 

@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from cooling_rig import (
     CHECKED,
-    GPU,
     HALF,
     PROPOSED,
     WHOLE,
@@ -163,7 +162,7 @@ def test_saving_and_switching(rig: CoolingRig) -> None:
     assert page.messages[0].fact == 'Saved as "AcoustiCurve quiet (28 December)".'
     assert page.messages[0].text == "Your own config has not changed."
     assert "To go back, load Mine in FanControl." in page.messages[1].text
-    assert page.notes == ("Reset.", "A note.")
+    assert (page.notes[0], page.notes[-1]) == ("Reset.", "A note.")
     assert session.rail()[-1].state == "current"
     connects = rig.connects
     session.show_next()
@@ -277,16 +276,3 @@ def test_a_fan_that_could_be_a_pump_is_asked_about_first(rig: CoolingRig) -> Non
     assert curves is not None and curves.label == "Go to the Fans page"
     rig.session.show_next()
     assert rig.session.page == "fans"
-
-
-def test_curves_that_know_nothing_of_the_gpu_say_so(rig: CoolingRig) -> None:
-    fact = "The new curves do not take a GPU into account."
-    assert fact not in [m.fact for m in opened(rig).messages]
-
-
-def test_curves_without_a_gpu_temperature_say_so(rig: CoolingRig) -> None:
-    limits = {s: c for s, c in CHECKED.limits.items() if s != GPU}
-    page = opened(rig, replace(CHECKED, limits=limits))
-    (message,) = [m for m in page.messages if "GPU" in m.fact]
-    assert message.fact == "The new curves do not take a GPU into account."
-    assert "run a new cooling test" in message.text

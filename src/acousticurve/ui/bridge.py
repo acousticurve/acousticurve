@@ -11,7 +11,7 @@ from PySide6.QtQml import QQmlPropertyMap
 
 from ..measure.model import MicrophoneKind
 from ..units import TemperatureUnit
-from .pages import Colours, Message, Page, Pages, Water
+from .pages import Colours, GpuAnswer, Message, Page, Pages, Water
 from .state import KINDS
 
 _EVERY_MS = 33
@@ -31,6 +31,7 @@ _KINDS: tuple[MicrophoneKind, ...] = tuple(k.kind for k in KINDS)
 _UNITS: tuple[TemperatureUnit, ...] = ("same", "celsius", "fahrenheit")
 _COLOURS: tuple[Colours, ...] = ("windows", "light", "dark")
 _WATER: tuple[Water, ...] = ("ask", "yes", "no")
+_GPU: tuple[GpuAnswer, ...] = ("ask", "yes", "no")
 
 _logger = logging.getLogger(__name__)
 
@@ -140,6 +141,10 @@ class Bridge(QObject):
     @Slot(str)
     def answer_water(self, water: str) -> None:
         self._do(lambda: self._pages.answer_water(_one_of(_WATER, water)))
+
+    @Slot(str)
+    def answer_gpu(self, answer: str) -> None:
+        self._do(lambda: self._pages.answer_gpu(_one_of(_GPU, answer)))
 
     @Slot()
     def start_test(self) -> None:

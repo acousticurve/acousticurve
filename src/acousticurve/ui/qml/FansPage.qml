@@ -56,13 +56,15 @@ PageFrame {
         visible: page.fans.warning ? true : false
     }
 
-    CoolerQuestion {
+    Question {
+        answer: page.fans.water
         message: page.fans.pump_note ?? page.nothing
+        no: "No, air-cooled"
         visible: page.fans.pump_note ? true : false
-        water: page.fans.water
         width: parent.width
+        yes: "Yes, water-cooled"
 
-        onAnswered: water => page.actions.answer_water(water)
+        onAnswered: answer => page.actions.answer_water(answer)
     }
 
     Gap {

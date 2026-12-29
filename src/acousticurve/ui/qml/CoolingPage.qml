@@ -6,6 +6,7 @@ PageFrame {
 
     required property var shown
     required property var actions
+    required property var desktop
     readonly property var cooling: shown.cooling
     readonly property bool before: cooling.state === "before"
     readonly property bool running: cooling.state === "running"
@@ -132,8 +133,27 @@ PageFrame {
         width: parent.width
     }
 
+    Gap {
+        size: page.cooling.messages.length > 0 ? 12 : 16
+        visible: page.cooling.question ? true : false
+    }
+
+    Question {
+        answer: page.cooling.gpu
+        message: page.cooling.question ?? ({
+                "mark": "none",
+                "fact": "",
+                "text": ""
+            })
+        visible: page.cooling.question ? true : false
+        width: parent.width
+
+        onAnswered: answer => page.actions.answer_gpu(answer)
+    }
+
     CoolingChoices {
         actions: page.actions
+        desktop: page.desktop
         cooling: page.cooling
         visible: page.before
         width: parent.width

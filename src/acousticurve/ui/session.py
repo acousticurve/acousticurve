@@ -34,6 +34,7 @@ from .cooling import Cooling, CoolingEnded
 from .cooling_running import LOST
 from .curves import Curves
 from .fans import Fans, Found
+from .gpu import Gpu
 from .heat_chart import heat_chart, spoken_whole
 from .microphones import Microphones
 from .pages import (
@@ -43,6 +44,7 @@ from .pages import (
     FanPage,
     FansPage,
     FansStatus,
+    GpuAnswer,
     HeatChart,
     LivePage,
     Message,
@@ -143,8 +145,15 @@ class Session:
         self._microphones = Microphones(services, self._inbox)
         self._fans = Fans(services.connect, self._fan_worker, clock)
         self._report = Report(services, self._file_worker, today)
+        self._gpu = Gpu(services.cooling.look_for_gpu, self._fans, self._inbox)
         self._cooling = Cooling(
-            services.cooling, self._fans, self._inbox, clock, today, self._sound_profile
+            services.cooling,
+            self._fans,
+            self._gpu,
+            self._inbox,
+            clock,
+            today,
+            self._sound_profile,
         )
         self._curves = Curves(
             services.cooling,
@@ -153,6 +162,7 @@ class Session:
             self._sound_profile,
             lambda: self._cooling.result,
             self._cooling.way_to_check,
+            self._gpu,
         )
         self._settings = Settings()
 
@@ -205,6 +215,7 @@ class Session:
         self._fans.remember_water(
             self._settings.water_cooled, self._settings.water_fans
         )
+        self._gpu.answer = self._settings.has_gpu
         if self._settings.calibration_file is not None:
             self._use_calibration(Path(self._settings.calibration_file))
         self._file_worker.submit(
@@ -228,6 +239,8 @@ class Session:
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
             self._fans.ask_for_readings()
+            if (sound := self._sound_profile()) is not None and sound.fans:
+                self._gpu.look_once()  # the cooling test comes next
             if self.page == "curves":
                 self._curves.look()
 
@@ -899,6 +912,13 @@ class Session:
         if not self.testing:
             self._cooling.record_everyday(wanted)
 
+    def answer_gpu(self, answer: GpuAnswer) -> None:
+        if self.testing:
+            return
+        self._gpu.answer = {"yes": True, "no": False}.get(answer)
+        self._remember(replace(self._settings, has_gpu=self._gpu.answer))
+        _logger.info("Separate GPU: %s", answer)
+
     def begin_cooling_afresh(self) -> None:
         if not self.testing:
             self._cooling.begin_afresh()
@@ -918,6 +938,9 @@ class Session:
             self._cooling.begin_afresh()
         elif way.leads_to == "limits":
             self._cooling.change_limits()
+        elif way.leads_to == "look":
+            self._gpu.look_again()
+            self._fans.connect()
         else:
             self.show(way.leads_to)
 
@@ -986,6 +1009,9 @@ class Session:
                 self.show("start")
             case "fans":
                 self.show("fans")
+            case "limits":
+                self.show("cooling")
+                self._cooling.change_limits()
             case "check":
                 self._begin_cooling()
             case _:
@@ -1130,6 +1156,7 @@ class Session:
         self._fan_worker.finish(None if waits else _PATIENCE_S)
         self._drain()  # a test that just ended may have something to save
         self._file_worker.finish(_SAVING_S)
+        self._gpu.close()
         self._microphones.close(_PATIENCE_S)
         self._drain()
         self._microphones.let_go()

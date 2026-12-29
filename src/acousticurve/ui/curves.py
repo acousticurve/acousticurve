@@ -21,6 +21,7 @@ from .cooling_results import (
     is_whole,
 )
 from .fans import Fans
+from .gpu import Gpu
 from .heat import along_bar
 from .pages import CurveChart, CurvesPage, HeatRow, Message, Next, Option, Points
 from .services import (
@@ -45,14 +46,14 @@ _LEAST_DB = 0.5
 _COLDEST_C = 20.0
 _ABOVE_LIMIT_C = 5.0
 
-_NO_GPU = Message(
-    "problem",
-    "The new curves do not take a GPU into account.",
-    "FanControl showed no GPU temperature in the cooling test, so the fans will not "
-    "speed up when a GPU gets hot. To change that, turn on GPU, NvAPI or ADLX in "
-    "FanControl's settings, restart FanControl and run a new cooling test. If your PC "
-    "has no graphics card, you can ignore this.",
+_KEEP_GPU = Message(
+    "unknown",
+    "Keep the GPU source turned on in FanControl.",
+    "Without it, your fans may not speed up when the GPU gets hot.",
 )
+
+_OTHERS = {"RAM": "the RAM", "Drive": "the drives"}
+"""Parts that a test can do without."""
 
 type _State = Literal["", "saving", "saved", "switching", "in-use"]
 
@@ -68,10 +69,12 @@ class Curves:
         sound: Callable[[], Profile | None],
         cooling: Callable[[], CoolingResult | None],
         way_to_check: Callable[[CoolingResult], Way],
+        gpu: Gpu,
     ) -> None:
         """worker: the thread that FanControl has. sound, cooling: the latest tests.
         way_to_check: what the cooling page offers for trying the speeds together."""
         self._way_to_check = way_to_check
+        self._gpu = gpu
         self._services = services
         self._fans = fans
         self._worker = worker
@@ -92,7 +95,7 @@ class Curves:
     def look(self) -> None:
         """While the page is open: calculate what is missing."""
         sound, cooling = self._sound(), self._cooling()
-        if sound is None or cooling is None or not is_whole(cooling):
+        if sound is None or cooling is None or self._whole() is None:
             return
         found = self._fans.found
         made_from = self._made_from
@@ -161,10 +164,11 @@ class Curves:
 
     def _whole(self) -> CoolingResult | None:
         cooling = self._cooling()
-        known = cooling is not None and is_whole(cooling) and self._sound() is not None
-        return cooling if known else None
+        if cooling is None or self._sound() is None or not is_whole(cooling):
+            return None
+        return cooling if self._gpu.gives_curves(cooling) else None
 
-    def press(self) -> Literal["cooling", "check", "fans", "start", ""]:
+    def press(self) -> Literal["cooling", "check", "fans", "limits", "start", ""]:
         """The main button. Returns what else has to follow."""
         page = self.page()
         if page.next is None or not page.next.enabled:
@@ -180,8 +184,8 @@ class Curves:
             if cooling is not None and not self._is_checked(cooling):
                 if is_unconfirmed(cooling):
                     return "cooling"
-                way = self._way_to_check(cooling)
-                return "fans" if way.leads_to == "fans" else "check"
+                leads_to = self._way_to_check(cooling).leads_to
+                return leads_to if leads_to in ("fans", "limits") else "check"
             self._save()
         elif page.state == "saved":
             self._switch()
@@ -241,6 +245,14 @@ class Curves:
                 "No curves yet",
                 "Run the cooling test first. It measures how slowly each fan can run.",
                 Next("Go to the cooling test"),
+            )
+        if not self._gpu.gives_curves(cooling):
+            return CurvesPage(
+                "none",
+                "No curves from this test",
+                "",
+                Next("Go to the cooling test"),
+                (Message("problem", "", _unseen_text(cooling)),),
             )
         if not is_whole(cooling):
             return CurvesPage(
@@ -321,7 +333,7 @@ class Curves:
             )
         charts = tuple(_chart(fan, fahrenheit=fahrenheit) for fan in proposed.fans)
         messages: list[Message] = []
-        notes = proposed.notes
+        notes = (*_not_known(cooling), *proposed.notes)
         waits = self._fans.why_not_ready()
         state: Literal["ready", "saving", "saved", "switching", "in-use"] = (
             self._state or "ready"
@@ -378,6 +390,7 @@ class Curves:
                     )
                 )
                 switching = state == "switching"
+                waits = waits or self._gpu.not_shown() or None
                 following = Next(
                     "Switch to it now",
                     "Switching..." if switching else waits or "",
@@ -385,8 +398,11 @@ class Curves:
                 )
         if state == "ready":
             messages += _about_configs(proposed)
-            if not _knows_gpu(cooling):
-                messages.append(_NO_GPU)
+            why = self._gpu.not_shown()
+            if why and following is not None and self._is_checked(cooling):
+                following = replace(following, note=why, enabled=False)
+        elif state in ("saved", "in-use") and cooling.has_gpu is not False:
+            messages.append(_KEEP_GPU)
         if self._failed:
             fact = (
                 "FanControl did not switch to the new config."
@@ -406,6 +422,26 @@ class Curves:
             heat,
             notes,
         )
+
+
+def _unseen_text(cooling: CoolingResult) -> str:
+    """Why this test gives no curves."""
+    why = (
+        "It did not measure your separate GPU under load, so AcoustiCurve cannot tell "
+        "which fans the GPU needs."
+    )
+    if cooling.has_gpu is None:
+        why = (
+            "It is from an earlier version of AcoustiCurve, and it heated no GPU. So "
+            "nobody can tell whether your PC has a separate GPU, and which fans that "
+            "would need."
+        )
+    elif not cooling.has_gpu:
+        why = (
+            "Your PC has a separate GPU now, but had none in this test. So "
+            "AcoustiCurve cannot tell which fans the GPU needs."
+        )
+    return f"{why} Run a new cooling test."
 
 
 def _to_go_back(own: str) -> str:
@@ -432,12 +468,25 @@ def _about_configs(proposed: ProposedCurves) -> list[Message]:
     return [Message("unknown", fact, f"{base} {_to_go_back(proposed.own)}")]
 
 
-def _knows_gpu(cooling: CoolingResult) -> bool:
-    return any(
-        part_of(Temperature(sensor, cooling.names.get(sensor, sensor), limit)).source
-        == "gpu"
+def _parts_known(cooling: CoolingResult) -> set[str]:
+    """Of those with a temperature in the test, such as "GPU"."""
+    return {
+        part_of(Temperature(sensor, cooling.names.get(sensor, sensor), limit)).name
         for sensor, limit in cooling.limits.items()
+    }
+
+
+def _not_known(cooling: CoolingResult) -> tuple[str, ...]:
+    known = _parts_known(cooling)
+    parts = [text for part, text in _OTHERS.items() if part not in known]
+    if not parts:
+        return ()
+    them = "it" if parts == ["the RAM"] else "them"
+    text = (
+        f"The curves cannot take {listed(parts)} into account, because FanControl "
+        f"showed no temperature for {them} in the test."
     )
+    return (text,)
 
 
 def _expected(

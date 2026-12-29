@@ -2,9 +2,11 @@
 
 import math
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+import numpy as np
 
 from ..curves.plan import CurveError, Point
 from ..fancontrol.model import FanControlError, FanLink, LongTestLink, Readings
@@ -19,6 +21,7 @@ from ..measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    HeatSource,
     Load,
     TemperatureLog,
     load_name,
@@ -34,6 +37,7 @@ from .services import (
     CoolingSetup,
     ExpectedHeat,
     FanCurve,
+    GpuFound,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
@@ -44,6 +48,8 @@ _STEP_S = 540.0
 _WARMS_S = 70.0
 _MARGIN_C = 2.0
 _CONFIG = "Quiet.json"
+_POWER_W: Mapping[HeatSource, float] = {"cpu": 142.0, "gpu": 250.0}
+_GPU_FOUND = GpuFound(separate=True, runs_load=True)
 
 type Heats = Mapping[str, tuple[float, Mapping[str, float]]]
 """By temperature: how much warmer a load makes it with all fans at full speed, and what
@@ -104,6 +110,7 @@ class DemoCooling:
     latest: SavedCooling | None = None
     current: str = _CONFIG
     """The config that FanControl uses."""
+    gpu: GpuFound = _GPU_FOUND
 
 
 class _StoppedError(Exception):
@@ -257,6 +264,7 @@ class _DemoRun:
             dict(self._percents),
             shown,
             True,
+            _POWER_W,
             fan=fan,
             asked=percent,
             part=self._part,
@@ -323,15 +331,24 @@ class _DemoRun:
             self._setup.limits,
             tuple(self._steps),
             _nothing(),
-            (),
+            _rises(self._steps),
             notes=(*self._notes, *notes),
             checks=tuple(self._checks),
             checked=self._checked,
+            has_gpu=self._setup.has_gpu,
         )
 
 
 def _nothing() -> TemperatureLog:
     return TemperatureLog(1.0, {})
+
+
+def _rises(steps: Sequence[CoolingStep]) -> tuple[TemperatureLog, ...]:
+    """From a cool PC to the first step under load."""
+    if not steps:
+        return ()
+    values = {s: np.linspace(35.0, c, 30) for s, c in steps[0].temperatures.items()}
+    return (TemperatureLog(10.0, values),)
 
 
 def _needed(fan: str, share: float) -> float:
@@ -349,6 +366,8 @@ def example_cooling(
 ) -> CoolingResult:
     """Made up: a whole quick test. sensors: name and usual temperature of each."""
     plan = CoolingTestPlan.quick(tuple(fans))
+    if not any("gpu" in sensor for sensor in sensors):
+        plan = replace(plan, loads=(("cpu", "ram"),))
     loads = plan.loads[0]
 
     def step(percents: Mapping[str, float], fan: str | None = None) -> CoolingStep:
@@ -364,20 +383,24 @@ def example_cooling(
         }
         everything = dict.fromkeys(fans, FULL) | dict(percents)
         asked = FULL if fan is None else percents[fan]
-        return CoolingStep(loads, everything, shown, True, fan=fan, asked=asked)
+        return CoolingStep(
+            loads, everything, shown, True, _POWER_W, fan=fan, asked=asked
+        )
 
     limits = {"cpu": 85.0, "gpu": 80.0, "memory": 65.0}
+    steps = (step({}), *(step({fan: 40.0}, fan) for fan in fans), step({}))
     together = {fan: _needed(fan, 0.45) for fan in fans}
     return CoolingResult(
         plan,
         dict(fans),
         {sensor: name for sensor, (name, _) in sensors.items()},
         {s: limit for s in sensors for key, limit in limits.items() if key in s},
-        (step({}), *(step({fan: 40.0}, fan) for fan in fans), step({})),
+        steps,
         _nothing(),
-        (),
+        _rises(steps),
         checks=(step(together),) if checked else (),
         checked=together if checked else {},
+        has_gpu=any("gpu" in sensor for sensor in sensors),
     )
 
 
@@ -496,5 +519,6 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
         ),
         save_curves=save_curves,
         use_curves=use_curves,
+        look_for_gpu=lambda: pc.gpu,
         on_battery=lambda: pc.battery,
     )

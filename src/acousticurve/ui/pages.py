@@ -71,6 +71,8 @@ class FansStatus:
 
 type Water = Literal["", "ask", "yes", "no"]
 """Whether water cools the CPU. Empty where no fan's name makes that matter."""
+type GpuAnswer = Literal["ask", "yes", "no"]
+"""Whether the PC has a separate GPU. ask: people are asked, or want to be again."""
 type BarState = Literal["waiting", "measuring", "measured", "hums", "hidden"]
 
 
@@ -493,8 +495,14 @@ class CoolingPage:
     everyday: bool = False
     """Record normal use first."""
     steps: tuple[StepOfTest, ...] = ()
+    steps_title: str = "What happens"
     fans_text: str = ""
     """Which fans are in the test, and which are not."""
+    question: Message | None = None
+    """Whether the PC has a separate GPU, or what people answered."""
+    gpu: GpuAnswer | Literal[""] = ""
+    explained_in: str = ""
+    """The page of docs/ that says more about the steps."""
 
     time_left: str = ""
     """These and the next few are for while it runs."""
@@ -681,6 +689,7 @@ class Pages(Protocol):
         """Go on with the test, with what was recorded of normal use so far."""
         ...
 
+    def answer_gpu(self, answer: GpuAnswer) -> None: ...
     def begin_cooling_afresh(self) -> None:
         """Show what can be chosen before a cooling test again."""
         ...

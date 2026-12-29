@@ -333,9 +333,25 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: s.cooling_page().next.note,
         "Connect the charger first.",
     ),
-    "cooling-no-gpu": (
+    "cooling-gpu-off": (
+        lambda s: (s.cooling_page().title, s.cooling_page().next.label),
+        ("FanControl is not set to read your GPU", "Check again"),
+    ),
+    "cooling-gpu-silent": (
+        lambda s: (s.cooling_page().title, s.cooling_page().next.label),
+        ("FanControl shows no GPU temperature", "Check again"),
+    ),
+    "cooling-gpu-load": (
+        lambda s: (s.cooling_page().title, s.cooling_page().next.label),
+        ("Your GPU cannot be put under load", "Check again"),
+    ),
+    "cooling-gpu-ask": (
+        lambda s: (s.cooling_page().gpu, s.cooling_page().next.enabled),
+        ("ask", False),
+    ),
+    "cooling-ram-off": (
         lambda s: (s.cooling_page().messages[0].fact, s.cooling_page().next.enabled),
-        ("FanControl is not set to read your GPU.", True),
+        ("FanControl is not set to read your RAM.", True),
     ),
     "cooling-warm": (
         lambda s: s.cooling_page().next.note,
@@ -398,9 +414,9 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: s.curves_page().messages[-1].fact,
         'FanControl is using "AcoustiCurve quiet (28 December)" from AcoustiCurve.',
     ),
-    "curves-no-gpu": (
-        lambda s: (s.curves_page().messages[-1].fact, len(s.curves_page().heat)),
-        ("The new curves do not take a GPU into account.", 3),
+    "curves-gpu-unseen": (
+        lambda s: s.curves_page().title,
+        "No curves from this test",
     ),
     "curves-impossible": (
         lambda s: s.curves_page().title,

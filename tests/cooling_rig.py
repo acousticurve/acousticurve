@@ -18,7 +18,7 @@ from acousticurve.fancontrol.model import (
     FansStandStillError,
     LongTestLink,
 )
-from acousticurve.measure.cooling import CoolingProgress, CoolingTestError
+from acousticurve.measure.cooling import CoolingProgress, CoolingTestError, GpuTrouble
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.profile.store import Profile
 from acousticurve.ui.services import (
@@ -26,6 +26,7 @@ from acousticurve.ui.services import (
     CoolingSetup,
     ExpectedHeat,
     FanCurve,
+    GpuFound,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
@@ -121,7 +122,9 @@ class _Run:
         why = why or rig.why
         if why or lost or still or rig.trouble:
             text = " ".join(t for t in (lost, still, rig.trouble, why) if t)
-            raise CoolingTestError(text, rig.measured, ended=why, still=still)
+            raise CoolingTestError(
+                text, rig.measured, ended=why, still=still, gpu=rig.gpu_trouble
+            )
         assert rig.measured is not None
         return rig.measured
 
@@ -151,6 +154,9 @@ class CoolingRig(Rig):
         self.keep_error: OSError | None = None
         self.latest_cooling: SavedCooling | None = None
         self.asked = Asked()
+        self.gpu = GpuFound(separate=True, runs_load=True)
+        self.looks_for_gpu = 0
+        self.gpu_trouble: GpuTrouble | None = None
         self.proposed: Callable[[float], ProposedCurves] = lambda cooler_c: PROPOSED
         self.curve_error: Exception | None = None
         super().__init__(
@@ -162,9 +168,14 @@ class CoolingRig(Rig):
                 propose_curves=self.propose,
                 save_curves=self.save_curves,
                 use_curves=self.use_curves,
+                look_for_gpu=self.look_for_gpu,
                 on_battery=lambda: self.battery,
             ),
         )
+
+    def look_for_gpu(self) -> GpuFound:
+        self.looks_for_gpu += 1
+        return self.gpu
 
     def prepare(self, link: LongTestLink, setup: CoolingSetup) -> _Run:
         self.setups.append(setup)
@@ -203,6 +214,7 @@ class CoolingRig(Rig):
         self.until(lambda: self.session.results_page().rows != ())
         self.session.tick("a", True)
         self.session.tick("b", True)
+        self.until(lambda: "Looking" not in self.session.cooling_page().next.note)
 
     def with_cooling(self, result: CoolingResult) -> None:
         path = self.folder / "Cooling 27 December.json"
