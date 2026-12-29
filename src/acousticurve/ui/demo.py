@@ -166,7 +166,7 @@ _WARMS_C = 22.0
 """So much warmer does the CPU get in the end while all fans stand still."""
 _WARMS_S = 45.0
 _GUARD_PERCENT = 60.0
-_TAP_AFTER_BLOCKS = 40
+_TAP_EVERY_BLOCKS = 40
 _FAR_DB = 31.0
 """The fans then stand out from the room by a few dB."""
 
@@ -464,14 +464,14 @@ class _DemoMicrophone:
         self._thread.join()
 
     def _play(self) -> None:
-        """Somebody taps the desk after a few seconds."""
+        """Somebody taps the desk every few seconds: a busy PC can miss a tap."""
         sound = _Sound(self._pc.fans, seed=1)
         count = int(_BLOCK_S * _RATE)
         played = 0
         while not self._stop.wait(_BLOCK_S):
             samples = sound.render(count, self._pc.percents())
             played += 1
-            if played == _TAP_AFTER_BLOCKS:
+            if played % _TAP_EVERY_BLOCKS == 0:
                 samples[: count // 4] *= 40
             self._on_block(samples * (not self._pc.muted), False)
 
