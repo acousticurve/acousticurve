@@ -343,6 +343,8 @@ class CoolingTest:
         """Where the protection in the test's config has every fan at 100%."""
         self._heated_by: dict[str, HeatSource] = {}
         """The guarded temperatures of the processor and graphics cards."""
+        self._gpus: set[str] = set()
+        """Every temperature of any GPU, also those that are only measured."""
         self._cards: set[str] = set()
         """Those that the GPU load has to warm. One in the processor is not among them
         if there may be a card besides."""
@@ -605,6 +607,7 @@ class CoolingTest:
         """Raises _GpuError if the test could not show how warm a separate GPU gets."""
         gpus = [t for t in listed if part_of(t).source == "gpu"]
         cards = separate_gpus(gpus) if self._needs_gpu else gpus
+        self._gpus = {t.identifier for t in gpus}
         self._cards = {t.identifier for t in cards if t.guarded}
         if not self._needs_gpu:
             return
@@ -1682,6 +1685,8 @@ class CoolingTest:
                         f"{name} showed no value for a while, as the GPU was asleep. "
                         "Its last value was used for that time."
                     )
+            elif sensor in self._gpus and "gpu" not in self._active:
+                continue  # another sensor of the card that sleeps
             elif sensor not in self._limits:
                 self._note(
                     f"{name} stopped showing a value, so do not rely on its "

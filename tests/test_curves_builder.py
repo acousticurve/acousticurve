@@ -24,6 +24,7 @@ from test_curves_samples import (
 )
 
 from acousticurve.curves.builder import build_plan
+from acousticurve.curves.check import CurveCheck
 from acousticurve.curves.effects import CoolingModel
 from acousticurve.curves.plan import (
     AveragedSensor,
@@ -439,6 +440,47 @@ def test_unsettled_measurements_are_reported() -> None:
     made = build_plan(fans, cooling(unsettled, LIMITS), {})
     assert not any(t.settled for t in made.temperatures)
     assert not any(s.settled for s in made.savings)
+
+
+@pytest.mark.parametrize("has_gpu", [True, None])
+def test_no_curves_without_the_heat_of_the_gpu(has_gpu: bool | None) -> None:
+    fans = profile(sound(FRONT), sound(REAR))
+    seen = cooling(STEPS, LIMITS, has_gpu=has_gpu)
+    assert build_plan(fans, seen, {}).fans
+    unlimited = {sensor: limit for sensor, limit in LIMITS.items() if sensor != GPU}
+    unseen = [
+        cooling(STEPS, unlimited, has_gpu=has_gpu),
+        replace(heated_only(STEPS, CPU, RAM), has_gpu=has_gpu),
+        cooling(
+            [replace(step, loads=("cpu", "ram")) for step in STEPS],
+            LIMITS,
+            has_gpu=has_gpu,
+        ),
+    ]
+    for result in unseen:
+        with pytest.raises(CurveError, match=r"GPU.*Run a new cooling test") as caught:
+            build_plan(fans, result, {})
+        assert ("cannot tell" in str(caught.value)) is (has_gpu is None)
+        with pytest.raises(CurveError, match="GPU"):
+            CurveCheck(fans, result)
+        assert build_plan(fans, replace(result, has_gpu=False), {}).fans
+
+
+def test_two_graphics_cards_keep_their_own_curves() -> None:
+    """If FanControl no longer shows one, the hottest of both would not tell."""
+    cards = ("/gpu-nvidia/0/temperature/0", "/gpu-nvidia/1/temperature/0")
+    spot = "/gpu-nvidia/0/temperature/2"
+
+    def alike(percents: Mapping[str, float]) -> dict[str, float]:
+        return dict.fromkeys((*cards, spot), heat(percents)[GPU])
+
+    names = {cards[0]: "Card 1", cards[1]: "Card 2", spot: "Card 1 Hot Spot"}
+    result = cooling(
+        one_at_a_time(alike, (FRONT, REAR)), dict.fromkeys(names, 80.0), names=names
+    )
+    made = build_plan(profile(sound(FRONT), sound(REAR)), result, {})
+    # Both readings of one card come and go together.
+    assert [t.sensors for t in made.temperatures] == [(cards[0], spot), (cards[1],)]
 
 
 def test_nothing_measured_gives_a_plain_message() -> None:

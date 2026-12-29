@@ -104,8 +104,11 @@ def cooling(
     everyday: Mapping[str, Floats] | None = None,
     names: Mapping[str, str] = NAMES,
     left_out: Sequence[LeftOutStep] = (),
+    *,
+    has_gpu: bool | None = False,
 ) -> CoolingResult:
-    """Calm chips and slow memory, unless everyday says otherwise."""
+    """Calm chips and slow memory, unless everyday says otherwise. has_gpu: False needs
+    nothing about one, and most tests are about something else."""
     logs = {CPU: steady(45), GPU: steady(40), RAM: steady(38), RAM2: steady(38)}
     rises = {
         CPU: chip_rise(45),
@@ -124,4 +127,5 @@ def cooling(
         TemperatureLog(1, {**logs, **(everyday or {})}),
         [TemperatureLog(1, rises)],
         left_out,
+        has_gpu=has_gpu,
     )

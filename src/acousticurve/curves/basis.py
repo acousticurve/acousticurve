@@ -12,6 +12,7 @@ from .config import identifier, number, objects, section_of
 from .effects import MATTERS_C, CoolingModel, Effect
 from .plan import CurveError
 from .search import quietest_speeds
+from .sensors import gpu_was_seen
 from .speeds import FULL, Range, Speeds, at_least, next_from, usable_speeds
 
 MARGIN_C = 5.0
@@ -122,6 +123,8 @@ def find_basis(
             "The saved result of the cooling test is damaged, so no curves can be "
             "created from it. Run the cooling test again."
         )
+    if not gpu_was_seen(cooling):
+        raise CurveError(_unseen_gpu(cooling))
     model = CoolingModel(cooling.steps, cooling.left_out)
     notes: list[str] = []
     measured = _measured_fans(profile, model, cooling, notes)
@@ -182,6 +185,28 @@ def find_basis(
         targets,
         idle,
         tuple(notes),
+    )
+
+
+def _unseen_gpu(cooling: CoolingResult) -> str:
+    ran = {load for step in cooling.steps for load in step.loads}
+    if "gpu" not in ran and any("gpu" in loads for loads in cooling.plan.loads):
+        return (
+            "The cooling test was stopped before it measured your GPU under load. "
+            "Without that, new curves could let it get too hot. Continue the test, "
+            "then create them."
+        )
+    unseen = "no separate GPU was measured under load"
+    if cooling.has_gpu:
+        why = f"Your PC has a separate GPU, but in this cooling test {unseen}"
+    else:
+        why = (
+            f"In this cooling test {unseen}, and AcoustiCurve cannot tell from the "
+            "result whether your PC has one"
+        )
+    return (
+        f"{why}. New curves could let it get too hot, so none were created. Run a new "
+        "cooling test."
     )
 
 

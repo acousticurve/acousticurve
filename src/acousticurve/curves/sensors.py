@@ -8,7 +8,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..dsp.arrays import Floats
+from ..fancontrol.guards import device_of
 from ..fancontrol.model import Temperature
+from ..fancontrol.options import is_graphics
 from ..fancontrol.warmth import Part, part_of, separate_gpus
 from ..measure.cooling_model import CoolingResult, Load, TemperatureLog
 from .averaging import (
@@ -151,6 +153,9 @@ def follow(
 
 
 def _one_kind(one: str, other: str, result: CoolingResult) -> bool:
+    if is_graphics(one) and device_of(one) != device_of(other):
+        # The hottest of two cards would hide that FanControl no longer shows one.
+        return False
     return _kind(one) == _kind(other) and result.limits[one] == result.limits[other]
 
 
