@@ -79,6 +79,7 @@ class RunningPC:
         self.now = 0.0
         self._seen = 0.0
         self._loads: tuple[Load, ...] = ()
+        self._share = 1.0
         self._chip = dict.fromkeys(pc.heats, 0.0)
         self._cooler = dict.fromkeys(pc.heats, 0.0)
 
@@ -171,8 +172,8 @@ class RunningPC:
     def available(self) -> list[Load]:
         return [*self.pc.heats]
 
-    def start(self, loads: Sequence[Load], seconds: float) -> None:
-        self._loads = tuple(loads)
+    def start(self, loads: Sequence[Load], seconds: float, share: float = 1.0) -> None:
+        self._loads, self._share = tuple(loads), share
 
     def running(self) -> bool:
         return bool(self._loads)
@@ -185,9 +186,9 @@ class RunningPC:
         known = [percent for percent in percents if percent is not None]
         slow = 1 - sum(known) / len(known) / 100 if known else 0
         for load in self.pc.heats:
-            busy = load in self._loads
-            chip = _CHIP_C[load] if busy else 0
-            cooler = _COOLER_C[load] * (1 + slow) if busy else 0
+            share = self._share if load in self._loads else 0
+            chip = _CHIP_C[load] * share
+            cooler = _COOLER_C[load] * (1 + slow) * share
             self._chip[load] += (chip - self._chip[load]) / _CHIP_S
             self._cooler[load] += (cooler - self._cooler[load]) / _COOLER_S
         for sensor in self.pc.sensors:
@@ -209,7 +210,7 @@ class RunningPC:
             warmer = self._chip[load] + self._cooler[load]
             self.fake.set_value(sensor.identifier, sensor.value + warmer)
         elif sensor.kind == "Power":
-            more = _WATTS[load] if load in self._loads else 0
+            more = _WATTS[load] * self._share if load in self._loads else 0
             self.fake.set_value(sensor.identifier, sensor.value + more)
 
 

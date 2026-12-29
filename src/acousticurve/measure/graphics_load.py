@@ -4,6 +4,8 @@ import time
 from collections import deque
 from threading import Event
 
+from .load_pace import Pace
+
 _SHADER = """
 @group(0) @binding(0) var<storage, read_write> data: array<vec4f>;
 
@@ -45,7 +47,7 @@ def has_graphics_card() -> bool:
     return not card.info.is_fallback_adapter
 
 
-def run(over: Event) -> None:
+def run(over: Event, pace: Pace) -> None:
     """Many short pieces of work: Windows' own drawing has to fit in between."""
     import wgpu
 
@@ -67,6 +69,7 @@ def run(over: Event) -> None:
     rows = 1
     waiting: deque[wgpu.GPUPromise] = deque()
     while not over.is_set():
+        took = 0.0
         start = time.perf_counter()
         for _ in range(_MEASURED):
             if over.is_set():
@@ -79,9 +82,19 @@ def run(over: Event) -> None:
             work.end()
             device.queue.submit([encoder.finish()])
             waiting.append(device.queue.on_submitted_work_done_async())
-            if len(waiting) >= _WAITING:
-                waiting.popleft().sync_wait()
-        if time.perf_counter() - start < _MEASURED * _LONG_ENOUGH_S:
+            if len(waiting) < _WAITING:
+                continue
+            waiting.popleft().sync_wait()
+            if pace.rests:
+                # Only once it has nothing left to do does the card rest too.
+                while waiting:
+                    waiting.popleft().sync_wait()
+                worked = time.perf_counter() - start
+                pace.worked(worked)
+                took += worked
+                start = time.perf_counter()
+        took += time.perf_counter() - start
+        if took < _MEASURED * _LONG_ENOUGH_S:
             rows *= 2
             if rows > _MOST_ROWS:
                 raise RuntimeError("The GPU load did not run.")
