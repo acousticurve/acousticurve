@@ -550,7 +550,9 @@ that share an airflow do more together than the sum says. So the calculated spee
 anything is saved:
 
 1. Set all fans to the calculated speeds, under the same loads, until temperatures settle.
-2. Every part at least 1 °C below its limit: the speeds are confirmed.
+2. Every part at least 4.5 °C below its limit: the speeds are confirmed. Up to 5 °C below it, the new curves stay at
+   these speeds; half a degree is allowed for the measurement. A part that is warmer than that even with all fans at 100%
+   only has to stay 1 °C below its limit, and if all fans run at 100% already, keeping the limits is enough.
 3. Otherwise subtract the error (measured minus calculated) from that part's target and search again, **with every fan
    at its current speed or faster**. If that changes nothing, use full speed. At most four rounds.
 4. A part within 2 °C of its limit ends the round at once, as in the test. All fans go to full speed for a minute first.
@@ -570,6 +572,40 @@ Simulated on 400 PCs with four fans whose effects multiply, 0.25 °C of noise, a
 
 The check took two rounds at most. 25% makes the curves louder, because the straight line down to it overestimates the
 heat at medium speeds. 40% is as quiet as the full test. These are made-up PCs; real ones come next.
+
+**How far below the limit the steep part of a curve begins (2026-12-29).** A curve goes from the needed speed to 100% in
+the last degrees below the limit. That was a straight line over 3 °C, and fans hunted there at a constant load: a slow fan
+that speeds up cools the part by more than it had warmed up, so the fan slows down again, every few minutes. Three things
+stop it: the steep part begins 5 °C below the limit, it rises slowly at first and then ever faster (a fan cools about as
+1/speed), and a fan slows down only after 7 °C less instead of 3.
+
+Simulated on 400 PCs with three fans whose effects multiply, half of them with humming ranges, after a quick test and its
+check, for 90 minutes at the load of the test. A PC hunts if a fan turns around 4 times or more by at least 5% in the last
+30 minutes. The overheat protection of the test was not simulated. "Louder" is the calculated level under load compared
+with the first row. These PCs were not used to choose the shape or the 7 °C.
+
+| Curve | Begins below the limit | Hunts in the test's room | 5 °C warmer | 10 °C warmer | Louder |
+| --- | --- | --- | --- | --- | --- |
+| Straight, 3 °C hysteresis (before) | 3 °C | 0% | 41.0% | 24.2% | 0 dB |
+| | 4 °C | 0% | 33.0% | 17.0% | 0.6 dB |
+| | 5 °C | 0.2% | 25.2% | 11.5% | 1.3 dB |
+| | 6 °C | 0% | 20.8% | 6.0% | 2.2 dB |
+| | 8 °C | 0% | 9.8% | 3.5% | 3.9 dB |
+| Slow at first, 7 °C hysteresis | 3 °C | 0% | 1.8% | 1.5% | 0 dB |
+| | 4 °C | 0% | 1.0% | 0.5% | 0.6 dB |
+| | **5 °C (chosen)** | **0%** | **1.2%** | **0%** | **1.3 dB** |
+| | 6 °C | 0% | 1.0% | 0% | 2.2 dB |
+| | 8 °C | 0% | 0.2% | 0% | 3.9 dB |
+
+3 °C would be enough against hunting. 5 °C is chosen because the check has to stay where the curves are still at the
+needed speed, and that has to be below the point where the overheat protection of the test starts, 4 °C below the limit.
+A hysteresis of 6 °C is too little (6.2% in a room 5 °C warmer); 8 °C is as good as 7.
+
+If the load of the graphics card was skipped in the test, 7.2% of the PCs hunt under a load that includes it in the test's
+room, 2.8% in a room 5 °C warmer (17.8% and 26.0% before): nothing is known then about the speed that this part needs.
+
+In these simulations a part was over its limit by at most 0.01 °C, for at most 9 seconds, before all fans were at 100%.
+That is the time FanControl takes to react.
 
 **The check follows the test by itself**, so that one start is enough. `CoolingTest.run` gets a function that makes the
 `SpeedCheck` from the result; an earlier, complete result without a confirmed check goes straight to it.

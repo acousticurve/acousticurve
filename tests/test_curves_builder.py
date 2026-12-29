@@ -36,6 +36,7 @@ from acousticurve.curves.plan import (
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
+    CoolingTestPlan,
     LeftOutStep,
     Load,
     TemperatureLog,
@@ -116,7 +117,7 @@ def test_a_fan_that_cools_nothing_runs_quietly_until_close_to_a_limit() -> None:
     made = plan()
     for part, limit in (("CPU", 85), ("GPU", 80), ("DIMM #1", 55)):
         curve = graph(made, f"Floor intake from {part}")
-        assert value(curve, limit - 3) == 20 and value(curve, limit - 1) > 60
+        assert value(curve, limit - 5) == 20 and value(curve, limit - 1) > 50
     (floor,) = [fan for fan in made.fans if fan.identifier == FLOOR]
     assert floor.why == (
         "Hardly cooled anything in the test, so it stays at 20% until a part gets "
@@ -124,14 +125,14 @@ def test_a_fan_that_cools_nothing_runs_quietly_until_close_to_a_limit() -> None:
     )
 
 
-def test_speeds_keep_every_temperature_three_degrees_under_its_limit() -> None:
+def test_speeds_keep_every_temperature_five_degrees_under_its_limit() -> None:
     made = plan()
     needed = {fan.identifier: fan.needed_percent for fan in made.fans}
     for sensor, degrees in with_floor(needed).items():
-        assert degrees <= LIMITS[sensor] - 3 + 0.01
+        assert degrees <= LIMITS[sensor] - 5 + 0.01
     for prediction in made.temperatures:
         assert prediction.predicted_c is not None
-        assert prediction.predicted_c <= prediction.limit_c - 3 + 0.01
+        assert prediction.predicted_c <= prediction.limit_c - 5 + 0.01
 
 
 def test_no_quieter_measured_speeds_would_do() -> None:
@@ -142,7 +143,7 @@ def test_no_quieter_measured_speeds_would_do() -> None:
     for fan in (FRONT, REAR):
         if needed[fan] > 20:
             slower = {**needed, fan: needed[fan] - 5}
-            assert any(model.temperature(s, slower) > LIMITS[s] - 3 for s in LIMITS)
+            assert any(model.temperature(s, slower) > LIMITS[s] - 5 for s in LIMITS)
 
 
 def test_spends_noise_on_the_quieter_fan() -> None:
@@ -169,7 +170,7 @@ def test_a_curve_is_quiet_then_rises_to_the_needed_speed_and_to_full() -> None:
     (front,) = [fan for fan in made.fans if fan.identifier == FRONT]
     curve = graph(made, "Front intakes from GPU")
     assert value(curve, 40) == front.quiet_percent
-    assert value(curve, 77) == pytest.approx(front.needed_percent)
+    assert value(curve, 75) == pytest.approx(front.needed_percent)
     assert curve.points[-1] == (80, 100)
     speeds = [y for _, y in curve.points]
     degrees = [x for x, _ in curve.points]
@@ -198,7 +199,7 @@ def test_jumping_never_makes_a_fan_slower() -> None:
     plain, jumping = plan(), plan(bad=((70, 75),))
     before = graph(plain, "Front intakes from GPU")
     after = graph(jumping, "Front intakes from GPU")
-    assert before.points[2] == next(p for p in after.points if p[0] == 77)
+    assert before.points[2] == next(p for p in after.points if p[0] == 75)
     for degrees in range(20, 81):
         assert value(after, degrees) >= value(before, degrees) - 0.6
 
@@ -553,7 +554,7 @@ def test_a_part_that_no_load_heated_is_named_and_protected_earlier() -> None:
     for fan in ("Front intakes", "Exhaust", "Floor intake"):
         curve = graph(made, f"{fan} from GPU")
         assert value(curve, 70) == 20, "normal use does not get louder"
-        assert value(curve, 74) > 40 and value(curve, 77) >= 75
+        assert value(curve, 73) > 40 and value(curve, 77) >= 70
 
 
 def test_a_gpu_that_only_warmed_with_the_case_was_not_heated() -> None:
@@ -608,7 +609,7 @@ def test_no_fan_is_planned_slower_than_it_was_checked() -> None:
     for fan in made.fans:
         for part, limit in (("CPU", 85), ("GPU", 80), ("DIMM #1", 55)):
             curve = graph(made, f"{fan.name} from {part}")
-            assert value(curve, limit - 3) >= CHECKED[fan.identifier]
+            assert value(curve, limit - 5) >= CHECKED[fan.identifier]
     expected = {t.name: t.predicted_c for t in made.temperatures}
     measured = {NAMES[s]: t for s, t in result.checks[0].temperatures.items()}
     assert expected == pytest.approx(measured)
@@ -649,7 +650,7 @@ def test_a_cooler_choice_is_cooler_and_makes_no_fan_slower(
         (sensor,) = one.sensors
         nearest = min(full[sensor] + 1, (full[sensor] + one.limit_c) / 2)
         assert one.predicted_c is not None
-        assert one.predicted_c <= max(one.limit_c - 3 - cooler_c, nearest) + 0.01
+        assert one.predicted_c <= max(one.limit_c - 5 - cooler_c, nearest) + 0.01
 
 
 def test_the_change_is_that_of_all_fans_together() -> None:
@@ -684,3 +685,58 @@ def test_a_fan_without_rpm_that_was_never_heard_runs_at_full_speed() -> None:
     assert min(percents_of(made, FLOOR)) == 100
     assert any("no RPM reading" in note for note in made.notes)
     assert made.fans[2].why == "Always runs at 100%."
+
+
+def test_the_last_part_of_a_curve_rises_slowly_at_first() -> None:
+    """A slow fan gains most from more speed, and would hunt on a straight line."""
+    for curve in plan().curves:
+        if isinstance(curve, GraphCurve):
+            limit = curve.points[-1][0]
+            speeds = [value(curve, limit - left) for left in (5, 4, 3, 2, 1, 0)]
+            rises = [after - before for before, after in pairwise(speeds)]
+            assert rises == sorted(rises)
+            assert rises[-1] > 2 * rises[0] or speeds[0] > 60
+
+
+def test_a_board_that_shows_more_than_full_speed_did_no_damage() -> None:
+    steps = [
+        replace(
+            step,
+            percents={f: 100.4 if p == 100 else p for f, p in step.percents.items()},
+        )
+        for step in STEPS
+    ]
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, cooling(steps, LIMITS), {})
+    assert [f.needed_percent for f in made.fans] == [
+        f.needed_percent for f in plan().fans
+    ]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"plan": replace(CoolingTestPlan(ALL), loads=((),))},
+        {"steps": [replace(STEPS[0], percents={**STEPS[0].percents, FRONT: math.nan})]},
+        {"steps": [replace(STEPS[0], percents=dict.fromkeys(ALL, 1e9))]},
+        {"steps": [replace(STEPS[0], temperatures={CPU: math.inf})]},
+        {"checks": [replace(STEPS[0], temperatures={CPU: math.nan})]},
+        {"checked": {FRONT: -5.0}},
+        {"limits": {CPU: math.nan}},
+        {"load_rises": [TemperatureLog(0, {CPU: steady(40)})]},
+        {"everyday": TemperatureLog(1e9, {CPU: steady(40)})},
+        {"left_out": [LeftOutStep((), FRONT, 40, "too-warm")]},
+    ],
+    ids=str,
+)
+def test_a_damaged_result_gives_a_plain_message(damage: dict[str, object]) -> None:
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    result = cooling(STEPS, LIMITS)
+    for name, value in damage.items():
+        if name == "steps":
+            assert isinstance(value, list)
+            value = [*STEPS, *value]
+        # Frozen, as nothing in the app changes it.
+        object.__setattr__(result, name, value)
+    with pytest.raises(CurveError, match=r"damaged.*cooling test again"):
+        build_plan(fans, result, {})

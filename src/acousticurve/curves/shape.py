@@ -14,6 +14,7 @@ JUMP_C = 0.001
 fan then hums for as long as it stays: in simulations that happened in 8 of 49 runs with
 0.1 degrees, and in none with this. FanControl itself saves points with more digits."""
 _GRID_C = 0.1
+_STEEP_POINTS = 5
 
 
 def curve_points(
@@ -32,22 +33,64 @@ def curve_points(
         (COLDEST_C, quiet),
         (max(start_c, COLDEST_C + _GRID_C), quiet),
         (needed_c, needed),
+        *_steep(needed, needed_c, limit_c),
         (limit_c, FULL),
     ]
-    points = [corners[0]]
-    for (x1, y1), (x2, y2) in pairwise(corners):
-        for gap in gaps:
-            if y1 <= gap.low and gap.high <= y2:
-                per_percent = (x2 - x1) / (y2 - y1)
-                jump = _down(x1 + (gap.low - y1) * per_percent)
-                points += [
-                    (jump, gap.low),
-                    (jump + JUMP_C, gap.high),
-                    # Until the straight line gets there, so never slower than it.
-                    (_down(x1 + (gap.high - y1) * per_percent), gap.high),
-                ]
-        points.append((x2, y2))
-    return _in_order(points)
+    for gap in gaps:
+        if quiet <= gap.low and gap.high <= FULL:
+            leaves = _down(_last_at(corners, gap.low))
+            # The jump goes to the faster speed, which stays until the line gets there.
+            reaches = _down(_first_at(corners, gap.high))
+            corners = [
+                (x, y)
+                for x, y in corners
+                if (y <= gap.low and x <= leaves) or (y >= gap.high and x >= reaches)
+            ]
+            corners += [
+                (leaves, gap.low),
+                (leaves + JUMP_C, gap.high),
+                (reaches, gap.high),
+            ]
+            corners.sort(key=lambda point: (point[1], point[0]))
+    return _in_order(corners)
+
+
+def _steep(needed: float, needed_c: float, limit_c: float) -> list[Point]:
+    """Slowly at first, then ever faster.
+
+    A fan cools about as 1/speed, so it gains most while it is slow. On a straight line
+    the first degree would cool more than the part had warmed up, and the fan would hunt
+    at a constant load. On this one each degree cools about as much as the next.
+    """
+    shares = [step / _STEEP_POINTS for step in range(1, _STEEP_POINTS)]
+    return [
+        (
+            needed_c + (limit_c - needed_c) * share,
+            round(_towards_full(needed, share), 1),
+        )
+        for share in shares
+    ]
+
+
+def _towards_full(percent: float, share: float) -> float:
+    """The speed that brings this share of all the cooling up to full speed."""
+    return 1 / ((1 - share) / max(percent, 1.0) + share / FULL)
+
+
+def _last_at(points: Sequence[Point], percent: float) -> float:
+    """Where the line leaves this speed for a faster one."""
+    for (x1, y1), (x2, y2) in pairwise(points):
+        if y1 <= percent < y2:
+            return x1 + (percent - y1) * (x2 - x1) / (y2 - y1)
+    return points[-1][0]
+
+
+def _first_at(points: Sequence[Point], percent: float) -> float:
+    """Where the line reaches this speed."""
+    for (x1, y1), (x2, y2) in pairwise(points):
+        if y1 < percent <= y2:
+            return x1 + (percent - y1) * (x2 - x1) / (y2 - y1)
+    return points[0][0]
 
 
 def _down(degrees: float) -> float:

@@ -172,6 +172,7 @@ def _rise(
     usual = followed.everyday_c
     if not followed.heated:
         # Nobody knows which speed this part needs, so it rises straight to full speed.
+        # A gentler start would be a little quieter, but this speed is only a guess.
         start = max(limit - _NARROWEST_C, min(usual or 0.0, limit - _CLOSE_C))
         share = (top - start) / (limit - start)
         straight = speeds.quiet + (FULL - speeds.quiet) * share

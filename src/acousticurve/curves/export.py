@@ -35,7 +35,8 @@ STEP_UP = 8
 STEP_DOWN = 3
 """Percent a second: quick up, slow down."""
 _HYSTERESIS_UP_C = 2
-_HYSTERESIS_DOWN_C = 3
+_HYSTERESIS_DOWN_C = 7
+"""More than a curve's steepest part cools at once, or the fans would hunt there."""
 
 _NEUTRAL: Mapping[str, tuple[int, str]] = {
     "SelectedOffset": (0, "its offset of"),
@@ -158,9 +159,10 @@ def _keep(control: Mapping[str, object], curve: str, least: float) -> dict[str, 
             kept["SelectedOffset"] = 0
         return {**kept, "ManualControlValue": _number(least)}
     kept = {**control, "SelectedFanCurve": {"Name": curve}}
-    if least > number(control, "MinimumPercent"):
-        # Its own offset, too, must not make it slower than the fan it followed.
+    if least > 0:
+        # Its own offset came on top of the least that it got from the fan it followed.
         least = min(least + max(0.0, number(control, "SelectedOffset")), FULL)
+        least = max(least, number(control, "MinimumPercent"))
         kept["MinimumPercent"] = _number(least)
     return kept
 

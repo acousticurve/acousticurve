@@ -24,8 +24,9 @@ from test_curves_samples import (
     sound,
 )
 
+from acousticurve.curves.basis import CONFIRMED_C, MARGIN_C
 from acousticurve.curves.builder import build_plan
-from acousticurve.curves.check import CONFIRMED_C, MOST_ROUNDS, CurveCheck
+from acousticurve.curves.check import MOST_ROUNDS, CurveCheck
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
@@ -77,12 +78,13 @@ class Pc:
 
 def test_no_part_gets_over_its_limit_whatever_the_fans_do_together() -> None:
     rounds: list[int] = []
-    calculated_too_hot = 0
+    calculated_too_warm = 0
     for seed in range(150):
         pc = Pc(seed)
         check = CurveCheck(pc.sounds(), pc.quick_test())
         first = pc.heat(check.speeds)
-        calculated_too_hot += any(first[s] > pc.limits[s] for s in first)
+        most = pc.limits
+        calculated_too_warm += any(first[s] > most[s] - MARGIN_C + 1 for s in first)
         while not check.over:
             before = dict(check.speeds)
             check.measured(pc.step(before).temperatures, before)
@@ -91,7 +93,7 @@ def test_no_part_gets_over_its_limit_whatever_the_fans_do_together() -> None:
         heat = pc.heat(check.speeds)
         assert all(heat[s] < pc.limits[s] for s in heat), seed
         rounds.append(check.rounds)
-    assert calculated_too_hot >= 5, "the check has something to find"
+    assert calculated_too_warm >= 5, "the check has something to find"
     assert max(rounds) <= MOST_ROUNDS
     assert float(np.mean(rounds)) < 2
 
@@ -100,9 +102,54 @@ def test_speeds_that_stay_cool_are_confirmed_at_once() -> None:
     pc = Pc(1)
     check = CurveCheck(pc.sounds(), pc.quick_test())
     speeds = dict(check.speeds)
-    check.measured({s: t - CONFIRMED_C for s, t in pc.limits.items()}, speeds)
+    check.measured({s: t - MARGIN_C for s, t in pc.limits.items()}, speeds)
     assert check.confirmed and check.over and check.speeds == speeds
     assert check.rounds == 1
+
+
+def test_a_part_that_would_run_its_fans_faster_than_tried_confirms_nothing() -> None:
+    """Just above that, its curve is faster than the speeds of the round. The test's
+    overheat protection starts 4 degrees under the limit, and has to stay out of it."""
+    pc = Pc(1)
+    for sensor, limit in pc.limits.items():
+        check = CurveCheck(pc.sounds(), pc.quick_test())
+        cool = dict.fromkeys(pc.limits, 50.0)
+        check.measured({**cool, sensor: limit - 4}, check.speeds)
+        assert not check.confirmed
+        check = CurveCheck(pc.sounds(), pc.quick_test())
+        check.measured({**cool, sensor: limit - MARGIN_C + 0.4}, check.speeds)
+        assert check.confirmed
+
+
+def close_at_full_speed(pc: Pc, degrees: float) -> CoolingResult:
+    """The processor is so much under its limit with every fan at full speed."""
+    tested = pc.quick_test()
+    hottest = min(step.temperatures[CPU] for step in tested.steps)
+    return replace(tested, limits={**pc.limits, CPU: hottest + degrees})
+
+
+def test_a_part_that_no_speed_gets_that_cool_only_has_to_keep_its_limit() -> None:
+    pc = Pc(1)
+    tested = close_at_full_speed(pc, 3)
+    check = CurveCheck(pc.sounds(), tested)
+    cool = dict.fromkeys(pc.limits, 50.0)
+    check.measured({**cool, CPU: tested.limits[CPU] - CONFIRMED_C}, check.speeds)
+    assert check.confirmed
+    check = CurveCheck(pc.sounds(), tested)
+    check.measured({**cool, CPU: tested.limits[CPU] - 0.5}, check.speeds)
+    assert not check.confirmed
+
+
+def test_full_speed_is_confirmed_if_it_keeps_the_limits() -> None:
+    """Nothing is faster, so nothing else could be tried."""
+    pc = Pc(1)
+    hot = {s: limit - 0.2 for s, limit in pc.limits.items()}
+    check = CurveCheck(pc.sounds(), pc.quick_test())
+    check.measured(hot, FULL)
+    assert check.confirmed and check.speeds == FULL
+    check = CurveCheck(pc.sounds(), pc.quick_test())
+    check.measured({**hot, GPU: pc.limits[GPU] + 0.1}, FULL)
+    assert not check.confirmed and check.over
 
 
 def test_the_speeds_that_the_fans_really_ran_at_are_confirmed() -> None:

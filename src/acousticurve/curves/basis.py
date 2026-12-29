@@ -1,5 +1,6 @@
 """What the sound test and the cooling test say together: the ground for new curves."""
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
@@ -13,8 +14,18 @@ from .plan import CurveError
 from .search import quietest_speeds
 from .speeds import FULL, Range, Speeds, at_least, next_from, usable_speeds
 
-MARGIN_C = 3.0
-"""The needed speed keeps temperatures this far under their limits."""
+MARGIN_C = 5.0
+"""The needed speed keeps temperatures this far under their limits, where the last part
+of the curves begins. The check has to stay this cool too, and with less it would reach
+the test's overheat protection, which is to start 4 degrees under a limit. How often
+fans hunt with each margin is in the design, 9.12."""
+CONFIRMED_C = 1.0
+"""Where even full speed gets no part that far down, this has to be enough."""
+TOLERANCE_C = 0.5
+"""A measured temperature may differ this much from the calculated one."""
+_LONGEST_INTERVAL_S = 60.0
+_ROUNDED_BY = 1.0
+"""A board may show a little more than 100%."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -72,6 +83,23 @@ class Basis:
         choices = {f: at_least(one, slowest[f]) for f, one in self.speeds.items()}
         return quietest_speeds(model, choices, self.others, targets)
 
+    def confirms_below(self) -> dict[str, float]:
+        """How warm each part may be for its fans to keep the needed speed.
+
+        Its curve is at that speed up to MARGIN_C below the limit, so a part that got
+        warmer would run its fans faster than the speeds that were tried.
+        """
+        return {
+            sensor: limit
+            - (
+                CONFIRMED_C
+                if target_c(coolest, limit) > limit - MARGIN_C
+                else MARGIN_C - TOLERANCE_C
+            )
+            for sensor, coolest in self.coolest.items()
+            for limit in (self.limits[sensor],)
+        }
+
 
 def target_c(coolest: float, limit: float, cooler_c: float = 0.0) -> float:
     """What a temperature should stay under that is this at full speed."""
@@ -87,6 +115,11 @@ def find_basis(
 
     config: the user's own, with each fan's Start % and the speeds to skip.
     """
+    if _is_damaged(cooling):
+        raise CurveError(
+            "The saved result of the cooling test is damaged, so no curves can be "
+            "created from it. Run the cooling test again."
+        )
     model = CoolingModel(cooling.steps, cooling.left_out)
     notes: list[str] = []
     measured = _measured_fans(profile, model, cooling, notes)
@@ -142,6 +175,23 @@ def find_basis(
         targets,
         idle,
         tuple(notes),
+    )
+
+
+def _is_damaged(cooling: CoolingResult) -> bool:
+    """A file can be whole JSON and still hold what no test measures."""
+    steps = [*cooling.steps, *cooling.checks]
+    left_out = cooling.left_out
+    percents = [percent for step in steps for percent in step.percents.values()]
+    percents += [*cooling.checked.values(), *(one.percent for one in left_out)]
+    degrees = [celsius for step in steps for celsius in step.temperatures.values()]
+    sets = [step.loads for step in steps] + [one.loads for one in left_out]
+    logs = (cooling.everyday, *cooling.load_rises)
+    return not (
+        all(0 <= percent <= FULL + _ROUNDED_BY for percent in percents)
+        and all(map(math.isfinite, (*degrees, *cooling.limits.values())))
+        and all((*sets, *cooling.plan.loads))
+        and all(0 < log.interval_s <= _LONGEST_INTERVAL_S for log in logs)
     )
 
 

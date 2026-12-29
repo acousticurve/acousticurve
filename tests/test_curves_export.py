@@ -233,7 +233,7 @@ def test_a_graph_curve_as_fancontrol_stores_it() -> None:
             "ResponseTimeUp": 2,
             "ResponseTimeDown": 10,
             "HysteresisValueUp": 2,
-            "HysteresisValueDown": 3,
+            "HysteresisValueDown": 7,
             "IgnoreHysteresisAtLimits": True,
         },
     }
