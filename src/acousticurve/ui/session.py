@@ -249,6 +249,7 @@ class Session:
         if self._fans_lost and not self.testing:
             self._fans.keep_trying()
         self._microphones.watch(testing=self.testing)
+        self._microphones.watched = self.page == "live"
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
             self._fans.ask_for_readings()

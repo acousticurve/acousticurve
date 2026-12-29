@@ -72,6 +72,8 @@ class Microphones:
         self.volume_confirmed = False
         self.rested = False
         """It was heard and then let go, as nothing needs it any more."""
+        self.watched = False
+        """People look at the live spectrum."""
         self._listed_once = False
         self._devices: list[InputDevice] = []
         self._device: InputDevice | None = None
@@ -415,7 +417,7 @@ class Microphones:
                 continue
             earlier = make_frame(snapshot, earlier, began)
             self._show_live(view, earlier)
-            pause_s = pause_after(monotonic() - began)
+            pause_s = pause_after(monotonic() - began, watched=self.watched)
 
     def _show_live(self, view: LiveView, frame: LiveFrame) -> None:
         def show() -> None:

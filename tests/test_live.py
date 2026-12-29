@@ -186,7 +186,13 @@ def test_the_names_of_tones_do_not_flicker() -> None:
 )
 def test_a_slow_pc_draws_less_often(took_s: float, pause_s: float) -> None:
     """The spectra never take more than a third of a core."""
-    assert pause_after(took_s) == pytest.approx(pause_s)
+    assert pause_after(took_s, watched=True) == pytest.approx(pause_s)
+
+
+def test_nobody_watches_the_spectrum() -> None:
+    """It then only has to feed the level bar, also while a test runs."""
+    assert pause_after(0.009, watched=False) == pytest.approx(0.091)
+    assert pause_after(0.2, watched=False) == pytest.approx(0.4)
 
 
 def test_silence_can_be_drawn() -> None:

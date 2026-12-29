@@ -37,6 +37,7 @@ from acousticurve.measure.model import (
 )
 from acousticurve.profile.store import FanToTest, Profile
 from acousticurve.settings import Settings, load_settings, save_settings
+from acousticurve.ui import microphones
 from acousticurve.ui.pages import Message, Next, Page, Pages
 from acousticurve.ui.services import (
     CoolingServices,
@@ -1095,6 +1096,27 @@ def test_back_goes_one_step_back(rig: Rig) -> None:
     session.show("live")
     session.back()
     assert session.page == "fans"
+
+
+def test_the_spectrum_is_quick_only_while_it_is_looked_at(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It takes the processor time that a test should not be disturbed by."""
+    seen: list[bool] = []
+
+    def pause(took_s: float, *, watched: bool) -> float:
+        seen.append(watched)
+        return 0.01
+
+    monkeypatch.setattr(microphones, "pause_after", pause)
+    rig.ready()
+    pages: tuple[tuple[Page, bool], ...] = (("live", True), ("test", False))
+    for page, watched in pages:
+        rig.session.show(page)
+        rig.session.pump()
+        seen.clear()
+        rig.until(lambda: len(seen) > 2)
+        assert seen[-1] is watched
 
 
 # The sound test

@@ -31,6 +31,8 @@ _TAP_WITHIN_S = 2.0
 """What rises more slowly than this is no tap."""
 _EVERY_S = 0.03
 """About 30 pictures a second. With 10, the curve visibly jumped."""
+_UNWATCHED_EVERY_S = 0.1
+"""Enough for the level bar."""
 _REST = 2
 """Times what a spectrum took: on a slow PC they take a third of a core at most."""
 _TONES_EVERY_S = 0.3
@@ -148,9 +150,10 @@ class LiveFrame:
     tones_at: float
 
 
-def pause_after(took_s: float) -> float:
+def pause_after(took_s: float, *, watched: bool) -> float:
     """Until the next spectrum, when the last one took this long."""
-    return max(_EVERY_S - took_s, _REST * took_s)
+    every_s = _EVERY_S if watched else _UNWATCHED_EVERY_S
+    return max(every_s - took_s, _REST * took_s)
 
 
 def make_frame(
