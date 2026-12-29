@@ -11,7 +11,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
-from contextlib import suppress
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +19,7 @@ from ..dsp.arrays import Floats
 from ..fancontrol.restore import last_beat, state_path
 from ..fancontrol.watchdog import HEARTBEAT_LIMIT_S
 from . import graphics_load, system
-from .cooling_model import Load
+from .cooling_model import Load, load_name
 from .load_pace import Pace
 
 _MATRIX = 512
@@ -33,6 +32,10 @@ _ALONE_S = 60.0
 """The longest for a load that runs without a test, which nobody looks after."""
 
 
+class LoadStuckError(OSError):
+    """A load's process does not end. The text names the loads, within a sentence."""
+
+
 class ProcessLoads:
     """The LoadRunner for the real PC.
 
@@ -43,7 +46,7 @@ class ProcessLoads:
     def __init__(self, work_folder: Path) -> None:
         """work_folder: the one that the fans were connected with."""
         self._state_file = state_path(work_folder.absolute())
-        self._processes: list[subprocess.Popen[bytes]] = []
+        self._processes: list[tuple[Load, subprocess.Popen[bytes]]] = []
 
     def available(self) -> list[Load]:
         """Looking for a graphics card can take a second."""
@@ -64,30 +67,36 @@ class ProcessLoads:
         environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1"}
         try:
             for load in loads:
-                self._processes.append(
-                    subprocess.Popen(
-                        _command(load, seconds, share, state_file),
-                        creationflags=flags,
-                        env=environment,
-                    )
+                process = subprocess.Popen(
+                    _command(load, seconds, share, state_file),
+                    creationflags=flags,
+                    env=environment,
                 )
+                self._processes.append((load, process))
         except OSError:
             self.stop()
             raise
 
     def running(self) -> bool:
         return bool(self._processes) and all(
-            process.poll() is None for process in self._processes
+            process.poll() is None for _, process in self._processes
         )
 
     def stop(self) -> None:
-        for process in self._processes:
+        """Raises LoadStuckError if one does not end. The next stop tries again."""
+        for _, process in self._processes:
             process.kill()
-        for process in self._processes:
+        stuck: list[tuple[Load, subprocess.Popen[bytes]]] = []
+        for load, process in self._processes:
             # Stuck in a driver, it ends once the driver lets go. The fans cannot wait.
-            with suppress(subprocess.TimeoutExpired):
+            try:
                 process.wait(_LONGEST_END_S)
-        self._processes.clear()
+            except subprocess.TimeoutExpired:
+                stuck.append((load, process))
+        self._processes = stuck
+        if stuck:
+            loads = load_name([load for load, _ in stuck])
+            raise LoadStuckError(f"the {loads} is still running")
 
 
 def load_main(argv: Sequence[str]) -> int:

@@ -730,6 +730,9 @@ def test_a_card_that_wakes_up_too_warm_ends_the_test(setup: Setup) -> None:
     setup.link.begin([EXHAUST], 10)
     setup.fake.set_value(GPU, 74.0)
     assert setup.link.read().temperatures[GPU] == 74.0
+    # Such a number is a reading that failed, as while the card wakes up.
+    setup.fake.set_value(GPU, 127.0)
+    setup.link.read()
     setup.fake.set_value(GPU, 75.0)
     with pytest.raises(FanControlError, match="the GPU got too hot"):
         setup.link.read()
