@@ -23,6 +23,7 @@ from acousticurve.dsp.badspeeds import (
 )
 from acousticurve.dsp.following import find_lines
 from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
+from acousticurve.dsp.tones import constant_frequencies, find_tones, without
 
 
 def bad_percents(
@@ -51,6 +52,27 @@ def test_harmonic_loud_at_one_speed_is_found() -> None:
 
 def test_hum_with_two_fans() -> None:
     assert bad_percents({60: {1: 15}}, second_fan=True) == [60]
+
+
+@pytest.mark.parametrize(
+    ("hidden", "hums"), [((85.0, 90.0, 95.0), []), ((85.0, 90.0), [100.0])]
+)
+def test_a_tone_needs_a_speed_beside_it_to_compare_with(
+    hidden: tuple[float, ...], hums: list[float]
+) -> None:
+    """Three times the blade tone is heard at 100%. Whether it is there at the hidden
+    speeds too, nobody can tell: the background has two tones just there."""
+    around = (-1.4648, 1.4648)
+    room = {27 * p * 15 / 60 + off: 14.0 for p in hidden for off in around}
+    specs = [
+        drawn(room | {9 * rev: 12.0} | ({27 * rev: 12.0} if p == 100 else {}))
+        for p, rev in zip(PERCENTS.tolist(), REV_PER_S.tolist(), strict=True)
+    ]
+    constants = constant_frequencies([], [drawn(room)], REV_PER_S, TH)
+    tones = [without(find_tones(s, TH.tone_excess_db), constants, TH) for s in specs]
+    lines = find_lines(tones, PERCENTS, REV_PER_S, constants, TH)
+    bad = bad_steps(specs, lines, constants, TH)
+    assert [float(p) for p in PERCENTS[bad]] == hums
 
 
 def test_no_false_alarm_for_a_plain_fan() -> None:

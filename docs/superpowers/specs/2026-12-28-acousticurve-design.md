@@ -233,7 +233,9 @@ regular swells in a recording count, up to 10 a second. The result keeps their r
 - Every fan has some blade tone that grows with speed, so a tone alone is not bad. For each series, fit a robust trend
   (repeated medians) of tone level against the logarithm of fan speed, or of percent without a speed signal, then refit it
   without the steps that stand out. A step is **bad** when a tone is at least 6 dB above that trend and at least 8 dB
-  above the noise floor.
+  above the noise floor. At least one of the two speeds beside it must have been measurable for that tone: where the
+  background hides both, nobody can tell a hum from a tone that is just as loud at the next speeds. On a real fan (30
+  December) this made 100 % a hum, although the tone was as clear at 85 to 95 %, hidden by background tones.
 - A confirmed fixed tone makes its steps bad when it appears in fewer than half of them. If it is there at most speeds,
   avoiding it is impossible, so it is reported instead.
 - Neighbouring bad steps merge into one range, stored in percent (what FanControl uses) and in rpm when known.
@@ -241,6 +243,12 @@ regular swells in a recording count, up to 10 a second. The result keeps their r
   no false alarms. The first choice, Theil-Sen, began to miss hums from four or five steps.
 - The thresholds are named settings in one place. They are starting values: the recordings have only five speeds a fan,
   too few to test this rule on real data, so piece 2's first real sweep must check them.
+- **Open:** hums found by the trend are not recorded again, only fixed tones are, and the spectra of the second recordings
+  are not saved. On two nights with the same PC, four fans differed at 15 speeds before the two rules of 30 December (the
+  lower series in 8.3 and the measurable neighbour above) and at 12 with them. Some of what is left lies within 2 dB of
+  the 6 dB limit. Another limit does not help: with 4, 5, 7 or 8 dB, 13 to 16 speeds differed instead of 15. The next step
+  is to record these speeds again too, and to save the second spectra so that the rule can be checked. It makes the test
+  longer.
 
 ### 8.5 Saved profile
 

@@ -98,6 +98,7 @@ def _judge(
     excess = _at_each_speed(np.array([m[1] for m in measured]), speeds)
     above = np.full(len(level), np.nan)
     known = np.isfinite(level)
+    alone = ~_is_beside(known)
     if np.count_nonzero(known) >= th.min_trend_steps:
         log_speed = np.log10(_at_each_speed(line.freqs, speeds))
         # Below the speed where a quiet fan comes out of the room, its trend is unknown.
@@ -105,10 +106,20 @@ def _judge(
         if heard[-1] and np.count_nonzero(heard) >= th.min_trend_steps:
             known = heard
         above = _above_trend(log_speed, level, known, th.min_trend_steps)
+        # It may be as loud at the next speeds, where something else hides it.
+        above[alone] = np.nan
     peaks_hz = np.array([m[2] for m in measured])
     # Another step at this speed cannot speak for one that was not measured.
     above = np.where(np.isfinite(peaks_hz), above[speeds], np.nan)
     return _Judged(line, peaks_hz, above, excess[speeds])
+
+
+def _is_beside(measured: Bools) -> Bools:
+    """Whether the speed just below or just above each one was measured."""
+    beside: Bools = np.zeros(len(measured), dtype=np.bool_)
+    beside[1:] |= measured[:-1]
+    beside[:-1] |= measured[1:]
+    return beside
 
 
 def _at_each_speed(values: Floats, speeds: Indexes) -> Floats:
