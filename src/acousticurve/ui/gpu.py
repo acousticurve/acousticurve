@@ -6,19 +6,26 @@ from queue import SimpleQueue
 from typing import Literal
 
 from ..curves.sensors import gpu_was_seen
-from ..fancontrol.warmth import separate_gpus
+from ..fancontrol.model import Temperature
+from ..fancontrol.warmth import part_of, separate_gpus
 from ..measure.cooling import GpuTrouble
 from ..measure.cooling_model import CoolingResult
+from ..units import format_temperature
 from .cooling_results import is_whole
 from .fans import Fans, Found
 from .gpu_help import NOT_SEEN, STILL, GpuHelp, help_with
-from .pages import GpuAnswer, Message
+from .pages import GpuAnswer, Message, Option
 from .services import GpuFound
 from .worker import Action, Worker
 
-type Missing = Literal["", "looking", "answer", "source", "temperature", "load"]
+type Missing = Literal[
+    "", "looking", "answer", "source", "temperature", "sensor", "load"
+]
 """What keeps a cooling test from starting. looking: nobody knows yet. answer: people
-have to say whether there is one."""
+have to say whether there is one. sensor: the one that people named shows something
+else."""
+_FILE = "File/"
+"""FanControl's own kind of sensor for a file. Nobody knows who still writes it."""
 
 _ENDS_S = 0.1
 
@@ -46,6 +53,8 @@ class Gpu:
         """They have pressed "Check again"."""
         self._refused: Missing = ""
         """What a cooling test has found that could not be seen before it."""
+        self._options: tuple[Option, ...] = ()
+        """While FanControl is closed."""
 
     def look_once(self) -> None:
         if self._seen is None:
@@ -76,6 +85,8 @@ class Gpu:
                 self._refused = "temperature"
             case "no-load":
                 self._refused = "load"
+            case "wrong-sensor":
+                self._refused = "sensor"
             case _:
                 # The test can go on, or its result says that it cannot.
                 self._refused = ""
@@ -115,6 +126,51 @@ class Gpu:
             off = any(f.about == "card-temperature" for f in found.findings)
             return "source" if off else "temperature"
         return self._refused if self._seen.runs_load else "load"
+
+    def sensors(self) -> tuple[Option, ...]:
+        """To say which one shows the GPU, where no source of FanControl does."""
+        found = self._fans.found
+        if found is not None:
+            self._options = self._options_in(found)
+        return self._options
+
+    def _options_in(self, found: Found) -> tuple[Option, ...]:
+        chosen = self._fans.gpu_sensor
+        if not chosen and self.missing() not in ("source", "temperature"):
+            return ()
+        options = [
+            self._option(t)
+            for t in (*found.temperatures, *found.others)
+            if t.identifier == chosen
+            or not (part_of(t).known or t.identifier.startswith(_FILE))
+        ]
+        if chosen:
+            options.append(Option("", "None of these", "", (), chosen=False))
+        return tuple(options)
+
+    def _option(self, temperature: Temperature) -> Option:
+        now = self._fans.readings
+        sensor = temperature.identifier
+        celsius = None if now is None else now.temperatures.get(sensor)
+        shown = format_temperature(celsius, fahrenheit=self._fans.fahrenheit)
+        return Option(
+            sensor,
+            temperature.name,
+            "",
+            () if celsius is None else (f"Now {shown}",),
+            chosen=sensor == self._fans.gpu_sensor,
+        )
+
+    def choose_sensor(self, sensor: str) -> bool:
+        """False if there is nothing to change."""
+        if sensor == self._fans.gpu_sensor or all(
+            option.key != sensor for option in self.sensors()
+        ):
+            return False
+        self._refused = ""
+        self._fans.gpu_sensor = sensor
+        self._fans.connect()
+        return True
 
     def help(self) -> GpuHelp | None:
         """If there is something to put right outside the app."""

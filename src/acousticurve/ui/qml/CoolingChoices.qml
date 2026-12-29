@@ -187,4 +187,37 @@ Column {
             onClicked: choices.desktop.show_help(choices.cooling.explained_in)
         }
     }
+
+    Column {
+        visible: choices.cooling.sensors.length > 0
+        width: parent.width
+
+        Gap {}
+
+        Heading {
+            text: "Which sensor shows your GPU temperature?"
+        }
+
+        Gap {
+            size: 4
+        }
+
+        Words {
+            color: Theme.ink2
+            text: "For PCs where another program or a FanControl plugin reads the GPU. The cooling test first checks it with a short GPU load."
+            width: parent.width
+        }
+
+        Gap {
+            size: 12
+        }
+
+        OptionCards {
+            name: "GPU sensor"
+            options: choices.cooling.sensors
+            width: parent.width
+
+            onChosen: key => choices.actions.choose_gpu_sensor(key)
+        }
+    }
 }

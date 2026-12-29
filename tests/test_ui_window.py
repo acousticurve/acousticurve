@@ -149,6 +149,16 @@ def test_every_file_of_the_window_can_be_loaded() -> None:
     assert "files ready" in check_qml()
 
 
+def test_nothing_moves_all_the_time_during_a_test() -> None:
+    """An animation without end has the graphics card draw at the screen's own rate for
+    hours, while the test listens. The veil is only there for the seconds in which the
+    fans come back.
+    """
+    pages = Path(window_module.__file__).with_name("qml")
+    endless = [p.name for p in pages.glob("*.qml") if "Infinite" in p.read_text()]
+    assert endless == ["ClosingVeil.qml"]
+
+
 @pytest.mark.parametrize("state", STATES)
 def test_every_page_draws_and_every_stop_of_tab_has_a_name(
     opened: Open, state: str

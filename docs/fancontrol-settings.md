@@ -64,6 +64,19 @@ temperature. It doesn't have to control the GPU fans, so they don't need a curve
 **Keep the source turned on as long as you use the new curves.** Without it, your fans may not speed up when the GPU
 gets hot. If you want to turn it off again, load your own config first.
 
+### If another program reads your GPU
+
+You can leave FanControl's GPU sources off if another program or a FanControl plugin already gives FanControl your GPU
+temperature. The Cooling test page then asks **Which sensor shows your GPU temperature?** Select it there. It has to show
+the temperature of the GPU chip, not of the case or the motherboard. Sensors that FanControl reads from a file are not
+listed.
+
+- At the start, the test runs a short GPU load. If the sensor doesn't get warmer, the test doesn't start.
+- The test stops if the sensor doesn't change for 5 minutes under GPU load. With an NVIDIA GPU, it compares the sensor
+  with the driver instead, and stops if they are 15 °C apart for 45 seconds.
+- **Keep that program running as long as you use the new curves.** If it stops, FanControl can go on showing the last
+  value, and your fans then don't speed up when the GPU gets hot.
+
 ### If the GPU shows no temperature
 
 Many laptops and some PCs turn the GPU off when it isn't needed. It then shows no temperature. You can still start a

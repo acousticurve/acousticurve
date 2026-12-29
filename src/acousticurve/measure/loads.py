@@ -19,7 +19,7 @@ from ..dsp.arrays import Floats
 from ..fancontrol.restore import last_beat, state_path
 from ..fancontrol.watchdog import HEARTBEAT_LIMIT_S
 from . import graphics_load, system
-from .cooling_model import Load, load_name
+from .cooling_model import Load, Shares, load_name
 from .load_pace import Pace
 
 _MATRIX = 512
@@ -55,21 +55,20 @@ class ProcessLoads:
             found.append("gpu")
         return found
 
-    def start(self, loads: Sequence[Load], seconds: float, share: float = 1.0) -> None:
+    def start(self, shares: Shares, seconds: float) -> None:
         self.stop()
         state_file = self._state_file if self._state_file.exists() else None
         if state_file is None:
             seconds = min(seconds, _ALONE_S)
-        flags = 0
-        if sys.platform == "win32":
-            flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
         # Each of our threads multiplies by itself, so numpy must not add its own.
         environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1"}
         try:
-            for load in loads:
+            for load, share in shares.items():
+                if not share:
+                    continue
                 process = subprocess.Popen(
                     _command(load, seconds, share, state_file),
-                    creationflags=flags,
+                    creationflags=_creation_flags(load),
                     env=environment,
                 )
                 self._processes.append((load, process))
@@ -97,6 +96,17 @@ class ProcessLoads:
         if stuck:
             loads = load_name([load for load, _ in stuck])
             raise LoadStuckError(f"the {loads} is still running")
+
+
+def _creation_flags(load: Load) -> int:
+    """Windows and the user's programs come first, but the GPU load is no work for the
+    CPU: it only hands over the next piece. With the priority of the CPU load it had to
+    wait for that, and an RTX 3080 Ti drew 41 W instead of 340 W."""
+    if sys.platform != "win32":
+        return 0
+    if load == "gpu":
+        return subprocess.CREATE_NO_WINDOW
+    return subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
 
 
 def load_main(argv: Sequence[str]) -> int:

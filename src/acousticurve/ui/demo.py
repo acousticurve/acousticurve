@@ -212,6 +212,7 @@ _HIDDEN: Mapping[str, str] = {
     "cooling-ram-off": "demo/memory",
 }
 """In which states FanControl does not show which temperatures."""
+_PLUGIN = Temperature("demo/plugin/1", "Plugin sensor 1", 80, guarded=False)
 _DRIVE = Temperature("/nvme/0/temperature/0", "SSD", 80)
 
 _WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, _RATE)
@@ -296,8 +297,9 @@ def _nearer(warmer_c: float, slow: float, seconds: float) -> float:
 class _DemoLink:
     restart_covered = True
 
-    def __init__(self, pc: DemoPc) -> None:
+    def __init__(self, pc: DemoPc, gpu_sensor: str) -> None:
         self._pc = pc
+        self._gpu_sensor = gpu_sensor
 
     def fans(self) -> list[Fan]:
         return [f.fan for f in self._pc.fans]
@@ -309,7 +311,12 @@ class _DemoLink:
         ]
 
     def temperatures(self) -> list[Temperature]:
-        return [t for t, _ in self._pc.temperatures]
+        return [
+            replace(t, guarded=True, shows_gpu=True)
+            if t.identifier == self._gpu_sensor
+            else t
+            for t, _ in self._pc.temperatures
+        ]
 
     def findings(self) -> list[Finding]:
         return [*self._pc.findings]
@@ -480,14 +487,14 @@ def demo_services(
             raise MicrophoneError(f"Could not open {device.name}. Is it plugged in?")
         return _DemoMicrophone(device, on_block, pc)
 
-    def connect() -> LongTestLink:
+    def connect(gpu_sensor: str) -> LongTestLink:
         if pc.fancontrol == "missing" or (pc.taken and not pc.gives_back):
             raise FanControlError("FanControl isn't running. Start it, then try again.")
         if pc.fancontrol == "old":
             raise WrongFanControlError(
                 "Your FanControl is too old for AcoustiCurve. Update it and try again."
             )
-        return _DemoLink(pc)
+        return _DemoLink(pc, gpu_sensor)
 
     def run_sound_test(
         link: FanLink,
@@ -819,6 +826,7 @@ class DemoSession(Session):
                 cooling.impossible = True
             case "cooling-gpu-off":
                 self._pc.findings = [_off("card-temperature", "GPU")]
+                self._pc.temperatures += ((_PLUGIN, 41.0),)
             case "cooling-gpu-load":
                 cooling.gpu = GpuFound(separate=True, runs_load=False)
             case "cooling-gpu-ask":

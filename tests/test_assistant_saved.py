@@ -1,6 +1,7 @@
 """Saved results as an assistant gets them, against what the window says of them."""
 
 import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from demo_states import session_in
 
 from acousticurve.assistant import saved
 from acousticurve.assistant.protocol import RefusedError, plain
-from acousticurve.measure.cooling_store import save_cooling
+from acousticurve.measure.cooling_store import load_cooling, save_cooling
 from acousticurve.profile.store import load_profile
 from acousticurve.ui.demo import DemoSession, example_result
 from acousticurve.ui.demo import DemoState as State
@@ -93,6 +94,29 @@ def test_a_cooling_test_tells_what_was_measured(tmp_path: Path) -> None:
     assert [one["all_new_speeds_together"] for one in steps][-1] is True
     fans = found["fans"]
     assert isinstance(fans, list) and all(one["text"] for one in fans)
+
+
+def test_a_lowered_load_is_told_by_part(tmp_path: Path) -> None:
+    left_by("curves", tmp_path)
+    path = tmp_path / "Cooling 29 December.json"
+    result = load_cooling(path)
+    whole = saved.cooling_result(tmp_path, None, values=False)
+    assert whole["load_percent"] == {"cpu": 100, "gpu": 100, "ram": 100}
+    assert whole["less_load"] == ""
+    sensor = next(iter(result.limits))
+    save_cooling(
+        replace(
+            result, load_shares={"cpu": 1.0, "gpu": 0.35, "ram": 0.0}, gpu_sensor=sensor
+        ),
+        path,
+    )
+    less = saved.cooling_result(tmp_path, None, values=False)
+    assert less["load_percent"] == {"cpu": 100, "gpu": 35, "ram": 0}
+    assert less["less_load"] == "35% of the GPU load and no RAM load"
+    limits = less["limits"]
+    assert isinstance(limits, list)
+    named = next(one for one in limits if one["id"] == sensor)
+    assert named["part"] == "GPU", "as the person said"
 
 
 def test_an_unfinished_cooling_test_has_no_answer_yet(tmp_path: Path) -> None:

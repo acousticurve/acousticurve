@@ -123,7 +123,7 @@ def test_leaving_the_guide_gives_the_fans_back_at_once(
 
 def test_stopping_the_demo_gives_the_fans_back(tmp_path: Path) -> None:
     services = demo_services(tmp_path, pace=0)
-    link = services.connect()
+    link = services.connect("")
     before = link.read().percent
     microphone = services.open_microphone(services.list_microphones()[0], _ignore)
     cancelled = threading.Event()
@@ -334,8 +334,12 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         "Connect the charger first.",
     ),
     "cooling-gpu-off": (
-        lambda s: (s.cooling_page().title, s.cooling_page().next.label),
-        ("FanControl is not set to read your GPU", "Check again"),
+        lambda s: (
+            s.cooling_page().title,
+            s.cooling_page().next.label,
+            [o.name for o in s.cooling_page().sensors],
+        ),
+        ("FanControl is not set to read your GPU", "Check again", ["Plugin sensor 1"]),
     ),
     "cooling-gpu-silent": (
         lambda s: (s.cooling_page().title, s.cooling_page().next.label),

@@ -342,6 +342,20 @@ def test_a_gpu_that_windows_cannot_tell_of_is_a_question_too(reach: Reach) -> No
     assert "Answer the question about your GPU first" in text
 
 
+def test_only_the_person_can_name_the_sensor_of_the_gpu(reach: Reach) -> None:
+    session = reach("cooling-gpu-off")
+    let_in(session)
+    assert "Which sensor shows" in str(ask(session, "status")["open_questions"])
+    (option,) = session.cooling_page().sensors
+    with suppress(RefusedError):
+        given = {**COOLING, "gpu_sensor": option.key}
+        ask(session, "request-cooling-test", **given)
+    assert not any(one.chosen for one in session.cooling_page().sensors)
+    session.choose_gpu_sensor(option.key)
+    until(session, lambda: any(o.chosen for o in session.cooling_page().sensors))
+    assert "Which sensor" not in str(ask(session, "status")["open_questions"])
+
+
 def test_a_fan_that_may_be_a_pump_needs_the_person(reach: Reach) -> None:
     session = reach("before")
     let_in(session)
@@ -498,3 +512,19 @@ def test_a_closing_window_takes_no_more_calls(reach: Reach) -> None:
     session.desk.accept(number)
     assert not session.testing
     assert "being closed" in refused(session, "status")
+
+
+def test_why_a_test_ended_can_be_followed(reach: Reach) -> None:
+    session = reach("cooling-hot")
+    let_in(session)
+    found = ask(session, "progress")
+    assert found["test_running"] == "none"
+    shown = [message.text for message in session.cooling_page().messages]
+    assert shown and all(text in str(found) for text in shown)
+    cooling = ask(session, "status")["cooling_test"]
+    assert isinstance(cooling, dict) and cooling["result_is_complete"] is False
+    session = reach("ended")
+    let_in(session)
+    found = ask(session, "progress")
+    assert "too hot" in str(found["sound_test"])
+    assert all(m.text in str(found) for m in session.results_page().messages)

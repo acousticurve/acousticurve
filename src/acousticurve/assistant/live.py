@@ -9,6 +9,7 @@ from importlib.metadata import version
 from typing import TYPE_CHECKING
 
 from ..fancontrol.warmth import part_of
+from ..ui.cooling_results import is_whole
 from ..ui.pages import FanRow, Message, PartOfTest
 from ..ui.services import ProposedCurves
 
@@ -57,8 +58,11 @@ def open_questions(session: Session) -> list[Facts]:
     fans, microphone = session.fans_page(), session.microphone_page()
     if fans.water == "ask":
         questions.append(("Is the CPU water-cooled?", "Fans"))
-    if session.cooling_page().gpu == "ask":
+    cooling = session.cooling_page()
+    if cooling.gpu == "ask":
         questions.append(("Does the PC have a separate GPU?", "Cooling test"))
+    if cooling.sensors and not any(option.chosen for option in cooling.sensors):
+        questions.append(("Which sensor shows the GPU temperature?", "Cooling test"))
     if microphone.calibration is not None and not microphone.volume_confirmed:
         questions.append(
             ("Is the input volume in Windows set to 100%?", "Microphone or Settings")
@@ -214,6 +218,11 @@ def progress(session: Session) -> Facts:
             "cooling_test": f"{cooling.title}. {cooling.text}".strip()
             if cooling.state == "after"
             else "",
+            # Such as why a test has ended by itself.
+            "sound_test_messages": [said(m) for m in page.messages],
+            "cooling_test_messages": [said(m) for m in cooling.messages]
+            if cooling.state == "after"
+            else [],
         }
     heat = _temperatures_now(session)
     if kind == "cooling test":
@@ -331,6 +340,7 @@ def _cooling(session: Session) -> Facts:
     setup = session.cooling_test_of(fans, {}, full=False)
     return {
         "has_result": result is not None,
+        "result_is_complete": result is not None and is_whole(result),
         "new_speeds_tried_together": result is not None and bool(result.checked),
         "waits_for": session.why_not_cool(setup) if not session.testing else "",
     }

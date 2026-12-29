@@ -155,6 +155,10 @@ class Bridge(QObject):
     def answer_gpu(self, answer: str) -> None:
         self._do(lambda: self._pages.answer_gpu(_one_of(_GPU, answer)))
 
+    @Slot(str)
+    def choose_gpu_sensor(self, key: str) -> None:
+        self._do(lambda: self._pages.choose_gpu_sensor(key))
+
     @Slot()
     def start_test(self) -> None:
         self._do(self._pages.start_test)

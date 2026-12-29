@@ -228,6 +228,7 @@ class Session:
             self._settings.water_cooled, self._settings.water_fans
         )
         self._gpu.answer = self._settings.has_gpu
+        self._fans.gpu_sensor = self._settings.gpu_sensor
         if self._settings.calibration_file is not None:
             self._use_calibration(Path(self._settings.calibration_file))
         self._file_worker.submit(
@@ -948,6 +949,12 @@ class Session:
         self._gpu.answer = {"yes": True, "no": False}.get(answer)
         self._remember(replace(self._settings, has_gpu=self._gpu.answer))
         _logger.info("Separate GPU: %s", answer)
+
+    def choose_gpu_sensor(self, key: str) -> None:
+        if self.testing or not self._gpu.choose_sensor(key):
+            return
+        self._remember(replace(self._settings, gpu_sensor=key))
+        _logger.info("GPU temperature: %s", key or "FanControl's own")
 
     def begin_cooling_afresh(self) -> None:
         if not self.testing:

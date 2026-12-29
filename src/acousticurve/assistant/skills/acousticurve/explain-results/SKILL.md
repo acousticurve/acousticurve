@@ -26,7 +26,7 @@ level meter, or with another room, PC or test.
 tell it, and do not work it out from other values.
 
 **"Loudest"** is meant at the microphone. A fan closer to it measures louder, so it can be different where the person sits.
-Differences below 3 dB mean about as loud. If `levels_compare_between_fans` is false, do not compare fans at all.
+Differences below 3 dB mean about as loud, and `loudest` is then empty. If `levels_compare_between_fans` is false, do not compare fans at all.
 
 The test measures sound. It does not tell whether a fan is worn out, or which one to buy.
 
@@ -35,6 +35,8 @@ The test measures sound. It does not tell whether a fan is worn out, or which on
 - `warmer_by_c` is how much warmer a part got while this one fan ran slower. A fan that makes no part warmer can run slowly.
 - `too_close_to_the_limit` means that the fan has to run faster than this speed under load.
 - `new_speeds_tried_together` false means that nobody has tried these speeds together yet. Do not call them safe.
+- `load_percent` below 100 means that a part got close to its limit at full load with all fans at 100%, so the test used less.
+  A load of 0 was left out. More load than that, as in a demanding game, was not measured. Say so.
 - `finished` false means that conclusions are missing. Say what is left.
 
 ## New curves

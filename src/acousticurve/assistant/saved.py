@@ -11,11 +11,13 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import chain
 from pathlib import Path
 from typing import Literal
 
 from ..analysis import FanResult
-from ..measure.cooling_model import CoolingResult
+from ..fancontrol.warmth import part_of
+from ..measure.cooling_model import CoolingResult, less_load
 from ..measure.cooling_store import load_cooling
 from ..profile.store import Profile, load_profile
 from ..ui.cooling_results import (
@@ -131,9 +133,19 @@ def cooling_result(folder: Path, name: str | None, *, values: bool) -> Facts:
             for fan, percent in result.checked.items()
         },
         "limits": [
-            {"id": sensor, "name": result.names.get(sensor, sensor), "limit_c": limit}
+            {
+                "id": sensor,
+                "name": result.names.get(sensor, sensor),
+                "part": part_of(result.temperature(sensor)).name,
+                "limit_c": limit,
+            }
             for sensor, limit in result.limits.items()
         ],
+        "load_percent": {
+            load: round(100 * result.load_shares.get(load, 1.0))
+            for load in dict.fromkeys(chain(*result.plan.loads))
+        },
+        "less_load": less_load(result.load_shares),
         "fans": [_cooled(result, fan) for fan in result.plan.fans],
         "notes": list(notes(result)),
     }

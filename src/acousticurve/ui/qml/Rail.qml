@@ -170,24 +170,14 @@ Rectangle {
                             anchors.verticalCenter: sentence.verticalCenter
                             color: test ? Theme.accent : rail.status.lamp === "lost" ? Theme.danger : rail.status.lamp === "looking" ? Theme.control : Theme.ok
                             height: width
+                            opacity: beat.low ? 0.35 : 1
                             radius: width / 2
                             width: Theme.px(8)
 
-                            SequentialAnimation on opacity {
-                                alwaysRunToEnd: true
-                                loops: Animation.Infinite
-                                running: lamp.test && Theme.motion
+                            Beat {
+                                id: beat
 
-                                NumberAnimation {
-                                    duration: 1200
-                                    easing.type: Easing.InOutSine
-                                    to: 0.35
-                                }
-                                NumberAnimation {
-                                    duration: 1200
-                                    easing.type: Easing.InOutSine
-                                    to: 1
-                                }
+                                running: lamp.test && Theme.motion
                             }
                         }
 

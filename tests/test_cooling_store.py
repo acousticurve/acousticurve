@@ -189,7 +189,7 @@ def test_what_was_checked_and_how_a_step_was_measured(tmp_path: Path) -> None:
         {"/control/1": 40.0, "/control/2": 0.0},
         {"/gpu/0": 66.0},
         True,
-        load_share=0.7,
+        shares={"cpu": 0.7, "ram": 0.0},
         rpm={"/control/1": 610.0, "Some Card GPU Fan 1": 1200.0},
         others={"/control/3": 55.0},
     )
@@ -198,24 +198,24 @@ def test_what_was_checked_and_how_a_step_was_measured(tmp_path: Path) -> None:
         steps=[step, *RESULT.steps],
         checks=[step],
         checked={"/control/1": 40.0, "/control/2": 65.0},
-        load_share=0.7,
+        load_shares={"cpu": 0.7, "ram": 0.0},
     )
     save_cooling(result, path)
     loaded = load_cooling(path)
     assert loaded.steps == result.steps and loaded.checks == result.checks
-    assert loaded.checked == result.checked and loaded.load_share == 0.7
+    assert loaded.checked == result.checked and loaded.load_shares == result.load_shares
 
 
 def test_files_from_before_the_check_still_load(tmp_path: Path) -> None:
     path = tmp_path / "result.json"
     save_cooling(RESULT, path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    for new in ("checks", "checked", "load_share", "has_gpu"):
+    for new in ("checks", "checked", "load_shares", "has_gpu"):
         del data[new]
     path.write_text(json.dumps(data), encoding="utf-8")
     loaded = load_cooling(path)
     assert loaded.steps == RESULT.steps
-    assert (loaded.checks, loaded.checked, loaded.load_share) == ([], {}, 1)
+    assert (loaded.checks, loaded.checked, loaded.load_shares) == ([], {}, {})
     assert loaded.has_gpu is None
 
 
