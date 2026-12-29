@@ -190,7 +190,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "fans-air": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("no", "4 fans, about 27 minutes"),
+        ("no", "4 fans, about 25 to 55 minutes"),
     ),
     "fans-water": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),

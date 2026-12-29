@@ -19,12 +19,12 @@ from ..fancontrol.model import (
 from ..fancontrol.options import is_graphics
 from ..measure.disturbance import busy_with, spreads
 from ..measure.model import SoundTestPlan
-from ..measure.soundtest import estimate_seconds
+from ..measure.soundtest import estimate_range
 from ..units import TemperatureUnit, format_temperature, shows_fahrenheit
 from .heat import Obstacle, heat_rows, heat_text, obstacle
 from .pages import FanRow, FansPage, FansStatus, Message, Need, Next, Water
 from .results import split_reason
-from .state import duration_text, listed, number_of, unused_text
+from .state import listed, number_of, range_text, unused_text
 from .worker import Worker
 
 type FanControlState = Literal["connecting", "connected", "missing"]
@@ -355,7 +355,7 @@ class Fans:
         note = waits or self.why_none_chosen()
         if waits is None and count:
             plan = SoundTestPlan(tuple(f.identifier for f in self.chosen))
-            note = f"{number_of(count, 'fan')}, {duration_text(estimate_seconds(plan))}"
+            note = f"{number_of(count, 'fan')}, {range_text(estimate_range(plan))}"
         warning = self.warning()
         if self._state == "missing":
             warning = Message("problem", "", self._message)

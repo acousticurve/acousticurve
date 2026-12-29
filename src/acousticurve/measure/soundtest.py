@@ -185,8 +185,17 @@ _GUIDE_PART_S = 0.25
 _TYPICAL_SETTLE_S = 7.5
 _TYPICAL_STOP_S = 20.0
 _TYPICAL_FLUSH_S = 45.0
-_TYPICAL_REPEATS = 3
+TYPICAL_REPEATS = 3
 """Speeds of each fan that are recorded again."""
+
+# On a PC that heats up quickly:
+_LONG_FLUSH_S = 90.0
+_MOST_FLUSHES = 3
+"""For each fan."""
+_RESTART_S = 10.0
+"""What a fan needs from standstill after a flush, beside its usual time."""
+_FAR_SETTLE_S = 14.0
+"""Speeds that are recorded again are not next to each other."""
 
 START_UNITS = 3
 """The progress before the first fan: the microphone, the flush and the room."""
@@ -199,11 +208,23 @@ class FanShare:
     units: int
     """As the progress counts them."""
     seconds: float
+    break_s: float
+    """Of it, for a flush and the background after it."""
+    longest_s: float
+    """On a PC that heats up quickly and needs many flushes."""
 
 
 def estimate_seconds(plan: SoundTestPlan) -> float:
-    """How long the test takes when nothing has to be recorded again."""
+    """How long the test takes on a PC that stays cool."""
     return start_seconds(plan) + sum(share.seconds for share in fan_shares(plan))
+
+
+def estimate_range(plan: SoundTestPlan) -> tuple[float, float]:
+    """The shortest and the longest time to expect. How often the PC has to cool down
+    makes the difference, and nobody knows that before the test."""
+    start_s = start_seconds(plan) - _TYPICAL_FLUSH_S + _LONG_FLUSH_S
+    longest_s = start_s + sum(share.longest_s for share in fan_shares(plan))
+    return estimate_seconds(plan), longest_s
 
 
 def start_seconds(plan: SoundTestPlan) -> float:
@@ -215,12 +236,18 @@ def fan_shares(plan: SoundTestPlan) -> list[FanShare]:
     """Of each fan still to test. All but the first begin with a background of their
     own; the first has the room for that. Each has about one flush."""
     speeds = len(plan.percents)
-    sweep_s = (speeds + _TYPICAL_REPEATS) * (_TYPICAL_SETTLE_S + plan.record_s)
-    seconds = sweep_s + _TYPICAL_FLUSH_S + _TYPICAL_STOP_S + plan.record_s
+    speed_s = _TYPICAL_SETTLE_S + plan.record_s
+    background_s = _TYPICAL_STOP_S + plan.record_s
+    break_s = _TYPICAL_FLUSH_S + background_s
+    seconds = (speeds + TYPICAL_REPEATS) * speed_s + break_s
+    longest_s = (
+        speeds * speed_s
+        + _MOST_REPEATS * (_FAR_SETTLE_S + plan.record_s)
+        + _MOST_FLUSHES * (_LONG_FLUSH_S + background_s + _RESTART_S)
+    )
+    first = FanShare(speeds, seconds, break_s, longest_s)
     count = len(plan.still_to_test)
-    return [FanShare(speeds, seconds), *[FanShare(speeds + 1, seconds)] * (count - 1)][
-        :count
-    ]
+    return [first, *[replace(first, units=speeds + 1)] * (count - 1)][:count]
 
 
 class _TooWarmError(SoundTestError):
@@ -342,6 +369,7 @@ class SoundTest:
         """Of the latest recording, and the rate."""
         self._latest: Readings | None = None
         self._sweeping: _Sweeping | None = None
+        self._repeats_left = 0
         self._let_be: list[str] = []
         """Fans that are not in the test and stopped by themselves, once told."""
 
@@ -924,12 +952,14 @@ class SoundTest:
 
         result = self._watched(analyse)
         doubtful = _to_repeat(result, self._th)
-        for i in doubtful:
+        for done, i in enumerate(doubtful):
+            self._repeats_left = len(doubtful) - done
             percent = steps[i].percent
             message = f"Rechecking {fan.name} at {percent:g}%"
             again = self._measure(fan, others, percent, "repeat", message, notes)
             if isinstance(again, Step):
                 steps[i] = replace(steps[i], repeat=again.recording)
+        self._repeats_left = 0
         if doubtful:
             result = self._watched(analyse)
         self._sweeping = None
@@ -1522,6 +1552,7 @@ class SoundTest:
                 result,
                 slow=self._took() > _SLOW,
                 lost=lost,
+                to_repeat=self._repeats_left,
             )
         )
 

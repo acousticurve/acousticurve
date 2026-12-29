@@ -136,7 +136,8 @@ that includes fan noise. Turn off noise suppression, or use another microphone.
 disabled in Windows' sound settings.
 
 **Other programs can't use the microphone.** AcoustiCurve opens it in exclusive mode to get the audio before Windows
-processes it. Other programs can use it again when AcoustiCurve stops listening.
+processes it. Other programs can use it again when AcoustiCurve stops listening. It does so once all selected fans are
+tested. If some are left, press **Stop listening** on the Microphone page.
 
 ## Results
 

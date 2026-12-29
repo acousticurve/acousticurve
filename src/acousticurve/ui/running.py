@@ -5,15 +5,30 @@ from collections.abc import Callable, Mapping
 
 from ..fancontrol.model import Readings
 from ..measure.heat_history import HeatHistory
-from ..measure.model import Heard, Progress, SoundTestPlan
+from ..measure.model import Heard, Progress, SoundTestPlan, Stage
 from ..measure.placement import GOOD_SHARE
-from ..measure.soundtest import START_UNITS, fan_shares, start_seconds
+from ..measure.soundtest import (
+    START_UNITS,
+    TYPICAL_REPEATS,
+    fan_shares,
+    start_seconds,
+)
 from .heat_chart import NO_READING, heat_chart, spoken_now
 from .pages import Bar, FanInTest, HeatChart, Message, PartOfTest, PlaceNow, Strip
 from .results import LEAST_TOP_DB, fan_strip, judge, loudest_db, quiet_room_db
 
-_TRUST_PLAN_S = 180.0
-"""The plan's word counts for as much as this long measured."""
+_TRUST_PLAN = 0.75
+"""The plan's word counts for as much as this many measured fans."""
+
+_PAUSES: tuple[Stage, ...] = "flush", "background"
+"""What a cooling break is made of."""
+
+_ROUGH_FROM = 20
+"""Above it, the minutes left are shown in steps of 5."""
+_ROUGH_OFF = 4.0
+"""So far from what is shown there, the minutes left are shown anew."""
+_MORE = 3.0
+"""Below it they only go down, unless there are more left than shown by this many."""
 
 _SLOW = (
     "The test is taking much longer than planned. It will stop "
@@ -36,8 +51,15 @@ class RunningTest:
         """As the progress counts, which begins again with the first fan."""
         self._now: Progress | None = None
         self._heard: dict[str, dict[float, Heard]] = {f: {} for f in self._fans}
+        self._repeats: dict[str, int] = {}
+        """Of each fan, how many speeds are recorded again, once that is known."""
         self._profile = None if plan.earlier is None else plan.earlier.profile
         self._fans_since: float | None = None
+        self._breaks = 0
+        self._recorded_at_break = 0
+        """How many recordings were done at the latest one."""
+        self._pause_since: float | None = None
+        self._paused_s = 0.0
         self._ends_at: float | None = None
         self._minutes: int | None = None
         self._heat: HeatHistory | None = None
@@ -70,11 +92,12 @@ class RunningTest:
         return self._chart[1]
 
     def add(self, progress: Progress) -> None:
-        if progress.slow and not (self._now is not None and self._now.slow):
-            self._minutes = None
         self._now = progress
         if progress.fan is not None and progress.heard is not None:
             self._heard[progress.fan][progress.heard.percent] = progress.heard
+        # The first message about them says how many. Without one, there were none.
+        if progress.fan is not None and (progress.to_repeat or progress.finished):
+            self._repeats.setdefault(progress.fan, progress.to_repeat)
         if progress.result is not None:
             self._profile = progress.result.profile
         self._done = progress.done - START_UNITS
@@ -127,13 +150,23 @@ class RunningTest:
         return sum(fan.identifier in self._fans for fan in self._profile.fans)
 
     def minutes_left(self) -> int | None:
-        """None until the first fan's turn. It never goes up, but for once when the test
-        turns out to take much longer."""
+        """None until the first fan's turn. It can go up, when the PC needs more cooling
+        breaks than planned, but it does not follow every small change."""
         if self._ends_at is None:
             return None
-        left = max(1, math.ceil((self._ends_at - self._clock()) / 60))
-        self._minutes = min(left, self._minutes or left)
-        return self._minutes
+        left = (self._ends_at - self._clock()) / 60
+        shown = self._minutes
+        if shown is None:
+            stays = False
+        elif shown > _ROUGH_FROM:
+            stays = abs(left - shown) < _ROUGH_OFF
+        else:
+            stays = shown - 1 < left <= shown + _MORE
+        if shown is None or not stays:
+            rough = left > _ROUGH_FROM
+            shown = 5 * round(left / 5) if rough else max(1, math.ceil(left))
+            self._minutes = shown
+        return shown
 
     def parts(self) -> tuple[PartOfTest, ...]:
         room_s = start_seconds(self._plan)
@@ -178,14 +211,61 @@ class RunningTest:
         now = self._clock()
         if self._fans_since is None:
             self._fans_since = now
-        planned_s = sum(
-            share.seconds * done
-            for share, done in zip(self._shares, self._done_of_fans(), strict=True)
+        recorded = self._done + sum(self._repeats.values()) - self._repeating()
+        self._count_break(now, recorded)
+        units_left = sum(share.units for share in self._shares) - self._done
+        self._ends_at = now + self._left_s(now, recorded, units_left)
+
+    def _left_s(self, now: float, recorded: int, units_left: int) -> float:
+        """At the pace of the test so far: of its recordings, and of its breaks."""
+        planned = self._shares[0]
+        plan_recorded = _TRUST_PLAN * (planned.units + TYPICAL_REPEATS)
+        plan_paused_s = _TRUST_PLAN * planned.break_s
+        plan_recorded_s = _TRUST_PLAN * planned.seconds - plan_paused_s
+        pause_s = 0.0 if self._pause_since is None else now - self._pause_since
+        taken_s = now - self._fans_since if self._fans_since is not None else 0.0
+        recording_s = (taken_s - self._paused_s - pause_s + plan_recorded_s) / (
+            recorded + plan_recorded
         )
-        left_s = sum(share.seconds for share in self._shares) - planned_s
-        measured_s = now - self._fans_since
-        pace = (measured_s + _TRUST_PLAN_S) / (planned_s + _TRUST_PLAN_S)
-        self._ends_at = now + left_s * pace
+        finished = self._breaks - (self._pause_since is not None)
+        break_s = (self._paused_s + plan_paused_s) / (finished + _TRUST_PLAN)
+
+        # From break to break, so that the time left does not go up and down with each.
+        since = recorded - self._recorded_at_break
+        between = max(
+            since,
+            (self._recorded_at_break + plan_recorded) / (self._breaks + _TRUST_PLAN),
+        )
+        left = units_left + self._repeats_left()
+        # On average, the test ends halfway between two of them.
+        breaks_left = max(0.0, (left + since) / between - 0.5) if left else 0.0
+        left_s = left * recording_s + breaks_left * break_s
+        if self._pause_since is not None:
+            left_s += max(0.0, break_s - pause_s)
+        return left_s
+
+    def _count_break(self, now: float, recorded: int) -> None:
+        """A flush with the background after it, or a background alone."""
+        pauses = self._now is not None and self._now.stage in _PAUSES
+        if pauses and self._pause_since is None:
+            self._pause_since = now
+            self._breaks += 1
+            self._recorded_at_break = recorded
+        elif not pauses and self._pause_since is not None:
+            self._paused_s += now - self._pause_since
+            self._pause_since = None
+
+    def _repeating(self) -> int:
+        """How many speeds of the present fan are still to be recorded again."""
+        return 0 if self._now is None else self._now.to_repeat
+
+    def _repeats_left(self) -> float:
+        """Of all fans. One whose number is not known yet gets the mean of the others,
+        with the plan's word as one of them."""
+        mean = (TYPICAL_REPEATS + sum(self._repeats.values())) / (
+            1 + len(self._repeats)
+        )
+        return self._repeating() + mean * (len(self._fans) - len(self._repeats))
 
     def _fan(self, fan: str, readings: Readings | None) -> FanInTest:
         name = self._names[fan]

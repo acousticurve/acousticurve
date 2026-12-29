@@ -154,6 +154,20 @@ def duration_text(seconds: float) -> str:
     return f"about {number_of(max(1, round(seconds / 60)), 'minute')}"
 
 
+def range_text(seconds: tuple[float, float]) -> str:
+    """From the shortest to the longest, such as "about 14 to 30 minutes"."""
+    shortest, longest = (_whole_minutes(s) for s in seconds)
+    if shortest == longest:
+        return f"about {number_of(longest, 'minute')}"
+    return f"about {shortest} to {longest} minutes"
+
+
+def _whole_minutes(seconds: float) -> int:
+    """From 20 on only every fifth, as nobody can tell it more exactly."""
+    minutes = seconds / 60
+    return 5 * round(minutes / 5) if minutes > 20 else max(1, round(minutes))
+
+
 def hours_text(seconds: float) -> str:
     """For a test that can take most of a day."""
     halves = round(seconds / 1800)

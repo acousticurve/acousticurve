@@ -85,6 +85,9 @@ Every fan has tones, and they get louder with speed. That alone isn't a problem.
 loud it normally is at each speed (the trend). A speed hums if a tone is at least 6 dB above its trend and at least 8 dB
 above the frequencies around it. Neighbouring speeds that hum are combined into one range.
 
+Background noise can mask a tone at some speeds. If it masks the tone at the speeds just below and just above, there is
+nothing to compare with, and the app doesn't report a hum there.
+
 A rattle stays at the same frequency and only appears at a few speeds. It could also be background noise, so the app
 records those speeds again. It only counts if it appears both times.
 

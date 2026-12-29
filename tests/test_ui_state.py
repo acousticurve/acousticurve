@@ -5,7 +5,7 @@ import pytest
 from acousticurve.audio.devices import InputDevice
 from acousticurve.fancontrol.model import UnusedHeader
 from acousticurve.measure.model import MicrophoneKind, SoundTestPlan
-from acousticurve.measure.soundtest import estimate_seconds
+from acousticurve.measure.soundtest import estimate_range
 from acousticurve.ui.state import (
     KINDS,
     advice,
@@ -15,6 +15,7 @@ from acousticurve.ui.state import (
     guess_kind,
     is_virtual,
     listed,
+    range_text,
     ranges_text,
     short_name,
     unused_text,
@@ -128,11 +129,21 @@ def test_lists_of_words() -> None:
 
 @pytest.mark.parametrize(
     ("fans", "text"),
-    [(1, "about 8 minutes"), (4, "about 27 minutes"), (6, "about 40 minutes")],
+    [
+        (1, "about 8 to 15 minutes"),
+        (2, "about 14 to 30 minutes"),
+        (4, "about 25 to 55 minutes"),
+        (6, "about 40 to 80 minutes"),
+    ],
 )
-def test_durations(fans: int, text: str) -> None:
+def test_ranges_of_time(fans: int, text: str) -> None:
     plan = SoundTestPlan(tuple(str(i) for i in range(fans)))
-    assert duration_text(estimate_seconds(plan)) == text
+    assert range_text(estimate_range(plan)) == text
+
+
+def test_a_range_of_one_length_is_a_duration() -> None:
+    assert range_text((295, 310)) == "about 5 minutes"
+    assert range_text((20, 50)) == "about 1 minute"
 
 
 def test_the_shortest_duration_is_a_minute() -> None:

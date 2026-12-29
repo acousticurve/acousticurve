@@ -25,7 +25,7 @@ from ..measure.model import (
     SoundTestResult,
     Wish,
 )
-from ..measure.soundtest import estimate_seconds, fan_shares
+from ..measure.soundtest import estimate_range, fan_shares
 from ..profile.store import Profile
 from ..settings import Settings, load_settings, save_settings
 from ..units import TemperatureUnit
@@ -74,7 +74,7 @@ from .results import (
 from .running import RunningTest
 from .services import LiveMicrophone, SavedResult, Services
 from .shared_link import SharedLink
-from .state import duration_text, listed, number_of
+from .state import listed, number_of, range_text
 from .worker import Action, Worker
 
 _PATIENCE_S = 5.0
@@ -263,7 +263,7 @@ class Session:
         here = "results" if self.page == "fan" else self.page
         done = {
             "start": self._fans.found is not None,
-            "microphone": self._microphones.hears,
+            "microphone": self._microphones.hears or self._microphones.rested,
             "fans": bool(self._fans.chosen) and "test" in (here, self._came_from),
             "test": self._result is not None and self._test is None,
             "results": False,
@@ -354,7 +354,7 @@ class Session:
     def start_page(self) -> StartPage:
         fancontrol, cool = self._fans.needs()
         waits = self._fans.why_not_ready()
-        note = "About 7 minutes per fan, mostly waiting"
+        note = "About 7 to 13 minutes per fan, mostly waiting"
         if (found := self._fans.obstacle()) is not None:
             note = "You can set everything up while the PC cools down."
             if found.can_retry:
@@ -443,7 +443,7 @@ class Session:
         plan = self._remaining_plan()
         if plan is None:
             return page
-        note = duration_text(estimate_seconds(plan)).capitalize()
+        note = range_text(estimate_range(plan)).capitalize()
         return replace(page, next=Next(self._remaining_label(), note, True))
 
     def tick(self, identifier: str, ticked: bool) -> None:
@@ -488,10 +488,11 @@ class Session:
         fans = self._fans.chosen
         text = self._fans.why_none_chosen(elsewhere=True)
         if fans:
-            time_text = duration_text(estimate_seconds(plan))
+            time_text = range_text(estimate_range(plan))
             text = (
                 f"The test takes {time_text} for "
-                f"{number_of(len(fans), 'fan')} and runs automatically."
+                f"{number_of(len(fans), 'fan')} and runs automatically. The time "
+                "depends on how often the PC needs to cool down."
             )
         found = self._fans.found
         if found and not any(is_drive(t.identifier) for t in found.temperatures):
@@ -740,7 +741,18 @@ class Session:
             ended.still,
             late=test is not None and test.lost,
         )
+        if self._all_tested() and not self.closing:
+            self._microphones.rest()
         self._go("results")
+
+    def _all_tested(self) -> bool:
+        """Whether the test left no fan, so that nothing needs the microphone."""
+        if self._nothing is not None or self._result is None:
+            return False
+        profile = self._result.profile
+        # A fan that is gone cannot be tested, but without FanControl nobody knows.
+        left = profile.remaining if self._fans.found is None else self._remaining()
+        return bool(profile.fans) and not left
 
     def _after_test(self, lost: str, still: str, *, late: bool) -> None:
         """lost: why the fans are not back, still: that one does not turn. late: people
@@ -844,8 +856,7 @@ class Session:
             return Next("Start again", waits or "", waits is None), ""
         plan = self._remaining_plan()
         if waits is None and plan is not None:
-            time_text = duration_text(estimate_seconds(plan))
-            waits = time_text[0].upper() + time_text[1:]
+            waits = range_text(estimate_range(plan)).capitalize()
         return Next(label, waits or ""), ""
 
     def _first_page(self, remaining: str) -> Page | None:
@@ -1181,8 +1192,9 @@ def _remaining_button(count: int) -> str:
 
 def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
     names = listed([f.name for f in fans])
-    longest_s = max((share.seconds for share in fan_shares(plan)), default=0.0)
-    each = number_of(round(longest_s / 60), "minute")
+    # Also before a fan is selected, as it is the same for every fan.
+    share = (fan_shares(plan) or fan_shares(SoundTestPlan(("any",))))[0]
+    each = f"{share.seconds / 60:.0f} to {share.longest_s / 60:.0f} minutes"
     return (
         StepOfTest(
             "Selected fans run at full speed",
