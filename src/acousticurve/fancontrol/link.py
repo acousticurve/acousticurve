@@ -28,6 +28,7 @@ from .following import Followed
 from .guards import (
     GUARD_BAND_C,
     LONG_TEST_BAND_C,
+    is_believable,
     list_temperatures,
     with_limits,
 )
@@ -215,7 +216,10 @@ class FanControlLink:
             tested = {_own_speed(fan) for fan in self._running.files}
             for temperature in self._running.asleep:
                 value = values.get(temperature.identifier)
-                if value is not None and too_warm(temperature, value):
+                # While a card wakes up, it can show a number that no part has.
+                if value is None or not is_believable(value):
+                    continue
+                if too_warm(temperature, value):
                     text = ended_by_heat(temperature)
                     raise TooWarmError(text, temperature, value)
         return Readings(

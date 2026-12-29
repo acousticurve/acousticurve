@@ -1,6 +1,7 @@
 """A PC with fans, loads and temperatures, and a clock that only moves in sleep."""
 
 import math
+import random
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -115,12 +116,15 @@ class SimulatedPC:
     """What happens while the fans are being taken over."""
     end_fails: list[FanControlError | None] = field(default_factory=list)
     """What giving the fans back raises, one for each time."""
+    jumps_c: float = 0.0
+    """How much the reading of a processor under load jumps about, as one sigma."""
     shares: list[float] = field(default_factory=list)
     """Of each load that was started."""
 
     def __post_init__(self) -> None:
         self.percent = dict.fromkeys(FANS, self.curve_percent)
         self._gets = dict(self.percent)
+        self._random = random.Random(5)
         self._turns = dict.fromkeys(FANS, True)
         self._card_at = -math.inf
         """When the graphics card last had something to do."""
@@ -233,6 +237,8 @@ class SimulatedPC:
         read_at, _ = self._shown.get(key, (-math.inf, 0))
         if self.now - read_at >= part.read_every_s:
             degrees = self.room + part.always + sum(self.heat[key])
+            if self.jumps_c and self.active and key == "cpu":
+                degrees += self._random.gauss(0, self.jumps_c)
             self._shown[key] = self.now, degrees
         return self._shown[key][1]
 

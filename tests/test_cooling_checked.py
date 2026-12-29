@@ -50,6 +50,8 @@ class Script:
         self.over = False
         self.confirmed = False
         self.seen: list[Mapping[str, float] | str] = []
+        self.at_full = 0
+        self.ran: list[Mapping[str, float]] = []
         self.made_from: list[CoolingResult] = []
 
     def make(self, result: CoolingResult) -> SpeedCheck:
@@ -60,6 +62,7 @@ class Script:
         self, temperatures: Mapping[str, float], percents: Mapping[str, float]
     ) -> None:
         self.seen.append(temperatures)
+        self.ran.append(percents)
         if all(temperatures[s] <= limit - 1 for s, limit in self._limits.items()):
             self.speeds = percents
             self.confirmed = self.over = True
@@ -192,7 +195,7 @@ def test_a_finished_test_goes_straight_to_the_check(tested: CoolingResult) -> No
     result = run(pc, check.make, earlier=tested, plan=plan, save=saved.append)
     assert result.checked == saved[-1].checked == SLOW
     assert result.steps == tested.steps
-    assert pc.now - 1000 < 900
+    assert pc.now - 1000 < 1100
     assert pc.events[:2] == ["begin 100", "start cpu"]
 
 
@@ -267,6 +270,57 @@ def test_a_big_water_loop_is_not_confirmed_before_it_is_warm(cooler_s: float) ->
     assert 80 < result.checks[0].temperatures["cpu"] < end, "what was measured"
     (note,) = [note for note in result.notes if "round 1" in note]
     assert "30 minutes" in note and "CPU" in note and "estimate" in note
+
+
+def test_a_loop_that_would_end_over_its_limit_gets_another_round() -> None:
+    """The protection would then have every fan at 100%, but it does not yet, and slower
+    speeds than that can be enough."""
+    pc = SimulatedPC(parts={**PARTS, "cpu": LOOP}, cooler_s=2400)
+    check = Script(dict.fromkeys(FANS, 60.0), dict.fromkeys(FANS, 85.0))
+    result = run(pc, check.make, plan=CPU_ONLY)
+    first = check.seen[0]
+    assert not isinstance(first, str) and first["cpu"] > LIMITS["cpu"]
+    assert max(check.ran[0].values()) < 80
+    assert result.checks[0].percents == pytest.approx(check.ran[0], abs=3)
+    assert result.checked and max(result.checked.values()) < 90
+
+
+@pytest.mark.parametrize("part", ["cpu", "gpu"])
+@pytest.mark.parametrize("plan", [PLAN, CoolingTestPlan.quick(tuple(FANS))])
+def test_a_check_alone_notices_a_temperature_that_is_stuck(
+    part: str, plan: CoolingTestPlan
+) -> None:
+    earlier = run(SimulatedPC(), None, plan=plan)
+    pc = SimulatedPC(stuck={part: 41.0})
+    slowest: list[float] = []
+
+    def watch() -> None:
+        if part in pc.active:
+            slowest.append(min(pc.percent.values()))
+
+    pc.on_read = watch
+    with pytest.raises(CoolingTestError, match="did not heat up") as caught:
+        run(pc, Script(SLOW).make, plan=plan, earlier=earlier)
+    assert caught.value.ended_by == "fault"
+    assert min(slowest) == 100, "nothing was slowed before that"
+    result = caught.value.result
+    assert result is not None and result.steps == earlier.steps and not result.checked
+
+
+def test_a_check_looks_only_once_whether_the_loads_warm_the_pc() -> None:
+    """The steps of this run have shown it."""
+    for earlier, extra_s in ((None, 0), (run(SimulatedPC(), None), 60)):
+        pc, check = SimulatedPC(), Script(SLOW)
+
+        def watch(pc: SimulatedPC = pc, check: Script = check) -> None:
+            begun = bool(check.made_from)
+            check.at_full += (
+                begun and bool(pc.active) and min(pc.percent.values()) == 100
+            )
+
+        pc.on_read = watch
+        run(pc, check.make, earlier=earlier)
+        assert check.at_full == pytest.approx(len(LOADS) * (60 + extra_s), abs=3)
 
 
 def test_a_loop_that_settles_within_half_an_hour_is_waited_for() -> None:

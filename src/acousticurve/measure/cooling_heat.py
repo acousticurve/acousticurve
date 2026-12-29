@@ -99,7 +99,8 @@ def power_notes(result: CoolingResult) -> list[str]:
             continue
         name = load_name(step.loads)
         fan = result.fans.get(step.fan, step.fan)
-        where = f"{name[0].upper()}{name[1:]}, {fan} at {step.asked:.0f}%"
+        percent = max(step.asked, step.percents.get(step.fan or "", 0.0))
+        where = f"{name[0].upper()}{name[1:]}, {fan} at {percent:.0f}%"
         full = next(
             (
                 one

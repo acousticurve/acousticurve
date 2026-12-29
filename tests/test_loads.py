@@ -14,7 +14,7 @@ from acousticurve.fancontrol.restore import beat, state_path
 from acousticurve.measure import graphics_load, load_pace, loads, system
 from acousticurve.measure.cooling_model import Load
 from acousticurve.measure.load_pace import Pace
-from acousticurve.measure.loads import ProcessLoads, load_main
+from acousticurve.measure.loads import LoadStuckError, ProcessLoads, load_main
 
 
 @pytest.fixture
@@ -99,15 +99,18 @@ def test_a_process_that_does_not_end_is_not_waited_for(
 
     monkeypatch.setattr(loads, "_LONGEST_END_S", 0.1)
     runner.start(["cpu"], 2)
-    stuck = runner._processes[0]
+    _, stuck = runner._processes[0]
     with monkeypatch.context() as patch:
         patch.setattr(subprocess.Popen, "kill", ignored)
-        start = time.monotonic()
-        runner.stop()
-        assert time.monotonic() - start < 1
-        assert not runner.running()
+        for _ in range(2):  # nobody forgets it
+            start = time.monotonic()
+            with pytest.raises(LoadStuckError, match="CPU load is still running"):
+                runner.stop()
+            assert time.monotonic() - start < 1
     stuck.kill()
     stuck.wait()
+    runner.stop()
+    assert not runner.running()
 
 
 def test_command_of_the_packaged_app(monkeypatch: pytest.MonkeyPatch) -> None:

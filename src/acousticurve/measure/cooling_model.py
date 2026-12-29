@@ -75,7 +75,7 @@ class LoadRunner(Protocol):
         ...
 
     def stop(self) -> None:
-        """Safe to call twice."""
+        """Safe to call twice. Raises OSError if a load does not end."""
         ...
 
 

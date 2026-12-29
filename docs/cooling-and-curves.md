@@ -64,8 +64,8 @@ it.
    it calculates faster speeds and tries again.
 5. Your fan settings are restored.
 
-If a part gets too close to its limit at a slower speed, all fans go to 100% until it has cooled down. The test skips
-that speed and continues. If a part gets too hot even with all fans at 100%, the test uses less load, and the results
+If a part gets too close to its limit at a slower speed, all fans go to 100% until every part has cooled down enough,
+which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at 100%, the test uses less load, and the results
 say how much. [How your fans are protected](safety.md#the-cooling-test) explains the rest.
 
 ## Stop and continue
