@@ -14,7 +14,7 @@ from cooling_pc import FakeMeter
 from fake_fancontrol import Clock
 from running_pc import RunningPC
 from test_curves_samples import FRONT, profile, sound
-from typical_pcs import TYPICAL_PCS
+from typical_pcs import TYPICAL_PCS, UNSEEN_CARDS, TypicalPC
 
 from acousticurve.fancontrol import restore, stall
 from acousticurve.measure.cooling import (
@@ -28,7 +28,7 @@ from acousticurve.measure.cooling_store import load_cooling
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.settings import Settings, save_settings
 from acousticurve.ui import real_cooling
-from acousticurve.ui.pages import CurvesPage
+from acousticurve.ui.pages import CurvesPage, Next
 from acousticurve.ui.services import SavedResult, Services
 from acousticurve.ui.session import Session
 
@@ -43,8 +43,13 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 
 class Window:
-    def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.pc = pc = RunningPC(TYPICAL_PCS[0], folder / "pc")
+    def __init__(
+        self,
+        folder: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        typical: TypicalPC = TYPICAL_PCS[0],
+    ) -> None:
+        self.pc = pc = RunningPC(typical, folder / "pc")
         self.folder = folder
         self.told: list[CoolingProgress] = []
         self.at: dict[CoolingStage, Callable[[], None]] = {}
@@ -78,7 +83,8 @@ class Window:
         monkeypatch.setattr(real_cooling, "NvidiaPower", lambda: FakeMeter(None))
         monkeypatch.setattr(real_cooling, "connect_rpc", lambda: pc.fake)
         monkeypatch.setattr(real_cooling, "has_separate_gpu", lambda: True)
-        monkeypatch.setattr(real_cooling, "has_graphics_card", lambda: True)
+        runs = "gpu" in pc.available()
+        monkeypatch.setattr(real_cooling, "has_graphics_card", lambda: runs)
         names = {fan.identifier: fan.name for fan in pc.link.fans()}
         self.fans = [*pc.pc.fans[:2]]
         sounds = profile(
@@ -185,6 +191,26 @@ def test_from_the_cooling_test_to_the_new_config(window: Window) -> None:
     assert used.parent == window.pc.fake.config.parent
     assert used.name.startswith("AcoustiCurve quiet (")
     assert window.pc.fake.config.read_bytes() == before
+
+
+@pytest.mark.parametrize("why", UNSEEN_CARDS)
+def test_a_separate_gpu_that_is_not_seen_ends_at_what_to_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, why: str
+) -> None:
+    window = Window(tmp_path, monkeypatch, UNSEEN_CARDS[why])
+    session = window.session
+    try:
+        window.until(lambda: "Looking" not in session.cooling_page().next.note)
+        if why == "no-value":
+            # Only the test can wake it up, to see that it still shows nothing.
+            window.run()
+            assert session.cooling_page().next.label == "Show what to do"
+            session.show_next()
+        page = session.cooling_page()
+        assert page.steps_title == "What to do" and page.next == Next("Check again")
+        assert window.fans_are_back() and window.saved() == []
+    finally:
+        session.close()
 
 
 def saved_curves(window: Window) -> CurvesPage:
