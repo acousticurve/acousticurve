@@ -64,7 +64,7 @@ which broke another developer's plugins (#4290).
    FanControl changes first: loading a config is expected to discard them (not tested), and the app cannot detect them,
    so it says so.
 2. **Sound test.** PC idle, room quiet. A countdown, then every fan is stopped and the room is recorded for 10 seconds
-   **[owner]**, then each fan in 5 % steps. Roughly 6 minutes a fan.
+   **[owner]**, then each fan in 5 % steps. Roughly 6 to 13 minutes a fan.
 3. **Cooling test.** PC under load, about three speeds per fan, waiting for temperatures to settle. Five to seven hours for four to six fans (corrected 2026-12-28; see 9.6);
    can run unattended.
 4. **Results.** For each fan: loudness against speed with bad speeds shaded, the current curve and the suggested one,
@@ -379,8 +379,25 @@ crash Windows.
 
 | Test | Time | Why |
 | --- | --- | --- |
-| Sound | about 8 minutes for one fan, 30 for four, 40 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record |
+| Sound | about 8 to 15 minutes for one fan, 25 to 55 for four, 40 to 80 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record. The cooling breaks make the difference |
 | Cooling | 5 to 7 hours for four to six fans | heat is slow: the owner's 16 full-load steps took 2.5 hours, 9 minutes each |
+
+**The sound test's range (30 December).** The first estimate, 40 minutes for six fans, counted one cooling break and
+three speeds recorded again for each fan. Two tests of one real PC:
+
+| | Four fans, 29 December | Six fans, 30 December |
+| --- | --- | --- |
+| Planned at first | 26.9 minutes | 39.6 minutes |
+| Took | 31.4 minutes | 77.3 minutes |
+| Cooling breaks after the first | 6 | 19 |
+| Length of a break | 39 s on average | 79 s on average |
+
+Each break also costs a new background recording (28 s) and about 10 s more for the fan to start from standstill. On 30
+December the RAM came within 5 °C of its overheat protection after a few speeds each time. How many breaks a PC needs
+shows only during the test, so the pages before it give a range. Its lower end is the first estimate. Its upper end has
+three breaks of 90 s for each fan, each with those extra costs, and six speeds recorded again. It rests on one PC so far.
+Fans without an RPM reading take 31 s instead of 15 s at the slow speeds. That is not in the estimate, as it has not been
+measured on another PC. The warning for a slow test and its end stay at two and three times the lower end.
 
 The first design said 2 to 3 hours for cooling. That was for one load; there are three, with (2 x fans + 2) steps each.
 A fan whose slowest speed changes no temperature by 1 degree needs no middle speed, which saves a step.

@@ -37,7 +37,11 @@ from acousticurve.measure.model import (
     Stage,
     Wish,
 )
-from acousticurve.measure.soundtest import SoundTest, estimate_seconds
+from acousticurve.measure.soundtest import (
+    SoundTest,
+    estimate_range,
+    estimate_seconds,
+)
 from acousticurve.profile.store import FanToTest, Profile
 
 FEW = (30.0, 45.0, 60.0)
@@ -174,6 +178,15 @@ def test_estimate_is_close(whole: tuple[PC, SoundTestResult]) -> None:
     pc, _ = whole
     # Real fans need longer than these, and real rooms make it listen again.
     assert pc.clock.now < estimate_seconds(pc.plan) < 1.7 * pc.clock.now
+
+
+@pytest.mark.parametrize(("fans", "minutes"), [(4, 31.4), (6, 77.3)])
+def test_the_range_holds_two_tests_on_a_real_pc(fans: int, minutes: float) -> None:
+    """The longer one had 19 cooling breaks, as the RAM got warm quickly."""
+    plan = SoundTestPlan(tuple(str(i) for i in range(fans)))
+    shortest_s, longest_s = estimate_range(plan)
+    assert shortest_s == estimate_seconds(plan)
+    assert shortest_s < 60 * minutes < longest_s
 
 
 def test_gives_the_fans_back(whole: tuple[PC, SoundTestResult]) -> None:

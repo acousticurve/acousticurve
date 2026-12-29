@@ -49,11 +49,12 @@ started](docs/getting-started.md) describes each step.
 
 | Fans | Time |
 | --- | --- |
-| 1 | about 8 minutes |
-| 4 | about 30 minutes |
-| 6 | about 40 minutes |
+| 1 | about 8 to 15 minutes |
+| 4 | about 25 to 55 minutes |
+| 6 | about 40 to 80 minutes |
 
-It takes longer if recordings have to be repeated because of noise, or if the PC needs more cooling breaks.
+The time depends on how often the PC needs to cool down. It can take longer if recordings have to be repeated because of
+noise.
 
 ## Quieter fan curves
 
