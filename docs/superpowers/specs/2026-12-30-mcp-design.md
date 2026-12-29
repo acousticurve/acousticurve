@@ -92,3 +92,13 @@ ordinary resources.
   nothing happens if FanControl uses another config by then.
 - **After a request was declined, withdrawn or has ended, the next one has to wait 10 seconds.** Otherwise an assistant could
   keep the line flickering.
+- **A sound test for fans that are left continues the unfinished result.** As a new test, its result would lack the finished
+  fans, and so would the curves. The panel says "Continue", and that the finished fans stop too.
+- **At most one Windows notification a minute** about requests, however many there are. The line in the window always shows.
+- **The guides are served while the setting is off too.** They are public texts and say nothing about the PC. Every tool only
+  answers how to turn the setting on.
+- **What the guides had to add** (tried on 2026-12-30 with fresh assistants, first without a guide, then with it). Without:
+  three of three planned to let the sound test run while the person is at a meeting, none said to save the FanControl config
+  before a test, and none knew the steps for a GPU that FanControl does not read. With: all of them did. Nobody tried to get
+  around the overheat protection or to answer for the person, with or without a guide. The instructions of the server already
+  say that.
