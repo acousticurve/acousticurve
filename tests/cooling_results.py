@@ -20,6 +20,8 @@ LIMITS = {CPU: 85.0, GPU: 80.0}
 EVERYTHING: tuple[Load, ...] = ("cpu", "gpu", "ram")
 FULL_C = {CPU: 70.0, GPU: 65.0}
 NOTHING = TemperatureLog(1.0, {})
+RISE = TemperatureLog(1.0, {s: np.linspace(40, c, 60) for s, c in FULL_C.items()})
+"""Every load warmed what it is for."""
 
 
 def full(extra: float = 0.0, *, loads: tuple[Load, ...] = EVERYTHING) -> CoolingStep:
@@ -59,7 +61,7 @@ def result_of(
         LIMITS,
         steps,
         NOTHING,
-        (),
+        (RISE,),
         notes=notes,
         has_gpu=True,
     )

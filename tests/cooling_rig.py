@@ -18,7 +18,7 @@ from acousticurve.fancontrol.model import (
     FansStandStillError,
     LongTestLink,
 )
-from acousticurve.measure.cooling import CoolingProgress, CoolingTestError
+from acousticurve.measure.cooling import CoolingProgress, CoolingTestError, GpuTrouble
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.profile.store import Profile
 from acousticurve.ui.services import (
@@ -122,7 +122,9 @@ class _Run:
         why = why or rig.why
         if why or lost or still or rig.trouble:
             text = " ".join(t for t in (lost, still, rig.trouble, why) if t)
-            raise CoolingTestError(text, rig.measured, ended=why, still=still)
+            raise CoolingTestError(
+                text, rig.measured, ended=why, still=still, gpu=rig.gpu_trouble
+            )
         assert rig.measured is not None
         return rig.measured
 
@@ -154,6 +156,7 @@ class CoolingRig(Rig):
         self.asked = Asked()
         self.gpu = GpuFound(separate=True, runs_load=True)
         self.looks_for_gpu = 0
+        self.gpu_trouble: GpuTrouble | None = None
         self.proposed: Callable[[float], ProposedCurves] = lambda cooler_c: PROPOSED
         self.curve_error: Exception | None = None
         super().__init__(

@@ -164,6 +164,7 @@ def test_from_the_cooling_test_to_the_new_config(window: Window) -> None:
     assert page.next.label == "Create curves"
     (path,) = window.saved()
     assert load_cooling(path).checked.keys() == {*window.fans}
+    assert load_cooling(path).has_gpu is True
     assert any(now.stage == "check" and now.round for now in window.told)
 
     session.show_next()

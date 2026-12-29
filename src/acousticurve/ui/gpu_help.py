@@ -15,7 +15,6 @@ STILL: Mapping[str, str] = {
     "temperature": "FanControl still shows no GPU temperature.",
     "load": "Your GPU still cannot be put under load.",
 }
-EXPLAINED_IN = "fancontrol-settings"
 
 _WHY = (
     "Your PC has a separate GPU. Without its temperature, AcoustiCurve cannot tell "
@@ -42,6 +41,8 @@ class GpuHelp:
     text: str
     steps: tuple[StepOfTest, ...]
     messages: tuple[Message, ...] = ()
+    explained_in: str = "fancontrol-settings"
+    """The page of docs/ that says more."""
 
 
 def _step(title: str, text: str) -> StepOfTest:
@@ -57,7 +58,8 @@ _LOOK = _step(
 )
 _SAVE = _step("Save the config in FanControl", "The test uses the saved config.")
 _AGAIN = _step(
-    "Press Check again", "AcoustiCurve looks for the GPU again, without a restart."
+    "Press Check again",
+    "AcoustiCurve looks for the GPU again. You do not have to restart it.",
 )
 _UPDATE = "Get the latest one from NVIDIA, AMD or Intel, then restart the PC."
 
@@ -98,6 +100,7 @@ _HELP: Mapping[str, GpuHelp] = {
         NOT_SEEN["load"].rstrip("."),
         _NO_LOAD,
         (_step("Update the GPU driver", _UPDATE), _AGAIN),
+        explained_in="",
     ),
 }
 

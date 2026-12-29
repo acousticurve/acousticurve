@@ -21,7 +21,7 @@ from ..fancontrol.warmth import by_part
 from ..measure.cooling import CoolingProgress, CoolingTest
 from ..measure.cooling_model import CoolingResult
 from ..measure.cooling_store import load_cooling, save_cooling
-from ..measure.graphics_load import has_graphics_card
+from ..measure.graphics_load import has_graphics_card, has_separate_gpu
 from ..measure.loads import ProcessLoads
 from ..measure.power import NvidiaPower
 from ..profile.store import Profile
@@ -46,10 +46,6 @@ _CHANGED = (
 )
 
 _logger = logging.getLogger(__name__)
-
-
-def has_separate_gpu() -> bool | None:  # TODO: the engine's
-    return None
 
 
 def real_cooling(
@@ -85,9 +81,16 @@ def real_cooling(
         propose_curves=propose_curves,
         save_curves=save_curves,
         use_curves=lambda link, saved: _use(saved),
-        look_for_gpu=lambda: GpuFound(has_separate_gpu(), has_graphics_card()),
+        look_for_gpu=_look_for_gpu,
         on_battery=on_battery,
     )
+
+
+def _look_for_gpu() -> GpuFound:
+    separate = has_separate_gpu()
+    # This one asks the driver from within the app, and a broken driver can crash it. So
+    # only where the other one, in a process of its own, got an answer.
+    return GpuFound(separate, runs_load=bool(separate) and has_graphics_card())
 
 
 class _Run:
@@ -110,6 +113,7 @@ class _Run:
             graphics_power=NvidiaPower(),
             earlier=setup.earlier,
             air_cooled=setup.air_cooled,
+            has_gpu=setup.has_gpu,
             spins_from=spins_from(setup.sound),
         )
 

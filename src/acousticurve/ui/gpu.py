@@ -5,8 +5,11 @@ from collections.abc import Callable
 from queue import SimpleQueue
 from typing import Literal
 
-from ..fancontrol.warmth import part_of
+from ..curves.sensors import gpu_was_seen
+from ..fancontrol.warmth import separate_gpus
+from ..measure.cooling import GpuTrouble
 from ..measure.cooling_model import CoolingResult
+from .cooling_results import is_whole
 from .fans import Fans, Found
 from .gpu_help import NOT_SEEN, STILL, GpuHelp, help_with
 from .pages import GpuAnswer, Message
@@ -41,6 +44,8 @@ class Gpu:
         """While FanControl is closed, as the steps have people restart it."""
         self._again = False
         """They have pressed "Check again"."""
+        self._refused: Missing = ""
+        """What a cooling test has found that could not be seen before it."""
 
     def look_once(self) -> None:
         if self._seen is None:
@@ -54,6 +59,7 @@ class Gpu:
         if self._looking:
             return
         self._looking = True
+        self._refused = ""
 
         def looked(seen: GpuFound) -> None:
             self._looking = False
@@ -62,6 +68,17 @@ class Gpu:
         self._worker.submit(
             self._look, looked, lambda _: looked(GpuFound(None, runs_load=False))
         )
+
+    def refused(self, trouble: GpuTrouble | None) -> None:
+        """Why the test ended, if that was a separate GPU."""
+        match trouble:
+            case "not-listed" | "no-value":
+                self._refused = "temperature"
+            case "no-load":
+                self._refused = "load"
+            case _:
+                # The test can go on, or its result says that it cannot.
+                self._refused = ""
 
     def left(self) -> None:
         """People went to another page."""
@@ -94,10 +111,10 @@ class Gpu:
             return "answer"
         if not self.separate:
             return ""
-        if not any(part_of(t).source == "gpu" for t in found.temperatures):
+        if not separate_gpus(found.temperatures):
             off = any(f.about == "card-temperature" for f in found.findings)
             return "source" if off else "temperature"
-        return "" if self._seen.runs_load else "load"
+        return self._refused if self._seen.runs_load else "load"
 
     def help(self) -> GpuHelp | None:
         """If there is something to put right outside the app."""
@@ -115,15 +132,14 @@ class Gpu:
         missing = self.missing()
         return NOT_SEEN[missing] if missing in ("source", "temperature") else ""
 
-    def was_seen(self, result: CoolingResult) -> bool:
-        """Whether curves can come from this test."""
+    def gives_curves(self, result: CoolingResult) -> bool:
+        """Whether curves can come from this test, perhaps once it is finished."""
         if result.has_gpu is False:
-            # It may have come later.
+            # A GPU may have come later.
             return self.separate is not True
-        return any(
-            "gpu" in step.loads and any("gpu" in s.lower() for s in step.temperatures)
-            for step in result.steps
-        )
+        if is_whole(result):
+            return gpu_was_seen(result)
+        return any("gpu" in loads for loads in result.plan.loads)
 
     def question(self) -> tuple[Message | None, GpuAnswer | Literal[""]]:
         """Only where Windows cannot tell."""

@@ -10,7 +10,7 @@ from queue import SimpleQueue
 from typing import Literal
 
 from ..fancontrol.model import Fan, Readings, Temperature
-from ..measure.cooling import NEAR_LIMIT, CoolingProgress, CoolingTestError
+from ..measure.cooling import NEAR_LIMIT, CoolingProgress, CoolingTestError, GpuTrouble
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.cooling_resume import open_steps
 from ..measure.cooling_time import (
@@ -44,7 +44,7 @@ from .cooling_results import (
 from .cooling_running import CoolingHeat, RunningCooling
 from .fans import Fans, Found
 from .gpu import Gpu
-from .gpu_help import EXPLAINED_IN, NOT_SEEN, GpuHelp
+from .gpu_help import NOT_SEEN, GpuHelp
 from .pages import (
     CoolingPage,
     HeatChart,
@@ -113,6 +113,8 @@ class CoolingEnded:
     """Why the fans are not back; empty if they are."""
     still: str = ""
     """That a fan does not turn, although the user's settings are back."""
+    gpu: GpuTrouble | None = None
+    """What was missing of a separate GPU, if that ended the test."""
 
 
 class Cooling:
@@ -206,7 +208,7 @@ class Cooling:
         result = self.result
         if self.running is not None or result is None:
             return False
-        return bool(result.checked) and self._gpu.was_seen(result)
+        return bool(result.checked) and self._gpu.gives_curves(result)
 
     @property
     def is_choosing(self) -> bool:
@@ -334,9 +336,9 @@ class Cooling:
         return Message(
             "unknown",
             f"FanControl is not set to read your {parts}.",
-            "If you want the new curves to take them into account, turn on "
-            f"{sources} in FanControl's settings and restart FanControl. You can also "
-            "start without that.",
+            f"To have the new curves take your {parts} into account, turn on {sources} "
+            "in FanControl's settings and restart FanControl. You can also start "
+            "without that.",
         )
 
     def _spins(self) -> dict[str, float]:
@@ -357,7 +359,7 @@ class Cooling:
             steps_title="What to do",
             question=question,
             gpu=answer,
-            explained_in=EXPLAINED_IN,
+            explained_in=help.explained_in,
         )
 
     def _gpu_way(self) -> Way:
@@ -520,7 +522,9 @@ class Cooling:
             rest = str(error)
             for known in (link.lost, error.still, error.ended):
                 rest = rest.replace(known, "", 1) if known else rest
-            ended = CoolingEnded(error.result, error.ended, " ".join(rest.split()))
+            ended = CoolingEnded(
+                error.result, error.ended, " ".join(rest.split()), gpu=error.gpu
+            )
         except Exception as error:
             _logger.exception("the cooling test failed")
             ended = CoolingEnded(
@@ -583,6 +587,7 @@ class Cooling:
             "" if not ended.lost else " The fan settings are not restored.",
         )
         self._why, self._trouble = ended.why, ended.trouble
+        self._gpu.refused(ended.gpu)
         if ended.result is not None:
             self.result = ended.result
         elif running is not None and running.result is not None:
@@ -655,7 +660,7 @@ class Cooling:
                 Message("problem", "This result could not be saved.", self._save_error)
             )
         again = "Test again" if whole and result.checked else "Start again"
-        if not self._gpu.was_seen(result):
+        if not self._gpu.gives_curves(result):
             messages.insert(0, _NO_CURVES)
             again = ""  # that is what the main button does
         heat_title, heat = under_load(result, fahrenheit=fahrenheit)
@@ -703,6 +708,8 @@ class Cooling:
     def _way_from_nothing(self) -> Way:
         if (why := self._fans.why_not_ready()) is not None:
             return Way(Next("Go to the Start page", why), "start")
+        if self._gpu.help() is not None:
+            return Way(Next("Show what to do"), "choose")
         return Way(Next("Start again"), "choose")
 
     def _way_with_limits(self, result: CoolingResult) -> Way:
@@ -712,7 +719,7 @@ class Cooling:
         return self._way_to_go_on(result)
 
     def _way_after(self, result: CoolingResult) -> Way:
-        if not self._gpu.was_seen(result):
+        if not self._gpu.gives_curves(result):
             return Way(Next("Start a new test"), "choose")
         whole = is_whole(result)
         if whole and result.checked:

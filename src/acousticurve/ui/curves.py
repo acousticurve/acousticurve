@@ -166,7 +166,7 @@ class Curves:
         cooling = self._cooling()
         if cooling is None or self._sound() is None or not is_whole(cooling):
             return None
-        return cooling if self._gpu.was_seen(cooling) else None
+        return cooling if self._gpu.gives_curves(cooling) else None
 
     def press(self) -> Literal["cooling", "check", "fans", "limits", "start", ""]:
         """The main button. Returns what else has to follow."""
@@ -246,7 +246,7 @@ class Curves:
                 "Run the cooling test first. It measures how slowly each fan can run.",
                 Next("Go to the cooling test"),
             )
-        if not self._gpu.was_seen(cooling):
+        if not self._gpu.gives_curves(cooling):
             return CurvesPage(
                 "none",
                 "No curves from this test",

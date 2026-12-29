@@ -86,6 +86,10 @@ were kept running slowly. This makes quiet fans harder to measure. Test again wh
 this part even hotter. If its limit can still be raised, and the part allows it, press **Change the limits**. Otherwise
 clean the dust filters and coolers, check that the coolers are mounted firmly, and test in a cooler room.
 
+**"FanControl is not set to read your GPU", "FanControl shows no GPU temperature" or "Your GPU cannot be put under
+load".** Your PC has a separate GPU, and the cooling test needs both its temperature and its load. Follow the steps on
+the page, then press **Check again**. [GPUs](fancontrol-settings.md#gpus) explains more. The sound test still works.
+
 **"The new speeds are not confirmed ..."** With all speeds that were tried together, the part named there got too close
 to its limit. The same steps help. [Read the result](cooling-and-curves.md#read-the-result) explains more.
 

@@ -11,10 +11,14 @@ Stay at your PC during the test, and keep an eye on the temperatures for the fir
 
 1. **Finish the sound test.** Only selected fans with a finished sound test are in the cooling test.
 2. **Save your config in FanControl.** Unsaved changes are lost when the test starts.
-3. **Save your work and close all programs.** The PC runs under heavy load. Other programs change that load, which makes
+3. **Have FanControl read your GPU**, if your PC has a separate one. Without its temperature, or if the app can't put it
+   under load, there is no cooling test and there are no new curves: nobody could tell which fans the GPU needs in a
+   game. The page then shows [what to do](fancontrol-settings.md#gpus), and **Check again** looks for the GPU again. The
+   sound test still works.
+4. **Save your work and close all programs.** The PC runs under heavy load. Other programs change that load, which makes
    the results less reliable.
-4. **Connect the charger** of a laptop. The test doesn't start on battery.
-5. **Let the PC cool down.** The test only starts if every part is at least 10 °C below its limit.
+5. **Connect the charger** of a laptop. The test doesn't start on battery.
+6. **Let the PC cool down.** The test only starts if every part is at least 10 °C below its limit.
 
 Under load, your PC gets hot and loud. Leave it alone until the test is over. The app keeps Windows from going to sleep.
 
@@ -52,9 +56,8 @@ The test and the new curves keep each part below its limit.
 - If a device reports that it can stand less, its limit is lower from the start.
 
 Parts without a temperature in FanControl have no row, and neither the test nor the curves can protect them. Without a
-CPU temperature, the test doesn't start. Without a GPU temperature, it skips the GPU load, and the new curves don't take
-the GPU into account. The page says so before the test, and [GPUs](fancontrol-settings.md#gpus) describes how to change
-it.
+CPU temperature, the test doesn't start. If your PC has a separate GPU, the test doesn't start without its temperature
+either. If only the source for your RAM or drives is turned off in FanControl, the page recommends turning it on.
 
 ## What happens in the test
 
@@ -120,7 +123,11 @@ above it says which parts the fan follows. Every new curve reaches 100% at the l
 hardly cooled anything in the test.
 
 **What to expect under load** lists every part with a limit. "Not known" means that the test didn't heat or measure the
-part, so there is nothing to calculate from. The fans still speed up when it gets close to its limit.
+part, so there is nothing to calculate from. The fans still speed up when it gets close to its limit. If FanControl
+showed no temperature for your RAM or drives, the page says that the curves can't take them into account.
+
+**"No curves from this test"** means that the test didn't measure a separate GPU under load, or that it is from an
+earlier version, which didn't ask for one. Run a new cooling test.
 
 You can't edit curves here. Save them, then change them in FanControl.
 
@@ -138,7 +145,8 @@ The page still shows the name of your own config, also after AcoustiCurve was cl
 it was, because the `data` folder is new or your own config is gone, the page says so. The new curves are then made for
 the config in use.
 
-FanControl runs the curves by itself, so AcoustiCurve doesn't have to be open.
+FanControl runs the curves by itself, so AcoustiCurve doesn't have to be open. **Keep the GPU source turned on in
+FanControl.** Without it, your fans may not speed up when the GPU gets hot.
 
 Fans that aren't in both tests keep their curves. If one of them follows a fan with a new curve, the new config makes
 sure that it doesn't run slower than before. The page lists what the new config does differently, such as an offset that

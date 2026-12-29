@@ -7,7 +7,8 @@ FanControl's default settings work for most PCs. You only need this page if a fa
 here. AcoustiCurve reads these settings but never changes them.
 
 **The CPU source must be on. Without it, no test starts**, because AcoustiCurve couldn't monitor the CPU temperature
-while the fans run slowly. It is on by default. All other sources are optional.
+while the fans run slowly. It is on by default. **If your PC has a separate GPU, the cooling test also needs a source
+that shows its temperature.** All other sources are optional.
 
 This page also mentions the [cooling test and new curves](cooling-and-curves.md).
 
@@ -19,9 +20,9 @@ FanControl's settings have a list of sources. You can turn each one on or off.
 | --- | --- | --- |
 | CPU | CPU temperature and power draw | No test can start |
 | Motherboard, Controller, Embedded EC | Fans connected to your motherboard or a fan controller | Those fans are missing |
-| GPU, NvAPI, ADLX | GPU temperature and fans | See the next section |
-| Memory | RAM temperature, if your modules have a sensor | The tests can't monitor your RAM |
-| Storage | Drive temperatures | The tests can't monitor your drives |
+| GPU, NvAPI, ADLX | GPU temperature and fans | No cooling test and no new curves if your PC has a separate GPU. See the next section. |
+| Memory | RAM temperature, if your modules have a sensor | The tests can't monitor your RAM, and the new curves can't take it into account |
+| Storage | Drive temperatures | The tests can't monitor your drives, and the new curves can't take them into account |
 
 After you change a source, check in FanControl that your fans and curves are still there. The same fan can have a
 different name in another source, and a curve that used the old one has to be assigned again.
@@ -32,9 +33,21 @@ FanControl can read a GPU in several ways. **GPU** works for most cards, **NvAPI
 **ADLX** is AMD's. You only need one that works.
 
 If all of them are off, the Fans page shows: "Your GPU fans are not listed because FanControl is not set to read your
-GPU." You can still test all other fans. The cooling test will skip the GPU load, because the GPU temperature couldn't
-be monitored, and the new curves won't take the GPU into account. The Cooling test page and the Curves page say so too.
-To change that, turn on one of the sources and restart FanControl.
+GPU." The sound test still works for all other fans.
+
+**With a separate GPU, there is no cooling test without its temperature.** Nobody could tell which fans the GPU needs,
+and new curves could let it get too hot in a game. To turn a source on:
+
+1. In FanControl's settings, turn on **GPU**. If it shows nothing for your card, turn on **NvAPI** for NVIDIA or
+   **ADLX** for AMD.
+2. Close FanControl completely, then start it again.
+3. Check that the GPU temperature shows, and that your fans and curves are still there.
+4. Save the config in FanControl.
+5. Press **Check again** on the Cooling test page.
+
+A separate GPU is a graphics card, or an NVIDIA or AMD chip of its own in a laptop. An integrated GPU is a part of the
+CPU, whose temperature is always monitored, so it needs no source. AcoustiCurve asks Windows which one your PC has. If
+Windows doesn't tell, the page asks you.
 
 ### Why some people turn them off
 
@@ -45,13 +58,20 @@ To change that, turn on one of the sources and restart FanControl.
 - On AMD cards, setting any fan speed in FanControl resets the overclocking settings in AMD Adrenalin to their defaults.
   Only reading the temperature doesn't do that.
 
-You can leave them off. The sound test works for all other fans.
+You can leave them off for the sound test. For the cooling test and the new curves, FanControl only has to read the
+temperature. It doesn't have to control the GPU fans, so they don't need a curve in FanControl.
+
+**Keep the source turned on as long as you use the new curves.** Without it, your fans may not speed up when the GPU
+gets hot. If you want to turn it off again, load your own config first.
 
 ### If the GPU shows no temperature
 
 Many laptops and some PCs turn the GPU off when it isn't needed. It then shows no temperature. You can still start a
-test as long as there is a CPU temperature. If the GPU wakes up during the test and is too hot, the test stops and your
-fan settings are restored.
+sound test as long as there is a CPU temperature. If the GPU wakes up during the test and is too hot, the test stops and
+your fan settings are restored. The cooling test wakes the GPU up first.
+
+If it never shows a temperature, try another of the three sources, or update the GPU driver. The driver also helps if
+the page says that your GPU can't be put under load.
 
 ## 30% and 0% on GPUs
 

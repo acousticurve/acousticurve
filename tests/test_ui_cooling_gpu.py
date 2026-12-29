@@ -8,8 +8,13 @@ from pathlib import Path
 import pytest
 from cooling_rig import CHECKED, GPU, HALF, WHOLE, CoolingRig
 
-from acousticurve.fancontrol.model import FanControlError, Finding
-from acousticurve.measure.cooling_model import CoolingResult, Load
+from acousticurve.fancontrol.model import FanControlError, Finding, Temperature
+from acousticurve.measure.cooling import GpuTrouble
+from acousticurve.measure.cooling_model import (
+    CoolingResult,
+    CoolingTestPlan,
+    Load,
+)
 from acousticurve.settings import load_settings
 from acousticurve.ui.pages import CoolingPage, Next
 from acousticurve.ui.services import GpuFound
@@ -283,3 +288,58 @@ def test_the_curves_name_the_parts_that_they_do_not_know(rig: CoolingRig) -> Non
         "The curves cannot take the RAM and the drives into account, because "
         "FanControl showed no temperature for them in the test."
     )
+
+
+@pytest.mark.parametrize(
+    ("trouble", "title"),
+    [
+        ("no-value", "FanControl shows no GPU temperature"),
+        ("no-load", "Your GPU cannot be put under load"),
+    ],
+)
+@pytest.mark.parametrize("measured", [None, HALF])
+def test_what_only_the_test_finds_out_is_put_right_the_same_way(
+    rig: CoolingRig,
+    trouble: GpuTrouble,
+    title: str,
+    measured: CoolingResult | None,
+) -> None:
+    rig.with_sound()
+    rig.begin_cooling()
+    rig.gpu_trouble = trouble
+    rig.end_cooling(measured, "The GPU shows no temperature.")
+    session = rig.session
+    assert session.cooling_page().next.label == "Show what to do"
+    session.show_next()
+    page = session.cooling_page()
+    assert (page.title, page.next) == (title, Next("Check again"))
+    session.show_next()
+    rig.until(lambda: session.cooling_page().next.label != "Check again")
+    label = "Start the cooling test" if measured is None else "Continue the test"
+    assert session.cooling_page().next.label == label
+
+
+def test_a_temperature_that_was_lost_only_continues(rig: CoolingRig) -> None:
+    rig.with_sound()
+    rig.begin_cooling()
+    rig.gpu_trouble = "lost"
+    rig.end_cooling(HALF, "The GPU temperature was lost.")
+    assert rig.session.cooling_page().next.label == "Continue the test"
+
+
+def test_a_full_test_can_go_on_before_it_came_to_the_gpu(rig: CoolingRig) -> None:
+    loads: tuple[Load, ...] = ("cpu",)
+    plan = CoolingTestPlan(HALF.plan.fans)
+    steps = [replace(step, loads=loads) for step in HALF.steps]
+    rig.with_cooling(replace(HALF, plan=plan, steps=steps))
+    rig.session.show("cooling")
+    assert rig.session.cooling_page().next.label == "Continue the test"
+
+
+def test_an_integrated_gpu_does_not_stand_in_for_a_separate_one(
+    rig: CoolingRig,
+) -> None:
+    shown = [t for t in rig.link.temperatures() if t.identifier != GPU]
+    own = Temperature("/gpu-amd/0/temperature/0", "AMD Radeon(TM) Graphics", 80)
+    vars(rig.link)["temperatures"] = lambda: [*shown, own]
+    assert before(rig).title == "FanControl shows no GPU temperature"

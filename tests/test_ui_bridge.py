@@ -105,6 +105,12 @@ PRESSES: tuple[
         True,
     ),
     ("fans", lambda b: b.answer_water("no"), lambda s: s.fans_page().water, "no"),
+    (
+        "cooling-gpu-ask",
+        lambda b: b.answer_gpu("no"),
+        lambda s: (s.cooling_page().gpu, s.cooling_page().next.enabled),
+        ("no", True),
+    ),
     ("results", lambda b: b.show_fan(1), lambda s: s.page, "fan"),
     ("unfinished", Bridge.resume_test, lambda s: s.page, "microphone"),
     ("settings", lambda b: b.choose_colours("light"), lambda s: s.colours, "light"),

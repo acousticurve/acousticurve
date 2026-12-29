@@ -32,7 +32,7 @@ from acousticurve.measure.cooling_model import (
 )
 from acousticurve.ui import desktop, real_cooling
 from acousticurve.ui.cooling_results import spins_from
-from acousticurve.ui.services import CoolingSetup, SavedCurves
+from acousticurve.ui.services import CoolingSetup, GpuFound, SavedCurves
 
 GONE = "/gone"
 
@@ -214,3 +214,26 @@ def test_the_test_is_told_from_which_speed_each_fan_spins(
     plan = CoolingTestPlan.quick(("a",))
     services.prepare_test(pc.link, CoolingSetup(plan, {}, profile(fan)))
     assert given["spins_from"] == {"a": 35.0}
+
+
+@pytest.mark.parametrize("separate", [True, False, None])
+def test_the_gpu_is_only_tried_in_the_app_where_windows_lists_one(
+    pc: RunningPC,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    separate: bool | None,
+) -> None:
+    """A broken driver could take the app with it."""
+    tried: list[bool] = []
+
+    def runs() -> bool:
+        tried.append(True)
+        return True
+
+    monkeypatch.setattr(real_cooling, "has_separate_gpu", lambda: separate)
+    monkeypatch.setattr(real_cooling, "has_graphics_card", runs)
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    found = services.look_for_gpu()
+    assert found == GpuFound(separate, runs_load=separate is True)
+    assert bool(tried) == (separate is True)
