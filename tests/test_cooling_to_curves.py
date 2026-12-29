@@ -176,7 +176,7 @@ def test_a_test_that_went_on_in_another_room_temperature(room: float) -> None:
 
 
 def test_a_load_that_was_never_run_leaves_every_fan_as_it_is() -> None:
-    with pytest.raises(CurveError, match="continue it"):
+    with pytest.raises(CurveError, match=r"stopped.*GPU.*Continue the test"):
         build_plan(SOUNDS, measure_until("GPU load, all fans at 100%"), {})
 
 

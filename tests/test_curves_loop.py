@@ -458,6 +458,7 @@ class SharedAirflow:
             steps,
             TemperatureLog(1, {}),
             [TemperatureLog(1, log)],
+            has_gpu=False,
         )
 
 

@@ -64,6 +64,7 @@ def measured(pc: RunningPC, *, gone: bool = False) -> CoolingResult:
         steps,
         NOTHING,
         (TemperatureLog(1.0, {known: np.linspace(40, 60, 60)}),),
+        has_gpu=False,
     )
 
 

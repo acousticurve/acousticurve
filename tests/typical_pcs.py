@@ -33,6 +33,10 @@ class TypicalPC:
     usage: Mapping[HeatSource, float] = field(default_factory=dict)
     heats: Mapping[Load, str] = field(default_factory=dict)
     """The device that each load runs on."""
+    has_gpu: bool = True
+    """A separate one, as Windows shows it."""
+    awake: Mapping[str, float] = field(default_factory=dict)
+    """What a sleeping card shows once it has something to do."""
     fahrenheit: bool = False
 
 
@@ -422,6 +426,7 @@ def _no_speed_signal() -> TypicalPC:
         power_w={"cpu": 24.0},
         usage={"cpu": 2.0},
         heats={"cpu": cpu},
+        has_gpu=False,
     )
 
 
@@ -501,6 +506,24 @@ def _laptop() -> TypicalPC:
         power_w={"cpu": 18.0, "gpu": 1.5},
         usage={"cpu": 3.0, "gpu": 2.0},
         heats={"cpu": "/intelcpu/0", "gpu": graphics},
+        has_gpu=False,
+    )
+
+
+def _laptop_with_fan() -> TypicalPC:
+    """Its only GPU is the one in the processor."""
+    pc, chip = _laptop(), "/lpc/some-ec/0"
+    fan = f"{chip}/control/0"
+    return replace(
+        pc,
+        name="Laptop with one fan",
+        sensors=[*board(chip, "Some Laptop", (0, "CPU Fan", 2400.0)), *pc.sensors],
+        config=saved(
+            [paired(fan, "", "Processor")],
+            [graph("Processor", PACKAGE, "45,30", "85,100")],
+        ),
+        fans=[fan],
+        signals=[fan],
     )
 
 
@@ -534,6 +557,11 @@ def _sleeping_card() -> TypicalPC:
         power_w={"cpu": 18.0},
         usage={"cpu": 3.0},
         heats={"cpu": "/intelcpu/0", "gpu": NVIDIA},
+        awake={
+            sensor.identifier: sensor.value
+            for sensor in nvidia_card()
+            if sensor.value is not None
+        },
     )
 
 
@@ -603,6 +631,7 @@ def _followers() -> TypicalPC:
         power_w={"cpu": 18.0},
         usage={"cpu": 3.0},
         heats={"cpu": "/intelcpu/0", "ram": "/memory"},
+        has_gpu=False,
     )
 
 
@@ -642,6 +671,40 @@ UNPROTECTED_PCS = (
 )
 """No test may slow a fan here, although the graphics card shows its temperature."""
 
+
+def _card_not_read() -> TypicalPC:
+    """FanControl's sources for the card are off. It still shows the GPU that is in the
+    processor."""
+    pc = _ryzen_nvidia()
+    config = saved(
+        [paired(fan, "", "Processor") for fan in pc.signals],
+        [graph("Processor", TCTL, "50,30", "85,100")],
+    )
+    return replace(
+        pc,
+        name="Graphics card that FanControl does not read",
+        sensors=[s for s in pc.sensors if not s.identifier.startswith(NVIDIA)],
+        config=config,
+        fans=pc.signals,
+    )
+
+
+def _card_without_load() -> TypicalPC:
+    """Such as one whose driver is too old for it."""
+    pc = _ryzen_nvidia()
+    heats: Mapping[Load, str] = {"cpu": "/amdcpu/0", "ram": "/memory"}
+    return replace(pc, name="Graphics card without a load", heats=heats)
+
+
+UNSEEN_CARDS: Mapping[str, TypicalPC] = {
+    "not-listed": _card_not_read(),
+    "no-value": replace(
+        _sleeping_card(), name="Graphics card that shows nothing", awake={}
+    ),
+    "no-load": _card_without_load(),
+}
+"""By what is wrong. No cooling test may start here, but a sound test may."""
+
 TYPICAL_PCS = (
     _ryzen_nvidia(),
     _water_cooled(fahrenheit=False),
@@ -654,4 +717,5 @@ TYPICAL_PCS = (
     _sleeping_card(),
     _followers(),
     _no_memory_or_drives(),
+    _laptop_with_fan(),
 )

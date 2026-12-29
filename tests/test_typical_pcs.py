@@ -17,7 +17,13 @@ from fake_fancontrol import Clock, FakeFanControl, FakeStartup, graph
 from running_pc import RunningPC, fan_sound
 from synth import room_rumble
 from test_curves_samples import FRONT, profile, sound
-from typical_pcs import TCTL, TYPICAL_PCS, UNPROTECTED_PCS, TypicalPC
+from typical_pcs import (
+    TCTL,
+    TYPICAL_PCS,
+    UNPROTECTED_PCS,
+    UNSEEN_CARDS,
+    TypicalPC,
+)
 
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.export import export_config
@@ -147,6 +153,7 @@ def cooling_test(running: RunningPC, plan: CoolingTestPlan) -> CoolingResult:
         running.clock,
         running.sleep,
         FakeMeter(None),
+        has_gpu=running.pc.has_gpu,
     )
     return test.run(lambda progress: None, lambda: False)
 
@@ -156,25 +163,20 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
     fans = tuple(pc.fans[:2])
     loads: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",))
     plan = CoolingTestPlan(fans, loads, (25.0,), everyday_s=10, longest_step_s=200)
-    before = with_fans.link.read().temperatures
-    awake = {
-        load
-        for load, device in pc.heats.items()
-        if any(v is not None for s, v in before.items() if s.startswith(device))
-    }
     result = cooling_test(with_fans, plan)
 
-    possible = [one for one in loads if one[0] in awake]
+    possible = [one for one in loads if one[0] in pc.heats]
     assert result.plan.loads == tuple(possible)
     assert len(result.steps) == len(possible) * (len(fans) + 2)
-    left_out = [note for note in result.notes if "load was skipped" in note]
+    slept = [note for note in result.notes if "the GPU was asleep" in note]
+    assert bool(slept) == bool(pc.awake)
     # Some of these processors are too warm under a full load for the 8 degrees of room.
     lowered = [note for note in result.notes if "of the full load" in note]
     unmeasured = [note for note in result.notes if note.endswith("not measured.")]
-    assert [*result.notes] == [*left_out, *lowered, *unmeasured]
+    assert [*result.notes] == [*slept, *lowered, *unmeasured]
     assert bool(lowered) == (result.load_share < 1)
-    assert len(left_out) == len(pc.heats.keys() & {"cpu", "gpu"} - awake)
     shown = {s for s, v in with_fans.link.read().temperatures.items() if v is not None}
+    shown |= {s for s in pc.awake if "/temperature/" in s and s in result.names}
     memory = {s for s in shown if s.startswith("/memory/")}
     assert set(result.limits) == {*pc.guards} | memory
     assert len(unmeasured) == len(pc.guards.keys() - shown)
@@ -257,6 +259,20 @@ def test_no_test_without_a_processor_temperature(pc: TypicalPC, tmp_path: Path) 
     with pytest.raises(CoolingTestError, match="CPU temperature"):
         cooling_test(running, CoolingTestPlan(fans, (("gpu",),), everyday_s=10))
     assert running.fake.loads == []
+
+
+@pytest.mark.parametrize("why", UNSEEN_CARDS)
+def test_no_cooling_test_for_a_card_that_nobody_sees(why: str, tmp_path: Path) -> None:
+    pc = UNSEEN_CARDS[why]
+    running = RunningPC(pc, tmp_path)
+    fans = tuple(pc.fans[:2])
+    with pytest.raises(CoolingTestError, match="GPU") as caught:
+        cooling_test(running, CoolingTestPlan.quick(fans, everyday_s=10))
+    assert (caught.value.ended_by, caught.value.gpu) == ("gpu", why)
+    assert caught.value.fans_back and running.fake.loads == []
+    # The sound test does not heat the card.
+    running.link.begin(fans, 25)
+    running.link.end()
 
 
 @pytest.mark.parametrize(

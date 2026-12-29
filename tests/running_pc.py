@@ -1,5 +1,6 @@
 """A typical PC that runs: loads heat it, faster fans cool it, and it can be heard."""
 
+import math
 from collections.abc import Mapping, Sequence
 from functools import cache
 from pathlib import Path
@@ -25,6 +26,8 @@ _CARD_TURNS_S, _CARD_RESTS_S = 45.0, 30.0
 STARTS_AT, STOPS_BELOW = 35.0, 12.0
 """Percent. As a real fan does, one that turns goes on at speeds at which it would not
 start."""
+_AWAKE_S = 60.0
+"""A card that sleeps while it is idle shows its values for so long after its load."""
 _FIXED = ("Limit", "Warning", "Critical", "Distance")
 
 
@@ -80,6 +83,8 @@ class RunningPC:
         self._seen = 0.0
         self._loads: tuple[Load, ...] = ()
         self._share = 1.0
+        self._card_at = -math.inf
+        """When the card last had something to do."""
         self._chip = dict.fromkeys(pc.heats, 0.0)
         self._cooler = dict.fromkeys(pc.heats, 0.0)
 
@@ -182,6 +187,8 @@ class RunningPC:
         self._loads = ()
 
     def _warm(self) -> None:
+        if "gpu" in self._loads:
+            self._card_at = self.now
         percents = self.fake.values(self.pc.fans).values()
         known = [percent for percent in percents if percent is not None]
         slow = 1 - sum(known) / len(known) / 100 if known else 0
@@ -204,14 +211,20 @@ class RunningPC:
             None,
         )
         fixed = any(word in sensor.name for word in _FIXED)
-        if load is None or sensor.value is None or fixed:
+        idle = sensor.value
+        if sensor.identifier in self.pc.awake:
+            if self.now - self._card_at > _AWAKE_S:
+                self.fake.set_value(sensor.identifier, None)
+                return
+            idle = self.pc.awake[sensor.identifier]
+        if load is None or idle is None or fixed:
             return
-        if sensor.kind == "Temperature" and sensor.value < 200:
+        if sensor.kind == "Temperature" and idle < 200:
             warmer = self._chip[load] + self._cooler[load]
-            self.fake.set_value(sensor.identifier, sensor.value + warmer)
+            self.fake.set_value(sensor.identifier, idle + warmer)
         elif sensor.kind == "Power":
             more = _WATTS[load] * self._share if load in self._loads else 0
-            self.fake.set_value(sensor.identifier, sensor.value + more)
+            self.fake.set_value(sensor.identifier, idle + more)
 
 
 def _full_rpm(number: int) -> float:
