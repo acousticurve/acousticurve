@@ -451,7 +451,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "assistants": (
         lambda s: (s.page, s.desk.shown().connected),
-        ("settings", "Claude Code"),
+        ("settings", 'the assistant "Claude Code"'),
     ),
     "request": (
         lambda s: (s.desk.shown().line, s.desk.shown().is_open),
