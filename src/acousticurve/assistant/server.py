@@ -222,9 +222,9 @@ class Tools:
 
     async def request_sound_test(self, ctx: Context, fans: Fans) -> Facts:
         """Ask the person to start a sound test of these fans. If they accept, all of
-        them stop for minutes at a time, and each runs from slow to fast. About 7
-        minutes per fan. The person has to stay nearby, and the microphone has to be on
-        already."""
+        them stop for minutes at a time, and each runs from slow to fast. About 7 to
+        13 minutes per fan. The person has to stay nearby, and the microphone has to be
+        on already."""
         return await self._live(ctx, "request-sound-test", fans=fans)
 
     async def request_cooling_test(

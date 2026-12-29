@@ -12,10 +12,20 @@ from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
 from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.dsp.tones import Tone, constant_frequencies, find_tones, without
 
+_FREQS: Floats = np.arange(16385) * RATE / 32768
+"""Of a real spectrum."""
 TH = Thresholds()
 PERCENTS: Floats = np.arange(10.0, 101.0, 5.0)
 REV_PER_S: Floats = PERCENTS * 15 / 60
 """The simulated fan does 1500 rpm at 100%."""
+
+
+def drawn(tones: Mapping[float, float]) -> Spectrum:
+    """Without any noise. tones: {Hz: dB above everything else}."""
+    level_db = np.full(len(_FREQS), -90.0)
+    for freq, above_db in tones.items():
+        level_db[np.argmin(abs(_FREQS - freq))] += above_db
+    return Spectrum(_FREQS, level_db)
 
 
 @cache

@@ -380,7 +380,7 @@ def test_start_when_all_is_there(rig: Rig) -> None:
         ("A cool PC", Message("good", "", "CPU 45 °C, GPU 40 °C"), ""),
     ]
     assert page.next.label == "Set up the microphone"
-    assert page.next.note == "About 7 minutes per fan, mostly waiting"
+    assert page.next.note == "About 7 to 13 minutes per fan, mostly waiting"
     assert page.next.enabled
     rig.session.show_next()
     assert rig.session.page == "microphone"
@@ -869,7 +869,7 @@ def test_the_fans(rig: Rig) -> None:
     assert page.unused == "Not listed because it looks unused: System Fan #2."
     assert [h.name for h in page.heat] == ["CPU", "GPU"]
     assert page.next.label == "Continue to the sound test"
-    assert page.next.note == "2 fans, about 14 minutes"
+    assert page.next.note == "2 fans, about 14 to 30 minutes"
     rig.session.tick("a", False)
     rig.session.tick("b", False)
     empty = rig.session.fans_page().next
@@ -1106,13 +1106,14 @@ def test_before_the_test(rig: Rig) -> None:
     assert not page.running
     assert page.title == "What happens in the sound test"
     assert page.text == (
-        "The test takes about 14 minutes for 2 fans and runs automatically. "
+        "The test takes about 14 to 30 minutes for 2 fans and runs automatically. "
+        "The time depends on how often the PC needs to cool down. "
         "Pause any large file copies or downloads."
     )
     assert [s.time for s in page.steps] == [
         "1 minute",
         "Most of the test",
-        "6 minutes each",
+        "6 to 13 minutes each",
         "15 seconds",
     ]
     assert page.steps[1].title == "Then they stop for minutes at a time"
@@ -1125,6 +1126,13 @@ def test_before_the_test(rig: Rig) -> None:
     assert page.next.label == "Start the sound test"
     assert page.next.note == "Start listening on the Microphone page first."
     assert not page.next.enabled
+
+
+def test_the_time_for_each_fan_is_known_before_one_is_selected(rig: Rig) -> None:
+    rig.connected()
+    for fan in ("a", "b"):
+        rig.session.tick(fan, False)
+    assert rig.session.test_page().steps[2].time == "6 to 13 minutes"
 
 
 def test_a_test_from_start_to_saved(rig: Rig) -> None:
@@ -1305,7 +1313,7 @@ def test_stopping_keeps_the_finished_fans_and_offers_the_others(rig: Rig) -> Non
         (Message("good", "", BACK),),
     )
     assert [r.verdict for r in page.rows] == ["hums", "not-tested"]
-    assert page.next == Next("Test the remaining fan", "About 8 minutes")
+    assert page.next == Next("Test the remaining fan", "About 8 to 15 minutes")
     rig.until(lambda: rig.session.results_page().saved_file is not None)
 
     rig.outcome = None
@@ -1423,6 +1431,69 @@ def test_after_the_heat_the_test_waits_for_a_cooler_pc(rig: Rig) -> None:
 
     rig.until(lambda: not following().enabled)
     assert following().label == "Start again" and "below 75 °C" in following().note
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        result_with(EXHAUST, INTAKE),
+        SoundTestError("You stopped the test.", stopped(result_with(EXHAUST, INTAKE))),
+        SoundTestError(HOT, ended(result_with(EXHAUST, INTAKE), HOT, "heat")),
+    ],
+    ids=["finished", "stopped", "fault"],
+)
+def test_lets_go_of_the_microphone_once_all_fans_are_tested(
+    rig: Rig, outcome: SoundTestResult | Exception
+) -> None:
+    rig.begin_test()
+    rig.finish(outcome)
+    rig.until(lambda: rig.opened[0].stopped)
+    rig.until(lambda: rig.session.microphone_page().state == "off")
+    assert microphone_step(rig) == "done", "it was heard, and nothing is left to do"
+    rig.session.start_microphone()
+    rig.until(lambda: len(rig.opened) == 2)
+    rig.until(lambda: rig.session.microphone_page().state == "on")
+    assert microphone_step(rig) == "later", "it has to be heard again"
+
+
+def test_a_fault_after_the_last_fan_lets_go_of_the_microphone_too(rig: Rig) -> None:
+    rig.begin_test()
+    rig.finish_fan(result_with(EXHAUST, INTAKE))
+    rig.finish(ZeroDivisionError("oops"))
+    rig.until(lambda: rig.opened[0].stopped)
+    assert microphone_step(rig) == "done"
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        SoundTestError(HOT, ended(result_with(EXHAUST, remaining=["b"]), HOT, "heat")),
+        SoundTestError(HOT, ended(result_with(remaining=["a", "b"]), HOT, "heat")),
+        SoundTestError(HOT),
+    ],
+    ids=["one left", "all left", "nothing measured"],
+)
+def test_keeps_the_microphone_while_fans_are_left_to_test(
+    rig: Rig, outcome: Exception
+) -> None:
+    rig.begin_test()
+    rig.finish(outcome)
+    assert rig.session.microphone_page().state == "on"
+    assert not rig.opened[0].stopped
+    assert microphone_step(rig) == "done"
+
+
+def test_another_microphone_has_to_be_heard_first(rig: Rig) -> None:
+    rig.devices = [WEBCAM, UMIK]
+    rig.begin_test()
+    rig.finish(result_with(EXHAUST, INTAKE))
+    rig.until(lambda: rig.session.microphone_page().state == "off")
+    rig.session.choose_device(1)
+    assert microphone_step(rig) == "later"
+
+
+def microphone_step(rig: Rig) -> str:
+    return next(s.state for s in rig.session.rail() if s.page == "microphone")
 
 
 def test_never_says_the_fans_are_back_when_they_are_not(rig: Rig) -> None:
@@ -1613,7 +1684,7 @@ def test_the_remaining_fans_wait_until_nobody_can_mistake_a_pump_for_one(
 
     session.tick("b", True)
     assert session.fans_page().next == Next(
-        "Test the remaining fan", "About 8 minutes", True
+        "Test the remaining fan", "About 8 to 15 minutes", True
     )
     session.show_next()
     assert session.testing
@@ -1625,7 +1696,7 @@ def test_the_remaining_fans_wait_until_nobody_can_mistake_a_pump_for_one(
 def test_with_air_the_remaining_fans_are_tested_at_once(rig: Rig) -> None:
     session = unfinished_from_another_day(rig, False)
     assert session.results_page().next == Next(
-        "Test the remaining fan", "About 8 minutes"
+        "Test the remaining fan", "About 8 to 15 minutes"
     )
     session.tick("b", False)
     page = session.results_page()

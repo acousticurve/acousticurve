@@ -20,8 +20,12 @@ from acousticurve.ui.pages import Message
 from acousticurve.ui.running import RunningTest
 
 PLAN = SoundTestPlan(("a", "b"))
-NAMES = {"a": "Rear exhaust", "b": "Front intake"}
+NAMES = {"a": "Rear exhaust", "b": "Front intake", "c": "Top", "d": "CPU cooler"}
 TOTAL = 3 + 17 + 18
+RECORDING_S = 16
+"""One speed as planned, with the wait before it."""
+BREAK_S = 73
+"""A flush as planned, with the background after it."""
 
 
 class Clock:
@@ -40,18 +44,32 @@ class Run:
         self.test = RunningTest(plan, NAMES, self.clock)
         self.done = 0
         self.minutes: list[int | None] = []
+        """Shown after each message and each second."""
+        self.at_s: list[float] = []
 
     def say(self, stage: Stage, fan: str | None = None) -> None:
         self.tell(Progress(stage, "What happens", self.done, TOTAL, fan=fan))
 
     def tell(self, progress: Progress) -> None:
         self.test.add(replace(progress, done=self.done))
-        self.minutes.append(self.test.minutes_left())
+        self.look()
 
     def wait(self, seconds: float) -> None:
         for _ in range(round(seconds * self.pace)):
             self.clock.now += 1
-            self.minutes.append(self.test.minutes_left())
+            self.look()
+
+    def look(self) -> None:
+        self.minutes.append(self.test.minutes_left())
+        self.at_s.append(self.clock.now)
+
+    def off_by(self) -> list[float]:
+        """How many minutes too much each time showed, now that the test is over."""
+        return [
+            shown - (self.clock.now - at) / 60
+            for shown, at in zip(self.minutes, self.at_s, strict=True)
+            if shown is not None
+        ]
 
     def start(self) -> None:
         for stage in ("countdown", "flush", "room"):
@@ -72,6 +90,35 @@ class Run:
             self.wait(unit)
             self.done += 1
             self.tell(replace(told, heard=Heard(percent, percent / 5, percent < 30)))
+
+    def measure(
+        self,
+        fan: str,
+        *,
+        breaks: tuple[int, ...],
+        break_s: float = BREAK_S,
+        repeats: int = 3,
+    ) -> None:
+        """A whole fan. breaks: how many of its speeds are done at each flush."""
+        if self.done > 3:
+            self.done += 1  # its own background
+        for i, percent in enumerate(PLAN.percents):
+            if i in breaks:
+                self.say("flush", fan)
+                self.wait(break_s)
+            told = Progress("step", "Listening", 0, TOTAL, fan=fan, percent=percent)
+            self.tell(told)
+            self.wait(RECORDING_S)
+            self.done += 1
+            self.tell(replace(told, heard=Heard(percent, percent / 5, percent < 30)))
+        for left in range(repeats, 0, -1):
+            self.repeat(fan, left)
+            self.wait(RECORDING_S)
+        finished = result_of(fan, fan).profile.fans[0]
+        self.tell(Progress("step", "Finished", 0, TOTAL, fan=fan, finished=finished))
+
+    def repeat(self, fan: str, left: int) -> None:
+        self.tell(Progress("repeat", "Again", 0, TOTAL, fan=fan, to_repeat=left))
 
 
 def result_of(name: str, fan: str) -> SoundTestResult:
@@ -194,27 +241,64 @@ def test_a_test_that_takes_long_says_so() -> None:
     )
     now = run.minutes[-1]
     assert before is not None and now is not None and now > before
-    run.clock.now += 1200
-    run.tell(replace(step, slow=True))
-    assert run.minutes[-1] is not None and run.minutes[-1] <= now
 
 
 @pytest.mark.parametrize("pace", [0.7, 1.0, 1.4])
-def test_minutes_left_only_go_down(pace: float) -> None:
+def test_minutes_left_of_a_test_that_goes_as_planned(pace: float) -> None:
     run = Run(pace=pace)
     run.start()
     assert set(run.minutes) == {None}, "nothing is known before the first fan"
-    run.minutes.clear()
-    run.sweep("a")
-    run.sweep("b")
+    run.measure("a", breaks=(9,))
+    run.measure("b", breaks=(0,))
     shown = [m for m in run.minutes if m is not None]
-    assert len(shown) == len(run.minutes)
-    assert all(0 <= a - b <= 1 for a, b in pairwise(shown))
     whole = sum(share.seconds for share in fan_shares(PLAN)) / 60
-    assert shown[0] == pytest.approx(whole, abs=1)
+    assert shown[0] == pytest.approx(whole, abs=1.5)
     assert shown[-1] == 1
-    halfway = shown[len(shown) // 2]
-    assert halfway == pytest.approx(whole * pace / 2, abs=2)
+    off_by = run.off_by()
+    # A minute that has begun counts as a whole one.
+    assert all(-2 <= minutes <= 3 for minutes in off_by[len(off_by) // 2 :])
+
+
+FOUR = SoundTestPlan(("a", "b", "c", "d"))
+
+
+def warm_pc() -> Run:
+    """It has to cool down after every fourth speed, and for longer than planned."""
+    run = Run(FOUR)
+    run.start()
+    run.measure("a", breaks=(4, 8, 12, 16), break_s=120, repeats=5)
+    for fan in ("b", "c", "d"):
+        run.measure(fan, breaks=(0, 4, 8, 12, 16), break_s=120, repeats=5)
+    return run
+
+
+def test_minutes_left_go_up_when_the_pc_needs_more_cooling_breaks() -> None:
+    run = warm_pc()
+    shown = [m for m in run.minutes if m is not None]
+    assert shown[0] == 25 and max(shown) >= 35
+    off_by = run.off_by()
+    assert abs(off_by[0]) > 20, "nobody could know"
+    assert all(abs(minutes) <= 8 for minutes in off_by[len(off_by) // 2 :])
+
+
+def test_minutes_left_do_not_jump_about() -> None:
+    shown = [m for m in warm_pc().minutes if m is not None]
+    assert all(m % 5 == 0 for m in shown if m > 20)
+    changes = [(a, b) for a, b in pairwise(shown) if a != b]
+    ups = [change for change in changes if change[0] < change[1]]
+    assert ups == changes[: len(ups)], "up while the test shows that it is slower"
+    assert len(ups) <= 3
+
+
+def test_speeds_to_repeat_count_as_time() -> None:
+    """Each takes about half a minute here."""
+    run = Run(pace=2)
+    run.start()
+    run.measure("a", breaks=(9,))
+    run.sweep("b")
+    run.repeat("b", 6)
+    minutes = run.minutes[-1]
+    assert minutes is not None and 2 <= minutes <= 4
 
 
 def warmed(cpu: tuple[float, ...], *phases: HeatPhase) -> HeatHistory:

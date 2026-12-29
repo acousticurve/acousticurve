@@ -72,7 +72,7 @@ def find_lines(
     left = [np.array([t.freq_hz for t in step], dtype=np.float64) for step in tones]
     found: list[Line] = []
     while (line := _next_line(left, percents, rev_per_s, constants, th)) is not None:
-        line = _lowest(left, line)
+        line = _lowest(left, line, th)
         found.append(line)
         left = [
             np.array([f for f in step.tolist() if not belongs(f, own)])
@@ -105,14 +105,21 @@ def _next_line(
     return by_ear if further >= _REACH else by_speed
 
 
-def _lowest(steps: Sequence[Floats], line: Line) -> Line:
-    """The fan's own tone, if the line is a multiple of it."""
+def _lowest(steps: Sequence[Floats], line: Line, th: Thresholds) -> Line:
+    """The fan's own tone, if the line is a multiple of it.
+
+    The multiple can be the louder one, so that its own tone is missing at most speeds.
+    Tones that fit at several speeds are no chance.
+    """
     for divisor in (3, 2):
         expected = line.freqs / divisor
         nearest = _nearest(steps, expected)
-        heard = line.heard & (abs(nearest / expected - 1) <= _SAME_LINE)
-        if 2 * np.count_nonzero(heard) > np.count_nonzero(line.heard):
-            return Line(np.where(heard, nearest, expected), line.heard)
+        found = abs(nearest / expected - 1) <= _SAME_LINE
+        freqs = np.where(found, nearest, expected)
+        shared = np.count_nonzero(found & line.heard)
+        mostly = 2 * shared > np.count_nonzero(line.heard)
+        if mostly or Line(freqs, found).speeds(th) >= th.follow_min_steps:
+            return Line(freqs, line.heard | found)
     return line
 
 

@@ -27,7 +27,8 @@ every page shows whether your fans are using your own settings.
 ## Choose the microphone
 
 Pick your microphone and its type. The app then suggests where to put it. Press **Start listening** and tap the desk.
-The level bar should jump. Other programs may not be able to use the microphone while AcoustiCurve is listening.
+The level bar should jump. Other programs may not be able to use the microphone while AcoustiCurve is listening. The app
+stops listening once all selected fans are tested.
 
 <!-- Screenshot: Microphone page, listening, "The microphone works". -->
 
@@ -65,6 +66,8 @@ Press **Start the sound test**, then stay quiet and leave the PC alone. After a 
 6. The selected fans run at full speed briefly to make sure they all start. Then your own settings are restored.
 
 <!-- Screenshot: Sound test page while it runs, third fan at 50%. -->
+
+The page shows the time left. It goes up if the PC needs more cooling breaks than expected.
 
 A cough or a passing car is not a problem. The app detects the noise and repeats that recording, up to three attempts in
 total.

@@ -17,7 +17,7 @@ for later. Setting up now is fine.
 | --- | --- | --- |
 | 1. Look | `get_status`, `list_fans` | |
 | 2. Set up | the person answers and sets up in the window | 5 minutes |
-| 3. Sound test | `request_sound_test` | 7 minutes per fan |
+| 3. Sound test | `request_sound_test` | 7 to 13 minutes per fan |
 | 4. Results | `get_sound_result`, guide `explain-results` | |
 | 5. Cooling test | `request_cooling_test` with `quick` | more than an hour |
 | 6. Choose curves | `get_curves` | |

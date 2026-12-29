@@ -64,7 +64,7 @@ which broke another developer's plugins (#4290).
    FanControl changes first: loading a config is expected to discard them (not tested), and the app cannot detect them,
    so it says so.
 2. **Sound test.** PC idle, room quiet. A countdown, then every fan is stopped and the room is recorded for 10 seconds
-   **[owner]**, then each fan in 5 % steps. Roughly 6 minutes a fan.
+   **[owner]**, then each fan in 5 % steps. Roughly 6 to 13 minutes a fan.
 3. **Cooling test.** PC under load, about three speeds per fan, waiting for temperatures to settle. Five to seven hours for four to six fans (corrected 2026-12-28; see 9.6);
    can run unattended.
 4. **Results.** For each fan: loudness against speed with bad speeds shaded, the current curve and the suggested one,
@@ -216,6 +216,10 @@ the room or reference recording at the same frequency. There are two kinds:
   under 8 dB, so a harmonic that is loud at a single speed is not lost. Several fans on one header give several series.
   For a fan with no speed signal, the frequency must rise steadily with the commanded percentage instead, over at least
   five neighbouring steps. Constant tones and other series are masked while a harmonic is measured.
+  A multiple can be louder than the tone itself and be followed first. The series is then moved down to a half or a third
+  of it if a tone is found there at most of its steps, or at three different speeds. On a real fan (29 December) three
+  times the blade tone was heard at six steps and the blade tone at four, of which too few were the same. The blade tone
+  then counted as a rattle at four speeds.
 - **Fixed.** The frequency stays put but the tone appears only at some speeds: a rattle, a panel or a motor whine. It
   could also be something else in the room, so it counts only if a second recording of the same step shows it again.
   Without a second recording it is listed as **unconfirmed** and never makes a speed bad.
@@ -229,7 +233,9 @@ regular swells in a recording count, up to 10 a second. The result keeps their r
 - Every fan has some blade tone that grows with speed, so a tone alone is not bad. For each series, fit a robust trend
   (repeated medians) of tone level against the logarithm of fan speed, or of percent without a speed signal, then refit it
   without the steps that stand out. A step is **bad** when a tone is at least 6 dB above that trend and at least 8 dB
-  above the noise floor.
+  above the noise floor. At least one of the two speeds beside it must have been measurable for that tone: where the
+  background hides both, nobody can tell a hum from a tone that is just as loud at the next speeds. On a real fan (30
+  December) this made 100 % a hum, although the tone was as clear at 85 to 95 %, hidden by background tones.
 - A confirmed fixed tone makes its steps bad when it appears in fewer than half of them. If it is there at most speeds,
   avoiding it is impossible, so it is reported instead.
 - Neighbouring bad steps merge into one range, stored in percent (what FanControl uses) and in rpm when known.
@@ -237,6 +243,12 @@ regular swells in a recording count, up to 10 a second. The result keeps their r
   no false alarms. The first choice, Theil-Sen, began to miss hums from four or five steps.
 - The thresholds are named settings in one place. They are starting values: the recordings have only five speeds a fan,
   too few to test this rule on real data, so piece 2's first real sweep must check them.
+- **Open:** hums found by the trend are not recorded again, only fixed tones are, and the spectra of the second recordings
+  are not saved. On two nights with the same PC, four fans differed at 15 speeds before the two rules of 30 December (the
+  lower series in 8.3 and the measurable neighbour above) and at 12 with them. Some of what is left lies within 2 dB of
+  the 6 dB limit. Another limit does not help: with 4, 5, 7 or 8 dB, 13 to 16 speeds differed instead of 15. The next step
+  is to record these speeds again too, and to save the second spectra so that the rule can be checked. It makes the test
+  longer.
 
 ### 8.5 Saved profile
 
@@ -367,8 +379,25 @@ crash Windows.
 
 | Test | Time | Why |
 | --- | --- | --- |
-| Sound | about 8 minutes for one fan, 30 for four, 40 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record |
+| Sound | about 8 to 15 minutes for one fan, 25 to 55 for four, 40 to 80 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record. The cooling breaks make the difference |
 | Cooling | 5 to 7 hours for four to six fans | heat is slow: the owner's 16 full-load steps took 2.5 hours, 9 minutes each |
+
+**The sound test's range (30 December).** The first estimate, 40 minutes for six fans, counted one cooling break and
+three speeds recorded again for each fan. Two tests of one real PC:
+
+| | Four fans, 29 December | Six fans, 30 December |
+| --- | --- | --- |
+| Planned at first | 26.9 minutes | 39.6 minutes |
+| Took | 31.4 minutes | 77.3 minutes |
+| Cooling breaks after the first | 6 | 19 |
+| Length of a break | 39 s on average | 79 s on average |
+
+Each break also costs a new background recording (28 s) and about 10 s more for the fan to start from standstill. On 30
+December the RAM came within 5 °C of its overheat protection after a few speeds each time. How many breaks a PC needs
+shows only during the test, so the pages before it give a range. Its lower end is the first estimate. Its upper end has
+three breaks of 90 s for each fan, each with those extra costs, and six speeds recorded again. It rests on one PC so far.
+Fans without an RPM reading take 31 s instead of 15 s at the slow speeds. That is not in the estimate, as it has not been
+measured on another PC. The warning for a slow test and its end stay at two and three times the lower end.
 
 The first design said 2 to 3 hours for cooling. That was for one load; there are three, with (2 x fans + 2) steps each.
 A fan whose slowest speed changes no temperature by 1 degree needs no middle speed, which saves a step.
