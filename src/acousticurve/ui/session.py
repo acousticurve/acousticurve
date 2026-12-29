@@ -7,15 +7,17 @@ worker, and what follows from it waits for the next pump().
 import logging
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from queue import SimpleQueue
 
+from ..assistant.desk import Desk
 from ..fancontrol.model import Fan, FanControlError, FanLink, Readings
 from ..fancontrol.options import is_drive
 from ..measure.cooling import CoolingProgress
+from ..measure.cooling_model import CoolingResult
 from ..measure.heat_history import HeatHistory
 from ..measure.model import (
     MicrophoneKind,
@@ -32,7 +34,7 @@ from ..units import TemperatureUnit
 from .card import cards
 from .cooling import Cooling, CoolingEnded
 from .cooling_running import LOST
-from .curves import Curves
+from .curves import Choice, Curves
 from .fans import Fans, Found
 from .gpu import Gpu
 from .heat_chart import heat_chart, spoken_whole
@@ -46,6 +48,7 @@ from .pages import (
     FansStatus,
     GpuAnswer,
     HeatChart,
+    LimitRow,
     LivePage,
     Message,
     MicrophonePage,
@@ -72,7 +75,14 @@ from .results import (
     split_reason,
 )
 from .running import RunningTest
-from .services import LiveMicrophone, SavedResult, Services
+from .services import (
+    CoolingSetup,
+    LiveMicrophone,
+    ProposedCurves,
+    SavedCurves,
+    SavedResult,
+    Services,
+)
 from .shared_link import SharedLink
 from .state import listed, number_of, range_text
 from .worker import Action, Worker
@@ -208,6 +218,8 @@ class Session:
         self._sharing = False
         self._cards: tuple[SoundTestResult, SharePanel] | None = None
         """The same for its pictures."""
+        self.desk = Desk(self, clock)
+        """Where AI assistants ask."""
 
     def start(self) -> None:
         self._settings = load_settings(self._services.settings_path)
@@ -244,6 +256,7 @@ class Session:
                 self._gpu.look_once()  # the cooling test comes next
             if self.page == "curves":
                 self._curves.look()
+        self.desk.look()
 
     @property
     def testing(self) -> bool:
@@ -483,9 +496,10 @@ class Session:
             place=None if self._stopping else test.place,
         )
 
-    def _before_test(self) -> SoundTestPage:
-        plan = self._plan()
-        fans = self._fans.chosen
+    def _before_test(self, asked: Sequence[str] | None = None) -> SoundTestPage:
+        """asked: the fans, if not the selected ones."""
+        plan = self._plan(asked)
+        fans = self._to_test(asked)
         text = self._fans.why_none_chosen(elsewhere=True)
         if fans:
             time_text = range_text(estimate_range(plan))
@@ -497,7 +511,7 @@ class Session:
         found = self._fans.found
         if found and not any(is_drive(t.identifier) for t in found.temperatures):
             text += " Pause any large file copies or downloads."
-        waits = self._why_not_start()
+        waits = self._why_not_start(asked)
         return SoundTestPage(
             running=False,
             title="What happens in the sound test",
@@ -512,9 +526,12 @@ class Session:
         )
 
     def start_test(self) -> None:
-        if not self.testing and self._why_not_start() is None:
+        self._start_test(None)
+
+    def _start_test(self, asked: Sequence[str] | None) -> None:
+        if not self.testing and self._why_not_start(asked) is None:
             self._file = _File()
-            self._begin(self._plan())
+            self._begin(self._plan(asked))
 
     def resume_test(self) -> None:
         if self._waiting():
@@ -548,9 +565,15 @@ class Session:
     def go_on_anyway(self) -> None:
         self._wishes.put("go on")
 
-    def _plan(self) -> SoundTestPlan:
+    def _to_test(self, asked: Sequence[str] | None) -> list[Fan]:
+        found = self._fans.found
+        if asked is None or found is None:
+            return self._fans.chosen
+        return [f for f in found.fans if f.identifier in asked]
+
+    def _plan(self, asked: Sequence[str] | None = None) -> SoundTestPlan:
         return SoundTestPlan(
-            tuple(f.identifier for f in self._fans.chosen),
+            tuple(f.identifier for f in self._to_test(asked)),
             self._microphones.kind or "unknown",
             calibration=self._microphones.for_test(),
             wishes=self._wishes,
@@ -574,9 +597,16 @@ class Session:
             return ()
         return remaining
 
-    def _remaining_plan(self) -> SoundTestPlan | None:
-        """The whole test again, less the fans that are finished. None without any."""
-        remaining = [f for f in self._remaining() if self._fans.may_go_on(f)]
+    def _remaining_plan(
+        self, asked: Sequence[str] | None = None
+    ) -> SoundTestPlan | None:
+        """The whole test again, less the fans that are finished. None without any.
+        asked: only these of the remaining ones."""
+        remaining = [
+            f
+            for f in self._remaining()
+            if self._fans.may_go_on(f) and (asked is None or f in asked)
+        ]
         found = self._fans.found
         if self._result is None or found is None or not remaining:
             return None
@@ -610,8 +640,8 @@ class Session:
             or (None if in_the_way is None else in_the_way.note)
         )
 
-    def _why_not_start(self) -> str | None:
-        if self._fans.why_not_ready() is None and not self._fans.chosen:
+    def _why_not_start(self, asked: Sequence[str] | None = None) -> str | None:
+        if self._fans.why_not_ready() is None and not self._to_test(asked):
             return self._fans.why_none_chosen(elsewhere=True)
         return self._why_not_run()
 
@@ -962,8 +992,9 @@ class Session:
         else:
             self.show(way.leads_to)
 
-    def _begin_cooling(self) -> None:
-        setup, found = self._cooling.setup(), self._fans.found
+    def _begin_cooling(self, setup: CoolingSetup | None = None) -> None:
+        """setup: another one than that of the page."""
+        setup, found = setup or self._cooling.setup(), self._fans.found
         if self.testing or self.closing or setup is None or found is None:
             return
 
@@ -1109,6 +1140,135 @@ class Session:
         if self.page == "start":
             self._go("results")
 
+    # What an assistant can see and ask for. Each of these that starts something is only
+    # called once a person has accepted it, and it is the same as with the buttons.
+
+    @property
+    def found(self) -> Found | None:
+        """What FanControl has. None while there is no connection."""
+        return self._fans.found
+
+    @property
+    def readings(self) -> Readings | None:
+        return self._fans.readings
+
+    @property
+    def sound(self) -> Profile | None:
+        """Of the latest sound test."""
+        return self._sound_profile()
+
+    @property
+    def cooling_result(self) -> CoolingResult | None:
+        return self._cooling.result
+
+    @property
+    def limits(self) -> tuple[LimitRow, ...]:
+        found = self._fans.found
+        return () if found is None else self._cooling.limit_rows()
+
+    def fancontrol_waits_for(self) -> str:
+        """What to do before FanControl can be used. Empty if it can."""
+        return self._fans.why_not_ready() or ""
+
+    def may_be_tested(self, fan: str) -> bool:
+        return self._fans.may_be_asked_for(fan)
+
+    def why_not_select(self) -> str:
+        """What people have to do on the Fans page before a fan can be tested."""
+        return self._fans.why_none_chosen(elsewhere=True)
+
+    def sound_test_of(self, fans: Sequence[str]) -> SoundTestPage:
+        """What a test of these does, and in `next` whether it can start."""
+        return self._before_test(fans)
+
+    def left_to_test(self) -> tuple[str, ...]:
+        """By a sound test that ended early, by identifier."""
+        return self._remaining()
+
+    def continues(self, fans: Sequence[str]) -> tuple[str, ...] | None:
+        """The finished fans that a test of these adds to and stops as well, or None if
+        it is a new test. Else its result would lack them, and new curves too."""
+        plan = self._remaining_plan(fans)
+        if plan is None or {*fans} != {*plan.still_to_test}:
+            return None
+        return tuple(fan for fan in plan.fans if fan not in fans)
+
+    def start_test_of(self, fans: Sequence[str]) -> None:
+        if self.continues(fans) is None:
+            self._start_test(fans)
+            return
+        plan = self._remaining_plan(fans)
+        if plan is not None and self._why_not_start(fans) is None:
+            self._begin(plan)
+
+    def cooling_fans(self) -> tuple[str, ...]:
+        """Those that a cooling test can have, by identifier."""
+        return self._cooling.fans_for_test()
+
+    def cooling_test_of(
+        self, fans: Sequence[str], limits_c: Mapping[str, int], *, full: bool
+    ) -> CoolingSetup | None:
+        return self._cooling.setup_for(fans, limits_c, full=full)
+
+    def why_not_cool(self, setup: CoolingSetup | None) -> str:
+        return self._cooling.why_not_start(setup)
+
+    def before_cooling(
+        self, setup: CoolingSetup, limits_c: Mapping[str, int]
+    ) -> CoolingPage:
+        return self._cooling.before(setup, limits_c)
+
+    def start_cooling_of(
+        self, fans: Sequence[str], limits_c: Mapping[str, int], *, full: bool
+    ) -> None:
+        setup = self._cooling.setup_for(fans, limits_c, full=full)
+        if self.testing or setup is None or self._cooling.why_not_start(setup):
+            return
+        self._cooling.take_over(limits_c, full=full)
+        self._begin_cooling(setup)
+
+    def calculate_curves(self) -> None:
+        """As the page of the curves does while it is open."""
+        if not self.testing and not self.closing:
+            self._curves.look()
+
+    def proposed_curves(self) -> Mapping[Choice, ProposedCurves | str]:
+        return self._curves.proposed()
+
+    def curves_page_for(self, key: Choice) -> CurvesPage:
+        return self._curves.page_for(key)
+
+    def saved_curves(self) -> SavedCurves | None:
+        return self._curves.saved()
+
+    @property
+    def own_config(self) -> str:
+        return self._curves.own_config
+
+    def why_not_save(self, key: Choice) -> str:
+        return self._curves.why_not_save(key)
+
+    def why_not_switch(self) -> str:
+        return self._curves.why_not_switch()
+
+    def why_not_go_back(self) -> str:
+        return self._curves.why_not_go_back()
+
+    def save_curves(self, key: Choice) -> None:
+        if not self.testing:
+            self._curves.save(key)
+            self._go("curves")
+
+    def use_new_curves(self) -> None:
+        if not self.testing and not self._curves.why_not_switch():
+            self._curves.press()
+            self._go("curves")
+
+    def use_own_config(self, done: Callable[[str], None]) -> None:
+        """done: gets what went wrong, or nothing."""
+        if not self.testing:
+            self._curves.go_back(done)
+
     # Settings
 
     @property
@@ -1118,6 +1278,14 @@ class Session:
     @property
     def colours(self) -> Colours:
         return self._settings.colours
+
+    @property
+    def assistants(self) -> bool:
+        return self._settings.assistants
+
+    def choose_assistants(self, allowed: bool) -> None:
+        self._remember(replace(self._settings, assistants=allowed))
+        _logger.info("AI assistants may connect: %s", allowed)
 
     def choose_unit(self, unit: TemperatureUnit) -> None:
         self._fans.unit = unit

@@ -8,7 +8,7 @@ import re
 import shutil
 import sys
 from collections import Counter
-from importlib.metadata import Distribution, distribution, version
+from importlib.metadata import Distribution, PackagePath, distribution, version
 from itertools import pairwise
 from pathlib import Path, PurePath
 
@@ -59,14 +59,27 @@ def write_licences(folder: Path) -> None:
     )
     copy(python, folder / "libraries" / "Python" / python.name)
     for library in libraries("acousticurve", set()):
-        for file in library.files or []:
-            # Qt's are above; its own packages name only the one that costs money.
-            if is_licence(file) and "Qt-Commercial" not in file.name:
-                inside = file.relative_to(file.parts[0])
-                copy(
-                    Path(str(file.locate())),
-                    folder / "libraries" / library.name / inside,
-                )
+        for file in licences_of(library):
+            copy(
+                Path(str(file.locate())),
+                folder / "libraries" / library.name / without_info(file),
+            )
+
+
+def licences_of(library: Distribution) -> list[PackagePath]:
+    """Where they should be, or if there are none, wherever they are."""
+    files = library.files or []
+    found = [file for file in files if is_licence(file)]
+    if not found:  # as with pywin32
+        found = [
+            f for f in files if re.search("licen[cs]e|copying", f.name, re.IGNORECASE)
+        ]
+    # Qt's are above; its own packages name only the one that costs money.
+    return [file for file in found if "Qt-Commercial" not in file.name]
+
+
+def without_info(file: PurePath) -> PurePath:
+    return file.relative_to(file.parts[0]) if is_licence(file) else file
 
 
 def is_licence(file: PurePath) -> bool:
@@ -117,16 +130,24 @@ def in_package(link: str, packed: set[str]) -> str:
     return OUR_FILES + posixpath.normpath(f"docs/{file}") + mark + heading
 
 
-def libraries(name: str, seen: set[str]) -> list[Distribution]:
-    """What this one needs to run, and what that needs, and so on."""
+def libraries(
+    name: str, seen: set[str], extras: frozenset[str] = frozenset()
+) -> list[Distribution]:
+    """What this one needs to run, and what that needs, and so on. extras: of its own
+    options, those that are used, as "crypto" in pyjwt[crypto]."""
     found: list[Distribution] = []
     for line in distribution(name).requires or []:
         needed = Requirement(line)
-        if needed.name in seen or (needed.marker and not needed.marker.evaluate()):
+        used = [{"extra": extra} for extra in ("", *extras)]
+        if needed.marker and not any(needed.marker.evaluate(one) for one in used):
             continue
-        seen.add(needed.name)
-        found += [distribution(needed.name), *libraries(needed.name, seen)]
-    return found
+        wanted = f"{needed.name} {sorted(needed.extras)}".lower()
+        if wanted in seen:
+            continue
+        seen.add(wanted)
+        found.append(distribution(needed.name))
+        found += libraries(needed.name, seen, frozenset(needed.extras))
+    return list({library.name: library for library in found}.values())
 
 
 def copy(file: Path, to: Path) -> None:

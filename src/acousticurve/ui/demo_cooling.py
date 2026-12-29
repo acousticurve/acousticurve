@@ -510,6 +510,10 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
         wait()
         pc.current = saved.path.name
 
+    def use_own_config(link: FanLink, name: str) -> None:
+        wait()
+        pc.current = f"{name}.json"
+
     return CoolingServices(
         prepare_test=prepare,
         save=save,
@@ -519,6 +523,7 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
         ),
         save_curves=save_curves,
         use_curves=use_curves,
+        use_own_config=use_own_config,
         look_for_gpu=lambda: pc.gpu,
         on_battery=lambda: pc.battery,
     )

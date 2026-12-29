@@ -124,6 +124,15 @@ Rectangle {
                     onClicked: rail.actions.show("settings")
                 }
 
+                Small {
+                    bottomPadding: Theme.px(4)
+                    leftPadding: Theme.px(8)
+                    text: `Connected: ${rail.shown.assistants.connected}`
+                    topPadding: Theme.px(rail.low ? 4 : 8)
+                    visible: rail.shown.assistants.connected !== ""
+                    width: always.width
+                }
+
                 Item {
                     height: Theme.px(12)
                     width: 1

@@ -168,6 +168,7 @@ class CoolingRig(Rig):
                 propose_curves=self.propose,
                 save_curves=self.save_curves,
                 use_curves=self.use_curves,
+                use_own_config=self.use_own_config,
                 look_for_gpu=self.look_for_gpu,
                 on_battery=lambda: self.battery,
             ),
@@ -203,6 +204,10 @@ class CoolingRig(Rig):
 
     def use_curves(self, link: FanLink, saved: SavedCurves) -> None:
         self.asked.used += 1
+        if self.curve_error is not None:
+            raise self.curve_error
+
+    def use_own_config(self, link: FanLink, name: str) -> None:
         if self.curve_error is not None:
             raise self.curve_error
 

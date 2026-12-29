@@ -15,6 +15,7 @@ from acousticurve.measure.model import (
     SoundTestResult,
 )
 from acousticurve.ui.demo import DemoPc, DemoSession, DemoState, demo_services, main
+from acousticurve.ui.live import LiveSnapshot, LiveView
 from acousticurve.ui.services import LiveMicrophone
 from acousticurve.ui.session import Session
 
@@ -86,6 +87,28 @@ def test_the_demo_runs_from_the_cooling_test_to_new_curves(tmp_path: Path) -> No
         for state in ("ready", "saved", "in-use"):
             until(session, lambda state=state: session.curves_page().state == state, 20)
             session.show_next()
+    finally:
+        session.close()
+
+
+def test_a_tap_that_a_busy_pc_misses_is_made_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live view shows the last 0.3 s. Where its thread got no time for so long, the
+    demo waited for ever."""
+    heard: list[float] = []
+    look = LiveView.snapshot
+
+    def late(view: LiveView) -> LiveSnapshot | None:
+        heard.append(time.monotonic())
+        return look(view) if heard[-1] - heard[0] > 4.8 else None
+
+    monkeypatch.setattr(LiveView, "snapshot", late)
+    session = DemoSession(tmp_path, "microphone")
+    try:
+        session.start()
+        until(session, lambda: session.arrived, 20)
+        assert session.microphone_page().message.mark == "good"
     finally:
         session.close()
 
@@ -425,6 +448,26 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "curves-impossible": (
         lambda s: s.curves_page().title,
         "The curves could not be created",
+    ),
+    "assistants": (
+        lambda s: (s.page, s.desk.shown().connected),
+        ("settings", "Claude Code"),
+    ),
+    "request": (
+        lambda s: (s.desk.shown().line, s.desk.shown().is_open),
+        ('The assistant "Claude Code" asks to start a sound test.', False),
+    ),
+    "request-sound": (
+        lambda s: getattr(s.desk.shown().request, "title", ""),
+        "Start a sound test of Rear exhaust and Front intake",
+    ),
+    "request-cooling": (
+        lambda s: getattr(s.desk.shown().request, "title", ""),
+        "Start a cooling test of CPU cooler, Rear exhaust and Front intake",
+    ),
+    "request-save": (
+        lambda s: getattr(s.desk.shown().request, "title", ""),
+        'Save the curves "Quietest" as a new config',
     ),
 }
 

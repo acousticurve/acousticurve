@@ -2,6 +2,7 @@
 
 import logging
 import re
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import fields, is_dataclass
 from pathlib import Path
@@ -15,6 +16,8 @@ from .pages import Colours, GpuAnswer, Message, Page, Pages, Water
 from .state import KINDS
 
 _EVERY_MS = 33
+_TELL_EVERY_S = 60.0
+"""At most this often, Windows shows a notification about requests of assistants."""
 _PAGES: tuple[Page, ...] = (
     "start",
     "microphone",
@@ -48,7 +51,9 @@ class Bridge(QObject):
     ended = Signal()
     """Close the window: people asked for it, or `error` says what went wrong."""
 
-    def __init__(self, pages: Pages) -> None:
+    def __init__(
+        self, pages: Pages, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         super().__init__()
         self.shown = QQmlPropertyMap.create(self)
         self.error: Exception | None = None
@@ -71,6 +76,10 @@ class Bridge(QObject):
         """Faults that were shown, without their numbers, which keep changing."""
         self._calls = False
         """Whether people were called by needs_people already."""
+        self._clock = clock
+        self._request = ""
+        """The line about the open request of an assistant."""
+        self._told_at: float | None = None
         self._ended = False
         self._timer = QTimer(self)
         self._timer.setInterval(_EVERY_MS)
@@ -230,6 +239,30 @@ class Bridge(QObject):
     def choose_colours(self, colours: str) -> None:
         self._do(lambda: self._pages.choose_colours(_one_of(_COLOURS, colours)))
 
+    @Slot(bool)
+    def choose_assistants(self, allowed: bool) -> None:
+        self._do(lambda: self._pages.choose_assistants(allowed))
+
+    @Slot()
+    def show_request(self) -> None:
+        self._do(self._pages.desk.show_request)
+
+    @Slot()
+    def hide_request(self) -> None:
+        self._do(self._pages.desk.hide_request)
+
+    @Slot(int)
+    def accept_request(self, number: int) -> None:
+        self._do(lambda: self._pages.desk.accept(number))
+
+    @Slot(int)
+    def decline_request(self, number: int) -> None:
+        self._do(lambda: self._pages.desk.decline(number))
+
+    @Slot()
+    def close_news(self) -> None:
+        self._do(self._pages.desk.close_news)
+
     @Slot(result=bool)
     def ask_to_close(self) -> bool:
         """Whether the window can go now."""
@@ -281,6 +314,8 @@ class Bridge(QObject):
         self._show("rail", pages.rail())
         self._show("sharing", pages.share_panel())
         self._show("report", pages.report_panel())
+        self._show("assistants_allowed", pages.assistants)
+        self._show("assistants", pages.desk.shown())
         # Apart from the page, which would be drawn anew with it each second.
         self._show("temperatures", pages.temperatures())
         name = "microphone" if pages.page == "settings" else pages.page
@@ -292,6 +327,16 @@ class Bridge(QObject):
         if call is not None and not self._calls:
             self.needs_people.emit(*call)
         self._calls = call is not None
+        self._tell_of_request(pages.desk.shown().line)
+
+    def _tell_of_request(self, line: str) -> None:
+        """Rarely, whatever an assistant does. The line itself is on every page."""
+        if line and not self._request:
+            now = self._clock()
+            if self._told_at is None or now - self._told_at >= _TELL_EVERY_S:
+                self._told_at = now
+                self.needs_people.emit("An AI assistant asks for something", line)
+        self._request = line
 
     def _show(self, name: str, value: object) -> None:
         if name in self._known and self._known[name] == value:

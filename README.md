@@ -66,6 +66,12 @@ The curves are saved as a new FanControl config. You can switch to it from the a
 config in FanControl. The cooling test takes longer than an hour, and the app shows how long before you start.
 [Cooling test and new curves](docs/cooling-and-curves.md) describes each step.
 
+## Use it with an AI assistant
+
+If you use an AI assistant such as Claude Code, it can explain your results and guide you to quieter curves over MCP. It is
+off by default. An assistant can read results and stop a test, but starting one, saving curves and switching to them
+always need your OK in the window. [AI assistants](docs/mcp.md) has the setup.
+
 ## How it protects your PC
 
 - Your FanControl config is never changed. The tests use a copy, and new curves are saved as a separate config.
@@ -81,7 +87,8 @@ config in FanControl. The cooling test takes longer than an hour, and the app sh
 [How your fans are protected](docs/safety.md) covers each case, including what to do after a power cut.
 
 Audio is never saved or sent, and AcoustiCurve doesn't use the internet. To [share a
-result](docs/results.md#share-a-result), you copy or save a picture of it yourself.
+result](docs/results.md#share-a-result), you copy or save a picture of it yourself. If you let an AI assistant connect,
+[what it reads goes to the company behind it](docs/mcp.md#what-the-assistants-company-gets-to-see).
 
 ## Limitations
 
@@ -105,6 +112,7 @@ result](docs/results.md#share-a-result), you copy or save a picture of it yourse
 | [Cooling test and new curves](docs/cooling-and-curves.md) | Measure what each fan cools, then create, use and undo new curves |
 | [How your fans are protected](docs/safety.md) | Stopping, crashes, power cuts and closing FanControl |
 | [Try an early version](docs/testing-0.0.1.md) | For testers: what to try and what to send back |
+| [AI assistants](docs/mcp.md) | Let an assistant explain results and guide you, over MCP |
 | [Troubleshooting](docs/problems.md) | Messages in the app and how to fix them |
 | [How it works](docs/how-it-works.md) | How a hum is separated from normal fan noise |
 | [Analyse recordings](docs/recordings.md) | The command line tool for existing recordings |

@@ -277,6 +277,15 @@ restored after that, do one of these:
 
 Don't delete the AcoustiCurve folder before that, because it contains the test config.
 
+## If you let an AI assistant connect
+
+[AI assistants](mcp.md) can only connect while you allow it in Settings. They can't set a fan speed, change the
+protections on this page, raise a temperature limit, or answer the question about water cooling. Starting a test, saving
+curves and switching to them always need a press of a button in the window, which shows the fans and limits first. An
+assistant can only ask for a test of a fan that may be a pump if you have selected that fan yourself.
+
+An assistant can stop a test without asking. That is the same as pressing **Stop the test**.
+
 ## The Windows startup entry
 
 To start after a restart, AcoustiCurve adds one entry to the programs that Windows starts when you sign in. It is called

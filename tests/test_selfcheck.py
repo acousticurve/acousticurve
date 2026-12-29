@@ -7,6 +7,7 @@ from fake_sounddevice import FakeSoundDevice
 from PySide6.QtGui import QGuiApplication
 
 from acousticurve import selfcheck
+from acousticurve.assistant import setup_text
 from acousticurve.selfcheck import self_check
 from acousticurve.ui import window
 
@@ -32,6 +33,7 @@ def test_ends_with_ok(capsys: pytest.CaptureFixture[str]) -> None:
     assert lines[-1] == "OK"
     assert "sounddevice" not in "".join(lines)
     assert any("hum found at 60%" in line for line in lines)
+    assert "MCP server: acousticurve answers" in lines
 
 
 @pytest.mark.usefixtures("windows")
@@ -65,6 +67,18 @@ def test_a_window_file_with_a_fault_fails(
     monkeypatch.setattr(window, "_QML", tmp_path)
     assert self_check() == 1
     assert "Failed: window" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("linux")
+def test_an_mcp_server_that_does_not_start_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(_: Path) -> tuple[str, ...]:
+        return sys.executable, "-c", "raise SystemExit(3)"
+
+    monkeypatch.setattr(setup_text, "server_command", broken)
+    assert self_check() == 1
+    assert "Failed: MCP server: ValueError" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("linux")

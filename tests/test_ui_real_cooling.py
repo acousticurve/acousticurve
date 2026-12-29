@@ -115,6 +115,32 @@ def test_curves_are_not_saved_over_a_config_that_changed(
     assert own.read_bytes() == before
 
 
+def test_going_back_loads_the_config_that_the_curves_were_made_for(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock()
+    monkeypatch.setattr(restore, "sleep", clock.sleep)
+    monkeypatch.setattr(restore, "monotonic", clock)
+    monkeypatch.setattr(real_cooling, "connect_rpc", lambda: pc.fake)
+    services = real_cooling.real_cooling(
+        tmp_path, tmp_path / "work", pc.link.user_config
+    )
+    own = pc.link.user_config()
+    with pytest.raises(FanControlError, match="not using new curves"):
+        services.use_own_config(pc.link, own.stem)
+    fan = pc.pc.fans[0]
+    known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
+    proposed = services.propose_curves(pc.link, profile(known), measured(pc), 0)
+    saved = services.save_curves(pc.link, proposed)
+    services.use_curves(pc.link, saved)
+    assert pc.link.user_config() == saved.path
+    with pytest.raises(FanControlError, match='made for "Another"'):
+        services.use_own_config(pc.link, "Another")
+    assert pc.link.user_config() == saved.path
+    services.use_own_config(pc.link, own.stem)
+    assert pc.link.user_config() == own
+
+
 def test_a_config_that_fancontrol_does_not_load_is_told(
     pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

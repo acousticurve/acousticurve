@@ -10,6 +10,9 @@ Window {
     required property var desktop
     readonly property bool sharing: shown.sharing.is_open
     readonly property bool reporting: shown.report.state !== "closed"
+    readonly property var assistants: shown.assistants
+    readonly property bool asking: assistants.is_open
+    readonly property var news: assistants.news ?? null
 
     color: Theme.canvas
     height: Math.min(760, shown.room_height)
@@ -40,7 +43,7 @@ Window {
         enabled: !window.shown.testing && !window.shown.closing
         sequences: [StandardKey.Cancel]
 
-        onActivated: window.reporting ? window.actions.close_report() : window.sharing ? window.actions.close_share() : window.actions.back()
+        onActivated: window.asking ? window.actions.hide_request() : window.reporting ? window.actions.close_report() : window.sharing ? window.actions.close_share() : window.actions.back()
     }
 
     // Keeps its place for the keyboard while something lies over it.
@@ -48,7 +51,7 @@ Window {
         id: content
 
         anchors.fill: parent
-        enabled: !window.shown.closing && !window.reporting && !window.sharing
+        enabled: !window.shown.closing && !window.reporting && !window.sharing && !window.asking
         focus: true
 
         onEnabledChanged: {
@@ -65,19 +68,51 @@ Window {
             width: Theme.px((window.width < 1000 ? 212 : 224) * Math.min(Theme.textScale, 1.4))
         }
 
-        Notice {
-            id: problem
+        Column {
+            id: above
 
             anchors.left: rail.right
             anchors.margins: Theme.px(12)
             anchors.right: parent.right
             anchors.top: parent.top
-            message: ({
-                    "mark": "problem",
-                    "fact": "",
-                    "text": window.shown.problem
-                })
-            visible: window.shown.problem !== ""
+            spacing: Theme.px(8)
+            visible: window.shown.problem !== "" || window.assistants.line !== "" || window.news !== null
+
+            Notice {
+                message: ({
+                        "mark": "problem",
+                        "fact": "",
+                        "text": window.shown.problem
+                    })
+                visible: window.shown.problem !== ""
+                width: parent.width
+            }
+
+            AssistantLine {
+                button: "Show request"
+                message: ({
+                        "mark": "unknown",
+                        "fact": "",
+                        "text": window.assistants.line
+                    })
+                visible: window.assistants.line !== ""
+                width: parent.width
+
+                onPressed: window.actions.show_request()
+            }
+
+            AssistantLine {
+                button: "Close"
+                message: window.news ?? ({
+                        "mark": "none",
+                        "fact": "",
+                        "text": ""
+                    })
+                visible: window.news !== null
+                width: parent.width
+
+                onPressed: window.actions.close_news()
+            }
         }
 
         Loader {
@@ -99,7 +134,7 @@ Window {
             anchors.bottom: parent.bottom
             anchors.left: rail.right
             anchors.right: parent.right
-            anchors.top: problem.visible ? problem.bottom : parent.top
+            anchors.top: above.visible ? above.bottom : parent.top
             sourceComponent: pages[window.shown.page] ?? null
 
             onLoaded: {
@@ -129,6 +164,13 @@ Window {
         desktop: window.desktop
         report: window.shown.report
         visible: window.reporting
+    }
+
+    RequestVeil {
+        actions: window.actions
+        anchors.fill: parent
+        request: window.assistants.request
+        visible: window.asking
     }
 
     ClosingVeil {

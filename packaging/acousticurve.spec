@@ -8,6 +8,7 @@ from acousticurve.fancontrol.watchdog import HELPER as HELPER_NAME
 
 HERE = Path(SPECPATH)
 UI = HERE.parent / "src" / "acousticurve" / "ui"
+ASSISTANT = UI.parent / "assistant"
 ICON = UI / "acousticurve.ico"
 WINDOW, CLI, HELPER = ENTRIES = "entry_window", "entry_cli", "entry_helper"
 
@@ -84,9 +85,19 @@ analysis = Analysis(
         (str(UI / "qml"), "acousticurve/ui/qml"),
         (str(ICON), "acousticurve/ui"),
         *copy_metadata("acousticurve"),
+        (str(ASSISTANT / "skills"), "acousticurve/assistant/skills"),
+        # Its libraries look up their own versions and plugins.
+        *copy_metadata("mcp", recursive=True),
     ],
-    # The self check imports these by name, which PyInstaller cannot see.
-    hiddenimports=["sounddevice", "wgpu", "pythonnet", "clr"],
+    # The self check imports the first ones by name, which PyInstaller cannot see. The
+    # MCP server picks the last one while it runs.
+    hiddenimports=[
+        "sounddevice",
+        "wgpu",
+        "pythonnet",
+        "clr",
+        "anyio._backends._asyncio",
+    ],
     # Leave numpy and scipy whole: scipy does not load without even numpy.f2py.
     excludes=["_pytest", "pip", "pytest", "setuptools", "tkinter"],
 )

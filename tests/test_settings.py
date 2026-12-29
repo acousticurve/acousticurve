@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from acousticurve.assistant.folder import is_allowed
 from acousticurve.settings import Settings, load_settings, save_settings
 
 
@@ -14,6 +15,7 @@ def test_keeps_what_was_saved(tmp_path: Path) -> None:
         water_cooled=True,
         water_fans=("a",),
         has_gpu=False,
+        assistants=True,
     )
     save_settings(settings, path)
     assert load_settings(path) == settings
@@ -47,5 +49,20 @@ def test_one_damaged_value_leaves_the_others(tmp_path: Path) -> None:
     assert load_settings(path) == Settings(calibration_file="mic.txt")
     path.write_text('{"calibration_file": "mic.txt", "has_gpu": 1}')
     assert load_settings(path) == Settings(calibration_file="mic.txt")
+    path.write_text('{"calibration_file": "mic.txt", "assistants": "false"}')
+    assert load_settings(path) == Settings(calibration_file="mic.txt")
     path.write_text('{"temperature_unit": "celsius", "calibration_file": 7}')
     assert load_settings(path) == Settings(temperature_unit="celsius")
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_the_server_reads_the_same_setting(tmp_path: Path, allowed: bool) -> None:
+    assert not is_allowed(tmp_path), "nobody has turned it on"
+    save_settings(Settings(assistants=allowed), tmp_path / "settings.json")
+    assert is_allowed(tmp_path) == allowed
+
+
+@pytest.mark.parametrize("text", ["", "[]", '{"assistants": 1}', "[" * 100_000])
+def test_a_damaged_file_lets_no_assistant_in(tmp_path: Path, text: str) -> None:
+    (tmp_path / "settings.json").write_text(text, encoding="utf-8")
+    assert not is_allowed(tmp_path)

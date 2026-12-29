@@ -24,6 +24,8 @@ class Settings:
     """What people said of a separate one. None until they had to be asked."""
     gpu_sensor: str = ""
     """The temperature that people named for it, by identifier."""
+    assistants: bool = False
+    """AI assistants on this PC may connect. The MCP server reads this too, by name."""
 
 
 def load_settings(path: Path) -> Settings:
@@ -47,6 +49,7 @@ def load_settings(path: Path) -> Settings:
         tuple(f for f in fans if isinstance(f, str)) if isinstance(fans, list) else (),
         gpu if isinstance(gpu, bool) else None,
         sensor if isinstance(sensor, str) else "",
+        values.get("assistants") is True,
     )
 
 

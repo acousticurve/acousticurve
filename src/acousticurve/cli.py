@@ -28,6 +28,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return restart.main(given[1:])
     if given[:1] == ["--load"]:
         return loads.load_main(given[1:])
+    if given[:1] == ["mcp"]:
+        # The packaged program comes here by a shorter way; see entry_cli.py.
+        from .assistant import server
+
+        return server.main(given[1:])
     if not given:
         return real.open_window()
     parser = argparse.ArgumentParser(
@@ -45,6 +50,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--out", type=Path, required=True, help="JSON file to write the results to"
     )
     commands.add_parser("self-check", help="check that this copy of the app works")
+    commands.add_parser(
+        "mcp", help="let AI assistants on this PC use the app; they start this"
+    )
     arguments = parser.parse_args(given)
     if arguments.command == "self-check":
         return selfcheck.self_check()

@@ -1,0 +1,50 @@
+---
+name: explain-results
+description: Use when somebody asks what an AcoustiCurve sound test or cooling test found, which fan hums, pulses or is loudest, how loud a PC is in dB or dB(A), what "inconclusive", "masked" or "predicted" means, or which new fan curves to pick.
+---
+
+# Explain AcoustiCurve results
+
+Read `get_sound_result` and `get_cooling_result`. Start with the answer in one sentence, then what to do about it, then
+what the test does not tell. Use the sentences in `text`: they are the ones that the person sees in the window.
+
+## Sound test
+
+| In the result | It means | What to do |
+| --- | --- | --- |
+| hums at 45 to 55% | One tone is much louder at these speeds than around them | Avoid these speeds. New curves can skip them, no new fan is needed |
+| hums at every speed | Another speed does not remove it, though slower is usually quieter | Check whether the fan is mounted firmly and whether something touches it. The app does not know the cause |
+| pulses | Two fans run at almost the same speed, so the sound gets louder and quieter in a rhythm | Run them at different speeds. Two fans on one splitter need separate headers for that |
+| no hum found | This microphone found none in this room | Nothing. It is not proof that the fan is silent |
+| inconclusive | The recordings do not tell. The reason is in `why_inconclusive` | Test again when it is quieter, or with the microphone closer |
+| masked by background noise | The fan was not measured at these speeds. It is at most as loud as the room | Do not say that it is quiet or free of hums there |
+
+**"dB above background noise"** compares speeds and fans within one test. It cannot be compared with dB(A), with a sound
+level meter, or with another room, PC or test.
+
+**dB(A)** is there only if `estimated_dba` has a number, and then it is an estimate. Otherwise say that this test does not
+tell it, and do not work it out from other values.
+
+**"Loudest"** is meant at the microphone. A fan closer to it measures louder, so it can be different where the person sits.
+Differences below 3 dB mean about as loud, and `loudest` is then empty. If `levels_compare_between_fans` is false, do not compare fans at all.
+
+The test measures sound. It does not tell whether a fan is worn out, or which one to buy.
+
+## Cooling test
+
+- `warmer_by_c` is how much warmer a part got while this one fan ran slower. A fan that makes no part warmer can run slowly.
+- `too_close_to_the_limit` means that the fan has to run faster than this speed under load.
+- `new_speeds_tried_together` false means that nobody has tried these speeds together yet. Do not call them safe.
+- `load_percent` below 100 means that a part got close to its limit at full load with all fans at 100%, so the test used less.
+  A load of 0 was left out. More load than that, as in a demanding game, was not measured. Say so.
+- `finished` false means that conclusions are missing. Say what is left.
+
+## New curves
+
+- Temperatures are **predicted** for the load of the test. A game was not measured, and a heavier load or a warmer room gives
+  other temperatures. A part without a prediction is not covered: name it.
+- The change in dB is **calculated**, against all fans at full speed. It is dB, not dB(A), and says nothing about today's
+  curves.
+- `tried_together_under_load` true is the strongest reason for an option.
+
+For real temperatures, the person uses the PC as usual, and you read `list_temperatures` meanwhile.

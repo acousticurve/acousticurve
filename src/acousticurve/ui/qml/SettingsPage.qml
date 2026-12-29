@@ -7,6 +7,9 @@ PageFrame {
     required property var actions
     required property var desktop
     readonly property var microphone: shown.microphone
+    readonly property bool assistants: shown.assistants_allowed
+    // What came of copying the setup.
+    property var copied: null
 
     note: "Changes are saved automatically."
     opening: title
@@ -167,6 +170,116 @@ PageFrame {
                 }
             }
         }
+    }
+
+    Gap {}
+
+    Heading {
+        text: "AI assistants"
+    }
+
+    Gap {
+        size: 12
+    }
+
+    Panel {
+        height: helpers.height
+        width: parent.width
+
+        Column {
+            id: helpers
+
+            width: parent.width
+
+            TickRow {
+                Accessible.description: meaning.text
+                boxAtEnd: true
+                inner: allow.height + 2 * Theme.px(14)
+                text: "Let AI assistants connect (MCP)"
+                ticked: page.assistants
+                width: parent.width
+
+                onToggledTo: on => page.actions.choose_assistants(on)
+
+                Column {
+                    id: allow
+
+                    width: parent.width - Theme.px(76)
+                    x: Theme.px(16)
+                    y: Theme.px(14)
+
+                    Words {
+                        strong: true
+                        text: "Let AI assistants connect (MCP)"
+                        width: parent.width
+                    }
+
+                    Words {
+                        id: meaning
+
+                        color: Theme.ink2
+                        text: "For assistants on this PC, such as Claude Code. They can read your results, fans and temperatures, and stop a test. They can ask to start a test or to save and switch curves, but you have to accept that here. What they read is sent to the company behind the assistant."
+                        width: parent.width
+                    }
+                }
+            }
+
+            SettingRow {
+                help: "Copies a command. Run it in PowerShell, then restart Claude Code."
+                name: "Claude Code"
+                visible: page.assistants
+                width: parent.width
+
+                Push {
+                    Accessible.name: "Copy setup for Claude Code"
+                    text: "Copy setup"
+
+                    onClicked: page.copied = page.desktop.copy_setup("claude-code")
+                }
+            }
+
+            SettingRow {
+                help: "Copies the JSON for the assistant's MCP settings, such as in Claude Desktop or Cursor."
+                name: "Other assistants"
+                visible: page.assistants
+                width: parent.width
+
+                Push {
+                    Accessible.name: "Copy setup for other assistants"
+                    text: "Copy setup"
+
+                    onClicked: page.copied = page.desktop.copy_setup("others")
+                }
+            }
+
+            SettingRow {
+                help: "How to set up each assistant, and what it can and cannot do."
+                name: "Help"
+                width: parent.width
+
+                Push {
+                    Accessible.name: "Help for AI assistants"
+                    text: "Open"
+
+                    onClicked: page.desktop.show_help("mcp")
+                }
+            }
+        }
+    }
+
+    Gap {
+        size: 12
+        visible: page.assistants && page.copied !== null
+    }
+
+    Notice {
+        message: page.copied ?? ({
+                "mark": "none",
+                "fact": "",
+                "text": ""
+            })
+        visible: page.assistants && page.copied !== null
+        width: parent.width
     }
 
     Gap {}

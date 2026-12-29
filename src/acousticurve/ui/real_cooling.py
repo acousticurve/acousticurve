@@ -74,6 +74,16 @@ def real_cooling(
         configs.remember(saved.path, found.base if found.own else None)
         return saved
 
+    def use_own_config(name: str) -> None:
+        found = used()
+        # People may have loaded another one since the name was shown.
+        if not found.ours or found.own != name:
+            raise FanControlError(
+                f'FanControl is not using new curves that were made for "{name}". '
+                "Load the config that you want in FanControl."
+            )
+        _use(SavedCurves(name, found.base, name))
+
     return CoolingServices(
         prepare_test=lambda link, setup: _Run(link, setup, work, lambda: used().base),
         save=lambda result, path: _save(result, path, folder),
@@ -81,6 +91,7 @@ def real_cooling(
         propose_curves=propose_curves,
         save_curves=save_curves,
         use_curves=lambda link, saved: _use(saved),
+        use_own_config=lambda link, name: use_own_config(name),
         look_for_gpu=_look_for_gpu,
         on_battery=on_battery,
     )
