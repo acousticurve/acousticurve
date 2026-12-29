@@ -106,6 +106,16 @@ def with_controls(*controls: dict[str, object]) -> dict[str, object]:
     return config
 
 
+def test_tells_which_config_is_the_users_own(setup: Setup) -> None:
+    assert setup.link.user_config() == setup.fake.config
+    left_over = setup.work / "test.json"
+    setup.work.mkdir(exist_ok=True)
+    left_over.write_text("{}", encoding="utf-8")
+    setup.fake.load_config(left_over)
+    with pytest.raises(FanControlError, match="config from an earlier test"):
+        setup.link.user_config()
+
+
 def test_fans_in_use(setup: Setup) -> None:
     link: FanLink = setup.link
     fans = link.fans()
