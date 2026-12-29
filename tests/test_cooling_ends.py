@@ -1,0 +1,366 @@
+"""How a cooling test ends, and what must not end it."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from typing import override
+
+import pytest
+from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
+
+from acousticurve.fancontrol.model import (
+    FanControlError,
+    FansStandStillError,
+    Readings,
+    StoppedFan,
+)
+from acousticurve.measure import system
+from acousticurve.measure.cooling import (
+    CoolingProgress,
+    CoolingTest,
+    CoolingTestError,
+)
+from acousticurve.measure.cooling_model import (
+    ENDED_EARLY,
+    CoolingResult,
+    CoolingTestPlan,
+)
+from acousticurve.measure.cooling_resume import open_steps
+
+LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
+PLAN = CoolingTestPlan(tuple(FANS), (("cpu",),), (25.0,), everyday_s=60)
+AT_ONCE = replace(PLAN, everyday_s=0)
+LOST = FanControlError("Your fans are still using the test config.")
+FAULTY = FansStandStillError(["Exhaust"])
+RESTING = FansStandStillError([], [StoppedFan("Exhaust", 20)])
+
+
+def never() -> bool:
+    return False
+
+
+def ignore(progress: CoolingProgress) -> None:
+    pass
+
+
+def build(
+    pc: SimulatedPC,
+    plan: CoolingTestPlan = PLAN,
+    limits: Mapping[str, float] = LIMITS,
+    *,
+    air_cooled: bool = False,
+) -> CoolingTest:
+    return CoolingTest(
+        pc,
+        pc,
+        plan,
+        limits,
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        air_cooled=air_cooled,
+    )
+
+
+def run(
+    pc: SimulatedPC,
+    plan: CoolingTestPlan = PLAN,
+    limits: Mapping[str, float] = LIMITS,
+) -> CoolingResult:
+    return build(pc, plan, limits).run(ignore, never)
+
+
+def ends(
+    pc: SimulatedPC,
+    plan: CoolingTestPlan = PLAN,
+    limits: Mapping[str, float] = LIMITS,
+) -> CoolingTestError:
+    with pytest.raises(CoolingTestError) as caught:
+        run(pc, plan, limits)
+    return caught.value
+
+
+def later(pc: SimulatedPC, seconds: float, action: Callable[[], None]) -> None:
+    pc.at[pc.now + seconds] = action
+
+
+# What giving the fans back can bring
+
+
+def test_a_finished_test_stays_finished_if_a_fan_stays_stopped() -> None:
+    error = ends(SimulatedPC(end_fails=[None, FAULTY]))
+    assert str(error) == error.still == str(FAULTY)
+    assert error.fans_back, "they are on the user's own config again"
+    assert (error.ended, error.ended_by) == ("", None)
+    assert error.result is not None
+    assert not open_steps(error.result.plan, error.result)
+    assert not any(note.startswith(ENDED_EARLY) for note in error.result.notes)
+
+
+def test_a_finished_test_whose_fans_are_not_back() -> None:
+    error = ends(SimulatedPC(end_fails=[None, LOST]))
+    assert not error.fans_back and str(LOST) in str(error)
+    assert error.ended_by is None and error.result is not None
+
+
+def test_a_failed_restore_does_not_hide_the_heat() -> None:
+    pc = SimulatedPC(end_fails=[LOST])
+
+    def heat_wave() -> None:
+        if pc.percent["rear"] == 25:
+            pc.room = 60
+
+    pc.on_read = heat_wave
+    error = ends(pc, AT_ONCE)
+    assert not error.fans_back
+    assert str(LOST) in str(error) and "CPU kept heating up" in str(error)
+    assert error.ended_by == "heat" and "CPU" in error.ended
+    hot = next(one for one in error.heat if one.identifier == "cpu")
+    assert (hot.name, hot.limit_c) == ("CPU", 90) and hot.celsius > 88
+    assert error.result is not None
+    assert error.ended in error.result.notes[-1]
+
+
+def test_trouble_with_the_fans_is_told_while_it_lasts() -> None:
+    seen: list[CoolingProgress] = []
+    with pytest.raises(CoolingTestError):
+        build(SimulatedPC(end_fails=[LOST]), AT_ONCE).run(seen.append, never)
+    assert (seen[-1].stage, seen[-1].lost) == ("restoring", True)
+    assert "may be stopped" in seen[-1].message
+    assert not any(now.lost for now in seen[:-1])
+
+
+def test_a_fan_that_may_rest_does_not_end_the_test_before_it_starts() -> None:
+    result = run(SimulatedPC(end_fails=[RESTING]))
+    assert len(result.steps) == 5
+    (note,) = result.notes
+    assert str(RESTING) in note
+
+
+def test_a_fan_that_should_spin_ends_the_test_before_everyday_use() -> None:
+    pc = SimulatedPC(end_fails=[FAULTY])
+    error = ends(pc)
+    assert str(FAULTY) in str(error) and error.fans_back
+    assert error.result is None and pc.now < 1010
+
+
+def test_a_stop_reads_like_that_of_the_sound_test() -> None:
+    pc = SimulatedPC()
+    with pytest.raises(CoolingTestError) as caught:
+        build(pc).run(ignore, lambda: pc.now > 1500)
+    assert str(caught.value) == "You stopped the test."
+    assert caught.value.ended_by == "stop" and caught.value.fans_back
+
+
+def test_a_stop_while_the_fans_are_taken_over() -> None:
+    pc = SimulatedPC()
+    pressed: list[bool] = []
+    pc.begin_asks = lambda: pressed.append(True)
+    with pytest.raises(CoolingTestError, match="You stopped the test"):
+        build(pc).run(ignore, lambda: bool(pressed))
+    assert not any(event.startswith("begin") for event in pc.events)
+
+
+@pytest.mark.parametrize("air_cooled", [True, False])
+def test_the_link_hears_whether_water_cools_the_cpu(air_cooled: bool) -> None:
+    pc = SimulatedPC()
+    build(pc, air_cooled=air_cooled).run(ignore, never)
+    assert pc.air_cooled is air_cooled
+
+
+# What the PC does meanwhile
+
+
+def test_windows_stays_awake_for_the_whole_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pc = SimulatedPC(end_fails=[None, LOST])
+    monkeypatch.setattr(system, "keep_awake", lambda: pc.events.append("awake"))
+    monkeypatch.setattr(system, "let_sleep", lambda: pc.events.append("may sleep"))
+    ends(pc)
+    assert pc.events[0] == "awake"
+    assert pc.events[-2:] == ["end", "may sleep"]
+    assert pc.events.count("awake") == 1
+
+
+@pytest.mark.parametrize("at", [20, 200, 700])
+def test_a_few_missed_answers_end_nothing(at: float) -> None:
+    pc = SimulatedPC()
+
+    def fall_silent() -> None:
+        pc.silent = True
+        later(pc, 7, speak)
+
+    def speak() -> None:
+        pc.silent = False
+
+    later(pc, at, fall_silent)
+    result = run(pc)
+    assert len(result.steps) == 5 and not result.notes
+
+
+def test_no_answer_for_longer_ends_the_test() -> None:
+    pc = SimulatedPC()
+    fell_silent: list[float] = []
+
+    def fall_silent() -> None:
+        fell_silent.append(pc.now)
+        pc.silent = True
+
+    later(pc, 700, fall_silent)
+    error = ends(pc)
+    assert "not responding" in str(error) and error.ended_by == "fault"
+    assert 10 <= pc.now - fell_silent[0] <= 14
+
+
+def test_a_changed_config_ends_the_test_at_once() -> None:
+    pc = SimulatedPC()
+    changed: list[float] = []
+
+    def change() -> None:
+        if pc.percent["rear"] == 25:
+            changed.append(pc.now)
+            raise FanControlError("a different config was loaded")
+
+    pc.on_read = change
+    assert "different config" in str(ends(pc))
+    assert len(changed) == 1
+
+
+# A graphics card that sleeps
+
+
+def test_a_sleeping_card_is_woken_before_the_loads_are_chosen() -> None:
+    pc = SimulatedPC(card_sleeps=True)
+    result = run(pc, replace(PLAN, loads=(("cpu",), ("gpu",))))
+    assert result.plan.loads == (("cpu",), ("gpu",))
+    assert result.names.keys() == PARTS.keys()
+    assert {step.loads for step in result.steps} == {("cpu",), ("gpu",)}
+    # FanControl can only protect what shows a temperature when the test begins.
+    assert pc.guarded_at_begin == [set(PARTS)] * 2
+    (note,) = result.notes
+    assert "Graphics card" in note and "asleep" in note
+
+
+def test_a_card_without_a_load_may_sleep() -> None:
+    pc = SimulatedPC(card_sleeps=True)
+    result = run(pc)
+    assert len(result.steps) == 5
+    assert "start gpu" not in pc.events
+    never_measured(result)
+
+
+def never_measured(result: CoolingResult) -> None:
+    """But known all the same, so that the new curves can protect it."""
+    assert result.names["gpu"] == "Graphics card" and result.limits["gpu"] > 0
+    assert not any("gpu" in step.temperatures for step in result.steps)
+    (note,) = [note for note in result.notes if "not measured" in note]
+    assert note.startswith("Graphics card")
+
+
+@pytest.mark.parametrize("still_sleeps", [True, False])
+def test_a_test_goes_on_whether_the_card_still_sleeps_or_not(
+    still_sleeps: bool,
+) -> None:
+    pc = SimulatedPC(card_sleeps=True)
+    with pytest.raises(CoolingTestError) as caught:
+        build(pc).run(ignore, lambda: pc.percent["rear"] == 25)
+    earlier = caught.value.result
+    assert earlier is not None
+    never_measured(earlier)
+    pc = SimulatedPC(card_sleeps=still_sleeps)
+    test = CoolingTest(
+        pc, pc, PLAN, LIMITS, pc.clock, pc.sleep, FakeMeter(), earlier=earlier
+    )
+    result = test.run(ignore, never)
+    assert not open_steps(PLAN, result)
+    never_measured(result)
+
+
+def test_a_card_that_does_not_wake_up_is_left_out() -> None:
+    pc = SimulatedPC(missing={"gpu"})
+    result = run(pc, replace(PLAN, loads=(("cpu",), ("gpu",))), {"cpu": 90})
+    assert result.plan.loads == (("cpu",),)
+    assert "GPU load was skipped" in result.notes[0]
+    never_measured(result)
+
+
+# Heat from before
+
+
+def test_a_pc_that_is_warm_from_everyday_use_cools_down_first() -> None:
+    pc = SimulatedPC()
+
+    def play() -> None:
+        pc.heat["gpu"] = [0, 56]
+
+    later(pc, 59, play)
+    seen: list[CoolingProgress] = []
+    result = build(pc).run(seen.append, never)
+    assert len(result.steps) == 5
+    refused = pc.events.index("refused")
+    assert pc.events[refused - 1 : refused + 2] == ["end", "refused", "begin 100"]
+    assert any(now.stage == "cool-down" and not now.loads for now in seen)
+
+
+def test_a_pc_that_stays_warm_after_everyday_use_is_not_waited_for_all_day() -> None:
+    pc = SimulatedPC()
+
+    def play() -> None:
+        pc.stuck["gpu"] = 78
+
+    later(pc, 59, play)
+    error = ends(pc)
+    assert "too hot to slow the fans down" in str(error)
+    assert error.ended_by == "heat" and error.result is not None
+    assert pc.now < 1000 + 60 + 700
+
+
+def test_a_pc_that_is_warm_at_first_is_refused_at_once() -> None:
+    pc = SimulatedPC(stuck={"gpu": 78})
+    assert "too hot" in str(ends(pc)) and pc.now < 1010
+
+
+# Another fan that has stopped
+
+
+class StoppedOther(SimulatedPC):
+    """A fan that is not in the test stops when the exhaust gets slower, and the link
+    does not find out why."""
+
+    @override
+    def read(self) -> Readings:
+        readings = super().read()
+        slow = self.percent["rear"] == 25 or self.looked_into
+        self.looked_into = slow
+        return replace(readings, standing=("Side fan",) if slow else ())
+
+    looked_into = False
+
+
+def test_a_look_at_another_fan_ends_with_stop() -> None:
+    pc = StoppedOther()
+    with pytest.raises(CoolingTestError, match="You stopped the test"):
+        build(pc, AT_ONCE).run(ignore, lambda: pc.looked_into)
+
+
+def test_a_look_at_another_fan_ends_with_the_load() -> None:
+    pc = StoppedOther()
+
+    def die() -> None:
+        if pc.looked_into:
+            pc.active = ()
+
+    pc.on_read = die
+    assert "load ended" in str(ends(pc, AT_ONCE))
+
+
+def test_a_look_at_another_fan_minds_the_heat() -> None:
+    pc = StoppedOther()
+
+    def warm() -> None:
+        if pc.looked_into:
+            pc.room += 1
+
+    pc.on_read = warm
+    error = ends(pc, AT_ONCE)
+    assert error.ended_by == "heat" and pc.room < 60

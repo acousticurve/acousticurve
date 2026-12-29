@@ -233,10 +233,17 @@ def test_fans_run_at_full_speed_for_a_minute_after_a_warm_step() -> None:
 
 
 def test_too_warm_at_full_speed_stops_the_test() -> None:
+    """Once steps were measured. Before that, the load is lowered."""
     pc = SimulatedPC()
-    with pytest.raises(CoolingTestError, match="CPU"):
-        run(pc, limits={**LIMITS, "cpu": 60})
-    assert pc.events[-4:] == ["begin 100", "start cpu", "stop", "end"]
+
+    def heat_wave() -> None:
+        if pc.events[-1:] == ["floor 100"]:
+            pc.room = 50
+
+    pc.on_read = heat_wave
+    error = stopped(pc)
+    assert "CPU got close to its limit" in str(error)
+    assert error.result is not None and len(error.result.steps) == 6
 
 
 def test_still_too_warm_after_the_minute_stops_the_test() -> None:
@@ -285,7 +292,7 @@ def test_a_load_that_cannot_start_stops_the_test(
 ) -> None:
     pc = SimulatedPC()
 
-    def start(loads: object, seconds: float) -> None:
+    def start(loads: object, seconds: float, share: float) -> None:
         raise OSError("no such file")
 
     monkeypatch.setattr(pc, "start", start)
@@ -328,7 +335,7 @@ def test_fans_are_given_back_when_the_loads_do_not_stop(
 def test_cancelling_takes_effect_within_a_second(seconds: float) -> None:
     pc = SimulatedPC()
     stop_at = pc.now + seconds
-    with pytest.raises(CoolingTestError, match="cancelled"):
+    with pytest.raises(CoolingTestError, match="You stopped the test"):
         build(pc).run(lambda progress: None, lambda: pc.now >= stop_at)
     assert pc.now - stop_at <= 1
     assert pc.events[-2:] == ["stop", "end"]
@@ -336,8 +343,8 @@ def test_cancelling_takes_effect_within_a_second(seconds: float) -> None:
 
 def test_a_temperature_that_disappears_stops_the_test() -> None:
     pc = SimulatedPC()
-    later(pc, 500, lambda: pc.missing.add("gpu"))
-    assert "Graphics card" in fails(pc)
+    later(pc, 500, lambda: pc.missing.add("ram"))
+    assert "Memory" in fails(pc)
 
 
 def test_a_short_gap_in_a_temperature_is_bridged() -> None:
@@ -349,9 +356,12 @@ def test_a_short_gap_in_a_temperature_is_bridged() -> None:
     assert np.all(np.isfinite(result.everyday.values["gpu"]))
 
 
-def test_a_temperature_without_a_value_is_left_out_unless_it_has_a_limit() -> None:
+def test_a_guarded_temperature_without_a_value_is_known_but_not_measured() -> None:
     result = run(SimulatedPC(missing={"ram"}), limits={"cpu": 90, "gpu": 85})
-    assert set(result.names) == {"cpu", "gpu"}
+    assert result.names["ram"] == "Memory" and result.limits["ram"] == 90
+    assert all(step.temperatures.keys() == {"cpu", "gpu"} for step in result.steps)
+    (note,) = result.notes
+    assert note.startswith("Memory ") and "not measured" in note
     assert "limit" in fails(SimulatedPC(missing={"ram"}))
 
 
@@ -461,7 +471,7 @@ def test_a_finished_everyday_recording_is_kept() -> None:
 
 def test_nothing_is_kept_when_nothing_was_finished() -> None:
     pc = SimulatedPC()
-    later(pc, 20, lambda: pc.missing.add("gpu"))
+    later(pc, 20, lambda: pc.missing.add("ram"))
     assert stopped(pc).result is None
     assert stopped(SimulatedPC(), replace(PLAN, fans=())).result is None
 

@@ -24,6 +24,7 @@ from .cooling_model import (
     WhyLeftOut,
 )
 from .cooling_resume import FULL
+from .cooling_step import MeasuredStep
 
 FORMAT_VERSION = 2
 
@@ -39,25 +40,14 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
             {"identifier": sensor, "name": name, "limit_c": result.limits.get(sensor)}
             for sensor, name in result.names.items()
         ],
-        "steps": [
-            {
-                "loads": step.loads,
-                "percents": _pairs(step.percents),
-                "temperatures": _pairs(step.temperatures),
-                "settled": step.settled,
-                "power_w": _pairs(step.power_w),
-                "steady": step.steady,
-                "fan": step.fan,
-                "asked": step.asked,
-                "power_change": step.power_change,
-                "part": step.part,
-            }
-            for step in result.steps
-        ],
+        "steps": [_step_data(step) for step in result.steps],
         "everyday": [_log_data(result.everyday)],
         "load_rises": [_log_data(rise) for rise in result.load_rises],
         "left_out": [asdict(left) for left in result.left_out],
         "notes": list(result.notes),
+        "checks": [_step_data(step) for step in result.checks],
+        "checked": _pairs(result.checked),
+        "load_share": result.load_share,
     }
     partial = path.with_name(path.name + ".tmp")
     with partial.open("w", encoding="utf-8") as file:
@@ -69,7 +59,9 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
 
 def load_cooling(path: Path) -> CoolingResult:
     try:
-        data = JsonObject(json.loads(path.read_text(encoding="utf-8")))
+        data = JsonObject(json.loads(path.read_text(encoding="utf-8"))).filled(
+            {"checks": [], "checked": [], "load_share": 1.0}
+        )
         version = data.integer("format_version")
         if version not in (1, FORMAT_VERSION):
             raise ValueError(f"it has format version {version}, not {FORMAT_VERSION}")
@@ -104,9 +96,35 @@ def load_cooling(path: Path) -> CoolingResult:
             data.many("load_rises", _log),
             left_out,
             notes,
+            data.many("checks", _step),
+            _read_pairs(data, "checked"),
+            data.number("load_share"),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
+
+
+def _step_data(step: CoolingStep) -> dict[str, object]:
+    more: dict[str, object] = {}
+    if isinstance(step, MeasuredStep):
+        more["measured"] = {
+            "load_share": step.load_share,
+            "rpm": _pairs(step.rpm),
+            "others": _pairs(step.others),
+        }
+    return {
+        "loads": step.loads,
+        "percents": _pairs(step.percents),
+        "temperatures": _pairs(step.temperatures),
+        "settled": step.settled,
+        "power_w": _pairs(step.power_w),
+        "steady": step.steady,
+        "fan": step.fan,
+        "asked": step.asked,
+        "power_change": step.power_change,
+        "part": step.part,
+        **more,
+    }
 
 
 def _pairs[K: str](values: Mapping[K, float]) -> list[dict[str, object]]:
@@ -137,13 +155,33 @@ def _read_pairs(data: JsonObject, key: str) -> dict[str, float]:
 
 
 def _step(data: JsonObject) -> CoolingStep:
-    return replace(
+    step = replace(
         _step_of_version_1(data),
         fan=data.optional_text("fan"),
         asked=data.number("asked"),
         power_change=_power_change(data.text("power_change")),
         part=data.integer("part"),
     )
+
+    def measured(more: JsonObject) -> CoolingStep:
+        return MeasuredStep(
+            step.loads,
+            step.percents,
+            step.temperatures,
+            step.settled,
+            step.power_w,
+            step.steady,
+            step.fan,
+            step.asked,
+            step.power_change,
+            step.part,
+            more.number("load_share"),
+            _read_pairs(more, "rpm"),
+            _read_pairs(more, "others"),
+        )
+
+    # Files from before 0.1.0 do not have this.
+    return data.filled({"measured": None}).optional("measured", measured) or step
 
 
 def _step_of_version_1(data: JsonObject) -> CoolingStep:

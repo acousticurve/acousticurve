@@ -24,17 +24,21 @@ PLAN = CoolingTestPlan(tuple(FANS), LOADS, everyday_s=60)
 SOUNDS = profile(
     *(replace(sound(FRONT), identifier=fan, name=name) for fan, name in FANS.items())
 )
-EXHAUST_TOO_WARM = {"cpu": 73.0, "gpu": 90.0, "ram": 80.0}
-"""At 25% and at 50%, under the processor's load."""
+EXHAUST_TOO_WARM = {"cpu": 75.0, "gpu": 90.0, "ram": 80.0}
+"""At 25% and at 30%, under the processor's load."""
 SLOWEST_TOO_WARM = {"cpu": 75.0, "gpu": 76.0, "ram": 80.0}
 """The exhaust and the front intakes at 25%, each under one load."""
 
 
-def measure(limits: Mapping[str, float], seconds: float | None = None) -> CoolingResult:
+def measure(
+    limits: Mapping[str, float],
+    seconds: float | None = None,
+    plan: CoolingTestPlan = PLAN,
+) -> CoolingResult:
     """Stopped after that many seconds."""
     pc = SimulatedPC()
     stop_at = float("inf") if seconds is None else pc.now + seconds
-    test = CoolingTest(pc, pc, PLAN, limits, pc.clock, pc.sleep, FakeMeter())
+    test = CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, FakeMeter())
     try:
         return test.run(lambda progress: None, lambda: pc.now >= stop_at)
     except CoolingTestError as error:
@@ -128,7 +132,8 @@ def notes_on(plan: CurvePlan, fan: str) -> list[str]:
 
 
 def test_a_fan_whose_slower_speeds_got_too_warm_keeps_its_curve() -> None:
-    plan = build_plan(SOUNDS, measure(EXHAUST_TOO_WARM), {})
+    slow = replace(PLAN, percents=(25.0, 30.0))
+    plan = build_plan(SOUNDS, measure(EXHAUST_TOO_WARM, plan=slow), {})
     stays_cool(plan, EXHAUST_TOO_WARM)
     assert [fan.identifier for fan in plan.fans] == ["front", "floor"]
     (note,) = notes_on(plan, "rear")
