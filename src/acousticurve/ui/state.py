@@ -26,20 +26,6 @@ MONTHS = (
 )
 """Python's own follow the language of Windows."""
 
-_COUNTS = (
-    "None",
-    "One",
-    "Two",
-    "Three",
-    "Four",
-    "Five",
-    "Six",
-    "Seven",
-    "Eight",
-    "Nine",
-    "Ten",
-)
-
 
 @dataclass(frozen=True)
 class KindChoice:
@@ -158,11 +144,6 @@ def listed(words: Sequence[str], joint: str = "and") -> str:
 
 def ranges_text(ranges: Sequence[tuple[float, float]]) -> str:
     return listed([f"{a:g}%" if a == b else f"{a:g} to {b:g}%" for a, b in ranges])
-
-
-def count_text(count: int) -> str:
-    """At the start of a sentence."""
-    return _COUNTS[count] if count < len(_COUNTS) else str(count)
 
 
 def number_of(count: int, thing: str) -> str:

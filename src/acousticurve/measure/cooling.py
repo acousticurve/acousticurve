@@ -113,6 +113,10 @@ _STILL_WARMS_C = 0.5
 _WARMED_C = 5.0
 """A GPU that gets this much warmer under a load is the one that it runs on."""
 
+NEAR_LIMIT = "close to its limit"
+"""In every text about heat that ended the test or its check, after the name of what got
+hot. What people can do about it is for the window to say, as it knows how high it lets
+them set a limit."""
 _CHECKING = "Checking the new speeds together"
 _NOT_CHECKED = "The new speeds were not checked"
 _NOT_CONFIRMED = "The new speeds are not confirmed"
@@ -865,15 +869,11 @@ class CoolingTest:
         self._time.load_left_out(sum(map(len, missing.values())) + 2)
         rest = tuple(one for one in self._plan.loads if one != loads)
         self._plan = replace(self._plan, loads=rest)
-        even = (
-            f"{hot} came close to its limit even at {share:.0%} load with all fans at "
-            "100%"
-        )
+        even = f"{hot} came {NEAR_LIMIT} even at {share:.0%} load with all fans at 100%"
         if not rest:
             sensor = next(s for s, one in self._names.items() if one == hot)
             raise _HotError(
-                f"{even}, so nothing could be measured. Improve the cooling, or set a "
-                "higher limit if the part allows it.",
+                f"{even}, so nothing could be measured.",
                 sensor,
             )
         self._note(f"{name}: left out, because {even}.")
@@ -1139,8 +1139,8 @@ class CoolingTest:
                     most = min(most, limit)
                 if self._lately(hot) >= most:
                     raise _HotError(
-                        f"{self._names[hot]} kept heating up with every tested fan at "
-                        "full speed, so the test stopped.",
+                        f"{self._names[hot]} got {NEAR_LIMIT} and kept heating up with "
+                        "every tested fan at full speed, so the test stopped.",
                         hot,
                     )
         self._check_limits()
@@ -1164,7 +1164,7 @@ class CoolingTest:
         """Until the check has confirmed some speeds, or gives up."""
         self._checks.clear()
         self._checked.clear()
-        which = 0
+        which, nearest = 0, ""
         while not check.over:
             which += 1
             found = self._round(which, dict(check.speeds))
@@ -1172,9 +1172,12 @@ class CoolingTest:
                 return
             try:
                 if isinstance(found, str):
+                    nearest = found
                     _logger.info("round %d: %s got too hot", which, self._names[found])
                     check.too_hot(found)
                 else:
+                    hottest = found[0]
+                    nearest = max(hottest, key=lambda s: hottest[s] - self._limits[s])
                     check.measured(*found)
             except Exception as error:  # the test itself is finished all the same
                 _logger.warning("the check cannot go on", exc_info=True)
@@ -1186,11 +1189,10 @@ class CoolingTest:
             if check.confirmed:
                 self._checked = {fan: check.speeds[fan] for fan in self._fans}
             self._keep()
-        if not self._checked:
+        if not self._checked and nearest:
             self._note(
-                f"{_NOT_CONFIRMED}: with them, a part still came too close to its "
-                "limit under load. Set a higher limit if the part allows it, then "
-                "check again."
+                f"{_NOT_CONFIRMED}: with them, {self._names[nearest]} still came too "
+                f"{NEAR_LIMIT} under load."
             )
 
     def _round(
@@ -1381,9 +1383,8 @@ class CoolingTest:
             if min(self._percents.values()) < FULL:
                 raise _TooWarmError(sensor)
             raise _HotError(
-                f"{self._names[sensor]} got close to its limit with every "
-                "tested fan at full speed, so the test stopped. You can set "
-                "a higher limit if the part allows it.",
+                f"{self._names[sensor]} got {NEAR_LIMIT} with every tested fan at full "
+                "speed, so the test stopped.",
                 sensor,
             )
 

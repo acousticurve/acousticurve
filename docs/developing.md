@@ -34,8 +34,8 @@ src/acousticurve/
   audio/        microphones, recording, calibration files
   dsp/          loudness, tones, hums, pulsing; numbers in, numbers out
   fancontrol/   connection, test config, overheat protection, restoring settings, safety helper
-  measure/      the sound test, and the cooling test that is not in the app yet
-  curves/       creating fan curves; not in the app yet
+  measure/      the sound test, the cooling test and the loads that it runs
+  curves/       creating fan curves, and checking their speeds
   profile/      saving and loading results
   ui/           the window, its state, and the demo
 packaging/      builds the zip

@@ -11,6 +11,7 @@ from ..measure.cooling_model import CoolingResult
 from ..measure.cooling_time import estimate_seconds
 from ..profile.store import Profile
 from ..units import format_temperature
+from .cooling_advice import unconfirmed_advice
 from .cooling_results import (
     checked_message,
     difference_text,
@@ -278,6 +279,12 @@ class Curves:
             "They are calculated to keep every part below its limit, and they skip the "
             "speeds that hum."
         )
+        if self._is_checked(cooling):
+            text = (
+                "These speeds, or slower ones, were tried together under load, and "
+                "every part stayed below its limit. The curves skip the speeds that "
+                "hum."
+            )
         if isinstance(proposed, str):
             return CurvesPage(
                 "ready",
@@ -301,7 +308,14 @@ class Curves:
             if cooling.checked:
                 # The plan needs slower speeds than those that were tried.
                 cooling = replace(cooling, checked={}, checks=())
-            messages.append(checked_message(cooling, fahrenheit=fahrenheit))
+            advice = unconfirmed_advice(
+                cooling,
+                () if self._fans.found is None else self._fans.found.temperatures,
+                fahrenheit=fahrenheit,
+            )
+            messages.append(
+                checked_message(cooling, fahrenheit=fahrenheit, advice=advice)
+            )
             if is_unconfirmed(cooling):
                 following = Next("Go to the cooling test")
             else:

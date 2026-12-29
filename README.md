@@ -1,6 +1,7 @@
 # AcoustiCurve
 
-AcoustiCurve finds the fan speeds that make your PC hum, and measures how loud each fan is at every speed.
+AcoustiCurve finds the fan speeds that make your PC hum, and measures how loud each fan is at every speed. It can then
+measure how much each fan cools, and create quieter fan curves for FanControl from both results.
 
 It runs each fan from slow to fast and records it with a microphone you already have, such as a webcam or a headset.
 Then it tells you what it found: "Rear exhaust hums at 45 to 55%. Run it at 40% or below, or at 60% or above (5 dB
@@ -11,8 +12,9 @@ on your PC.
 
 <!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
-**Status:** This is an early version. So far it has been tested with simulated fans and on one real PC, so expect
-rough edges and stay at the PC during a test. [Try an early version](docs/testing-0.0.1.md) walks you through it.
+**Status:** This is an early version. So far the sound test has been tested with simulated fans and on one real PC. The
+cooling test and the new curves have only run in simulation. Expect rough edges and stay at the PC during a test. [Try
+an early version](docs/testing-0.0.1.md) walks you through it.
 
 ## What you need
 
@@ -36,7 +38,7 @@ anyway**.
 The app then guides you through choosing a microphone, selecting fans and running the test. [Getting
 started](docs/getting-started.md) describes each step.
 
-## What happens in a test
+## What happens in the sound test
 
 1. The selected fans run at full speed for up to 2 minutes. This cools the PC and checks that the microphone picks them
    up.
@@ -53,11 +55,23 @@ started](docs/getting-started.md) describes each step.
 
 It takes longer if recordings have to be repeated because of noise, or if the PC needs more cooling breaks.
 
+## Quieter fan curves
+
+After the sound test, you can go on with the cooling test. It puts the PC under load and runs one fan slower at a time,
+to measure which part gets warmer. You set a temperature limit for each part. The app then calculates the quietest
+speeds that keep every part below its limit, skips the speeds that hum, and tries the new speeds together under load.
+
+The curves are saved as a new FanControl config. You can switch to it from the app, and go back by loading your own
+config in FanControl. The cooling test takes longer than an hour, and the app shows an estimate before you start.
+[Cooling test and new curves](docs/cooling-and-curves.md) describes each step.
+
 ## How it protects your PC
 
-- Your FanControl config is never changed. The test uses a copy.
+- Your FanControl config is never changed. The tests use a copy, and new curves are saved as a separate config.
 - The test doesn't start if the PC is too hot or if there is no valid CPU temperature. During the test, FanControl
   speeds the fans up if a part gets too hot, even if AcoustiCurve has crashed.
+- In the cooling test, all tested fans go to 100% as soon as a part gets close to its limit. When the test ends, the
+  load stops before your fan settings are restored.
 - You can stop at any time. Your fan settings are restored when you stop, when the test ends and when you close the app.
   If the app crashes, a small helper program restores them. If Windows restarts, they are restored after you sign in.
 - A water-cooling pump must keep running, and AcoustiCurve can only recognise one if "pump" is in its name. That's why
@@ -75,11 +89,10 @@ result](docs/results.md#share-a-result), you copy or save a picture of it yourse
 - It doesn't measure absolute loudness in dB(A), only how far each fan is above the background noise at the microphone.
   With a UMIK-1 and its calibration file, it also shows [estimated dB(A)](docs/microphone.md#measurement-microphones).
 - If two fans share a fan header, it can't tell which one hums, because they always change speed together.
-- It doesn't change your fan curves. It tells you which speeds to avoid, and you [edit the curves in
-  FanControl](docs/results.md#avoid-a-humming-speed).
-
-Planned: a second test that measures how much each fan cools, and fan curves based on both tests, saved as a new
-FanControl config.
+- You can't edit curves in AcoustiCurve. It creates new ones from its measurements, and FanControl is where you change
+  them.
+- New curves are based on the load of the cooling test and the temperature of the room at that time. Under a heavier
+  load or in a warmer room, the fans run faster than planned.
 
 ## Documentation
 
@@ -88,6 +101,7 @@ FanControl config.
 | [Getting started](docs/getting-started.md) | From download to first result |
 | [Choose and position a microphone](docs/microphone.md) | Which one to use, where to put it, common problems |
 | [Understand the results](docs/results.md) | Hums, pulsing and how to fix them |
+| [Cooling test and new curves](docs/cooling-and-curves.md) | Measure what each fan cools, then create, use and undo new curves |
 | [How your fans are protected](docs/safety.md) | Stopping, crashes, power cuts and closing FanControl |
 | [Try an early version](docs/testing-0.0.1.md) | For testers: what to try and what to send back |
 | [Troubleshooting](docs/problems.md) | Messages in the app and how to fix them |

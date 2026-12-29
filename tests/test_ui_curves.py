@@ -52,6 +52,20 @@ def test_nor_after_half_of_one(rig: CoolingRig) -> None:
     assert rig.asked.proposed == 0
 
 
+def test_the_text_claims_a_check_only_after_one(rig: CoolingRig) -> None:
+    page = opened(rig)
+    assert page.text.startswith(
+        "These speeds, or slower ones, were tried together under load, and every part "
+        "stayed below its limit."
+    )
+
+
+def test_nor_does_it_claim_one_without(rig: CoolingRig) -> None:
+    text = opened(rig, WHOLE).text
+    assert text.startswith("They are calculated to keep every part below")
+    assert "tried" not in text
+
+
 def test_three_choices_with_what_each_costs(rig: CoolingRig) -> None:
     def proposed(cooler_c: float) -> ProposedCurves:
         expected = [ExpectedHeat("GPU", "GPU", 80, 76 - cooler_c, heated=True)]

@@ -365,7 +365,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             "close to its limit" in s.cooling_page().messages[0].fact,
             s.cooling_page().next.label,
         ),
-        (True, "Change the limits"),
+        (True, "Continue the test"),
     ),
     "cooling-nothing": (lambda s: s.cooling_page().text, "Nothing was measured."),
     "cooling-not-back": (lambda s: s.fans_left is not None, True),

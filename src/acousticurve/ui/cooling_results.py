@@ -18,7 +18,7 @@ from ..units import format_temperature
 from .heat import heat_rows
 from .pages import CoolingFan, HeatRow, Message
 from .results import split_reason
-from .state import count_text, hours_text, isolated, listed
+from .state import hours_text, isolated, listed
 
 _UNCHECKED = (
     "The new speeds were not checked",
@@ -151,8 +151,8 @@ def answer(result: CoolingResult, *, fahrenheit: bool) -> tuple[str, str]:
     if len(matter) == 1:
         name = isolated(result.fans.get(matter[0], "One"))
         text = f"A part got at least {least} warmer when {name} ran slower."
-        return f"One of your {count} fans makes a difference", text
-    return f"{count_text(len(matter))} of your {count} fans make a difference", text
+        return f"1 of your {count} fans makes a difference", text
+    return f"{len(matter)} of your {count} fans make a difference", text
 
 
 def fan_rows(result: CoolingResult, *, fahrenheit: bool) -> tuple[CoolingFan, ...]:
@@ -172,8 +172,12 @@ def fan_rows(result: CoolingResult, *, fahrenheit: bool) -> tuple[CoolingFan, ..
     return tuple(rows)
 
 
-def checked_message(result: CoolingResult, *, fahrenheit: bool) -> Message:
-    """Of a whole test: what came of the speeds together."""
+def checked_message(
+    result: CoolingResult, *, fahrenheit: bool, advice: str = ""
+) -> Message:
+    """Of a whole test: what came of the speeds together.
+
+    advice: what to do if a part came too close to its limit with them."""
     if result.checked:
         return Message(
             "good",
@@ -181,6 +185,8 @@ def checked_message(result: CoolingResult, *, fahrenheit: bool) -> Message:
             _nearest(result, fahrenheit=fahrenheit),
         )
     # The test says itself why it could not confirm any.
+    if why := why_unconfirmed(result):
+        return Message("problem", why, advice)
     for note in result.notes:
         if note.startswith(_UNCHECKED):
             return Message("problem", *split_reason(note))
@@ -200,9 +206,15 @@ def checked_message(result: CoolingResult, *, fahrenheit: bool) -> Message:
 
 def is_unconfirmed(result: CoolingResult) -> bool:
     """A part came too close to its limit with every speed that was tried."""
-    return not result.checked and any(
-        note.startswith(_UNCHECKED[1]) for note in result.notes
-    )
+    return bool(why_unconfirmed(result))
+
+
+def why_unconfirmed(result: CoolingResult) -> str:
+    """The test's own sentence, with the name of that part. Empty without one."""
+    if result.checked:
+        return ""
+    found = (note for note in result.notes if note.startswith(_UNCHECKED[1]))
+    return next(found, "")
 
 
 def _nearest(result: CoolingResult, *, fahrenheit: bool) -> str:

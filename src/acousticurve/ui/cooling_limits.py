@@ -4,7 +4,7 @@ import math
 from collections.abc import Mapping, Sequence
 
 from ..fancontrol.model import Readings, Temperature
-from ..fancontrol.warmth import Part, by_part
+from ..fancontrol.warmth import Part, by_part, part_of
 from ..units import format_temperature
 from .pages import LimitRow
 
@@ -77,6 +77,13 @@ class PartLimits:
             wanted = _USUAL_C[part.name] if earlier is None else round(earlier)
         highest = _highest(sensors)
         return max(min(wanted, highest), min(_LOWEST_C, highest))
+
+
+def highest_limit(temperature: Temperature) -> float | None:
+    """What the page allows for this one. None for a part without a row there."""
+    if not part_of(temperature).known:
+        return None
+    return float(math.floor(temperature.limit_c - BELOW_PROTECTION_C))
 
 
 def _parts(

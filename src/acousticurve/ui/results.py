@@ -47,7 +47,6 @@ from .pages import (
     Strip,
 )
 from .state import (
-    count_text,
     day_text,
     is_virtual,
     listed,
@@ -425,14 +424,13 @@ def _title(fans: int, humming: int, pulsing: int, *, whole: bool) -> str:
         return f"{one} {does}"
     of = f"your {fans} fans" if whole else f"the {fans} fans with a clear result"
     count, does = (humming, "hum") if humming or not pulsing else (pulsing, "pulse")
-    title = f"{count_text(count)} of {of} {does}{'s' if count < 2 else ''}"
+    title = f"{count or 'None'} of {of} {does}{'s' if count < 2 else ''}"
     if count == fans:
         title = f"All of {of} {does}"
         if whole and fans == 2:
             title = f"Both of your fans {does}"
     if humming and pulsing:
-        others = count_text(pulsing).lower()
-        title += f", and {others} pulse{'s' if pulsing == 1 else ''}"
+        title += f", and {pulsing} pulse{'s' if pulsing == 1 else ''}"
     return title
 
 

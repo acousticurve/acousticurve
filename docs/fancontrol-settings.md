@@ -9,7 +9,7 @@ here. AcoustiCurve reads these settings but never changes them.
 **The CPU source must be on. Without it, no test starts**, because AcoustiCurve couldn't monitor the CPU temperature
 while the fans run slowly. It is on by default. All other sources are optional.
 
-This page also mentions a cooling test and new curves. Neither is available yet.
+This page also mentions the [cooling test and new curves](cooling-and-curves.md).
 
 ## Sources for fans and temperatures
 

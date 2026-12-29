@@ -1149,7 +1149,7 @@ def test_a_test_from_start_to_saved(rig: Rig) -> None:
     assert session.page == "results"
     rig.until(lambda: session.results_page().saved != "")
     results = session.results_page()
-    assert results.title == "One of your 2 fans hums"
+    assert results.title == "1 of your 2 fans hums"
     assert results.measured == "Measured today with HD Webcam"
     assert results.saved == "Saved as Results 28 December."
     assert results.saved_file == str(rig.folder / "Results 28 December.json")
@@ -1405,7 +1405,7 @@ def test_a_test_with_nothing_measured_does_not_hide_the_last_result(rig: Rig) ->
     assert rig.saved == []
     rig.session.show("fans")
     rig.session.show("results")
-    assert rig.session.results_page().title == "One of your 2 fans hums"
+    assert rig.session.results_page().title == "1 of your 2 fans hums"
 
 
 def test_after_the_heat_the_test_waits_for_a_cooler_pc(rig: Rig) -> None:

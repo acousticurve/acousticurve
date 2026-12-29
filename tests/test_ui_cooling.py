@@ -7,8 +7,19 @@ from pathlib import Path
 import pytest
 from cooling_rig import CHECKED, CPU, EVERYDAY, GPU, HALF, STEP, WHOLE, CoolingRig
 
-from acousticurve.profile.store import HeatAtEnd
+from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.ui.pages import Next
+
+CLOSE = (
+    "CPU Package got close to its limit with every tested fan at full speed, so the "
+    "test stopped."
+)
+UNCONFIRMED = (
+    "The new speeds are not confirmed: with them, CPU Package still came too close to "
+    "its limit under load."
+)
+LOWER = {CPU: 75.0, GPU: 75.0}
+"""The page of this rig allows 80 °C for the CPU."""
 
 
 @pytest.fixture
@@ -147,7 +158,7 @@ def test_every_step_is_saved_in_one_file(rig: CoolingRig) -> None:
     rig.end_cooling(CHECKED)
     path = rig.folder / "Cooling 28 December.json"
     assert rig.kept == [(HALF, None), (WHOLE, path), (CHECKED, path)]
-    assert rig.session.cooling_page().measured == "Saved as Cooling 28 December."
+    assert rig.session.cooling_page().measured == "Measured today"
 
 
 def test_the_page_opens_at_the_end(rig: CoolingRig) -> None:
@@ -159,7 +170,7 @@ def test_the_page_opens_at_the_end(rig: CoolingRig) -> None:
     page = rig.session.cooling_page()
     assert (page.state, page.title) == (
         "after",
-        "One of your 2 fans makes a difference",
+        "1 of your 2 fans makes a difference",
     )
     assert page.messages[0].mark == "good"
     assert "the CPU, at 82 °C" in page.messages[0].text
@@ -221,9 +232,10 @@ def test_a_test_that_heat_ended_says_so_and_goes_on(rig: CoolingRig) -> None:
 def test_a_part_that_got_too_hot_can_get_a_higher_limit(rig: CoolingRig) -> None:
     rig.with_sound()
     rig.begin_cooling()
-    rig.heat = [HeatAtEnd(CPU, "CPU Package", 84, 85)]
-    rig.end_cooling(HALF, "CPU Package got too hot.")
-    assert rig.session.cooling_page().next.label == "Change the limits"
+    rig.end_cooling(replace(HALF, limits=LOWER), CLOSE)
+    page = rig.session.cooling_page()
+    assert page.next.label == "Change the limits"
+    assert page.messages[0].text.endswith("Set a higher limit if the part allows it.")
     rig.session.show_next()
     page = rig.session.cooling_page()
     assert page.limits and page.next.label == "Continue the test"
@@ -231,9 +243,46 @@ def test_a_part_that_got_too_hot_can_get_a_higher_limit(rig: CoolingRig) -> None
     rig.session.show_next()
     assert rig.setups[-1].earlier is not None
     assert rig.setups[-1].earlier.steps == HALF.steps
-    rig.heat = []
     rig.end_cooling(HALF, "You stopped the test.")
     assert rig.session.cooling_page().next.label == "Continue the test"
+
+
+@pytest.mark.parametrize("result", [HALF, None])
+def test_nobody_is_sent_to_a_limit_that_is_at_its_highest(
+    rig: CoolingRig, result: CoolingResult | None
+) -> None:
+    rig.with_sound()
+    rig.begin_cooling()
+    rig.end_cooling(result, CLOSE)
+    page = rig.session.cooling_page()
+    assert page.next.label == ("Start again" if result is None else "Continue the test")
+    text = page.messages[0].text
+    assert "cannot set its limit any higher" in text and "dust filters" in text
+    assert "Set a higher limit" not in f"{page.messages}"
+
+
+def test_another_part_with_a_lower_limit_does_not_help(rig: CoolingRig) -> None:
+    rig.with_sound()
+    rig.begin_cooling()
+    rig.end_cooling(replace(HALF, limits={CPU: 85.0, GPU: 60.0}), CLOSE)
+    page = rig.session.cooling_page()
+    assert page.next.label == "Continue the test"
+
+
+def test_speeds_that_no_limit_can_help_are_checked_again(rig: CoolingRig) -> None:
+    rig.with_cooling(replace(CHECKED, checked={}, notes=[UNCONFIRMED]))
+    rig.session.show("cooling")
+    page = rig.session.cooling_page()
+    assert page.next == Next("Check again", "About 21 minutes")
+    message = page.messages[-1]
+    assert message.fact == UNCONFIRMED
+    assert (
+        "With all fans at 100%, it reached 70 °C. Its limit is 85 °C." in message.text
+    )
+    assert "dust filters" in message.text and "Set a higher" not in message.text
+    rig.session.show_next()
+    rig.until(lambda: rig.session.testing)
+    assert rig.setups[0].earlier is not None and not rig.setups[0].earlier.checks
 
 
 def test_a_crash_of_the_test_gives_the_fans_back(rig: CoolingRig) -> None:
@@ -315,13 +364,13 @@ def test_speeds_that_were_not_tried_can_be_checked_alone(rig: CoolingRig) -> Non
 
 
 def test_limits_that_cannot_be_kept_are_changed_first(rig: CoolingRig) -> None:
-    note = "The new speeds are not confirmed: too close. Set a higher limit."
-    failed = replace(CHECKED, checked={}, notes=[note])
+    failed = replace(CHECKED, checked={}, notes=[UNCONFIRMED], limits=LOWER)
     rig.with_cooling(failed)
     rig.session.show("cooling")
     page = rig.session.cooling_page()
     assert page.next.label == "Change the limits"
-    assert page.messages[-1].fact == "The new speeds are not confirmed: too close."
+    assert page.messages[-1].fact == UNCONFIRMED
+    assert "Set a higher limit if the part allows it" in page.messages[-1].text
     assert page.notes == ()
     rig.session.show_next()
     page = rig.session.cooling_page()
@@ -363,7 +412,7 @@ def test_a_load_that_goes_on_is_told_after_a_whole_test(rig: CoolingRig) -> None
     rig.trouble = "The heat load did not stop. Restart the PC to end it."
     rig.end_cooling(CHECKED)
     page = rig.session.cooling_page()
-    assert page.title == "One of your 2 fans makes a difference"
+    assert page.title == "1 of your 2 fans makes a difference"
     texts = [m.text for m in page.messages]
     assert "The heat load did not stop. Restart the PC to end it." in texts
 
@@ -377,5 +426,5 @@ def test_a_fan_that_stands_still_ends_a_test_and_is_told(rig: CoolingRig) -> Non
     rig.until(lambda: not rig.session.testing)
     page = rig.session.cooling_page()
     assert "Exhaust" in f"{page.messages[0].fact} {page.messages[0].text}"
-    assert page.title == "One of your 2 fans makes a difference"
+    assert page.title == "1 of your 2 fans makes a difference"
     assert rig.session.fans_left is None

@@ -241,7 +241,10 @@ def test_speeds_that_are_never_confirmed_are_not_called_checked() -> None:
     result = run(SimulatedPC(guard_band_c=None), check.make, limits=HOT)
     assert check.over and not result.checked and not result.checks
     (note,) = result.notes
-    assert "not confirmed" in note
+    assert note == (
+        "The new speeds are not confirmed: with them, CPU still came too close to its "
+        "limit under load."
+    )
 
 
 LOOP = replace(PARTS["cpu"], cooler={"cpu": 27}, fans=dict.fromkeys(FANS, 0.9))

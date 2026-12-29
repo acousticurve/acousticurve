@@ -194,7 +194,7 @@ def test_a_fan_that_keeps_one_speed_is_not_called_fine() -> None:
     [
         (
             [fan("A"), fan("B", (45, 55)), pulsing("C", 40), fan("D")],
-            "One of your 4 fans hums, and one pulses",
+            "1 of your 4 fans hums, and 1 pulses",
             "Avoid running B at 45 to 55%.",
         ),
         (
@@ -204,12 +204,12 @@ def test_a_fan_that_keeps_one_speed_is_not_called_fine() -> None:
         ),
         (
             [fan("A", (45, 55)), fan("B", (45, 55)), fan("C")],
-            "Two of your 3 fans hum",
+            "2 of your 3 fans hum",
             "Avoid the humming speeds listed for each fan.",
         ),
         (
             [pulsing("A", 40), fan("B")],
-            "One of your 2 fans pulses",
+            "1 of your 2 fans pulses",
             "Two fans running at almost the same speed create a pulsing sound.",
         ),
         (

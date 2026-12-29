@@ -88,8 +88,9 @@ be background noise, so it isn't counted as a hum.
 
 ## Avoid a humming speed
 
-Say a fan hums at 45 to 55%. It should run at 40% or below, or at 60% or above, and pass through the range quickly.
-There are two ways to do that in FanControl.
+Say a fan hums at 45 to 55%. It should run at 40% or below, or at 60% or above, and pass through the range quickly. The
+[cooling test](cooling-and-curves.md) can create curves that do this. You can also do it yourself in FanControl, in two
+ways.
 
 **Change the curve.** This works with a Graph curve.
 

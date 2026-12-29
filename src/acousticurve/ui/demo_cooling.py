@@ -8,7 +8,12 @@ from pathlib import Path
 
 from ..curves.plan import CurveError, Point
 from ..fancontrol.model import FanControlError, FanLink, LongTestLink, Readings
-from ..measure.cooling import CoolingProgress, CoolingStage, CoolingTestError
+from ..measure.cooling import (
+    NEAR_LIMIT,
+    CoolingProgress,
+    CoolingStage,
+    CoolingTestError,
+)
 from ..measure.cooling_model import (
     ENDED_EARLY,
     CoolingResult,
@@ -22,7 +27,7 @@ from ..measure.cooling_resume import FULL, open_steps
 from ..measure.cooling_store import save_cooling
 from ..measure.cooling_time import COOL_DOWN_S, TimeLeft
 from ..measure.model import STOPPED
-from ..profile.store import HeatAtEnd, Profile
+from ..profile.store import Profile
 from .services import (
     CoolingRun,
     CoolingServices,
@@ -128,7 +133,6 @@ class _DemoRun:
         self._checks: list[CoolingStep] = []
         self._checked: Mapping[str, float] = {}
         self._notes: tuple[str, ...] = ()
-        self._heat: tuple[HeatAtEnd, ...] = ()
         self._part = max((step.part + 1 for step in self._steps), default=0)
         self._now = CoolingProgress("checking", "", 0, 0)
         self._told: tuple[str, int] | None = None
@@ -166,7 +170,6 @@ class _DemoRun:
             measured,
             fans_back=not lost,
             ended=why,
-            heat=self._heat,
         )
 
     def _measure(self) -> None:
@@ -211,9 +214,8 @@ class _DemoRun:
         if self._pc.fails_check:
             self._notes = (
                 (
-                    "The new speeds are not confirmed: with them, a part still came "
-                    "too close to its limit under load. Set a higher limit if the "
-                    "part allows it, then check again."
+                    "The new speeds are not confirmed: with them, GPU core still came "
+                    f"too {NEAR_LIMIT} under load."
                 ),
             )
         else:
@@ -276,11 +278,9 @@ class _DemoRun:
         for sensor, limit in self._setup.limits.items():
             value = readings.temperatures.get(sensor)
             if loaded and value is not None and value >= limit - _MARGIN_C:
-                self._heat = (HeatAtEnd(sensor, names[sensor], value, limit),)
                 raise _StoppedError(
-                    f"{names[sensor]} got close to its limit with every tested fan at "
-                    "full speed, so the test stopped. You can set a higher limit if "
-                    "the part allows it."
+                    f"{names[sensor]} got {NEAR_LIMIT} with every tested fan at full "
+                    "speed, so the test stopped."
                 )
         return readings
 

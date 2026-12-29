@@ -397,7 +397,10 @@ def test_a_part_that_goes_on_heating_up_still_ends_the_test() -> None:
 
     pc.on_read = burn
     error = ends(pc, AT_ONCE)
-    assert "kept heating up" in str(error) and error.ended_by == "heat"
+    assert (
+        "close to its limit and kept heating up" in str(error)
+        and error.ended_by == "heat"
+    )
     assert pc.stuck["cpu"] < 93
 
 

@@ -9,7 +9,6 @@ from acousticurve.measure.soundtest import estimate_seconds
 from acousticurve.ui.state import (
     KINDS,
     advice,
-    count_text,
     day_text,
     device_labels,
     duration_text,
@@ -125,7 +124,6 @@ def test_lists_of_words() -> None:
     assert listed(["A", "B", "C"]) == "A, B and C"
     assert listed(["A", "B", "C"], "or") == "A, B or C"
     assert ranges_text([(45, 55), (80, 80)]) == "45 to 55% and 80%"
-    assert [count_text(n) for n in (0, 1, 4, 14)] == ["None", "One", "Four", "14"]
 
 
 @pytest.mark.parametrize(
