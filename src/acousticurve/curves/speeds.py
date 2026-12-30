@@ -31,6 +31,8 @@ class Speeds:
     skips: tuple[Range, ...] = ()
     """What lies in the gaps: where it was heard to hum, or what the user skips."""
     hums_everywhere: bool = False
+    clear: tuple[float, ...] = ()
+    """The allowed ones that were measured, and at which nothing hums or is skipped."""
 
 
 def usable_speeds(
@@ -73,6 +75,7 @@ def usable_speeds(
         levels,
         tuple((low, high) for low, high in skipped if quiet < low < FULL),
         not clear,
+        tuple(sorted(s.percent for s in wanted if s.percent >= quiet)),
     )
 
 
@@ -97,7 +100,8 @@ def next_from(speeds: Speeds, percent: float) -> float:
 def at_least(speeds: Speeds, percent: float) -> Speeds:
     """Without the slower ones. Full speed is always left."""
     levels = {p: db for p, db in speeds.levels.items() if p >= percent}
-    return replace(speeds, allowed=tuple(sorted(levels)), levels=levels)
+    clear = tuple(p for p in speeds.clear if p >= percent)
+    return replace(speeds, allowed=tuple(sorted(levels)), levels=levels, clear=clear)
 
 
 def total_level(levels_db: Iterable[float]) -> float:

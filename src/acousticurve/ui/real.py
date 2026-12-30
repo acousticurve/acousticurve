@@ -21,10 +21,12 @@ from ..log import log_to
 from ..measure.graphics_load import has_only_an_nvidia_card
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.power import NvidiaPower
+from ..measure.processor_cores import ProcessorCores
 from ..measure.soundtest import SoundTest
 from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, load_spectra, save_profile
 from ..report import save_report
+from ..sensors.recorder import Recorder as SensorRecorder
 from .real_cooling import real_cooling
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
@@ -70,11 +72,16 @@ def real_services(folder: Path) -> Services:
     """folder: where the app keeps everything it writes."""
     work = folder / "fancontrol"
 
+    recorder = SensorRecorder(
+        folder / "sensors.sqlite3", lambda: ProcessorCores().sensors
+    )
     connected: list[fancontrol.FanControlLink] = []
 
     def connect(told: Told) -> LongTestLink:
         fancontrol.recover(work)
-        connected[:] = [fancontrol.connect(work, told, has_only_an_nvidia_card)]
+        connected[:] = [
+            fancontrol.connect(work, told, has_only_an_nvidia_card, recorder)
+        ]
         return connected[0]
 
     def own_config() -> Path:
@@ -94,6 +101,7 @@ def real_services(folder: Path) -> Services:
             place, folder, result, said
         ),
         cooling=real_cooling(folder, work, own_config),
+        recorder=recorder,
         settings_path=folder / "settings.json",
     )
 

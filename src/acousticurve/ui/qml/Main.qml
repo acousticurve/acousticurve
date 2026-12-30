@@ -128,6 +128,7 @@ Window {
                     "cooling": coolingPage,
                     "curves": curvesPage,
                     "live": livePage,
+                    "recording": recordingPage,
                     "settings": settingsPage
                 })
 
@@ -261,6 +262,16 @@ Window {
 
         LivePage {
             actions: window.actions
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: recordingPage
+
+        RecordingPage {
+            actions: window.actions
+            desktop: window.desktop
             shown: window.shown
         }
     }

@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import date
+from itertools import combinations
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.dsp.tones import Tone
 from acousticurve.fancontrol.model import UnusedHeader
 from acousticurve.measure.model import SoundTestResult
+from acousticurve.pairs import ListenedPair
 from acousticurve.profile.store import FanToTest, HeatAtEnd, Profile
 from acousticurve.ui.pages import Message
 from acousticurve.ui.results import (
@@ -639,3 +641,48 @@ def test_no_chart_without_both_recordings() -> None:
     muted = {"room": spectrum(-300), "full speed": spectrum(-np.inf)}
     silent = replace(heard, room_db=-300.0, full_speed_db=-300.0)
     assert sound_curves(SoundTestResult(silent, muted)) is None
+
+
+def together(*rates: float | None) -> Profile:
+    """Two fans that were listened to, once for each rate."""
+    both = profile(fan("Exhaust"), fan("Intake"))
+    names = [f.identifier for f in both.fans]
+    one, other = names[0] or "", names[1] or ""
+    return replace(
+        both,
+        pairs=[
+            ListenedPair((one, other), (80, 77.5), 183, rate, rate and 14.0)
+            for rate in rates
+        ],
+    )
+
+
+def test_fans_that_pulse_together_are_named() -> None:
+    page = results_page(together(2.4), date(2026, 12, 28))
+    assert "None of your 2 fans" in page.title
+    assert "some pulse together" in page.text
+    (message,) = page.messages
+    assert message.fact == "Exhaust and Intake pulse when they run together."
+    assert "Exhaust at 80% and Intake at 77.5%" in message.text
+    assert "2.4 times a second" in message.text
+    notes = fan_page(together(2.4), 0, ()).notes
+    assert message.fact in [note.fact for note in notes]
+
+
+def test_a_pair_that_was_not_heard_to_pulse_needs_no_words() -> None:
+    page = results_page(together(None), date(2026, 12, 28))
+    assert page.messages == () and "pulse" not in page.text
+
+
+def test_many_pairs_share_one_message() -> None:
+    names = "Exhaust", "Intake", "Top"
+    three = profile(*(fan(name) for name in names))
+    found = [
+        ListenedPair((f"/{one}", f"/{other}"), (80, 75), 183, 2.4, 9.0)
+        for one, other in combinations(names, 2)
+    ]
+    three = replace(three, pairs=found)
+    (message,) = results_page(three, date(2026, 12, 28)).messages
+    assert message.fact == "3 pairs of fans pulse when they run together."
+    assert message.text.startswith("Exhaust and Intake; Exhaust and Top; Intake and")
+    assert len(fan_page(three, 0, ()).notes) >= 2

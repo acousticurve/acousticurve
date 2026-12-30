@@ -58,6 +58,16 @@ PageFrame {
                 page.opening.forceActiveFocus(Qt.OtherFocusReason);
             }
         }
+
+        Push {
+            text: "Skip this part"
+            visible: page.test.can_skip
+
+            onClicked: {
+                page.actions.skip_pairs();
+                page.opening.forceActiveFocus(Qt.OtherFocusReason);
+            }
+        }
     }
 
     Column {

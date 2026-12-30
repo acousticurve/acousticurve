@@ -45,13 +45,14 @@ started](docs/getting-started.md) describes each step.
 2. The fans stop so the app can record the background noise.
 3. Each fan runs from 20 to 100% in steps of 5%, one at a time. The other selected fans **are stopped, for minutes at a
    time**. When the PC needs cooling, all selected fans run at full speed again.
-4. Your own fan settings are restored.
+4. Fans that could make a pulsing sound together run in pairs, for up to about 3 minutes in total.
+5. Your own fan settings are restored.
 
 | Fans | Time |
 | --- | --- |
 | 1 | about 8 to 15 minutes |
 | 4 | about 25 to 55 minutes |
-| 6 | about 40 to 80 minutes |
+| 6 | about 40 to 85 minutes |
 
 The time depends on how often the PC needs to cool down. It can take longer if recordings have to be repeated because of
 noise.
@@ -66,6 +67,12 @@ load.
 The curves are saved as a new FanControl config. You can switch to it from the app, and go back by loading your own
 config in FanControl. The cooling test takes longer than an hour, and the app shows how long before you start.
 [Cooling test and new curves](docs/cooling-and-curves.md) describes each step.
+
+## Record your sensors
+
+If you turn it on, AcoustiCurve records every sensor that FanControl shows, once a second, while the app is open: temperatures,
+fan speeds, power, load and more. You can export the recording as a CSV file. [Record your
+sensors](docs/sensor-recording.md) says what is kept and how much space it takes.
 
 ## Use it with an AI assistant
 
@@ -87,7 +94,8 @@ always need your OK in the window. [AI assistants](docs/mcp.md) has the setup.
 
 [How your fans are protected](docs/safety.md) covers each case, including what to do after a power cut.
 
-Audio is never saved or sent, and AcoustiCurve doesn't use the internet. To [share a
+Audio is never saved or sent, and AcoustiCurve doesn't use the internet. If you turn on the [sensor
+recording](docs/sensor-recording.md), it stays on your PC too. To [share a
 result](docs/results.md#share-a-result), you copy or save a picture of it yourself. If you let an AI assistant connect,
 [what it reads goes to the company behind it](docs/mcp.md#what-the-assistants-company-gets-to-see).
 
@@ -113,6 +121,7 @@ result](docs/results.md#share-a-result), you copy or save a picture of it yourse
 | [Cooling test and new curves](docs/cooling-and-curves.md) | Measure what each fan cools, then create, use and undo new curves |
 | [How your fans are protected](docs/safety.md) | Stopping, crashes, power cuts and closing FanControl |
 | [Try an early version](docs/testing-0.0.1.md) | For testers: what to try and what to send back |
+| [Record your sensors](docs/sensor-recording.md) | What is recorded, how much space it takes, export and delete |
 | [AI assistants](docs/mcp.md) | Let an assistant explain results and guide you, over MCP |
 | [Troubleshooting](docs/problems.md) | Messages in the app and how to fix them |
 | [How it works](docs/how-it-works.md) | How a hum is separated from normal fan noise |

@@ -4,6 +4,7 @@ import json
 import logging
 import secrets
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from itertools import chain
 from pathlib import Path
@@ -33,6 +34,7 @@ from .guards import (
     list_temperatures,
     with_limits,
 )
+from .listen import ListenedRpc, Listener, own_names
 from .model import (
     Fan,
     FanControlError,
@@ -126,6 +128,7 @@ def connect(
     work_folder: Path,
     told: Told | None = None,
     has_only_an_nvidia_card: Callable[[], bool] = lambda: False,
+    listener: Listener | None = None,
 ) -> FanControlLink:
     """work_folder is the app's own, for what a test needs while it runs.
 
@@ -142,7 +145,16 @@ def connect(
         only_nvidia=bool(told.gpu_sensor)
         and len(cards) == 1
         and has_only_an_nvidia_card(),
+        listener=listener,
     )
+
+
+def _changed(path: Path) -> int | None:
+    """When. None if nobody can tell now."""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 def recover(work_folder: Path) -> bool:
@@ -174,8 +186,12 @@ class FanControlLink:
         cards: Sequence[Card] = (),
         *,
         only_nvidia: bool = False,
+        listener: Listener | None = None,
     ) -> None:
-        self._rpc = rpc
+        self._rpc = rpc if listener is None else ListenedRpc(rpc, listener)
+        self._listener = listener
+        self._named: tuple[Path, int | None] | None = None
+        """The config that the listener has the names from, and when it was saved."""
         self._told = told or Told()
         self._cards = cards
         self._only_nvidia = only_nvidia
@@ -226,15 +242,20 @@ class FanControlLink:
         fans = [f.identifier for f in setup.fans]
         temperatures = [t.identifier for t in setup.temperatures]
         power, usage = setup.power_sensors, setup.usage_sensors
-        values = self._rpc.values(
-            [
-                *fans,
-                *setup.speed_sensors.values(),
-                *temperatures,
-                *chain.from_iterable([*power.values(), *usage.values()]),
-                *setup.other_speeds.values(),
-            ]
-        )
+        wanted = [
+            *fans,
+            *setup.speed_sensors.values(),
+            *temperatures,
+            *chain.from_iterable([*power.values(), *usage.values()]),
+            *setup.other_speeds.values(),
+        ]
+        if self._running is None and self._listener is not None and self._listener.on:
+            # One question for both. During a test, GuardWatch looks at all sensors.
+            self._name_again(self._listener)
+            shown = {s.identifier: s.value for s in self._rpc.sensors()}
+            values = {identifier: shown.get(identifier) for identifier in wanted}
+        else:
+            values = self._rpc.values(wanted)
         tested: set[str] = set()
         others = None if self._running is None else self._running.others
         if self._running is not None:
@@ -394,12 +415,29 @@ class FanControlLink:
     def _look(self) -> _Setup:
         # During a test FanControl's own config is the test's.
         if self._running is None or self._setup is None:
-            config = read_config(self._user_config())
+            path = self._user_config()
+            config = read_config(path)
+            if self._listener is not None:
+                # Before the sensors, which it hears next.
+                self._listener.name(own_names(config))
+                self._named = path, _changed(path)
             sensors = self._rpc.sensors()
             self._setup = _understand(
                 config, sensors, self._told, self._cards, self._only_nvidia
             )
         return self._setup
+
+    def _name_again(self, listener: Listener) -> None:
+        """People may rename a sensor in FanControl at any time."""
+        if self._named is None:
+            return
+        path, before = self._named
+        changed = _changed(path)
+        if changed in (None, before):
+            return
+        self._named = path, changed
+        with suppress(FanControlError):  # FanControl may be writing it
+            listener.name(own_names(read_config(path)))
 
     def _user_config(self) -> Path:
         path = self._rpc.current_config()

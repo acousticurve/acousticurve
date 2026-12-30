@@ -189,6 +189,14 @@ Each fan has a chart with its new curve, your current curve in grey, and the spe
 above it says which parts the fan follows, and over how many seconds the curve averages the temperature of the CPU or
 GPU. Every new curve reaches 100% at the limit of each part, even for a fan that hardly cooled anything in the test.
 
+**Fewer fans that pulse together.** Two fans with almost the same tone sound like one that swells and fades. At the
+speeds that your fans have while your PC is cool, and at those that they need under load, the app looks for a way out: one
+of them then runs a little faster, and its sentence says so, as in "Runs at 45% instead of 40% under load, because it
+would pulse with Exhaust". "May pulse" means that this was calculated from the sound of each fan and not heard. All fans
+together get at most 3 dB louder for this, or 1 dB if it was only calculated, and no fan is sent to a speed at which it
+hums. If that is not enough, the speeds stay and the page tells you. At the speeds in between, two fans can still pulse. A
+fan without a new curve only counts if it runs at a constant speed.
+
 **An average keeps your fans calm**, but they also react a little later. When a heavy load comes in repeated bursts, the
 CPU can be slightly above its limit for a little longer than without it. If FanControl loses the sensor, your fans keep
 their speed for as many seconds as the average covers before FanControl notices. There is no average for a part that the

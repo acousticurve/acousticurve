@@ -1,0 +1,199 @@
+"""After the last fan, the sound test runs two at a time to hear whether they pulse."""
+
+from dataclasses import replace
+from queue import SimpleQueue
+from typing import override
+
+import pytest
+from fake_link import FakeMicrophone, simulated_fan
+from test_soundtest import PC
+
+from acousticurve.audio.capture import MicrophoneError
+from acousticurve.dsp.arrays import Floats
+from acousticurve.measure.model import Progress, Wish
+from acousticurve.measure.soundtest import (
+    estimate_range,
+    pair_count,
+    pairs_seconds,
+)
+from acousticurve.pairs import pulsing
+
+FANS = "/front", "/middle"
+PERCENTS = tuple(float(p) for p in range(40, 101, 10))
+
+
+def three_fans(*, has_speed_signal: bool = True) -> PC:
+    """Two alike, and one so slow that no tone of it comes near theirs."""
+    names = "Front", "Middle", "Rear"
+    fans = [simulated_fan(name, has_speed_signal=has_speed_signal) for name in names]
+    for fan in fans:
+        fan.hums_at = (0, 100)
+    fans[1].full_rpm = 1540
+    fans[2].blades, fans[2].full_rpm = 5, 300
+    pc = PC(fans, PERCENTS)
+    pc.plan = replace(pc.plan, most_pairs=9)
+    return pc
+
+
+def pairs_told(pc: PC) -> list[Progress]:
+    return [p for p in pc.progress if p.stage == "pair"]
+
+
+def test_two_like_fans_are_heard_to_pulse() -> None:
+    pc = three_fans()
+    result = pc.run()
+    (pair,) = result.profile.pairs
+    assert set(pair.fans) == {"/front", "/middle"}
+    assert pair.rate_hz is not None and 1 < pair.rate_hz < 4.5
+    assert pair.depth_db is not None and pair.depth_db > 10
+    last = pc.microphone.heard[-1]
+    assert last["/rear"] == 0
+    apart_hz = abs(last["/front"] - last["/middle"]) / 60 * 9
+    assert pair.rate_hz == pytest.approx(apart_hz, abs=0.3)
+    (told,) = pairs_told(pc)
+    assert told.message == "Listening to Front and Middle together"
+    assert pc.progress[-1].done == pc.progress[-1].total
+    front, middle = (dict(zip(pair.fans, pair.percents, strict=True))[f] for f in FANS)
+    (both, *_) = pulsing(result.profile, {"/front": front - 3, "/middle": middle - 3})
+    assert both.heard
+
+
+def test_fans_without_a_speed_signal_are_heard_too() -> None:
+    result = three_fans(has_speed_signal=False).run()
+    (pair,) = result.profile.pairs
+    assert pair.rate_hz is not None and pair.rate_hz < 5
+
+
+def test_a_pair_that_is_not_heard_is_kept_as_such() -> None:
+    """One fan is quieter while the other runs, as when it does not turn at all."""
+    pc = three_fans()
+
+    def mute(progress: Progress) -> None:
+        pc.progress.append(progress)
+        if progress.stage == "pair":
+            pc.link.simulated["/middle"].blades = 7
+
+    result = pc.sound_test(None).run(mute, pc.cancelled)
+    (pair,) = result.profile.pairs
+    assert pair.rate_hz is None and pair.depth_db is None
+    assert not pulsing(result.profile, {"/front": 80, "/middle": 78})
+
+
+def test_an_rpm_that_moved_since_the_sweep_does_not_matter() -> None:
+    pc = three_fans()
+
+    def faster(progress: Progress) -> None:
+        if progress.stage == "pair":
+            pc.link.simulated["/middle"].full_rpm = 1540 * 1.02
+
+    result = pc.sound_test(None).run(faster, pc.cancelled)
+    (pair,) = result.profile.pairs
+    assert pair.rate_hz is not None and 0.8 <= pair.rate_hz <= 6
+
+
+@pytest.mark.parametrize("ending", ["skip", "stop"])
+def test_the_rest_can_be_left_out_without_losing_a_fan(ending: str) -> None:
+    pc = three_fans()
+    wishes: SimpleQueue[Wish] = SimpleQueue()
+
+    def end(progress: Progress) -> None:
+        pc.progress.append(progress)
+        if progress.stage == "pair":
+            if ending == "skip":
+                wishes.put("skip")
+            else:
+                pc.cancelled.set()
+
+    profile = pc.sound_test(wishes).run(end, pc.cancelled).profile
+    assert len(profile.fans) == 3 and not profile.remaining
+    assert profile.ended is None and profile.pairs == []
+    assert pc.link.ended == 1
+    assert pc.progress[-1].done == pc.progress[-1].total
+
+
+class Unplugged(FakeMicrophone):
+    """During the first pair."""
+
+    broken = False
+
+    @override
+    def record(self, seconds: float) -> tuple[Floats, int]:
+        if self.broken:
+            raise MicrophoneError("It is gone.")
+        return super().record(seconds)
+
+
+def test_a_microphone_that_fails_then_costs_no_fan() -> None:
+    pc = three_fans()
+    microphone = Unplugged(pc.link, pc.clock)
+
+    def unplug(progress: Progress) -> None:
+        microphone.broken |= progress.stage == "pair"
+
+    result = pc.sound_test(None, microphone).run(unplug, pc.cancelled)
+    assert len(result.profile.fans) == 3 and result.profile.pairs == []
+
+
+def test_somebody_talking_is_not_taken_for_silence() -> None:
+    """Nobody knows then whether they pulse, so that stays open."""
+    pc = three_fans()
+
+    def talk(progress: Progress) -> None:
+        if progress.stage == "pair":
+            pc.link.simulated["/middle"].blades = 7
+            takes = pc.microphone.takes
+            pc.microphone.spoiled |= set(range(takes, takes + 5))
+
+    result = pc.sound_test(None).run(talk, pc.cancelled)
+    assert result.profile.pairs == []
+
+
+def test_the_guard_on_the_heat_is_obeyed() -> None:
+    pc = three_fans()
+    flushes: list[Progress] = []
+
+    def heat(progress: Progress) -> None:
+        if progress.stage == "pair" and not flushes:
+            pc.link.cpu_c = 90
+            pc.link.guard = lambda fan, percent: max(percent, 90)
+        if progress.stage == "flush" and pc.link.cpu_c == 90:
+            flushes.append(progress)
+            pc.link.cpu_c = 45
+            pc.link.guard = lambda fan, percent: percent
+
+    result = pc.sound_test(None).run(heat, pc.cancelled)
+    assert len(flushes) == 1
+    (pair,) = result.profile.pairs
+    assert pair.rate_hz is not None
+
+
+def test_a_test_in_parts_hears_all_pairs_at_its_end() -> None:
+    pc = three_fans()
+    pc.cancel_in("/rear", 60)
+    earlier = pc.failure().result
+    assert earlier is not None and earlier.profile.pairs == []
+    after = three_fans()
+    after.plan = replace(after.plan, earlier=earlier)
+    result = after.run()
+    assert [set(p.fans) for p in result.profile.pairs] == [{"/front", "/middle"}]
+
+
+def test_no_pair_is_listened_to_twice() -> None:
+    pc = three_fans()
+    result = pc.run()
+    left = replace(result.profile, remaining=[], fans=result.profile.fans[:2])
+    earlier = replace(result, profile=left)
+    after = three_fans()
+    after.plan = replace(after.plan, earlier=earlier)
+    later = after.run()
+    assert not pairs_told(after)
+    assert later.profile.pairs == result.profile.pairs
+
+
+def test_the_pairs_take_three_minutes_at_most() -> None:
+    plan = three_fans().plan
+    assert pair_count(plan) == 3
+    many = replace(plan, fans=tuple(str(i) for i in range(12)))
+    assert pair_count(many) == plan.most_pairs and pairs_seconds(many) <= 180
+    assert estimate_range(many)[1] > pairs_seconds(many)
+    assert pair_count(replace(plan, fans=("/front",))) == 0

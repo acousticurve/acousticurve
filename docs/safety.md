@@ -314,6 +314,11 @@ assistant can only ask for a test of a fan that may be a pump if you have select
 
 An assistant can stop a test without asking. That is the same as pressing **Stop the test**.
 
+## If you record your sensors
+
+The [sensor recording](sensor-recording.md) only reads. It never changes a fan speed, and if it can't write its file, a
+test goes on as before.
+
 ## The Windows startup entry
 
 To start after a restart, AcoustiCurve adds one entry to the programs that Windows starts when you sign in. It is called

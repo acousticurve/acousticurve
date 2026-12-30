@@ -162,6 +162,24 @@ a range to be one step wider or narrower, because the test uses steps of 5%.
 is quieter. If the fan has a speed sensor that isn't paired, pair it in FanControl first. [What the results
 mean](results.md#what-the-results-mean) lists the reasons.
 
+## Sensor recording
+
+**"Recording stopped" on the left.** The rest of the app isn't affected, and it tries again every minute. Select it to see
+the reason:
+
+- **The disk is full or nearly full.** Recording needs 500 MB of free space.
+- **The folder of AcoustiCurve cannot be written.** Move the folder to a place that you can write to, such as Documents.
+- **Another copy of AcoustiCurve is recording into the same file.** Close the other one.
+- **Another program is using the file.** Backup programs and database viewers can do that. Close them.
+
+**"Waiting for FanControl."** Start FanControl. The app connects by itself within about 20 seconds.
+
+**The CSV file has wrong numbers in Excel, such as 453 instead of 45.3.** Choose **As in Windows** under **Numbers in the
+file** and export again.
+
+**A sensor is missing in the CSV file.** Check that FanControl shows it with a value, and that its source is turned on
+there. [Record your sensors](sensor-recording.md) says what is recorded.
+
 ## Report a problem
 
 Open an issue in this repository. Tell us what you did, what the app said, and which FanControl version, microphone and

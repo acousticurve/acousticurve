@@ -117,6 +117,30 @@ PRESSES: tuple[
     ),
     ("results", lambda b: b.show_fan(1), lambda s: s.page, "fan"),
     ("unfinished", Bridge.resume_test, lambda s: s.page, "microphone"),
+    (
+        "recording-off",
+        lambda b: b.record_sensors(True),
+        lambda s: s.recording_page().on,
+        True,
+    ),
+    (
+        "recording",
+        lambda b: b.choose_period("averages"),
+        lambda s: s.recording_page().period,
+        "averages",
+    ),
+    (
+        "recording-exported",
+        lambda b: b.choose_point(True),
+        lambda s: s.recording_page().point,
+        True,
+    ),
+    (
+        "recording",
+        lambda b: b.ask_to_delete(True),
+        lambda s: s.recording_page().asks_delete,
+        True,
+    ),
     ("settings", lambda b: b.choose_colours("light"), lambda s: s.colours, "light"),
     (
         "settings",

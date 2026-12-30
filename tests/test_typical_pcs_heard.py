@@ -21,6 +21,7 @@ from acousticurve.fancontrol.model import FanLink
 from acousticurve.measure.model import Progress, SoundTestPlan, SoundTestResult
 from acousticurve.measure.soundtest import SoundTest
 from acousticurve.profile.store import save_profile
+from acousticurve.sensors.recorder import Recorder
 from acousticurve.ui.pages import FanPage
 from acousticurve.ui.services import LiveMicrophone, OnBlock, Services
 from acousticurve.ui.session import Session
@@ -60,6 +61,7 @@ class Window:
                 load_latest=lambda: None,
                 save_report=lambda place, result, said: None,
                 cooling=no_cooling(),
+                recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
             )
         )
@@ -197,7 +199,8 @@ def test_a_typical_pc_as_the_window_sets_it_up(
     for fan in fans:
         about_the_tone = fan in hums
         most = 1 + about_the_tone + (fan in followed)
-        assert len(window.fan_page(fan).notes) <= most
+        notes = window.fan_page(fan).notes
+        assert sum("when they run together" not in n.fact for n in notes) <= most
 
 
 ROOM = "GPU Fan 1 did not stop, so the background noise recording includes its sound"
