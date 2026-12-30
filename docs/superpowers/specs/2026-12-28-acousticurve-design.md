@@ -1044,6 +1044,62 @@ left of the error. If real PCs show that the check needs many rounds, the mixtur
 **Not known yet:** all of this is simulated. How real fans add up decides which of the four kinds counts, and a PC with
 little room, as the real one, may get 80% at most.
 
+### 9.16 Fans that pulse together **[owner, 2026-12-31]**
+
+Two fans whose tones are a few Hz apart sound like one tone that swells and fades. The sound test sweeps one fan at a
+time, so it only heard that when both were on one header. The owner asked for all pairs before 0.1.0.
+
+**Measured on the owner's PC (31 December, no load, all other fans off).** The two cooler fans have 9 blades each. The
+swells came as often as the difference of their blade tones says:
+
+| Speeds | Blade tones apart | Swells heard a second |
+| --- | --- | --- |
+| 1222 and 1227 rpm | 0.9 Hz | 1.0 |
+| 1088 and 1075 rpm | 1.9 Hz | 2.0 |
+| 930 and 921 rpm | 1.3 Hz | 1.3 |
+| 1181 and 1228 rpm (both at 80%) | 7.1 Hz | 7.0 |
+
+The detector of 8.3 reported only the first of these, so it misses real ones. At equal percent the two differ by about
+4%, so equal percent and equal rpm are different things, and equal rpm is the worse one.
+
+1. **Predict.** Each fan's tones, their frequency and level at each measured speed are already in the result. Two of them
+   that are both audible and at most 10 Hz apart pulse; their levels tell how deep: tones of equal strength fade out
+   completely, one 15 dB below the other changes the level by about 3 dB. This also works for results that are already
+   saved, and for fans without an RPM signal whose tone could be followed.
+2. **Listen.** After the last sweep, with every other tested fan stopped and no load, the sound test plays each pair where
+   it should pulse most, about 20 seconds each, and at most as many pairs as fit into three minutes, the clearest first.
+   A pair that is not heard there does not pulse anywhere that matters. The step can be skipped or stopped without losing
+   the sweeps, and "Test in parts" and continuing work as before.
+3. **Avoid.** Curves rest at two sets of speeds: all fans at their quiet speeds, and all at those needed under load. No
+   pair should pulse in either; between them it only passes through. A fan is only ever made faster for this, never
+   slower, so the cooling stays safe. Of all ways out the one that adds the least loudness wins. If each costs more than
+   the pulsing is worth, the speeds stay and the app says so.
+
+Interface between the two halves, in `src/acousticurve/pairs.py`:
+
+```python
+@dataclass(frozen=True)
+class ListenedPair:            # Profile.pairs, a list; [] in older results
+    fans: tuple[str, str]      # identifiers
+    percents: tuple[float, float]
+    freq_hz: float             # of the louder tone
+    rate_hz: float | None      # swells a second; None: not heard
+    depth_db: float | None
+
+@dataclass(frozen=True)
+class Pulsing:
+    fans: tuple[str, str]
+    percents: tuple[float, float]
+    freq_hz: float
+    rate_hz: float
+    depth_db: float
+    heard: bool                # False: only predicted
+
+def pulsing(profile: Profile, percents: Mapping[str, float]) -> list[Pulsing]:
+    """The pairs that pulse with the fans at these speeds, the deepest first. Without those that were listened to and
+    not heard."""
+```
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
