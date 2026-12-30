@@ -1817,6 +1817,7 @@ class CoolingTest:
             shares=self._shares,
             rpm=speeds.rpm(),
             others=speeds.others(self._fans),
+            pauses=True,
         )
 
     def _known_ends(

@@ -238,11 +238,19 @@ def test_a_saved_result_does_not_change_afterwards() -> None:
     assert len(saved[0].steps) == 0 and len(saved[1].steps) == 1
 
 
-def test_a_cpu_load_that_was_lowered_in_another_way_does_not_go_on() -> None:
-    """With fewer threads, 70% of it heated the processor more than a full load."""
-    earlier = stop_in("CPU load, Exhaust at 50%")
+@pytest.mark.parametrize("share", [0.7, 0.5, 0.35])
+@pytest.mark.parametrize("stopped_in", ["CPU load, Exhaust at 50%", None])
+def test_a_cpu_load_that_was_lowered_in_another_way_does_not_go_on(
+    share: float, stopped_in: str | None
+) -> None:
+    """Half of the threads heated a processor far more than half of the time does."""
+    earlier = (
+        stop_in(stopped_in) if stopped_in else build(SimulatedPC()).run(ignore, never)
+    )
     steps = [
-        replace(step, shares={"cpu": 0.7}) if isinstance(step, MeasuredStep) else step
+        replace(step, shares={"cpu": share}, pauses=False)
+        if isinstance(step, MeasuredStep) and "cpu" in step.loads
+        else step
         for step in earlier.steps
     ]
     pc = SimulatedPC()

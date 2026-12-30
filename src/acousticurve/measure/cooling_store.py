@@ -129,6 +129,7 @@ def _step_data(step: CoolingStep) -> dict[str, object]:
             "shares": _pairs(step.shares),
             "rpm": _pairs(step.rpm),
             "others": _pairs(step.others),
+            "pauses": step.pauses,
         }
     return {
         "loads": step.loads,
@@ -202,6 +203,7 @@ def _step(data: JsonObject) -> CoolingStep:
             _read_shares(more, "shares"),
             _read_pairs(more, "rpm"),
             _read_pairs(more, "others"),
+            more.filled({"pauses": False}).flag("pauses"),
         )
 
     # Files from before 0.1.0 do not have this.
