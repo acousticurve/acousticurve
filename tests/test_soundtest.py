@@ -62,8 +62,11 @@ class PC:
     def __post_init__(self) -> None:
         self.link = FakeLink(self.clock, self.fans)
         self.microphone = FakeMicrophone(self.link, self.clock)
+        # Fans that run together have tests of their own.
         self.plan = SoundTestPlan(
-            tuple(f.fan.identifier for f in self.fans), percents=self.percents
+            tuple(f.fan.identifier for f in self.fans),
+            percents=self.percents,
+            most_pairs=0,
         )
 
     def run(

@@ -23,6 +23,7 @@ from ..analysis import (
 from ..audio.capture import MicrophoneError
 from ..dsp.arrays import Floats
 from ..dsp.loudness import above_background
+from ..dsp.pulsing import find_swelling
 from ..dsp.spectrum import Spectrum
 from ..dsp.thresholds import Thresholds
 from ..fancontrol.model import (
@@ -35,6 +36,7 @@ from ..fancontrol.model import (
 )
 from ..fancontrol.options import is_graphics
 from ..fancontrol.warmth import ended_by_heat, starts_below_c, too_warm
+from ..pairs import AIM_HZ, FASTEST_HZ, ListenedPair, Meeting, Pulses
 from ..profile.store import FanToTest, HeatAtEnd, Profile
 from . import system
 from .cooling_model import PowerMeter
@@ -148,6 +150,7 @@ _PHASES: dict[Stage, PhaseKind] = {
     "background": "off",
     "step": "fan",
     "repeat": "fan",
+    "pair": "fan",
 }
 """What the ticked fans do in each stage. In the others they are not the test's."""
 
@@ -175,6 +178,25 @@ _SLEPT = (
     "a while. Turn off sleep in Windows' power settings, then "
     "start again."
 )
+
+_PAIRS_MOST_S = 180.0
+_PAIR_S = 20.0
+"""For one pair: to take up its speeds, and the recording."""
+_PAIR_RECORD_S = 11.0
+_GOOD_RATES_HZ = 0.8, 6.0
+"""Swells a second that a recording shows well. For any other, the speed of one fan is
+set once more, by what the fans really do."""
+_MOST_MOVED = 8.0
+"""Percent, for that."""
+_RATE_OFF_HZ, _RATE_OFF = 0.6, 0.0025
+"""How far the swells may be from what the RPM readings say: this much, and this share
+of the pitch."""
+_SILENT_TAKES = 2
+"""Without a swell in either of them, two fans do not pulse."""
+_REGULAR = 6.0
+_DEEP_DB = 2.0
+"""With the noise at that pitch. On a real PC, regular swells of two fans had at least
+2.3 dB and stood 6.7 times above the noise."""
 
 _logger = logging.getLogger(__name__)
 
@@ -215,8 +237,10 @@ class FanShare:
 
 
 def estimate_seconds(plan: SoundTestPlan) -> float:
-    """How long the test takes on a PC that stays cool."""
-    return start_seconds(plan) + sum(share.seconds for share in fan_shares(plan))
+    """How long the test takes on a PC that stays cool and has no fans that could
+    pulse."""
+    fans_s = sum(share.seconds for share in fan_shares(plan))
+    return start_seconds(plan) + fans_s
 
 
 def estimate_range(plan: SoundTestPlan) -> tuple[float, float]:
@@ -224,7 +248,19 @@ def estimate_range(plan: SoundTestPlan) -> tuple[float, float]:
     makes the difference, and nobody knows that before the test."""
     start_s = start_seconds(plan) - _TYPICAL_FLUSH_S + _LONG_FLUSH_S
     longest_s = start_s + sum(share.longest_s for share in fan_shares(plan))
-    return estimate_seconds(plan), longest_s
+    return estimate_seconds(plan), longest_s + pairs_seconds(plan)
+
+
+def pair_count(plan: SoundTestPlan) -> int:
+    """How many pairs of fans to listen to at the end, at most."""
+    if not plan.still_to_test:
+        return 0
+    known = 0 if plan.earlier is None else len(plan.earlier.profile.pairs)
+    return min(plan.most_pairs, max(math.comb(len(plan.fans), 2) - known, 0))
+
+
+def pairs_seconds(plan: SoundTestPlan) -> float:
+    return pair_count(plan) * _PAIR_S
 
 
 def start_seconds(plan: SoundTestPlan) -> float:
@@ -260,6 +296,10 @@ class _OtherStandsError(Exception):
     def __init__(self, names: Sequence[str]) -> None:
         super().__init__(*names)
         self.names = names
+
+
+class _SkippedError(Exception):
+    """People do not want to wait for the rest of the pairs."""
 
 
 class _TimeUpError(Exception):
@@ -345,7 +385,8 @@ class SoundTest:
         self._on_progress: Callable[[Progress], None] = lambda progress: None
         self._cancelled = threading.Event()
         self._done = 0
-        self._total = START_UNITS + sum(share.units for share in fan_shares(plan))
+        fan_units = sum(share.units for share in fan_shares(plan))
+        self._total = START_UNITS + fan_units + pair_count(plan)
         self._asked: dict[str, float] = {}
         self._last_left_out: _LeftOut | None = None
         """Unless the speed before this one went well."""
@@ -383,7 +424,7 @@ class SoundTest:
         self._began_at: float | None = None
         self._looked_at: float | None = None
         """None while the fans are taken over or given back, which can take long."""
-        self._planned_s = estimate_seconds(plan)
+        self._planned_s = estimate_seconds(plan) + pairs_seconds(plan)
         self._in_vain = 0
         """How often in a row the guard acted before a speed was measured."""
         self._others_percent = 0.0
@@ -402,6 +443,8 @@ class SoundTest:
         self._full_speed_db: float | None = None
         self._room_db: float | None = None
         self._finished: list[FanResult] = []
+        self._pairs: list[ListenedPair] = []
+        self._can_skip = False
         self._spectra: dict[str, Spectrum] = {}
         self._surroundings: dict[str, Surroundings] = {}
         self._heat_log: HeatLog | None = None
@@ -510,6 +553,7 @@ class SoundTest:
                 finished=result,
                 result=self._result(),
             )
+        self._hear_pairs(fans)
 
     def _result(
         self, why: FanControlError | MicrophoneError | SoundTestError | None = None
@@ -545,6 +589,7 @@ class SoundTest:
             unfinished=None if why is None else self._unfinished(),
             heat=self._heat_at_end(why),
             temperatures=self._heat,
+            pairs=list(self._pairs),
         )
         if earlier is None:
             return SoundTestResult(profile, dict(self._spectra))
@@ -979,6 +1024,182 @@ class SoundTest:
             alone=not (self._ran_along or self._others_percent),
         )
 
+    # Two fans at a time
+
+    def _hear_pairs(self, fans: Sequence[Fan]) -> None:
+        """Every fan is finished by now, and nothing that goes wrong here may cost that:
+        a stop, heat or a microphone that fails only ends this part."""
+        result = self._result()
+        if result is None or not pair_count(self._plan):
+            return
+        last = self._done + pair_count(self._plan)
+        since = self._clock()
+        try:
+            chosen = [f.identifier for f in fans]
+            meetings = self._watched(lambda: Pulses(result.profile).meetings(chosen))
+            _logger.info("%d pairs of fans may pulse", len(meetings))
+            meetings = meetings[: pair_count(self._plan)]
+            self._total = self._done + len(meetings)
+            self._forget_wishes()
+            self._can_skip = True
+            for number, meeting in enumerate(meetings, 1):
+                if self._clock() - since > _PAIRS_MOST_S - _PAIR_S:
+                    _logger.info("No time for the other pairs")
+                    break
+                which = f"Pair {number} of {len(meetings)}."
+                heard = self._hear_pair(meeting, fans, which)
+                if heard is not None:
+                    self._pairs.append(heard)
+                self._done += 1
+        except _SkippedError:
+            _logger.info("The rest of the pairs was skipped")
+        except (FanControlError, MicrophoneError, SoundTestError) as error:
+            # If FanControl itself is gone, giving the fans back will tell.
+            _logger.info("The rest of the pairs is left out: %s", error)
+        self._can_skip = False
+        self._done = self._total = max(last, self._done)
+
+    def _forget_wishes(self) -> None:
+        wishes = self._plan.wishes
+        while wishes is not None and not wishes.empty():
+            wishes.get()
+
+    def _check_skipped(self) -> None:
+        wishes = self._plan.wishes
+        while wishes is not None and not wishes.empty():
+            if wishes.get() == "skip":
+                raise _SkippedError
+
+    def _hear_pair(
+        self, meeting: Meeting, fans: Sequence[Fan], which: str
+    ) -> ListenedPair | None:
+        """None if nobody can tell."""
+        one, other = (next(f for f in fans if f.identifier == i) for i in meeting.fans)
+        message = f"Listening to {one.name} and {other.name} together"
+        others = [f for f in fans if f not in (one, other)]
+
+        def listen() -> ListenedPair | None:
+            if self._speeds and (self._near_guard() or self._is_late(_FAR_MOST_S)):
+                self._flush(fans)
+            self._tell(
+                "pair",
+                message,
+                f"{which} Two fans at almost the same speed can pulse.",
+                turning=f"{one.name} and {other.name}",
+            )
+            self._rest(others)
+            return self._hear_two(one, other, meeting, message)
+
+        return self._unless_guarded(fans, listen)
+
+    def _hear_two(
+        self, one: Fan, other: Fan, meeting: Meeting, message: str
+    ) -> ListenedPair | None:
+        percents = [*meeting.percents]
+        pair = one, other
+        for fan, percent in zip(pair, percents, strict=True):
+            if percent < _STARTS_BY_ITSELF and self._may_stand(fan):
+                self._push(fan)
+            self._set([fan], percent)
+        self._settle(pair)
+        others = [f for f in self._fans if f not in pair and self._asked_to_stop(f)]
+        self._wait_until_stopped(others)
+        freqs = self._tones_now(meeting, pair)
+        apart = freqs[0] - freqs[1]
+        slowest, fastest = _GOOD_RATES_HZ
+        if meeting.rpms[1] is not None and not slowest <= abs(apart) <= fastest:
+            wanted = freqs[0] - math.copysign(AIM_HZ, apart)
+            moved = percents[1] * (wanted / freqs[1] - 1)
+            moved = min(max(moved, -_MOST_MOVED), _MOST_MOVED)
+            percents[1] = min(max(round(percents[1] + moved, 1), 1.0), 100.0)
+            self._set([other], percents[1])
+            self._settle([other], near=True)
+        silent = 0
+        for _ in range(_TAKES):
+            before = self._read()
+            if any(self._is_off(fan, before) for fan in pair):
+                if (warm := self._warm(before)) is not None:
+                    raise self._guard_acted(warm)
+                _logger.info("%s: not at the speeds that were asked for", message)
+                return None
+            freqs = self._tones_now(meeting, pair)
+            taken = self._record(pair, _PAIR_RECORD_S)
+            self._speeds += 1
+            after = self._read()
+            moved_on = any(_drifts(_rpm(f, before), _rpm(f, after)) for f in pair)
+            why = disturbance(taken.around, None)
+            if moved_on or why is not None:
+                self._settle(pair, near=True)
+                continue
+            later = self._tones_now(meeting, pair)
+            freqs = (freqs[0] + later[0]) / 2, (freqs[1] + later[1]) / 2
+            heard = self._judge_pair(pair, percents, freqs, meeting)
+            if heard is None:
+                return None
+            most_db = self._th.max_spread_db + (heard.depth_db or 0.0)
+            swells = heard.rate_hz is not None
+            swells &= taken.recording.loudness.spread_db <= most_db
+            if not swells and not is_unspoiled(taken.recording, self._th):
+                continue
+            silent += heard.rate_hz is None
+            if heard.rate_hz is not None or silent == _SILENT_TAKES:
+                return heard
+        _logger.info("%s: something else was heard as well", message)
+        return None
+
+    def _tones_now(
+        self, meeting: Meeting, pair: tuple[Fan, Fan]
+    ) -> tuple[float, float]:
+        """By the speeds that the fans really run at."""
+        readings = self._read()
+        first, second = (
+            freq * rpm / known if known and (rpm := _rpm(fan, readings)) else freq
+            for fan, freq, known in zip(
+                pair, meeting.freqs_hz, meeting.rpms, strict=True
+            )
+        )
+        return first, second
+
+    def _judge_pair(
+        self,
+        pair: tuple[Fan, Fan],
+        percents: Sequence[float],
+        freqs: tuple[float, float],
+        meeting: Meeting,
+    ) -> ListenedPair | None:
+        """freqs: of the two tones by now. With an RPM reading of both fans it is known
+        how often they swell."""
+        assert self._samples is not None
+        known = None not in meeting.rpms
+        samples, rate = self._samples
+        middle, apart = sum(freqs) / 2, abs(freqs[0] - freqs[1])
+        if known and apart > FASTEST_HZ:
+            return None
+        off = _RATE_OFF_HZ + _RATE_OFF * middle
+        slowest, fastest = (apart - off, apart + off) if known else (0.0, FASTEST_HZ)
+        found = find_swelling(samples, rate, middle, slowest, fastest)
+        if found is None:
+            return None
+        names = " and ".join(f.name for f in pair)
+        _logger.info(
+            "%s at %g%% and %g%%: %.1f Hz and %.1f Hz, %.1f swells a second, %.1f dB "
+            "deep, %.1f times the noise",
+            names,
+            *percents,
+            *freqs,
+            found.rate_hz,
+            found.depth_db,
+            found.regular,
+        )
+        heard = found.regular >= _REGULAR and found.depth_db >= _DEEP_DB
+        return ListenedPair(
+            (pair[0].identifier, pair[1].identifier),
+            (percents[0], percents[1]),
+            freqs[meeting.louder],
+            found.rate_hz if heard else None,
+            found.depth_db if heard else None,
+        )
+
     def _measure(
         self,
         fan: Fan,
@@ -1357,6 +1578,8 @@ class SoundTest:
     def _look(self, check: Callable[[Readings], None] = lambda readings: None) -> None:
         """Reading fails when FanControl hangs, and with it the guard on the heat."""
         self._check_cancelled()
+        if self._can_skip:
+            self._check_skipped()
         if self._slept():
             raise SoundTestError(_SLEPT)
         self._looked_at = self._clock()
@@ -1532,8 +1755,10 @@ class SoundTest:
         finished: FanResult | None = None,
         result: SoundTestResult | None = None,
         lost: bool = False,
+        turning: str = "",
     ) -> None:
-        self._tell_phase(stage, fan)
+        """turning: the name of who is heard, if it is more than one fan."""
+        self._tell_phase(stage, turning or ("" if fan is None else fan.name))
         # Each speed has a line of its own once it is recorded, and so has each advice.
         if stage not in ("countdown", "place") and (stage != "step" or detail):
             _logger.info("%s", f"{message}. {detail}".strip())
@@ -1556,14 +1781,14 @@ class SoundTest:
             )
         )
 
-    def _tell_phase(self, stage: Stage, fan: Fan | None) -> None:
+    def _tell_phase(self, stage: Stage, turning: str) -> None:
         kind = _PHASES.get(stage)
         if kind is None:
             self._note_heat(HeatLog.end_phase)
             return
         if kind == "off" and (self._others_percent or self._restless_cards):
             kind = "slow"
-        name = fan.name if kind == "fan" and fan is not None else ""
+        name = turning if kind == "fan" else ""
         self._note_heat(lambda log: log.phase(kind, name))
 
 
@@ -1652,6 +1877,7 @@ def _joined(earlier: Profile, later: Profile) -> Profile:
         unfinished=unfinished,
         heat=later.heat,
         temperatures=joined(earlier.temperatures, later.temperatures),
+        pairs=[*earlier.pairs, *later.pairs],
     )
 
 
