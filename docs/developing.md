@@ -40,6 +40,7 @@ src/acousticurve/
   measure/      the sound test, the cooling test and the loads that it runs
   curves/       creating fan curves, and checking their speeds
   profile/      saving and loading results
+  sensors/      recording all sensors while the app is open, and exporting them
   assistant/    the MCP server for AI assistants, its skills, and the window's side of it
   ui/           the window, its state, and the demo
 packaging/      builds the zip
