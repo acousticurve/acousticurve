@@ -37,6 +37,7 @@ from acousticurve.measure.model import (
     SoundTestResult,
 )
 from acousticurve.profile.store import FanToTest, Profile
+from acousticurve.sensors.recorder import Recorder
 from acousticurve.settings import Settings, load_settings, save_settings
 from acousticurve.ui import microphones
 from acousticurve.ui.pages import Message, Next, Page, Pages
@@ -220,6 +221,7 @@ class Rig:
                 load_latest=lambda: self.latest,
                 save_report=lambda place, result, said: None,
                 cooling=cooling or no_cooling(),
+                recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
             ),
             clock=lambda: time.monotonic() + self.ahead_s,

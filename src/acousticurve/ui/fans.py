@@ -79,6 +79,7 @@ class Fans:
         self.maximums: Mapping[str, float] = {}
         """What people entered, as in Told. The same."""
         self.found: Found | None = None
+        self.was_connected = False
         self.readings: Readings | None = None
         self._state: FanControlState = "connecting"
         self._message = ""
@@ -187,11 +188,15 @@ class Fans:
         if found is None or self._reading or self._clock() < self._next_reading:
             return
         self._reading = True
+        # A second after the last one was due, not after it came: FanControl has new
+        # values once a second, and none is to be missed.
+        due = max(self._next_reading, self._clock() - _READ_EVERY_S / 2)
 
         def show(readings: Readings) -> None:
             self._reading = False
             if found is self.found:
                 self.show(readings)
+                self._next_reading = max(due + _READ_EVERY_S, self._clock())
 
         def lost(message: str) -> None:
             self._reading = False
@@ -484,6 +489,7 @@ class Fans:
 
     def _connected(self, found: Found) -> None:
         self.found = found
+        self.was_connected = True
         self._log(found)
         self._state = "connected"
         self._message = ""

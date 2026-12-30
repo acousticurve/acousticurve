@@ -20,6 +20,7 @@ type Period = Literal["hour", "day", "readings", "averages"]
 
 _LENGTH_S = {"hour": 3600.0, "day": 86400.0, "readings": (KEEP_DAYS + 1) * 86400.0}
 _DIGITS = {"Rpm": 0, "Frequency": 0, "Voltage": 3}
+_AVERAGES = ("", " lowest", " highest")
 _AT_ONCE = 200
 """Rows. In between, the window and the spectrum get their turn."""
 
@@ -71,39 +72,46 @@ def _write(
         older = store.channels(0.0, "statistics")
         channels = list(dict.fromkeys([*older, *channels]))
     column = {channel: i for i, channel in enumerate(channels)}
-    line = ",".join(["%s", *(_format(channel) for channel in channels)]) + "\n"
+    each = len(_AVERAGES) if period == "averages" else 1
+    formats = [_format(channel) for channel in channels for _ in range(each)]
+    line = ",".join(["%s", *formats]) + "\n"
+    titles = headings(channels)
+    if period == "averages":
+        titles = [f"{title}{which}" for title in titles for which in _AVERAGES]
     rows = 0
     # With its mark, as Excel takes a file without one for another alphabet.
     with partial.open("w", encoding="utf-8-sig", newline="") as file:
-        csv.writer(file, lineterminator="\n").writerow(["Time", *headings(channels)])
-        for block in _blocks(store, period, start_s):
-            order = [column[channel] for channel in block.channels]
-            values = np.full((len(block.time), len(channels)), np.nan)
-            values[:, order] = block.values
+        csv.writer(file, lineterminator="\n").writerow(["Time", *titles])
+        for block, *others in _blocks(store, period, start_s):
+            places = np.array([column[channel] for channel in block.channels]) * each
+            values = np.full((len(block.time), len(titles)), np.nan)
+            for i, part in enumerate((block, *others)):
+                values[:, places + i] = part.values
             wanted = block.time_s >= start_s
             times, values = block.time_s[wanted].tolist(), values[wanted]
             for first in range(0, len(times), _AT_ONCE):
                 if cancelled.is_set():
                     raise StoppedError("The export was stopped.")
                 began = time.perf_counter()
-                part = values[first : first + _AT_ONCE].tolist()
+                some = values[first : first + _AT_ONCE].tolist()
                 text = "".join(
                     line % (_local(at), *row)
-                    for at, row in zip(times[first:], part, strict=False)
+                    for at, row in zip(times[first:], some, strict=False)
                 )
                 file.write(text.replace("nan", ""))
-                rows += len(part)
+                rows += len(some)
                 time.sleep(time.perf_counter() - began)
     if not rows:
         raise SensorFileError("Nothing was recorded in this period.")
     return rows
 
 
-def _blocks(store: Store, period: Period, start_s: float) -> Iterator[Block]:
+def _blocks(store: Store, period: Period, start_s: float) -> Iterator[Sequence[Block]]:
+    """Blocks of the same times, for the columns beside each other."""
     if period == "averages":
-        yield from (found.mean for found in store.statistics())
+        yield from ((s.mean, s.low, s.high) for s in store.statistics())
     else:
-        yield from store.readings(start_s)
+        yield from ((block,) for block in store.readings(start_s))
 
 
 def headings(channels: Sequence[Channel]) -> list[str]:

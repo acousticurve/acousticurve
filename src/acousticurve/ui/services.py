@@ -15,6 +15,7 @@ from ..measure.cooling import CoolingProgress
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.model import Microphone, Progress, SoundTestPlan, SoundTestResult
 from ..profile.store import Profile
+from ..sensors.recorder import Recorder
 
 type OnBlock = Callable[[Floats, bool], None]
 """Gets each block of samples and whether it clipped, on any thread."""
@@ -226,4 +227,6 @@ class Services:
     save_report: Callable[[Path, Path | None, Sequence[str]], None]
     """Where to, the file of the result, and what Results says. Raises OSError."""
     cooling: CoolingServices
+    recorder: Recorder
+    """Hears what the connection reads. It has a thread of its own."""
     settings_path: Path

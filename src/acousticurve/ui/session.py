@@ -29,6 +29,7 @@ from ..measure.model import (
 )
 from ..measure.soundtest import estimate_range, fan_shares
 from ..profile.store import Profile
+from ..sensors.export import Period
 from ..settings import Settings, load_settings, save_settings
 from ..units import TemperatureUnit
 from .card import cards
@@ -55,6 +56,7 @@ from .pages import (
     Next,
     Page,
     RailStep,
+    RecordingPage,
     ReportPanel,
     ResultsPage,
     SharePanel,
@@ -64,6 +66,7 @@ from .pages import (
     StepOfTest,
     Water,
 )
+from .recording import Recording
 from .report import Report
 from .results import (
     back_text,
@@ -105,6 +108,8 @@ _STEPS: tuple[tuple[Page, str, str], ...] = (
 )
 _PATH = [page for page, _, _ in _STEPS]
 _NAMES = {page: name for page, name, _ in _STEPS}
+_ASIDE: tuple[Page, ...] = ("live", "recording", "settings")
+"""Not on the path. They lead back to where people came from."""
 _HELPER = (
     "AcoustiCurve keeps trying while this window is open. A "
     "background helper also keeps trying for about 10 minutes, "
@@ -155,6 +160,7 @@ class Session:
         self._microphones = Microphones(services, self._inbox)
         self._fans = Fans(services.connect, self._fan_worker, clock)
         self._report = Report(services, self._file_worker, today)
+        self._recording = Recording(services.recorder, self._inbox, today)
         self._gpu = Gpu(services.cooling.look_for_gpu, self._fans, self._inbox)
         self._cooling = Cooling(
             services.cooling,
@@ -242,6 +248,8 @@ class Session:
             self._services.load_latest, self._loaded, _logger.warning
         )
         self._cooling.load(self._file_worker)
+        if self._settings.recording:
+            self._recording.switch(True)
         self._microphones.start()
         self._fans.connect()
 
@@ -260,6 +268,8 @@ class Session:
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
             self._fans.ask_for_readings()
+            if self._recording.recorder.on and self._fans.was_connected:
+                self._fans.keep_trying()  # such as after sleep
             if (sound := self._sound_profile()) is not None and sound.fans:
                 self._gpu.look_once()  # the cooling test comes next
             if self.page == "curves":
@@ -307,7 +317,7 @@ class Session:
         )
 
     def show(self, page: Page) -> None:
-        if self.testing and page not in (self._tested_page, "live"):
+        if self.testing and page not in (self._tested_page, "live", "recording"):
             return
         if page == "fan" and self._result is None:
             return
@@ -350,7 +360,7 @@ class Session:
     def back(self) -> None:
         if self.page == "fan":
             self.show("results")
-        elif self.page in ("live", "settings"):
+        elif self.page in _ASIDE:
             self.show(self._came_from)
         elif self.page == "cooling" and self._cooling.is_choosing:
             self._cooling.left()
@@ -358,14 +368,16 @@ class Session:
             self.show(_PATH[_PATH.index(self.page) - 1])
 
     def _go(self, page: Page) -> None:
-        if self.page not in ("live", "settings"):
+        if self.page not in _ASIDE:
             self._came_from = self.page
         self._sharing = False
-        if page not in ("cooling", "live", "settings"):
-            # Also by way of those two, which lead back to it.
+        if page not in ("cooling", *_ASIDE):
+            # Also by way of those, which lead back to it.
             self._cooling.left()
         if page == "curves" and self.page != page:
             self._curves.again()
+        if page == "recording" and self.page != page:
+            self._recording.opened()
         self.page = page
         if page in ("start", "microphone", "fans") and not self._fans_lost:
             self._nothing = None
@@ -699,6 +711,7 @@ class Session:
             take_down(now)
             self._inbox.put(lambda: show(now))
 
+        self._recording.stop_export()  # it keeps the CPU and the disk at work
         self._stopping = False
         self._about_fans = None
         self._unseen = [
@@ -1303,6 +1316,33 @@ class Session:
         if not self.testing:
             self._curves.go_back(done)
 
+    # The recorded sensors
+
+    def recording_page(self) -> RecordingPage:
+        return self._recording.page(testing=self.testing)
+
+    def record_sensors(self, on: bool) -> None:
+        self._recording.switch(on)
+        self._remember(replace(self._settings, recording=on))
+
+    def choose_period(self, period: Period) -> None:
+        self._recording.choose_period(period)
+
+    def export_sensors(self, place: Path) -> None:
+        if not self.testing:
+            self._recording.export(place)
+
+    def stop_export(self) -> None:
+        self._recording.stop_export()
+
+    def ask_to_delete(self, asks: bool) -> None:
+        if not self.testing:
+            self._recording.ask_to_delete(asks)
+
+    def delete_sensors(self) -> None:
+        if not self.testing:
+            self._recording.delete()
+
     # Settings
 
     @property
@@ -1376,6 +1416,7 @@ class Session:
         self._fan_worker.finish(None if waits else _PATIENCE_S)
         self._drain()  # a test that just ended may have something to save
         self._file_worker.finish(_SAVING_S)
+        self._recording.close(_PATIENCE_S)
         self._gpu.close()
         self._microphones.close(_PATIENCE_S)
         self._drain()

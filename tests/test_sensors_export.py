@@ -71,10 +71,12 @@ def test_every_reading_leaves_out_what_is_only_averages(recorded: Path) -> None:
 
 def test_averages_of_everything(recorded: Path) -> None:
     title, *rows = export(recorded, "averages")
-    assert title[1] == "CPU, inside [Some CPU] (°C)"
+    cpu = "CPU, inside [Some CPU] (°C)"
+    assert title[1:5] == [cpu, f"{cpu} lowest", f"{cpu} highest", "Front (RPM)"]
     assert len(rows) == 12 + 18
-    assert rows[0][1:] == ["1.5", "", "", ""]
-    assert rows[12][1:] == ["899.6", "1", "1.234", "123456"]
+    assert rows[0][1:] == ["1.5", "0.0", "3.0"] + [""] * 9
+    assert rows[12][1:7] == ["899.6"] * 3 + ["1", "0", "3"]
+    assert rows[12][7:] == ["1.234"] * 3 + ["123456"] * 3
 
 
 def test_nothing_in_the_period_is_an_error_and_leaves_nothing(recorded: Path) -> None:

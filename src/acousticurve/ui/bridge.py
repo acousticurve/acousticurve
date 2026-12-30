@@ -15,6 +15,7 @@ from PySide6.QtGui import QPolygonF
 from PySide6.QtQml import QQmlPropertyMap
 
 from ..measure.model import MicrophoneKind
+from ..sensors.export import Period
 from ..units import TemperatureUnit
 from .pages import Colours, Curve, GpuAnswer, Message, Page, Pages, Water
 from .state import KINDS
@@ -32,6 +33,7 @@ _PAGES: tuple[Page, ...] = (
     "cooling",
     "curves",
     "live",
+    "recording",
     "settings",
 )
 _KINDS: tuple[MicrophoneKind, ...] = tuple(k.kind for k in KINDS)
@@ -39,6 +41,7 @@ _UNITS: tuple[TemperatureUnit, ...] = ("same", "celsius", "fahrenheit")
 _COLOURS: tuple[Colours, ...] = ("windows", "light", "dark")
 _WATER: tuple[Water, ...] = ("ask", "yes", "no")
 _GPU: tuple[GpuAnswer, ...] = ("ask", "yes", "no")
+_PERIODS: tuple[Period, ...] = ("hour", "day", "readings", "averages")
 
 # Its type hints know only one of its arguments.
 _MEMORY = cast("Callable[[object, int, bool], Buffer]", shiboken6.VoidPtr)
@@ -78,6 +81,7 @@ class Bridge(QObject):
             "cooling": pages.cooling_page,
             "curves": pages.curves_page,
             "live": pages.live_page,
+            "recording": pages.recording_page,
         }
         self._known: dict[str, object] = {}
         self._logged: set[str] = set()
@@ -252,6 +256,30 @@ class Bridge(QObject):
     @Slot()
     def reset_peaks(self) -> None:
         self._do(self._pages.reset_peaks)
+
+    @Slot(bool)
+    def record_sensors(self, on: bool) -> None:
+        self._do(lambda: self._pages.record_sensors(on))
+
+    @Slot(str)
+    def choose_period(self, period: str) -> None:
+        self._do(lambda: self._pages.choose_period(_one_of(_PERIODS, period)))
+
+    @Slot(QUrl)
+    def export_sensors(self, place: QUrl) -> None:
+        self._do(lambda: self._pages.export_sensors(Path(place.toLocalFile())))
+
+    @Slot()
+    def stop_export(self) -> None:
+        self._do(self._pages.stop_export)
+
+    @Slot(bool)
+    def ask_to_delete(self, asks: bool) -> None:
+        self._do(lambda: self._pages.ask_to_delete(asks))
+
+    @Slot()
+    def delete_sensors(self) -> None:
+        self._do(self._pages.delete_sensors)
 
     @Slot(str)
     def choose_unit(self, unit: str) -> None:
