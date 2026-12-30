@@ -709,7 +709,7 @@ curve may be just as slow as what was too hot.
   and still got faster. The 8 °C of room do not apply to a separate GPU any more; it gets less load from 2 °C under its limit.
 - *The limit of an NVIDIA card comes from its driver* (`nvidia-smi -q`, "GPU Max Operating Temp", or the current
   temperature plus T.Limit on newer cards). The protection is 5 °C under it and the highest limit of the test 10 °C, as it
-  already was for a CPU that says its limit. That gives 88 and 83 °C for an RTX 3080 Ti with 93 °C.
+  already was for a CPU that says its limit (both changed for the cooling test in 9.14). That gives 88 and 83 °C for an RTX 3080 Ti with 93 °C.
 - *RAM got too hot in the first round of the check, and the second one ran every fan at 100%.* RAM without a load of its own
   is not in the model, so there was nothing to calculate with. Every fan now goes halfway to 100% in such a round.
 - *The check then took the GPU for too hot at 58 °C.* At the low load the card stopped its own fans now and then, and got
@@ -788,6 +788,61 @@ GPU's limit, and the curves follow it. It is not taken on trust, because another
 **Later.** If someone turns the source off after switching to the new config, FanControl no longer sees the GPU, and the
 fans may not react to it. The Curves page and the docs say so. What FanControl does with a curve whose sensor is gone is not
 known yet and has to be tried with the owner.
+
+### 9.14 How warm the PC may get **[owner, 2026-12-30]**
+
+Before a cooling test, the page asks "How warm may your PC get?", with three choices for the CPU and GPU. They are measured
+from the maximum of the person's own parts: 15, 10 (the default) or 5 °C below it. For a real PC (Ryzen 9 9900X, RTX 3080 Ti,
+six fans) with 95 and 93 °C, that is 80 and 78, 85 and 83, or 90 and 88 °C. RAM and drives have the same limits in all three.
+
+**Names.** The idea was Cooler, Balanced and Quietest. The Curves page already has Quietest, Balanced and Coolest, for
+something else: how far below the limits the new curves stay. So the choice is named after what it sets: **Low, Medium and
+High limits**.
+
+**What is kept.** The choice, the limits that were changed besides, and entered maximums are in the settings. Until people
+choose for the first time, the limits of an earlier result still count, shown as changed. A new choice clears what was
+changed for the CPU and GPU, not for RAM and drives. After a test, "Change the limits" is always there and keeps every step.
+
+**The overheat protection lies between the limit and the maximum.** `guards.protection_for` is the only place that decides
+where:
+
+| | Protection | Highest limit |
+| --- | --- | --- |
+| Maximum known, sound test | 5 °C below the maximum, or the usual value if that is lower | |
+| Maximum known, cooling test | the same; up to 2 °C below the maximum if the limit needs it | 5 °C below the maximum |
+| Maximum not known | the usual value | 5 °C below the usual value, as before |
+
+- The curve of the test config still ends at the person's own limit, which is lower than the protection. The test itself
+  acts 2 °C below the limit. With the highest limit, that is 5 and 7 °C below the maximum.
+- In the sound test, fans stand still. Its protection only ever gets lower through a maximum from the list or from people.
+  Only the NVIDIA driver can raise it above the usual value, as before.
+- A GPU's hot spot and the GPU in a CPU never get a higher limit than before, whatever the choice.
+- New curves reach 100% at the limit, so at most 5 °C below the maximum. Simulated for all three choices.
+- If the maximum known now leaves no room for the protection above the limit of a saved result, that result gives no curves
+  until the new speeds were tried again with a lower limit. A result with 85 °C for a CPU with a maximum of 89 °C still does.
+- An AI assistant can only lower limits. No request can change the choice or enter a maximum.
+
+**Where the maximum comes from**, in this order:
+
+1. *The hardware.* The limit that some CPUs report, the NVIDIA driver, and for Intel each core's temperature plus its
+   "Distance to TjMax". The sums of all cores have to agree and to be from 70 to 115 °C, and at most 105 °C counts.
+2. *`fancontrol/maximums.json`*, with the manufacturer's page for each number, read on 2026-12-30. The whole name has to
+   match, apart from the maker's name and what describes the cooler or the graphics part. Everything else counts as unknown.
+   - 216 desktop Ryzen processors, from AMD's table of specifications. Those without a page of their own there were left out,
+     and so were laptop processors, whose maker can set another limit.
+   - 39 GeForce cards from NVIDIA's comparison page. Where it gives two numbers, the lower one counts. These are NVIDIA's own
+     numbers; a card of another maker may differ, but its driver comes first.
+   - Left out: Radeon, as the 110 °C that are quoted for them are for the hot spot, and the GTX 10 series, for which no page
+     of NVIDIA with the number was found.
+3. *People.* The page opens the manufacturer's site in the browser, one address for everybody, so it tells nothing about the
+   PC. A CPU can be 70 to 100 °C, a GPU 70 to 95 °C, which keeps out the 110 °C of a hot spot. The number belongs to the name
+   of the part, so another CPU or GPU does not get it.
+
+Some older Ryzen processors show a "Tctl" that is 10, 20 or 27 °C higher than the real temperature. The offset counts only
+where both values are shown.
+
+**Not known yet:** whether the names of all listed parts are the same in FanControl, as only one PC was looked at. A name
+that differs counts as unknown.
 
 ## 10. Changes from the idea document
 

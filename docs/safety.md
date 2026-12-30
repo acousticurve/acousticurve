@@ -46,7 +46,10 @@ This part describes the sound test. In the copied config, each tested fan follow
 | RAM | 70 °C |
 | Drives, and any other sensor your curves use | 80 °C |
 
-If a device reports its own limit and that limit minus 5 °C is lower, the lower value is used.
+If the maximum temperature of a device is known and that maximum minus 5 °C is lower, the lower value is used. The
+maximum comes from the device, from [a list in the
+app](cooling-and-curves.md#if-the-maximum-of-your-cpu-or-gpu-is-not-known) or from you. The list and your own value can
+only lower these limits in the sound test, never raise them.
 
 **FanControl itself applies the overheat protection.** It keeps working if AcoustiCurve hangs, crashes or is closed. If
 it speeds a fan up during a recording, the app cools the PC down and repeats that recording. If that doesn't help, the
@@ -120,7 +123,15 @@ without an RPM reading. GPU fans are not checked, because the GPU stops them by 
 ## The cooling test
 
 The cooling test heats the PC on purpose, to measure how much each fan cools. You set a temperature limit for the CPU,
-GPU, RAM and drives. The highest you can set is 5 °C below the limits in the table above.
+GPU, RAM and drives. The highest you can set for a CPU or GPU is 5 °C below its maximum temperature. For RAM and drives,
+and if the maximum isn't known, it is 5 °C below the limits in the table above.
+
+**The overheat protection is always above your limit and below the maximum.** In the cooling test it is 5 °C below the
+maximum of a CPU or GPU, as in the sound test. If you set a limit closer to the maximum than 10 °C, it moves up for this
+test, to 2 °C below the maximum at most. If the maximum isn't known, it never moves up.
+
+**An AI assistant can't raise a limit.** It can ask for lower limits than those in the window, but it can't choose
+between low, medium and high limits, and it can't enter a maximum temperature.
 
 **How slow the fans get.** All fans in the test run at 100%, and one at a time runs slower: at 40% in the Quick test, at
 25% and 50% in the Full test. At the end, the app tries the calculated speeds of all fans together. No fan in the test

@@ -24,7 +24,7 @@ else, copy the setup again.
 | --- | --- | --- |
 | read your saved results | start a sound test | set a fan speed |
 | see your fans, their speeds and the temperatures | start a cooling test | switch off the overheat protection |
-| see the new curves and the progress of a test | save new curves | raise a temperature limit |
+| see the new curves and the progress of a test | save new curves | raise a temperature limit or enter a maximum temperature |
 | open AcoustiCurve | switch FanControl to the new curves, or back to your own config | answer questions about your PC, such as whether the CPU is water-cooled |
 | stop a test | | listen to the microphone or get recordings |
 

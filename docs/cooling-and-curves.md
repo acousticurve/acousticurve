@@ -43,19 +43,41 @@ the test now** to end this part early.
 
 ## Set the temperature limits
 
-The test and the new curves keep each part below its limit.
+The test and the new curves keep each part below its limit. **How warm may your PC get?** sets the limits of the CPU and
+the GPU, measured from the maximum temperature of your own parts:
 
-| Part | Limit at first |
-| --- | --- |
-| CPU | 85 °C |
-| GPU | 80 °C. With an NVIDIA GPU, 10 °C below the maximum that its driver reports, up to 85 °C |
-| RAM | 65 °C |
-| Drives | 70 °C |
+| | Limit of the CPU and GPU | With a CPU maximum of 95 °C and a GPU maximum of 93 °C |
+| --- | --- | --- |
+| **Low limits** | 15 °C below the maximum. Cooler parts, faster fans | 80 °C and 78 °C |
+| **Medium limits** (recommended) | 10 °C below the maximum | 85 °C and 83 °C |
+| **High limits** | 5 °C below the maximum. Warmer parts allow slower, quieter fans | 90 °C and 88 °C |
 
-- **A lower limit** keeps the part cooler, and the fans run faster.
-- **A higher limit** allows quieter curves, but only up to 5 °C below the limit of the [overheat
-  protection](safety.md#during-the-test). For most CPUs and GPUs and for RAM, the first value is already the highest.
-- If a device reports that it can stand less, its limit is lower from the start.
+RAM starts at 65 °C and drives at 70 °C with all three, or lower if a drive reports that it can stand less.
+
+You can also change the limit of a single part. The highest you can set for a CPU or GPU is 5 °C below its maximum. The
+choice then shows what you changed. If you choose again, the limits of the CPU and GPU follow the new choice, and those
+of RAM and drives stay as they are. The app remembers your limits for the next test.
+
+**After a test**, **Change the limits** keeps what was measured of each fan. Only the new speeds are calculated and tried
+again. You can create curves again after that.
+
+### If the maximum of your CPU or GPU is not known
+
+The app looks for the maximum in this order:
+
+1. **What the hardware reports**: Intel CPUs, NVIDIA GPUs through their driver, and a few others.
+2. **A list in the app**, with values from the websites of AMD and NVIDIA. It contains desktop Ryzen CPUs and the GeForce
+   cards from the GTX 16 to the RTX 50 series. It has no Radeon cards, because we found no value from AMD for their GPU
+   temperature.
+3. **What you enter.** If neither knows your part, the page says so. **Open AMD's page**, or that of another
+   manufacturer, opens their website in your browser. AcoustiCurve itself doesn't use the internet. Search there for your
+   exact model, then enter its maximum temperature in °C. For a CPU that can be 70 to 100 °C, and for a GPU 70 to 95 °C.
+
+For a GPU, don't enter the maximum of the hot spot or junction. That sensor is hotter than the GPU temperature, so the
+limit would be too high.
+
+If you don't find a value, leave it empty. Without a maximum, the limits are at most 85 °C for the CPU and 80 °C for the GPU, and
+**High limits** is the same as **Medium limits**.
 
 Parts without a temperature in FanControl have no row, and neither the test nor the curves can protect them. Without a
 CPU temperature, the test doesn't start. If your PC has a separate GPU, the test doesn't start without its temperature
@@ -99,6 +121,10 @@ The title sums it up, such as "3 of your 4 fans make a difference". Each fan the
 
 **"The new speeds have not been tried together yet."** The test ended before that. Press **Check the new speeds**.
 Nothing else is measured again.
+
+**"The limit of your GPU was too high in this test."** The maximum of the part is lower than the app knew during the test,
+for example because you have corrected it. There are no curves from this result until you press **Check the new speeds**,
+which tries them again with a lower limit.
 
 **"The new speeds are not confirmed ..."** The part named there got too close to its limit with all speeds that were
 tried. If its limit can still be raised, and the part allows it, press **Change the limits**. The steps that were
