@@ -1,6 +1,7 @@
 """What the new curves do and why, in words for the user."""
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 
 from .effects import Effect
 from .speeds import FULL, Range, Speeds
@@ -64,6 +65,76 @@ def _averages(
         for one, seconds in times.items()
         if seconds is not None
     ]
+
+
+@dataclass(frozen=True)
+class Faster:
+    """One of the speeds at which a fan rests, if it would pulse with others there."""
+
+    before: float
+    after: float
+    others: tuple[str, ...]
+    """Their names."""
+    heard: bool
+    """False: only calculated from the tones of each."""
+
+
+def runs_faster(cool: Faster | None, load: Faster | None) -> str:
+    """cool: while the PC is cool. Empty if neither speed had to change."""
+    if cool is None and load is None:
+        return ""
+    if cool is not None and load is not None:
+        if (cool.before, cool.after) == (load.before, load.after):
+            return f" Runs at {_instead(cool)}, {_because(cool)}."
+        if cool.others == load.others and cool.heard == load.heard:
+            return (
+                f" Runs at {_instead(cool)} while your PC is cool, and at "
+                f"{_instead(load)} under load, {_because(cool)}."
+            )
+    text = ""
+    if cool is not None:
+        text += f" Runs at {_instead(cool)} while your PC is cool, {_because(cool)}."
+    if load is not None:
+        text += f" Runs at {_instead(load)} under load, {_because(load)}."
+    return text
+
+
+def _instead(change: Faster) -> str:
+    return f"{change.after:g}% instead of {change.before:g}%"
+
+
+def _because(change: Faster) -> str:
+    would = "would" if change.heard else "may"
+    return f"because it {would} pulse with {listed(change.others)}"
+
+
+def still_pulses(
+    names: Sequence[str],
+    percents: Sequence[float],
+    when: str,
+    more_db: float | None,
+    *,
+    heard: bool,
+    unchecked: bool,
+) -> str:
+    """Two fans. when: they run at these speeds. more_db: how much louder all fans would
+    be without that, None if no speeds avoid it."""
+    if more_db is not None:
+        why = (
+            f"To avoid that, your fans would have to be about {more_db:.0f} dB louder, "
+            "so these speeds stay."
+        )
+    elif unchecked:
+        why = (
+            "Faster speeds would avoid that, but a part could then get warmer than in "
+            "the cooling test, so these speeds stay."
+        )
+    else:
+        why = "No faster speeds were found that avoid that."
+    return (
+        f"{listed(names)} {'' if heard else 'may '}pulse together at "
+        f"{listed(f'{percent:g}%' for percent in percents)}, their speeds {when}. {why}"
+    )
 
 
 def not_heated(names: Sequence[str]) -> str:

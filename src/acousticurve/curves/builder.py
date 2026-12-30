@@ -3,11 +3,21 @@
 from collections.abc import Mapping, Sequence
 
 from ..measure.cooling_model import CoolingResult, less_load
+from ..pairs import Pulses
 from ..profile.store import Profile
 from .averaging import FullLoad
+from .avoid import Apart, from_quiet, keep_apart
 from .basis import MARGIN_C, SLOWEST_UNDER_LOAD, Basis, find_basis
+from .current import steady_at
 from .effects import MATTERS_C, CoolingModel, Effect
-from .explain import not_heated, part_of_full_load, why
+from .explain import (
+    Faster,
+    not_heated,
+    part_of_full_load,
+    runs_faster,
+    still_pulses,
+    why,
+)
 from .plan import (
     Curve,
     CurvePlan,
@@ -40,6 +50,13 @@ _UNKNOWN_SLOWER_AFTER_C = 10.0
 """Where nobody knows how much the fans cool. A jump over humming speeds can cool more
 than the other one allows for."""
 
+_COLD_C, _COOL_C = 20.0, 50.0
+"""Between these a PC counts as cool: every curve is at its quiet speed there."""
+_LESS_LOAD_C = 10.0
+"""Under load, temperatures differ from the calculated ones by up to this."""
+_AS_COOL_C = 0.1
+"""Any warmer is a difference: a faster fan can blow warm air at another part."""
+
 _UP_S, _DOWN_S = 2.0, 10.0
 _SLOW_UP_S, _SLOW_DOWN_S = 5.0, 30.0
 
@@ -56,12 +73,16 @@ def build_plan(
     load. No fan gets slower by it, so what was checked stays safe.
     """
     basis = find_basis(profile, cooling, config)
-    fans, speeds, effects = basis.fans, basis.speeds, basis.effects
+    fans, effects = basis.fans, basis.effects
     confirmed = basis.confirmed(cooling.checked)
     needed = confirmed or basis.quietest()
     model = basis.model.corrected(cooling.checks) if confirmed else basis.model
     if cooler_c > 0:
         needed = basis.cooler(model, needed, cooler_c)
+    cool, load = _keep_apart(profile, cooling, config, basis, model, needed)
+    speeds = {f: from_quiet(s, cool.percents[f]) for f, s in basis.speeds.items()}
+    names = {fan.identifier: fan.name for fan in profile.fans if fan.identifier}
+    before, needed = needed, load.percents
     everything = {**basis.others, **needed}
     slower = slower_since(cooling, config, fans) if confirmed else []
 
@@ -121,6 +142,10 @@ def build_plan(
                     next_from(speeds[fan], SLOWEST_UNDER_LOAD),
                     averaged,
                     cooling.names,
+                )
+                + runs_faster(
+                    _faster(fan, basis.speeds[fan].quiet, cool, names),
+                    _faster(fan, before[fan], load, names),
                 ),
                 followed[main].sensors,
                 graphs[main].points,
@@ -135,6 +160,18 @@ def build_plan(
         notes.append(not_heated(cold))
     if less := less_load(cooling.load_shares):
         notes.append(part_of_full_load(less))
+    for apart, when in ((cool, "while your PC is cool"), (load, "under load")):
+        notes += [
+            still_pulses(
+                [names[fan] for fan in pair.fans],
+                pair.percents,
+                when,
+                apart.more_db,
+                heard=pair.heard,
+                unchecked=apart.unchecked,
+            )
+            for pair in apart.left
+        ]
     levels = {fan: one.levels for fan, one in speeds.items()}
     return CurvePlan(
         fans=tuple(planned),
@@ -148,6 +185,73 @@ def build_plan(
         - total_level(levels[fan][FULL] for fan in fans),
         notes=tuple(notes),
     )
+
+
+def _keep_apart(
+    profile: Profile,
+    cooling: CoolingResult,
+    config: Mapping[str, object],
+    basis: Basis,
+    model: CoolingModel,
+    needed: Mapping[str, float],
+) -> tuple[Apart, Apart]:
+    """The speeds while the PC is cool and those under load, without fans that pulse
+    together where that is possible. What a check confirmed stays confirmed, as no fan
+    gets slower and no part warmer."""
+    pulsing = Pulses(profile).at
+    kept = [f.identifier for f in profile.fans if f.identifier not in basis.fans]
+
+    def steady(
+        coolest: Mapping[str, float], warmest: Mapping[str, float]
+    ) -> dict[str, float]:
+        """Of the fans that stay on the user's own curves, where that is known."""
+        speeds = {f: steady_at(config, f, coolest, warmest) for f in kept if f}
+        return {fan: percent for fan, percent in speeds.items() if percent}
+
+    warm = {s: model.temperature(s, {**basis.others, **needed}) for s in basis.sensors}
+
+    def as_cool(percents: Mapping[str, float]) -> bool:
+        everything = {**basis.others, **percents}
+        return all(
+            model.temperature(sensor, everything) <= celsius + _AS_COOL_C
+            for sensor, celsius in warm.items()
+        )
+
+    def with_quiet(quiet: Mapping[str, float]) -> dict[str, float]:
+        """Under load. No fan is slower there than while the PC is cool."""
+        return {fan: max(percent, quiet[fan]) for fan, percent in needed.items()}
+
+    cool = keep_apart(
+        pulsing,
+        basis.speeds,
+        {fan: one.quiet for fan, one in basis.speeds.items()},
+        steady(
+            dict.fromkeys(cooling.names, _COLD_C), dict.fromkeys(cooling.names, _COOL_C)
+        ),
+        lambda quiet: as_cool(with_quiet(quiet)),
+    )
+    load = keep_apart(
+        pulsing,
+        basis.speeds,
+        with_quiet(cool.percents),
+        steady(
+            {s: t - _LESS_LOAD_C for s, t in warm.items()},
+            {s: t + _LESS_LOAD_C for s, t in warm.items()},
+        ),
+        as_cool,
+    )
+    return cool, load
+
+
+def _faster(
+    fan: str, before: float, apart: Apart, names: Mapping[str, str]
+) -> Faster | None:
+    pairs = apart.because.get(fan, ())
+    others = dict.fromkeys(names[f] for pair in pairs for f in pair.fans if f != fan)
+    if not others:
+        return None
+    heard = any(pair.heard for pair in pairs)
+    return Faster(before, apart.percents[fan], tuple(others), heard)
 
 
 def _most(effects: Sequence[Effect], followed: Followed) -> float | None:
