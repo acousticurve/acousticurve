@@ -5,7 +5,7 @@ From the sweeps of the single fans, this tells at which speeds two of them do.
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from itertools import combinations, product
 from typing import TYPE_CHECKING
 
@@ -38,10 +38,17 @@ _NEAR = 12.5
 _NOT_FOUND_DB = 7.0
 """Above the noise for one Hz: the most that a tone has at a speed where the search did
 not find it."""
-_LOUDER_TOGETHER_DB = 10.0
-"""How much louder a tone can be than in the sweep, when the air of another fan reaches
-the blades. Measured on a real PC, with two fans on one CPU cooler. Which fans are
-placed like that is not known, so it only counts for where to listen."""
+_FAINTEST_DB = 3.0
+"""The same for the fan's own tone where it was not found at any speed close by. It is
+there, but nobody knows how loud. On a real PC with two fans on one CPU cooler, it was
+10 dB louder with both than with one, so for where to listen it still counts."""
+_SAME_ORDER = 0.02
+_BLADES = 2.5, 13.5
+"""So few and so many of them, for a fan whose tone was only found at a few speeds."""
+_FEWEST_SPEEDS = 2
+_AS_GOOD_DB = 3.0
+"""Of two places to listen where the tones stand out about as well, the slower one is
+taken, as fans seldom run at full speed."""
 _HEARD_NEAR = 10.0
 """Percent. So far from the speeds at which a pair was heard, it is audible as well."""
 _SAME_TONES = 0.2
@@ -162,8 +169,9 @@ class Pulses:
         return sorted(found, key=lambda pair: pair.depth_db, reverse=True)
 
     def meetings(self, fans: Sequence[str]) -> list[Meeting]:
-        """Where to listen to each pair of these fans that could pulse at all, the
-        clearest first. Without the pairs that were listened to."""
+        """Where to listen to each pair of these fans whose tones can come close, those
+        first that are most likely to be heard. Without the pairs that were listened
+        to. Nothing is left out for being too faint, as fans can be louder together."""
         found = [
             meeting
             for one, other in combinations([f for f in fans if f in self._fans], 2)
@@ -173,24 +181,27 @@ class Pulses:
         return [m for _, m in sorted(found, key=lambda m: m[0], reverse=True)]
 
     def _meeting(self, one: str, other: str) -> tuple[float, Meeting] | None:
-        best: tuple[float, Meeting] | None = None
+        """And how far its fainter tone stands above the noise."""
         first, second = self._fans[one], self._fans[other]
+        found: list[tuple[float, Meeting]] = []
         for p, q in product(first.percents, _WHOLE_PERCENTS):
-            for tone, tone2 in self._close_tones(one, p, other, q, faint=True):
-                a, b = _louder(tone), _louder(tone2)
+            for a, b in self._close_tones(one, p, other, q, faint=True):
                 # Less where they swell so fast or so slowly that it is harder to hear.
                 off = abs(abs(a.freq_hz - b.freq_hz) - AIM_HZ)
                 if off > AIM_HZ:
                     continue
-                both = self._both_stand_out(one, p, other, q)
-                depth = self._swell_db(a, b, (), both=both)
-                clear = depth - 3 * max(off - 0.75, 0)
-                if not depth or (best and clear <= best[0]):
-                    continue
+                clear = min(a.level_db - a.noise_db, b.level_db - b.noise_db)
+                clear -= 3 * max(off - 0.75, 0)
                 freqs, rpms = (a.freq_hz, b.freq_hz), (first.rpm(p), second.rpm(q))
                 louder = int(b.level_db > a.level_db)
-                best = clear, Meeting((one, other), (p, q), freqs, rpms, louder)
-        return best
+                meeting = Meeting((one, other), (p, q), freqs, rpms, louder)
+                found.append((clear, meeting))
+        if not found:
+            return None
+        best = max(clear for clear, _ in found)
+        good = [one for one in found if one[0] >= best - _AS_GOOD_DB]
+        _, meeting = min(good, key=lambda m: (max(m[1].percents), -m[0]))
+        return best, meeting
 
     def _close_tones(
         self, one: str, p: float, other: str, q: float, *, faint: bool
@@ -258,10 +269,6 @@ def _is_near(pair: ListenedPair, percents: Mapping[str, float]) -> bool:
     )
 
 
-def _louder(tone: FanTone) -> FanTone:
-    return replace(tone, level_db=tone.level_db + _LOUDER_TOGETHER_DB)
-
-
 def _own_noise(a: FanTone, b: FanTone, *, both: bool) -> float:
     """For one Hz, as power. both: neither of the fans is hidden by the room."""
     own = _power(a.noise_db), _power(b.noise_db)
@@ -302,8 +309,11 @@ class _Voice:
     """At each of them."""
     multiples: Mapping[int, _Heard] = field(default_factory=dict)
 
+    def own(self, percent: float) -> float:
+        return float(np.interp(percent, self.percents, self.own_hz))
+
     def tones(self, percent: float, *, faint: bool) -> list[FanTone]:
-        own = float(np.interp(percent, self.percents, self.own_hz))
+        own = self.own(percent)
         found: list[FanTone] = []
         for multiple, heard in self.multiples.items():
             away = np.abs(heard.percents - percent)
@@ -339,16 +349,38 @@ class _FanSound:
         self._percents = np.array([s.percent for s in self._steps], dtype=np.float64)
         voices = [_voice(self._steps, one.order) for one in fan.series if self._steps]
         self._voices = [voice for voice in voices if voice is not None]
+        self._rough = self._voices
+        if not self._rough and (order := _rough_order(self._steps)) is not None:
+            rough = _voice(self._steps, order)
+            self._rough = [] if rough is None else [rough]
         self._tones: dict[tuple[float, bool], list[FanTone]] = {}
         self._noise: dict[float, Noise] = {}
 
     def tones(self, percent: float, *, faint: bool) -> list[FanTone]:
-        """faint: also those that were only found at a speed close by."""
+        """faint: also those that were found at a few speeds, or not at this one."""
         key = percent, faint
         if key not in self._tones:
-            turns = self._voices if self._turns(percent) else []
-            self._tones[key] = [t for v in turns for t in v.tones(percent, faint=faint)]
+            voices = self._rough if faint else self._voices
+            turns = voices if self._turns(percent) else []
+            found = [t for v in turns for t in v.tones(percent, faint=faint)]
+            if faint:
+                found += self._not_found(percent, found)
+            self._tones[key] = found
         return self._tones[key]
+
+    def _not_found(self, percent: float, found: Sequence[FanTone]) -> list[FanTone]:
+        """The fan's own tones that must be there all the same."""
+        known = {round(tone.freq_hz, 3) for tone in found}
+        turns = self._rough if self._turns(percent) else []
+        own = [voice.own(percent) for voice in turns]
+        step = self._steps[int(np.argmin(np.abs(self._percents - percent)))]
+        noise = _beside(step)
+        return [
+            FanTone(hz, level_db + _FAINTEST_DB, level_db)
+            for hz in own
+            if round(hz, 3) not in known
+            for level_db in [10 * math.log10(_noise_at(noise, hz))]
+        ]
 
     @property
     def percents(self) -> list[float]:
@@ -372,15 +404,44 @@ class _FanSound:
         if not self._turns(percent):
             return []
         step = self._steps[int(np.argmin(np.abs(self._percents - percent)))]
-        if step.at_background:
-            return []
-        beside = [(t.freq_hz, t.level_db - t.excess_db) for t in step.tones]
-        return beside or [(0.0, step.level_db + _NOISE_DB)]
+        return [] if step.at_background else _beside(step)
 
     def _turns(self, percent: float) -> bool:
         if not self._steps or percent <= self._stands_below:
             return False
         return percent >= self._steps[0].percent - _NEAR / 2
+
+
+def _beside(step: StepResult) -> Noise:
+    """The noise beside the tones of one speed."""
+    beside = [(t.freq_hz, t.level_db - t.excess_db) for t in step.tones]
+    return beside or [(0.0, step.level_db + _NOISE_DB)]
+
+
+def _rough_order(steps: Sequence[StepResult]) -> float | None:
+    """How many blades the fan seems to have, from the tones of as few as two speeds.
+    Good enough to know where to listen, not to say that it hums."""
+    known = all(s.rpm for s in steps)
+    turns = [(s.rpm or 0) / 60 if known else s.percent / 4 for s in steps]
+    orders = [
+        [(tone.freq_hz / rev, tone.excess_db) for tone in step.tones]
+        for step, rev in zip(steps, turns, strict=True)
+    ]
+    fewest, most = _BLADES
+    best: tuple[int, float, float] | None = None
+    for guess in {order for step in orders for order, _ in step}:
+        if not fewest <= guess <= most:
+            continue
+        hits = [
+            [(o, db) for o, db in step if abs(o / guess - 1) <= _SAME_ORDER]
+            for step in orders
+        ]
+        strongest = [max(step, key=lambda hit: hit[1]) for step in hits if step]
+        rank = len(strongest), sum(db for _, db in strongest)
+        if best is None or rank > best[:2]:
+            order = float(np.median([order for order, _ in strongest]))
+            best = *rank, order
+    return best[2] if best is not None and best[0] >= _FEWEST_SPEEDS else None
 
 
 def _voice(steps: Sequence[StepResult], order: float) -> _Voice | None:
