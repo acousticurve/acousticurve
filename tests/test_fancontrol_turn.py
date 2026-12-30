@@ -60,7 +60,7 @@ class RunningTest:
         test = self.state.parent / f"test-{number}" / f"acousticurve-test-{number}.json"
         test.parent.mkdir(parents=True)
         test.write_bytes(self.fake.config.read_bytes())
-        (test.parent / "fan-0.sensor").write_bytes(b"000.0")
+        (test.parent / "fan-0.sensor").write_bytes(b"000")
         fan = restore.TestedFan("Exhaust", EXHAUST, "/lpc/chip/0/fan/0", turned=True)
         session = Session(self.fake.config, test, (fan,))
         save_session(self.state, session)

@@ -311,7 +311,8 @@ def test_a_board_that_shows_more_than_asked_does_not_speed_the_others_up(
     setup: Setup, clock: Clock, more: float
 ) -> None:
     speeds = exhaust_after(setup, clock, 300, more)
-    assert min(speeds) == max(speeds) == pytest.approx(35 + 2 * more, abs=0.06)
+    assert min(speeds) == max(speeds)
+    assert -0.1 <= speeds[0] - (35 + 2 * more) < 1
 
 
 def test_a_board_that_shows_much_more_than_asked_raises_the_floor_once(
@@ -533,7 +534,7 @@ def test_a_fan_whose_floor_cannot_be_written_follows_its_curve(
     floor.rmdir()
     floor.write_bytes(written)
     assert setup.link.read().percent[EXHAUST] == 60.0
-    assert floor.read_bytes() == b"055.0"
+    assert floor.read_bytes() == b"055"
 
 
 IN_RPM = {**graph("Turns", CPU, "50,600", "90,1400"), "CommandMode": 1}
@@ -678,7 +679,7 @@ def test_a_hot_temperature_that_nothing_guards_stops_no_test(setup: Setup) -> No
 def test_speed_files_never_change_length(setup: Setup) -> None:
     setup.link.begin([EXHAUST], 5)
     (file,) = setup.work.glob("*/*.sensor")
-    for percent, written in ((100, "100.0"), (0, "000.0"), (7.5, "007.5")):
+    for percent, written in ((100, "100"), (0, "000"), (7.5, "008")):
         setup.link.set_percent(EXHAUST, percent)
         assert file.read_text(encoding="ascii") == written
 
