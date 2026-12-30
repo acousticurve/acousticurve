@@ -201,6 +201,67 @@ def test_a_program_until_the_middle_spoils_what_it_ran_through() -> None:
     assert missing == {"floor": [25, 50], "rear": [25, 50]}
 
 
+SHARED = replace(CoolingTestPlan.quick(tuple(FANS), 60), loads=(("cpu",),))
+AT_100 = "CPU load, all fans at 100%"
+AT_60 = "CPU load, all fans at 60%"
+
+
+def unlike_the_pc(result: CoolingResult) -> list[float]:
+    """How far the expected processor temperatures are off, with all fans alike."""
+    pc = SimulatedPC()
+    model = CoolingModel(result.steps, result.left_out)
+    return [
+        model.temperature("cpu", speeds) - pc.steady(("cpu",), speeds)["cpu"]
+        for percent in (40.0, 60.0, 100.0)
+        for speeds in (dict.fromkeys(FANS, percent),)
+    ]
+
+
+@pytest.mark.parametrize("watts", [25.0, 40.0, 60.0])
+def test_a_program_before_all_fans_were_slowed_is_not_their_doing(watts: float) -> None:
+    pc = SimulatedPC(guard_band_c=None)
+    result = run(pc, program(pc, {AT_100: watts, f"{AT_100} again": 0}), plan=SHARED)
+    assert unlike_the_pc(result) == pytest.approx([0, 0, 0], abs=1)
+    first, *others = result.steps
+    assert first.power_change == "disturbed"
+    assert others[-1].percents == dict.fromkeys(FANS, 100.0)
+    assert {step.power_change for step in others} == {"none"}
+    (note,) = result.notes
+    assert "different at the start and the end" in note
+    assert not open_steps(SHARED, result)
+
+
+def test_a_program_until_the_fans_are_slowed_one_by_one() -> None:
+    pc = SimulatedPC(guard_band_c=None)
+    busy = {AT_100: 40.0, AT_60: 40.0, f"{AT_60} again": 0.0, f"{AT_100} again": 0.0}
+    result = run(pc, program(pc, busy), plan=SHARED)
+    assert unlike_the_pc(result) == pytest.approx([0, 0, 0], abs=1)
+    first, shared, *others = result.steps
+    assert first.power_change == shared.power_change == "disturbed"
+    assert {step.power_change for step in others} == {"none"}
+
+
+def test_what_slower_fans_do_to_the_power_stays_their_doing() -> None:
+    pc = SimulatedPC(guard_band_c=None)
+
+    def throttled(source: HeatSource) -> float:
+        slowed = source == "cpu" and max(pc.percent.values()) < 100
+        return pc.steady_power(source) - (25 if slowed else 0)
+
+    pc.power = throttled
+    result = run(pc, plan=SHARED)
+    first, shared, *_, last = result.steps
+    assert first.power_change == last.power_change == "none"
+    assert last.percents == first.percents
+    assert shared.power_change == "own"
+    assert not result.notes
+
+
+def test_nothing_is_repeated_at_full_speed_without_a_change() -> None:
+    result = run(SimulatedPC(guard_band_c=None), plan=SHARED)
+    assert [step.asked for step in result.steps if step.fan is None] == [100, 60, 60]
+
+
 def test_a_stop_during_the_second_try_leaves_the_step_open() -> None:
     pc = SimulatedPC()
     seen: list[str] = []

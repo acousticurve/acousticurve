@@ -34,6 +34,7 @@ from .cooling_fans import SpeedRecord, number
 from .cooling_heat import (
     SOURCE_NAMES,
     busy_sources,
+    compare_with_full,
     compare_with_last,
     heat_sources,
     judge,
@@ -75,6 +76,7 @@ from .cooling_time import (
 from .cooling_together import (
     MARGIN_C,
     expected_at,
+    is_shared,
     leaves_room,
     own_speed,
     tells_enough,
@@ -186,6 +188,10 @@ them set a limit."""
 _CHECKING = "Checking the new speeds together"
 _NOT_CHECKED = "The new speeds were not checked"
 _NOT_CONFIRMED = "The new speeds are not confirmed"
+_COMPARED_WITH_END = (
+    "the power draw was different at the start and the end, so its steps were compared "
+    "with the end."
+)
 _UNMEASURED = " showed no temperature when the test began, so it was not measured."
 
 _NOTHING: Mapping[str, float] = MappingProxyType({})
@@ -1052,15 +1058,43 @@ class CoolingTest:
             pass
         elif last.power_change == "own":
             self._compare_with_last(compared, last)
-            self._note(
-                f"{name}: the power draw was different at the start and the "
-                "end, so its steps were compared with the end."
-            )
+            self._note(f"{name}: {_COMPARED_WITH_END}")
         elif last.power_change == "none":
             self._note_drift(name, compared, last)
         self._keep()
         self._slow_no_more()
+        if compared is not first:
+            self._check_first(name, loads, first)
         self._stop_load()
+
+    def _check_first(
+        self, name: str, loads: tuple[Load, ...], first: CoolingStep
+    ) -> None:
+        """All fans at 100% once more, if the power was another one when they all ran
+        slower: only that tells whether they or another program changed it."""
+        shared = [
+            step
+            for step in self._steps
+            if (step.part, step.loads) == (first.part, loads)
+            and is_shared(step)
+            and step.power_change != "disturbed"
+        ]
+        if not shared or not power_changes(first, shared[-1]):
+            return
+        self._total += 1
+        self._time.steps += 1
+        again = self._last_step(name, loads, first)
+        if again is None:
+            return
+        if again.power_change == "own":
+            self._steps = compare_with_full(self._steps, first, again)
+            self._note(f"{name}: {_COMPARED_WITH_END}")
+        elif again.power_change == "disturbed":
+            self._note(
+                f"{name}: the power draw kept changing, probably because of another "
+                "program, so the expected temperatures are less reliable."
+            )
+        self._keep()
 
     def _slow_together(
         self, name: str, loads: tuple[Load, ...], full: CoolingStep
@@ -1231,8 +1265,8 @@ class CoolingTest:
         for _ in range(BEFORE_LOAD_S):
             self._read_into(rise)
             self._check_limits()
-        # Every step may need two more tries, and the one at the end comes as well.
-        steps = sum(map(len, missing.values())) + 1 + len(self._plan.shared)
+        # Every step may need two more tries, and those at the end come as well.
+        steps = sum(map(len, missing.values())) + 2 + len(self._plan.shared)
         self._start(loads, shares, 3 * (steps + steps_with_all(self._plan)))
         self._time.load_started()
         self._warm_to = self._room = {

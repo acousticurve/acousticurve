@@ -96,6 +96,29 @@ def compare_with_last(
     ]
 
 
+def compare_with_full(
+    steps: Sequence[CoolingStep], first: CoolingStep, again: CoolingStep
+) -> list[CoolingStep]:
+    """The steps, after all fans at 100% again showed that this was disturbed the first
+    time. Those with one slower fan were compared with a shared speed instead."""
+
+    def judged(step: CoolingStep) -> CoolingStep:
+        if step is first:
+            return replace(step, power_change="disturbed")
+        if step is again:
+            return replace(step, power_change="none")
+        alike = is_shared(step) and (step.part, step.loads) == (first.part, first.loads)
+        if not alike or step.power_change != "own":
+            return step
+        if not power_changes(again, step):
+            return replace(step, power_change="none")
+        return (
+            step if _explained(again, step) else replace(step, power_change="disturbed")
+        )
+
+    return [*map(judged, steps)]
+
+
 def power_notes(result: CoolingResult) -> list[str]:
     """For the user, on the steps whose power was not that of the one before them with
     all fans alike."""
