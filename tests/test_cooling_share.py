@@ -107,8 +107,7 @@ def run_with_ram(
 
 
 def test_each_part_gets_only_as_much_less_load_as_it_needs() -> None:
-    """As on the first real PC: the GPU got too warm within a minute, the RAM much
-    later, and the CPU had room."""
+    """The RAM and the GPU get too warm at different times, and the CPU has room."""
     gpu = Part("GPU", {"gpu": 40}, {"gpu": 25}, {"front": 0.3})
     ram = Part("RAM", {"ram": 2}, {"ram": 55, "cpu": 6, "gpu": 8}, {"rear": 0.5})
     pc, result = run_with_ram(ram, AT_ONCE, gpu)
@@ -116,11 +115,23 @@ def test_each_part_gets_only_as_much_less_load_as_it_needs() -> None:
     assert pc.started[-1] == result.load_shares, "from cold, and until the end"
     assert not open_steps(result.plan, result)
     (note,) = [note for note in result.notes if ", so the test used " in note]
-    assert "GPU and RAM each came close to its limit" in note
+    assert "RAM and GPU each came close to its limit" in note
     assert f"{result.load_shares['gpu']:.0%} of the GPU load" in note
     # One cooldown in all, not one for each try.
     longest = 60 * 15 * (len(AT_ONCE.fans) + 2)
     assert pc.now - 1000 < longest + 60 * 25
+
+
+def test_a_card_keeps_its_full_load_unless_it_gets_close_to_its_limit() -> None:
+    """It has fans of its own, which get faster as it warms. As on a real PC, where a
+    card with a limit of 80 °C had to run at 35% because it reached 72 °C."""
+    ram = Part("RAM", {"ram": 2}, {"ram": 10, "cpu": 6}, {"rear": 0.5})
+    near = Part("GPU", {"gpu": 22}, {"gpu": 30}, {"front": 0.05})
+    _, result = run_with_ram(ram, AT_ONCE, near)
+    assert result.load_shares == {"cpu": 1, "gpu": 1, "ram": 1}
+    too_near = Part("GPU", {"gpu": 22}, {"gpu": 36}, {"front": 0.05})
+    _, result = run_with_ram(ram, AT_ONCE, too_near)
+    assert result.load_shares == {"cpu": 1, "gpu": 0.7, "ram": 1}
 
 
 def test_ram_that_the_others_warm_needs_no_load_of_its_own() -> None:

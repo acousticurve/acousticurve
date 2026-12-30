@@ -11,6 +11,7 @@ from threading import Event, RLock
 from typing import Protocol
 
 from . import restart, stall, watchdog
+from .card_limit import nvidia_limit
 from .checks import (
     CPU_COOLER,
     Check,
@@ -124,7 +125,13 @@ def connect(work_folder: Path, gpu_sensor: str = "") -> FanControlLink:
     """work_folder is the app's own, for what a test needs while it runs.
 
     gpu_sensor: the one that people say shows their separate GPU."""
-    return FanControlLink(connect_rpc(), work_folder, RunKey(), gpu_sensor=gpu_sensor)
+    return FanControlLink(
+        connect_rpc(),
+        work_folder,
+        RunKey(),
+        gpu_sensor=gpu_sensor,
+        card_limit_c=nvidia_limit(),
+    )
 
 
 def recover(work_folder: Path) -> bool:
@@ -153,9 +160,11 @@ class FanControlLink:
         startup: Startup,
         start_watchdog: Callable[[Path], _Watchdog] = watchdog.start,
         gpu_sensor: str = "",
+        card_limit_c: float | None = None,
     ) -> None:
         self._rpc = rpc
         self._gpu_sensor = gpu_sensor
+        self._card_limit_c = card_limit_c
         self._work_folder = work_folder.absolute()
         self._state_file = state_path(self._work_folder)
         self._startup = startup
@@ -373,7 +382,9 @@ class FanControlLink:
         if self._running is None or self._setup is None:
             config = read_config(self._user_config())
             sensors = self._rpc.sensors()
-            self._setup = _understand(config, sensors, self._gpu_sensor)
+            self._setup = _understand(
+                config, sensors, self._gpu_sensor, self._card_limit_c
+            )
         return self._setup
 
     def _user_config(self) -> Path:
@@ -629,7 +640,10 @@ def _highest(
 
 
 def _understand(
-    config: dict[str, object], sensors: Sequence[Sensor], gpu_sensor: str
+    config: dict[str, object],
+    sensors: Sequence[Sensor],
+    gpu_sensor: str,
+    card_limit_c: float | None,
 ) -> _Setup:
     inner = section(config, "FanControl")
     hardware = {s.identifier: s for s in sensors if s.kind == "Control"}
@@ -669,7 +683,7 @@ def _understand(
         if identifier.startswith("/lpc/")
         and not _in_use(identifier, entries.get(identifier, {}), speeds)
     ]
-    temperatures = list_temperatures(config, sensors, gpu_sensor)
+    temperatures = list_temperatures(config, sensors, gpu_sensor, card_limit_c)
     return _Setup(
         config,
         fans,

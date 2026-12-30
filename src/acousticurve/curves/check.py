@@ -68,8 +68,18 @@ class CurveCheck:
 
     def too_hot(self, sensor: str) -> None:
         """This came too close to its limit, and the round was ended for that."""
-        limit = self._limits.get(sensor)
-        self._go_faster({} if limit is None else {sensor: limit + _TOO_HOT_C})
+        if sensor in self._targets:
+            self._go_faster({sensor: self._limits[sensor] + _TOO_HOT_C})
+            return
+        # Such as RAM without a load of its own: nobody knows which fan cools it, or by
+        # how much.
+        self.rounds += 1
+        before = self.speeds
+        self.over = self.rounds >= MOST_ROUNDS or _all_full(before)
+        self._known = {
+            fan: FULL if self.over else next_from(speeds, (before[fan] + FULL) / 2)
+            for fan, speeds in self._basis.speeds.items()
+        }
 
     def _ran_at(self, percents: Mapping[str, float]) -> None:
         """Nothing is known about slower speeds than these."""

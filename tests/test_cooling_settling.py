@@ -107,6 +107,12 @@ def test_a_rise_that_does_not_slow_down_ends_far_higher() -> None:
     assert recording.ends_at()["cpu"] > 65 + 20
 
 
+def test_a_card_whose_own_fans_stop_for_a_moment_does_not_end_far_higher() -> None:
+    """As on a real PC: at 55 °C its fans stopped, and it was 5 °C warmer at once."""
+    values = [55.0] * 1680 + [55 + 4.5 * min(s / 60, 1) for s in range(120)]
+    assert 58 < filled({"gpu": values}).ends_at()["gpu"] < 65
+
+
 def test_the_estimate_is_never_below_the_last_value() -> None:
     values = [*warming(80, 15), 95.0]
     assert filled({"cpu": values}).ends_at()["cpu"] >= 95

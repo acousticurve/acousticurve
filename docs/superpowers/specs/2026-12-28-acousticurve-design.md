@@ -703,6 +703,19 @@ the GPU load and none of the RAM.
 A fan whose every slower speed got a part too hot gets a curve as well: quiet while the PC is cool, 100% under load. Its old
 curve may be just as slow as what was too hot.
 
+**After the first complete run (2026-12-30, the same PC):** every step and the check ran, but the check confirmed nothing.
+
+- *The GPU load was lowered to 35% (108 W instead of 345 W) although the card was only at 72 °C.* Its own fans were at 47%
+  and still got faster. The 8 °C of room do not apply to a separate GPU any more; it gets less load from 2 °C under its limit.
+- *The limit of an NVIDIA card comes from its driver* (`nvidia-smi -q`, "GPU Max Operating Temp", or the current
+  temperature plus T.Limit on newer cards). The protection is 5 °C under it and the highest limit of the test 10 °C, as it
+  already was for a CPU that says its limit. That gives 88 and 83 °C for an RTX 3080 Ti with 93 °C.
+- *RAM got too hot in the first round of the check, and the second one ran every fan at 100%.* RAM without a load of its own
+  is not in the model, so there was nothing to calculate with. Every fan now goes halfway to 100% in such a round.
+- *The check then took the GPU for too hot at 58 °C.* At the low load the card stopped its own fans now and then, and got
+  5 °C warmer within a minute. That was taken for a rise that goes on. A last third with more than 1.5 times the rise of the
+  one before is now only expected to rise by as much again.
+
 **After the safety review of 2026-12-29:**
 
 - In the cooling test the overheat protection of the test config starts 4 °C below a limit, not 10 °C as in the sound test,

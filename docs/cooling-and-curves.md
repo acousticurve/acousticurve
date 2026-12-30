@@ -48,7 +48,7 @@ The test and the new curves keep each part below its limit.
 | Part | Limit at first |
 | --- | --- |
 | CPU | 85 °C |
-| GPU | 80 °C |
+| GPU | 80 °C. With an NVIDIA GPU, 10 °C below the maximum that its driver reports, up to 85 °C |
 | RAM | 65 °C |
 | Drives | 70 °C |
 

@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from .config import objects, section, text
 from .model import FanControlError, Temperature
-from .options import DRIVE, drives_read_every_s, is_drive
+from .options import DRIVE, drives_read_every_s, is_drive, is_nvidia
 from .rpc import Sensor
 
 GUARD_BAND_C = 10.0
@@ -68,7 +68,10 @@ def limit_for(identifier: str, name: str = "") -> float:
 
 
 def list_temperatures(
-    config: Mapping[str, object], sensors: Sequence[Sensor], gpu_sensor: str = ""
+    config: Mapping[str, object],
+    sensors: Sequence[Sensor],
+    gpu_sensor: str = "",
+    card_limit_c: float | None = None,
 ) -> list[Temperature]:
     """The guarded ones first: the whole processor's, the graphics card's, those under
     the user's curves, and the memory's and drives' where they can be right. Then all
@@ -78,6 +81,7 @@ def list_temperatures(
     names it: that is often hardware long gone.
 
     gpu_sensor: the one that people say shows their separate GPU.
+    card_limit_c: how warm an NVIDIA card may get by its driver.
     """
     inner = section(config, "FanControl")
     curves = objects(inner.get("FanCurves"))
@@ -111,6 +115,14 @@ def list_temperatures(
     }
 
     drives_s = drives_read_every_s(config)
+    card_c = (
+        _GPU_LIMIT_C if card_limit_c is None else card_limit_c - _BELOW_DEVICE_LIMIT_C
+    )
+
+    def usual_limit(identifier: str, name: str) -> float:
+        limit = limit_for(identifier, name)
+        is_card = is_nvidia(identifier) and limit == _GPU_LIMIT_C
+        return card_c if is_card or identifier == gpu_sensor else limit
 
     def describe(identifier: str) -> Temperature:
         sensor = known.get(identifier)
@@ -121,7 +133,7 @@ def list_temperatures(
             identifier,
             nicknames.get(identifier) or full_name,
             min(
-                _GPU_LIMIT_C if is_said else limit_for(identifier, name),
+                usual_limit(identifier, name),
                 device_limits.get(device_of(identifier), math.inf),
             ),
             identifier in guarded,

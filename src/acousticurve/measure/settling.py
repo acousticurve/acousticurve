@@ -18,6 +18,9 @@ _STEADY_POWER = 0.25
 _LEAST_SLOWING, _MOST_SLOWING = 0.5, 0.9
 """How much of one third's rise the next third has, at the end of a long step. Below the
 first, a part would have settled; above the second, nobody can tell where it ends."""
+_JUMPED = 1.5
+"""A last third with more of a rise than that is no cooler getting warm, but something
+that just happened, such as a graphics card whose own fans stopped for a moment."""
 _FALLS_C = 0.1
 """From one window to the next. A slow cooler that cools less than that is nearly as
 cool as it gets."""
@@ -139,8 +142,10 @@ class Recording:
             if rise <= 0:
                 continue
             before = second - first
-            factor = rise / before if before > 0 else 1.0
-            factor = min(max(factor, _LEAST_SLOWING), _MOST_SLOWING)
+            if rise > _JUMPED * max(before, 0.0):
+                found[sensor] = max(last + rise, seen[-1])
+                continue
+            factor = min(max(rise / before, _LEAST_SLOWING), _MOST_SLOWING)
             found[sensor] = max(last + rise * factor / (1 - factor), seen[-1])
         return found
 

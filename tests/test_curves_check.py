@@ -7,6 +7,7 @@ measurement went ever slower instead, up to 52 °C over a limit.
 import math
 from collections.abc import Mapping
 from dataclasses import replace
+from itertools import pairwise
 from typing import override
 
 import numpy as np
@@ -184,6 +185,25 @@ def test_a_part_that_came_too_close_to_its_limit_makes_the_fans_faster() -> None
     assert not check.confirmed and not check.over
     assert check.speeds != before
     assert all(check.speeds[fan] >= before[fan] for fan in FANS)
+
+
+def test_a_part_that_the_model_does_not_know_does_not_mean_full_speed_at_once() -> None:
+    """As on a real PC: RAM without a load of its own got too hot in the first round,
+    and the next one ran every fan at 100%."""
+    pc = Pc(2)
+    check = CurveCheck(pc.sounds(), pc.quick_test())
+    seen = [dict(check.speeds)]
+    while not check.over:
+        check.too_hot("/memory/dimm/7/temperature/0")
+        seen.append(dict(check.speeds))
+    assert len(seen) == MOST_ROUNDS + 1 and seen[-1] == FULL
+    for before, after in pairwise(seen):
+        assert sum(after.values()) > sum(before.values())
+        assert all(after[fan] >= before[fan] for fan in FANS)
+    assert seen[1] != FULL and seen[2] != FULL
+    for speeds in seen:
+        for fan, percent in speeds.items():
+            assert not pc.hums[fan] <= percent <= pc.hums[fan] + 5
 
 
 def test_after_the_last_round_all_fans_run_at_full_speed_unconfirmed() -> None:

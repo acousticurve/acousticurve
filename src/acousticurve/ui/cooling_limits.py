@@ -8,7 +8,8 @@ from ..fancontrol.warmth import Part, by_part, part_of
 from ..units import format_temperature
 from .pages import LimitRow
 
-_USUAL_C: Mapping[str, int] = {"CPU": 85, "GPU": 80, "RAM": 65, "Drive": 70}
+_USUAL_C: Mapping[str, int] = {"CPU": 85, "GPU": 85, "RAM": 65, "Drive": 70}
+"""Or the highest that the part allows, which is lower for most GPUs."""
 BELOW_PROTECTION_C = 5
 """Where the overheat protection has the fans at full speed, a curve comes too late."""
 _LOWEST_C = 40

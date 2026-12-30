@@ -109,7 +109,8 @@ _FOUND_AFTER_S = 90
 slow cooler ends up."""
 _ROOM_C = 8.0
 """With all fans at full speed, every part has to stay this far below its limit. Else no
-slower fan could be measured."""
+slower fan could be measured. Not a graphics card: its own fans get faster as it warms,
+so near its limit there is more room than there seems to be."""
 _STILL_RISING_C = 1.0
 """Warmer than this in the minute at full speed, and the fans do not help."""
 _NEW_READING_S = 10.0
@@ -1041,7 +1042,11 @@ class CoolingTest:
         self._warm_to = self._room = {
             # What was warm before is not the load's doing.
             sensor: limit
-            - (_ROOM_C if self._lately(sensor) < limit - _ROOM_C else _MARGIN_C)
+            - (
+                _ROOM_C
+                if self._lately(sensor) < limit - _ROOM_C and sensor not in self._cards
+                else _MARGIN_C
+            )
             for sensor, limit in self._limits.items()
         }
         rise.start_step()
