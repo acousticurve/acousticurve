@@ -174,6 +174,7 @@ class Session:
             self._cooling.way_to_check,
             self._gpu,
             self._cooling.too_high,
+            self._cooling.own_limits,
         )
         self._settings = Settings()
 

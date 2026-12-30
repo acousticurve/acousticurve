@@ -50,7 +50,7 @@ If the maximum temperature of a device is known and that maximum minus 5 °C is 
 maximum comes from the device, from [a list in the
 app](cooling-and-curves.md#if-the-maximum-of-your-cpu-or-gpu-is-not-known) or from you. The list and your own value can
 only lower these limits in the sound test, never raise them. With several NVIDIA GPUs, each one has the maximum of its own
-model.
+model. If the app can't tell for certain which one a sensor belongs to, the driver's values can only lower the limit.
 
 **FanControl itself applies the overheat protection.** It keeps working if AcoustiCurve hangs, crashes or is closed. If
 it speeds a fan up during a recording, the app cools the PC down and repeats that recording. If that doesn't help, the
@@ -132,7 +132,8 @@ that you can set, that is 5 °C below the maximum. The test config never puts it
 or GPU, whatever limit it is given. If the maximum isn't known, it is never higher than in the table above.
 
 **An AI assistant can't raise a limit.** It can ask for a test with lower limits than those in the window, and they count
-for that test only. It can't choose between low, medium and high limits, and it can't enter a maximum temperature.
+for that test only, even if you continue it after you restart the app. Only you can raise them. It can't choose between
+low, medium and high limits, and it can't enter a maximum temperature.
 
 **How slow the fans get.** All fans in the test start at 100%. Then they run at 80% and at 60% together, but only as
 long as every part stays far enough below its limit to slow one more fan down. From there, one at a time runs slower: at

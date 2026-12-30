@@ -28,10 +28,17 @@ class FakeClock:
 class FakeInfo:
     is_fallback_adapter: bool = False
     kind: str = "DiscreteGPU"
+    backend: str = "Vulkan"
+    vendor: int = 0x10DE
+    model: int = 0x2208
 
-    def __getitem__(self, key: str) -> str:
-        assert key == "adapter_type"
-        return self.kind
+    def __getitem__(self, key: str) -> str | int:
+        return {
+            "adapter_type": self.kind,
+            "backend_type": self.backend,
+            "vendor_id": self.vendor,
+            "device_id": self.model,
+        }[key]
 
 
 @dataclass
@@ -55,11 +62,12 @@ class FakeGraphics:
     busy_until: float = 0.0
     longest_s: float = 0.0
     """That it worked without a rest."""
+    told: FakeInfo | None = None
     _since: float = 0.0
 
     @property
     def info(self) -> FakeInfo:
-        return FakeInfo(self.software, self.kind)
+        return self.told or FakeInfo(self.software, self.kind)
 
     @property
     def queue(self) -> FakeGraphics:
@@ -130,6 +138,8 @@ class FakeWgpu:
     BufferUsage: type[FakeUsage] = FakeUsage
     kinds: Sequence[str] | None = ()
     """Of the adapters that it lists. None: it cannot list them."""
+    listed: Sequence[FakeInfo] = ()
+    """The same with all that is told of them."""
 
     @property
     def gpu(self) -> FakeWgpu:
@@ -138,7 +148,8 @@ class FakeWgpu:
     def enumerate_adapters_sync(self) -> list[FakeGraphics]:
         if self.kinds is None:
             raise RuntimeError("Error calling wgpuAdapterGetInfo")
-        return [FakeGraphics(kind=kind) for kind in self.kinds]
+        whole = [FakeGraphics(told=info) for info in self.listed]
+        return whole or [FakeGraphics(kind=kind) for kind in self.kinds]
 
     def request_adapter_sync(self, *, power_preference: str) -> FakeGraphics:
         assert power_preference == "high-performance"

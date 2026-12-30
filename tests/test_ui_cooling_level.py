@@ -1,5 +1,6 @@
 """How warm the PC may get: the choice before a cooling test, and what it needs."""
 
+import math
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -8,8 +9,10 @@ import pytest
 from cooling_rig import CHECKED, CPU, GPU, HALF, PROPOSED, CoolingRig
 
 from acousticurve.fancontrol.model import Temperature
+from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.settings import Settings, load_settings, save_settings
 from acousticurve.ui.pages import MaximumQuestion, Next
+from acousticurve.ui.services import ProposedCurves
 
 CARD = "GeForce GTX 1080"
 RYZEN = Temperature(CPU, "CPU Package", 90, device="A CPU", maximum_c=95)
@@ -18,13 +21,20 @@ UNKNOWN = Temperature(GPU, "GPU Core", 85, device=CARD, entered_for="this card")
 
 
 class LevelRig(CoolingRig):
+    at_most = math.inf
+    """The number of a card that the GPU may be."""
+
     def shows(self, *temperatures: Temperature) -> None:
         """What people entered counts as with the real FanControl."""
 
         def shown() -> list[Temperature]:
             said: Mapping[str, float] = self.told.maximums
             return [
-                replace(t, maximum_c=said[t.entered_for], maximum_entered=True)
+                replace(
+                    t,
+                    maximum_c=min(said[t.entered_for], self.at_most),
+                    entered_c=said[t.entered_for],
+                )
                 if t.maximum_c is None and t.entered_for in said
                 else t
                 for t in temperatures
@@ -158,6 +168,44 @@ def test_a_part_without_a_known_maximum_asks_for_it(rig: LevelRig) -> None:
     assert rig.settings().maximums == {}
 
 
+def test_an_entered_maximum_does_not_come_back_with_an_earlier_gpu(
+    rig: LevelRig,
+) -> None:
+    before = {"this card": 94, "this card | Another GPU": 95, "other card": 90}
+    path = rig.folder / "settings.json"
+    save_settings(Settings(level="high", maximums=before), path)
+    rig.shows(RYZEN, UNKNOWN)
+    rig.with_sound()
+    rig.session.show("cooling")
+    assert rig.limits()["GPU"] == 89
+    rig.session.enter_maximum("GPU", 93)
+    rig.until(lambda: rig.limits()["GPU"] == 88)
+    assert rig.settings().maximums == {"this card": 93, "other card": 90}
+    save_settings(replace(rig.settings(), maximums=before), path)
+    rig.session.enter_maximum("GPU", 0)
+    rig.until(lambda: rig.limits()["GPU"] == 80)
+    assert rig.settings().maximums == {"other card": 90}
+
+
+def test_the_page_says_if_a_lower_number_counts_than_people_entered(
+    rig: LevelRig,
+) -> None:
+    rig.at_most = 88
+    rig.shows(RYZEN, UNKNOWN)
+    rig.with_sound()
+    rig.session.show("cooling")
+    rig.session.choose_level("high")
+    rig.session.enter_maximum("GPU", 94)
+    rig.until(lambda: rig.limits()["GPU"] == 83)
+    asked = rig.question()
+    assert asked.entered_c == 94
+    assert asked.message.fact == "You entered 94 °C as the maximum of your GPU."
+    assert "So 88 °C counts." in asked.message.text
+    rig.session.enter_maximum("GPU", 86)
+    rig.until(lambda: rig.limits()["GPU"] == 81)
+    assert rig.question().message.text == ""
+
+
 @pytest.mark.parametrize(
     ("part", "degrees"), [("GPU", 96), ("GPU", 69), ("GPU", -1), ("CPU", 95), ("X", 80)]
 )
@@ -200,6 +248,25 @@ def test_curves_need_another_check_if_the_maximum_turns_out_lower(
     rig.session.show_next()
     rig.until(lambda: rig.session.testing)
     assert rig.setups[0].limits == {CPU: 85.0, GPU: 80.0}
+
+
+def test_the_button_goes_to_the_cooling_test_if_the_curves_also_failed(
+    rig: LevelRig,
+) -> None:
+    def fails(cooler_c: float) -> ProposedCurves:
+        raise RuntimeError("the config cannot be read")
+
+    rig.proposed = fails
+    rig.shows(RYZEN, replace(KNOWN, limit_c=80, maximum_c=85))
+    rig.with_cooling(replace(CHECKED, limits={CPU: 85.0, GPU: 84.0}))
+    session = rig.session
+    session.show("curves")
+    rig.until(lambda: rig.asked.proposed > 0)
+    rig.later(0.2)
+    page = session.curves_page()
+    assert page.next is not None and page.next.label == "Go to the cooling test"
+    session.show_next()
+    assert session.page == "cooling"
 
 
 def test_curves_of_an_older_result_are_still_offered(rig: LevelRig) -> None:
@@ -344,6 +411,105 @@ def test_the_lower_limits_of_a_request_count_for_that_test_only(rig: LevelRig) -
     rig.end_cooling(replace(CHECKED, limits=rig.setups[2].limits))
     session.change_cooling_limits()
     assert rig.limits() == {"CPU": 90, "GPU": 85}
+
+
+STOPPED = replace(HALF, limits={CPU: 60.0, GPU: 88.0})
+
+
+def opened_again(rig: LevelRig, result: CoolingResult) -> None:
+    """With the high limits, that people chose before."""
+    save_settings(Settings(level="high"), rig.folder / "settings.json")
+    rig.with_cooling(result)
+    rig.session.show("cooling")
+
+
+def test_a_saved_test_goes_on_with_its_own_lower_limits(rig: LevelRig) -> None:
+    opened_again(rig, STOPPED)
+    session = rig.session
+    page = session.cooling_page()
+    assert page.next.label == "Continue the test"
+    (told,) = [m for m in page.messages if "goes on" in m.fact]
+    assert told.fact == "The test goes on with these limits: CPU 60 °C, GPU 88 °C."
+    assert "began with lower limits than your own" in told.text
+    assert page.can_change_limits
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].limits == {CPU: 60.0, GPU: 88.0}
+    assert rig.settings().part_limits == {}
+
+
+def test_the_limits_of_a_request_do_not_become_those_of_the_person(
+    rig: LevelRig,
+) -> None:
+    """Who has never chosen any."""
+    rig.with_cooling(replace(STOPPED, maximums={CPU: 95.0, GPU: 93.0}))
+    session = rig.session
+    session.show("cooling")
+    assert "CPU 60 °C, GPU 83 °C" in session.cooling_page().messages[-1].fact
+    session.begin_cooling_afresh()
+    assert rig.limits() == {"CPU": 85, "GPU": 83}
+
+
+def test_people_can_raise_the_limits_of_a_saved_test(rig: LevelRig) -> None:
+    opened_again(rig, replace(STOPPED, limits={CPU: 60.0, GPU: 70.0}))
+    session = rig.session
+    session.change_cooling_limits()
+    assert rig.limits() == {"CPU": 60, "GPU": 70}
+    session.set_limit("CPU", 90)
+    assert rig.limits() == {"CPU": 90, "GPU": 70}
+    session.choose_level("high")
+    assert rig.limits() == {"CPU": 90, "GPU": 88}
+    session.show("fans")
+    session.show("cooling")
+    assert not [m for m in session.cooling_page().messages if "goes on" in m.fact]
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].limits == {CPU: 90.0, GPU: 88.0}
+
+
+def test_a_saved_test_does_not_raise_what_people_chose_since(rig: LevelRig) -> None:
+    save_settings(Settings(level="low"), rig.folder / "settings.json")
+    rig.with_cooling(STOPPED)
+    session = rig.session
+    session.show("cooling")
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].limits == {CPU: 60.0, GPU: 78.0}
+
+
+def test_the_limits_of_a_saved_test_are_not_for_a_new_one(rig: LevelRig) -> None:
+    opened_again(rig, STOPPED)
+    session = rig.session
+    assert {row.part: row.degrees for row in session.limits} == {"CPU": 90, "GPU": 88}
+    session.begin_cooling_afresh()
+    assert rig.limits() == {"CPU": 90, "GPU": 88}
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].limits == {CPU: 90.0, GPU: 88.0}
+    # It ends with nothing, so the saved one is what can go on.
+    rig.end_cooling(None, "The load did not start.")
+    session.show("fans")
+    session.show("cooling")
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[1].earlier is not None
+    assert rig.setups[1].limits == {CPU: 60.0, GPU: 88.0}
+
+
+def test_new_speeds_are_checked_with_the_limits_of_a_saved_test(rig: LevelRig) -> None:
+    opened_again(rig, replace(CHECKED, checked={}, checks=(), limits=STOPPED.limits))
+    session = rig.session
+    page = session.cooling_page()
+    assert page.next.label == "Check the new speeds"
+    facts = [m.fact for m in page.messages]
+    said = "The new speeds are checked with these limits: CPU 60 °C, GPU 88 °C."
+    assert said in facts
+    session.show("curves")
+    rig.until(lambda: session.curves_page().state == "ready")
+    assert said in [m.fact for m in session.curves_page().messages]
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].limits == {CPU: 60.0, GPU: 88.0}
 
 
 def test_a_request_is_not_a_choice_of_the_person(rig: LevelRig) -> None:

@@ -64,6 +64,9 @@ of RAM and drives stay as they are. The app remembers your limits for the next t
 **After a test**, **Change the limits** keeps what was measured of each fan. Only the new speeds are calculated and tried
 again. You can create curves again after that.
 
+**A saved test continues with its own limits** if they are lower than yours, for example because an AI assistant asked for
+them. The page shows them before you continue. To raise them, press **Change the limits**.
+
 ### If the maximum of your CPU or GPU is not known
 
 The app looks for the maximum in this order:
@@ -76,7 +79,8 @@ The app looks for the maximum in this order:
    manufacturer, opens their website in your browser. AcoustiCurve itself doesn't use the internet. Search there for your
    exact model, then enter its maximum temperature in °C. For a CPU that can be 50 to 100 °C, and for a GPU 70 to 95 °C.
 
-If both the hardware and the list have a value, the lower one counts.
+If both the hardware and the list have a value, the lower one counts. If the app can't tell for certain which NVIDIA card a
+sensor belongs to, the lowest value of the possible cards can only lower a limit, never raise it.
 
 The app keeps what you entered for this CPU or GPU, and asks again if FanControl shows another one. **If you
 [selected a sensor](fancontrol-settings.md#if-another-program-reads-your-gpu) of another program for your GPU, check the

@@ -87,8 +87,9 @@ ordinary resources.
   selected.
 - **A cooling test by request is always a new one.** Going on with an unfinished one, and checking new speeds again, stay
   buttons in the window. `get_status` names the button.
-- **Accepted limits count for that test only**, also when it is stopped and goes on. They are not saved as what the person
-  chose, and a later test or request starts from the person's own limits.
+- **Accepted limits count for that test only**, also when it is stopped and goes on, and after a restart of the app. The page
+  names them before the test goes on, and only the person can raise them. They are not saved as what the person chose, and a
+  later test or request starts from the person's own limits.
 - **Going back to the own config** had no button in the app. The request uses the name that the Curves page shows, and
   nothing happens if FanControl uses another config by then.
 - **After a request was declined, withdrawn or has ended, the next one has to wait 10 seconds.** Otherwise an assistant could

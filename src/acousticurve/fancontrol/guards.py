@@ -4,11 +4,12 @@ import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
+from functools import partial
 from types import MappingProxyType
 
 from .card_limit import Card
 from .config import objects, section, text
-from .maximum import driver_limits, entered_for, find_maximums, name_of
+from .maximum import by_cards, entered_for, find_maximums, name_of
 from .model import FanControlError, Temperature
 from .options import DRIVE, device_of, drives_read_every_s, is_drive, is_nvidia
 from .rpc import Sensor
@@ -105,6 +106,8 @@ def list_temperatures(
     gpu_sensor: str = "",
     cards: Sequence[Card] = (),
     said: Mapping[str, float] = _NOTHING,
+    *,
+    only_nvidia: bool = False,
 ) -> list[Temperature]:
     """The guarded ones first: the whole processor's, the graphics card's, those under
     the user's curves, and the memory's and drives' where they can be right. Then all
@@ -116,6 +119,7 @@ def list_temperatures(
     gpu_sensor: the one that people say shows their separate GPU.
     cards: how warm each NVIDIA card may get by its driver.
     said: the maximums that people have entered, as in Told.
+    only_nvidia: Windows has one separate GPU, and that is an NVIDIA card.
     """
     inner = section(config, "FanControl")
     curves = objects(inner.get("FanCurves"))
@@ -149,17 +153,25 @@ def list_temperatures(
     }
 
     drives_s = drives_read_every_s(config)
-    maximums = find_maximums(temperatures, gpu_sensor, cards, said)
-    without = find_maximums(temperatures, gpu_sensor, cards)
-    driver = driver_limits(temperatures, gpu_sensor, cards)
+    find = partial(
+        find_maximums, temperatures, gpu_sensor, cards, only_nvidia=only_nvidia
+    )
+    maximums, without = find(said), find()
+    of_cards = by_cards(temperatures, gpu_sensor, cards, only_nvidia=only_nvidia)
 
     def usual_limit(identifier: str, name: str) -> float:
         limit = limit_for(identifier, name)
         is_card = is_nvidia(identifier) and limit == _GPU_LIMIT_C
         if not is_card and identifier != gpu_sensor:
             return limit
-        card = driver.get(identifier)
-        return _GPU_LIMIT_C if card is None else card - _BELOW_DEVICE_LIMIT_C
+        card = of_cards.get(identifier)
+        if card is None:
+            return _GPU_LIMIT_C
+        if card.limit_c is not None:
+            limit = card.limit_c - _BELOW_DEVICE_LIMIT_C
+        else:
+            limit = _GPU_LIMIT_C
+        return min(limit, card.cap_c - _BELOW_DEVICE_LIMIT_C)
 
     def describe(identifier: str) -> Temperature:
         sensor = known.get(identifier)
@@ -167,6 +179,8 @@ def list_temperatures(
         full_name = f"{sensor.origin} {name}".strip() if sensor else identifier
         is_said = sensor is not None and identifier == gpu_sensor
         maximum = maximums.get(identifier)
+        kept_for = entered_for(sensor, temperatures, cards) if sensor else ""
+        counts = maximum != without.get(identifier)
         return Temperature(
             identifier,
             nicknames.get(identifier) or full_name,
@@ -180,8 +194,8 @@ def list_temperatures(
             name_of(sensor) if sensor else "",
             is_said,
             maximum,
-            maximum is not None and identifier not in without,
-            entered_for(sensor, temperatures, cards) if sensor else "",
+            said.get(kept_for) if counts else None,
+            kept_for,
         )
 
     return [describe(i) for i in dict.fromkeys([*guarded, *measured])]

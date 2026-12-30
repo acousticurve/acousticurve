@@ -38,7 +38,7 @@ def nvidia_cards() -> tuple[Card, ...]:
         )
     except OSError, subprocess.TimeoutExpired:
         return ()
-    return cards_in(said.stdout)
+    return cards_in(said.stdout) if said.returncode == 0 else ()
 
 
 def cards_in(said: str) -> tuple[Card, ...]:
