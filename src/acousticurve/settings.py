@@ -1,11 +1,14 @@
 """What the app remembers between runs."""
 
 import json
+import math
 import os
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Literal
 
-from .ui.pages import Colours
+from .ui.pages import Colours, Level
 from .units import TemperatureUnit
 
 
@@ -26,6 +29,12 @@ class Settings:
     """The temperature that people named for it, by identifier."""
     assistants: bool = False
     """AI assistants on this PC may connect. The MCP server reads this too, by name."""
+    level: Level | Literal[""] = ""
+    """How warm the PC may get. Empty until people have chosen."""
+    part_limits: Mapping[str, int] = field(default_factory=dict)
+    """The limits in Celsius that they changed besides, by part."""
+    maximums: Mapping[str, float] = field(default_factory=dict)
+    """How hot a CPU or GPU may get, as they entered it, by its name."""
 
 
 def load_settings(path: Path) -> Settings:
@@ -50,6 +59,13 @@ def load_settings(path: Path) -> Settings:
         gpu if isinstance(gpu, bool) else None,
         sensor if isinstance(sensor, str) else "",
         values.get("assistants") is True,
+        _level(values.get("level")),
+        {
+            part: int(limit)
+            for part, limit in _numbers(values.get("part_limits")).items()
+            if limit == int(limit)
+        },
+        _numbers(values.get("maximums")),
     )
 
 
@@ -68,6 +84,32 @@ def _colours(value: object) -> Colours:
             return "dark"
         case _:
             return "windows"
+
+
+def _level(value: object) -> Level | Literal[""]:
+    match value:
+        case "low":
+            return "low"
+        case "medium":
+            return "medium"
+        case "high":
+            return "high"
+        case _:
+            return ""
+
+
+def _numbers(value: object) -> dict[str, float]:
+    if not isinstance(value, dict):
+        return {}
+    entries: dict[object, object] = dict(value)
+    return {
+        name: number
+        for name, number in entries.items()
+        if isinstance(name, str)
+        and isinstance(number, int | float)
+        and not isinstance(number, bool)
+        and math.isfinite(number)
+    }
 
 
 def _unit(value: object) -> TemperatureUnit:

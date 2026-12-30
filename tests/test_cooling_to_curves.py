@@ -192,3 +192,28 @@ def test_a_test_that_was_stopped_gives_no_unsafe_curve(
         assert "cooling test" in str(error)
         return
     stays_cool(plan, limits)
+
+
+@pytest.mark.parametrize("below", [15, 10, 5])
+def test_every_choice_of_limits_keeps_each_part_below_its_own(below: int) -> None:
+    """In a room in which the slower speeds would be too warm for that limit."""
+    maximums = {"cpu": 95.0, "gpu": 95.0}
+    limits = {"cpu": 95.0 - below, "gpu": 95.0 - below, "ram": 80.0}
+    room = limits["cpu"] - 52
+    pc = SimulatedPC(room=room, maximums=maximums)
+    slowest = pc.steady(("cpu",), dict.fromkeys(FANS, 25.0))
+    assert slowest["cpu"] > limits["cpu"]
+    test = CoolingTest(pc, pc, PLAN, limits, pc.clock, pc.sleep, FakeMeter())
+    result = test.run(lambda progress: None, lambda: False)
+    assert pc.guard_limits == limits
+    for step in (*result.steps, *result.checks):
+        for sensor, maximum in maximums.items():
+            assert step.temperatures[sensor] < min(limits[sensor], maximum - 2)
+    plan = build_plan(SOUNDS, result, {})
+    stays_cool(plan, limits, room)
+    stays_cool(plan, limits, room + 3)
+    cool = dict.fromkeys(limits, 30.0)
+    for fan in plan.fans:
+        for sensor in maximums:
+            warm = cool | {sensor: limits[sensor]}
+            assert planned(plan, fan.curve, warm) == FULL, (fan.name, sensor)

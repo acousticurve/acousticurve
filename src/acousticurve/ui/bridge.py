@@ -197,6 +197,18 @@ class Bridge(QObject):
     def set_limit(self, part: str, degrees: int) -> None:
         self._do(lambda: self._pages.set_limit(part, degrees))
 
+    @Slot(str)
+    def choose_level(self, key: str) -> None:
+        self._do(lambda: self._pages.choose_level(key))
+
+    @Slot(str, int)
+    def enter_maximum(self, part: str, degrees: int) -> None:
+        self._do(lambda: self._pages.enter_maximum(part, degrees))
+
+    @Slot()
+    def change_cooling_limits(self) -> None:
+        self._do(self._pages.change_cooling_limits)
+
     @Slot(bool)
     def record_everyday(self, wanted: bool) -> None:
         self._do(lambda: self._pages.record_everyday(wanted))

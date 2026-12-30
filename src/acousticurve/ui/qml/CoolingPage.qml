@@ -52,6 +52,17 @@ PageFrame {
 
         Push {
             anchors.verticalCenter: parent.verticalCenter
+            text: "Change the limits"
+            visible: page.after && page.cooling.can_change_limits
+
+            onClicked: {
+                page.actions.change_cooling_limits();
+                page.toTitle();
+            }
+        }
+
+        Push {
+            anchors.verticalCenter: parent.verticalCenter
             enabled: page.cooling.next.enabled
             look: "primary"
             text: page.cooling.next.label

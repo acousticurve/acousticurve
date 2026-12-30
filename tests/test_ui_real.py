@@ -14,7 +14,7 @@ from acousticurve.audio.devices import InputDevice
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.fancontrol import link as link_module
-from acousticurve.fancontrol.model import FanControlError
+from acousticurve.fancontrol.model import FanControlError, Told
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.profile.store import Profile, load_profile, save_profile
 from acousticurve.settings import Settings, save_settings
@@ -54,15 +54,15 @@ def test_gives_fans_back_from_a_crash_before_connecting(
         calls.append(("recover", folder))
         return False
 
-    def connect(folder: Path, gpu_sensor: str) -> link_module.FanControlLink:
-        assert gpu_sensor == "some/sensor"
+    def connect(folder: Path, told: Told) -> link_module.FanControlLink:
+        assert told == Told("some/sensor", {"A CPU": 95})
         calls.append(("connect", folder))
         raise FanControlError("not running")
 
     monkeypatch.setattr(link_module, "recover", recover)
     monkeypatch.setattr(link_module, "connect", connect)
     with pytest.raises(FanControlError):
-        real_services(tmp_path).connect("some/sensor")
+        real_services(tmp_path).connect(Told("some/sensor", {"A CPU": 95}))
     assert [name for name, _ in calls] == ["recover", "connect"]
     assert calls[0][1] == calls[1][1] and tmp_path in calls[0][1].parents
 

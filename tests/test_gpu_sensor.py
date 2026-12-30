@@ -212,7 +212,7 @@ def show_plugin(rig: CoolingRig) -> None:
     file = Temperature("File/gpu.sensor", "From a file", 80, guarded=False)
 
     def temperatures() -> list[Temperature]:
-        said = rig.gpu_sensor == PLUGIN
+        said = rig.told.gpu_sensor == PLUGIN
         own = Temperature(PLUGIN, "Virtual 1", 85, guarded=said, shows_gpu=said)
         return [*usual, own, board, file]
 
@@ -262,7 +262,7 @@ def test_the_choice_stays(rig: CoolingRig) -> None:
     save_settings(Settings(gpu_sensor=PLUGIN), path)
     show_plugin(rig)
     assert before(rig).next.label == "Start the cooling test"
-    assert rig.gpu_sensor == PLUGIN
+    assert rig.told.gpu_sensor == PLUGIN
 
 
 def test_the_wrong_sensor_is_asked_for_again(rig: CoolingRig) -> None:

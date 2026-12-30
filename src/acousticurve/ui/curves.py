@@ -81,9 +81,12 @@ class Curves:
         cooling: Callable[[], CoolingResult | None],
         way_to_check: Callable[[CoolingResult], Way],
         gpu: Gpu,
+        too_high: Callable[[CoolingResult], Message | None],
     ) -> None:
         """worker: the thread that FanControl has. sound, cooling: the latest tests.
-        way_to_check: what the cooling page offers for trying the speeds together."""
+        way_to_check: what the cooling page offers for trying the speeds together.
+        too_high: that a limit of the test is too close to the maximum of the part."""
+        self._too_high = too_high
         self._way_to_check = way_to_check
         self._gpu = gpu
         self._services = services
@@ -180,6 +183,8 @@ class Curves:
     def _whole(self) -> CoolingResult | None:
         cooling = self._cooling()
         if cooling is None or self._sound() is None or not is_whole(cooling):
+            return None
+        if self._too_high(cooling) is not None:
             return None
         return cooling if self._gpu.gives_curves(cooling) else None
 
@@ -374,6 +379,14 @@ class Curves:
                 "No curves yet",
                 "The cooling test is not finished.",
                 Next("Go to the cooling test"),
+            )
+        if (lower := self._too_high(cooling)) is not None:
+            return CurvesPage(
+                "none",
+                "The new speeds have to be checked again",
+                "",
+                Next("Go to the cooling test"),
+                (lower,),
             )
         # Kept if FanControl is lost meanwhile.
         proposed = self._proposed.get(self._chosen)

@@ -24,6 +24,19 @@ GPU_TYPED_C = 70.0, 95.0
 """What people may enter. AMD's 110 °C are for the hot spot of a Radeon, while this is
 for its cooler main sensor."""
 
+_NVIDIA = "https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
+_AMD = "https://www.amd.com/en/products/specifications"
+_INTEL = "https://www.intel.com/content/www/us/en"
+PAGES = {
+    ("NVIDIA", "gpu"): _NVIDIA,
+    ("AMD", "cpu"): f"{_AMD}/processors.html",
+    ("AMD", "gpu"): f"{_AMD}/graphics.html",
+    ("Intel", "cpu"): f"{_INTEL}/support/articles/000005597/processors.html",
+    ("Intel", "gpu"): f"{_INTEL}/ark.html",
+}
+"""Where people can look a maximum up. The same for everybody, so opening one tells
+nothing about the PC."""
+
 _TABLE = Path(__file__).with_name("maximums.json")
 _NOTHING: Mapping[str, float] = MappingProxyType({})
 _CPU_SAYS_C = 60.0, 115.0
@@ -110,21 +123,16 @@ def count_listed() -> int:
 def maker_of(identifier: str) -> tuple[str, str]:
     """Who made the CPU or GPU with this temperature, and the page where its maximum
     can be looked up. Both empty if that is not known."""
+    kind = "cpu" if is_processor(identifier) else "gpu"
+    lower = identifier.lower()
+    maker = ""
     if is_nvidia(identifier):
-        page = "https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
-        return "NVIDIA", page
-    amd, intel = (maker in identifier.lower() for maker in ("amd", "intel"))
-    if is_processor(identifier):
-        if amd:
-            page = "https://www.amd.com/en/products/specifications/processors.html"
-            return "AMD", page
-        article = "support/articles/000005597/processors.html"
-        return "Intel", f"https://www.intel.com/content/www/us/en/{article}"
-    if amd or "adlx" in identifier.lower():
-        return "AMD", "https://www.amd.com/en/products/specifications/graphics.html"
-    if intel:
-        return "Intel", "https://www.intel.com/content/www/us/en/ark.html"
-    return "", ""
+        maker = "NVIDIA"
+    elif "amd" in lower or "adlx" in lower:
+        maker = "AMD"
+    elif "intel" in lower:
+        maker = "Intel"
+    return maker, PAGES.get((maker, kind), "")
 
 
 @cache

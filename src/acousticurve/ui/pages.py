@@ -507,6 +507,25 @@ class LimitRow:
     text: str
     """The limit as people read it, in their unit."""
     reading: str
+    """What it shows now, and its maximum if that is known."""
+    maximum_c: float | None = None
+
+
+@dataclass(frozen=True)
+class MaximumQuestion:
+    """How hot a CPU or GPU may get, where only people can find out."""
+
+    part: str
+    """For Session.enter_maximum."""
+    message: Message
+    lowest: int
+    highest: int
+    """In Celsius, as on the pages of all manufacturers."""
+    entered_c: float | None
+    maker: str
+    """Whose page may have it. Empty if that is not known."""
+    page: str
+    """Its address."""
 
 
 @dataclass(frozen=True)
@@ -528,6 +547,9 @@ class CoolingPage:
 
     tests: tuple[Option, ...] = ()
     """These and the next few are for before the test."""
+    levels: tuple[Option, ...] = ()
+    """How warm the CPU and GPU may get."""
+    maximums: tuple[MaximumQuestion, ...] = ()
     limits: tuple[LimitRow, ...] = ()
     everyday: bool = False
     """Record normal use first."""
@@ -555,6 +577,8 @@ class CoolingPage:
 
     again: str = ""
     """These are for after the test. again: a second button, to begin afresh."""
+    can_change_limits: bool = False
+    """With another button, although the main one leads elsewhere."""
     notes: tuple[str, ...] = ()
     heat: tuple[HeatRow, ...] = ()
     heat_title: str = ""
@@ -655,6 +679,8 @@ class Assistants:
 
 
 type Colours = Literal["windows", "light", "dark"]
+type Level = Literal["low", "medium", "high"]
+"""How warm the CPU and GPU may get."""
 
 
 @runtime_checkable
@@ -764,6 +790,18 @@ class Pages(Protocol):
 
     def set_limit(self, part: str, degrees: int) -> None:
         """In Celsius."""
+        ...
+
+    def choose_level(self, key: str) -> None:
+        """How warm the CPU and GPU may get: the key of one of the page's options."""
+        ...
+
+    def enter_maximum(self, part: str, degrees: int) -> None:
+        """In Celsius. 0 to be asked again."""
+        ...
+
+    def change_cooling_limits(self) -> None:
+        """After a test: show the limits, to go on with what it measured."""
         ...
 
     def record_everyday(self, wanted: bool) -> None: ...

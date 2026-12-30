@@ -901,6 +901,49 @@ def test_the_limits_can_be_changed_with_the_keyboard_alone(opened: Open) -> None
     assert not any(name.startswith("Record normal use") for name in window.names())
 
 
+def test_a_maximum_can_be_looked_up_and_entered_with_the_keyboard_alone(
+    opened: Open, web: list[str]
+) -> None:
+    window = opened("cooling-maximum")
+    window.tab_to(next(n for n in window.names() if n.startswith("Medium limits")))
+    window.press(Qt.Key.Key_Left)
+    assert window.focused().startswith("Low limits")
+    chosen = [o.key for o in window.session.cooling_page().levels if o.chosen]
+    assert chosen == ["low"]
+    window.tab_to("Open AMD's page")
+    window.press(Qt.Key.Key_Space)
+    assert web == ["https://www.amd.com/en/products/specifications/graphics.html"]
+    window.tab_to("Maximum temperature of your GPU in °C")
+    for key in (Qt.Key.Key_1, Qt.Key.Key_1, Qt.Key.Key_0, Qt.Key.Key_Return):
+        window.press(key)
+    assert "Enter a number from 70 to 95." in window.names()
+    for key in (Qt.Key.Key_Backspace, Qt.Key.Key_Backspace, Qt.Key.Key_Backspace):
+        window.press(key)
+    assert "Enter a number from 70 to 95." not in window.names()
+    for key in (Qt.Key.Key_9, Qt.Key.Key_X, Qt.Key.Key_0, Qt.Key.Key_Return):
+        window.press(key)
+
+    def entered() -> float | None:
+        return window.session.cooling_page().maximums[0].entered_c
+
+    window.until(lambda: entered() == 90)
+    window.click("Change")
+    window.until(lambda: entered() is None)
+
+
+def test_only_the_pages_of_the_manufacturers_open(web: list[str]) -> None:
+    desktop = Desktop(Path())
+    desktop.show_maximums("https://example.com/")
+    assert web == []
+
+
+def test_the_limits_can_be_changed_after_a_test(opened: Open) -> None:
+    window = opened("cooling-results")
+    window.tab_to("Change the limits")
+    window.press(Qt.Key.Key_Space)
+    assert window.session.cooling_page().title == "Change your temperature limits"
+
+
 def test_arrows_choose_the_kind_of_curves(opened: Open) -> None:
     window = opened("curves")
     chosen = next(name for name in window.names() if name.startswith("Balanced"))

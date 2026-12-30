@@ -40,6 +40,7 @@ from .model import (
     Finding,
     Readings,
     Temperature,
+    Told,
     TooWarmError,
     UnusedHeader,
 )
@@ -121,15 +122,13 @@ class _Running:
     """The percent of each tested fan."""
 
 
-def connect(work_folder: Path, gpu_sensor: str = "") -> FanControlLink:
-    """work_folder is the app's own, for what a test needs while it runs.
-
-    gpu_sensor: the one that people say shows their separate GPU."""
+def connect(work_folder: Path, told: Told | None = None) -> FanControlLink:
+    """work_folder is the app's own, for what a test needs while it runs."""
     return FanControlLink(
         connect_rpc(),
         work_folder,
         RunKey(),
-        gpu_sensor=gpu_sensor,
+        told=told or Told(),
         card_limit_c=nvidia_limit(),
     )
 
@@ -159,11 +158,11 @@ class FanControlLink:
         work_folder: Path,
         startup: Startup,
         start_watchdog: Callable[[Path], _Watchdog] = watchdog.start,
-        gpu_sensor: str = "",
+        told: Told | None = None,
         card_limit_c: float | None = None,
     ) -> None:
         self._rpc = rpc
-        self._gpu_sensor = gpu_sensor
+        self._told = told or Told()
         self._card_limit_c = card_limit_c
         self._work_folder = work_folder.absolute()
         self._state_file = state_path(self._work_folder)
@@ -382,9 +381,7 @@ class FanControlLink:
         if self._running is None or self._setup is None:
             config = read_config(self._user_config())
             sensors = self._rpc.sensors()
-            self._setup = _understand(
-                config, sensors, self._gpu_sensor, self._card_limit_c
-            )
+            self._setup = _understand(config, sensors, self._told, self._card_limit_c)
         return self._setup
 
     def _user_config(self) -> Path:
@@ -642,7 +639,7 @@ def _highest(
 def _understand(
     config: dict[str, object],
     sensors: Sequence[Sensor],
-    gpu_sensor: str,
+    told: Told,
     card_limit_c: float | None,
 ) -> _Setup:
     inner = section(config, "FanControl")
@@ -683,7 +680,9 @@ def _understand(
         if identifier.startswith("/lpc/")
         and not _in_use(identifier, entries.get(identifier, {}), speeds)
     ]
-    temperatures = list_temperatures(config, sensors, gpu_sensor, card_limit_c)
+    temperatures = list_temperatures(
+        config, sensors, told.gpu_sensor, card_limit_c, told.maximums
+    )
     return _Setup(
         config,
         fans,

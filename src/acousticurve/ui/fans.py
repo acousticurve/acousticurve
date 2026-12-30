@@ -13,6 +13,7 @@ from ..fancontrol.model import (
     LongTestLink,
     Readings,
     Temperature,
+    Told,
     UnusedHeader,
     WrongFanControlError,
 )
@@ -65,7 +66,7 @@ class Fans:
 
     def __init__(
         self,
-        connect: Callable[[str], LongTestLink],
+        connect: Callable[[Told], LongTestLink],
         worker: Worker,
         clock: Callable[[], float],
     ) -> None:
@@ -75,6 +76,8 @@ class Fans:
         self.unit: TemperatureUnit = "same"
         self.gpu_sensor = ""
         """The one that people named for their separate GPU, for the next connection."""
+        self.maximums: Mapping[str, float] = {}
+        """What people entered for a CPU or GPU, by its name. The same."""
         self.found: Found | None = None
         self.readings: Readings | None = None
         self._state: FanControlState = "connecting"
@@ -99,17 +102,17 @@ class Fans:
             self._needs_install = False
         self._connecting += 1
         needs_install = False
-        gpu_sensor = self.gpu_sensor
+        told = Told(self.gpu_sensor, self.maximums)
 
         def connect() -> Found:
             nonlocal needs_install
             still = ""
             try:
                 try:
-                    link = self._connect(gpu_sensor)
+                    link = self._connect(told)
                 except FansStandStillError as error:
                     still = str(error)
-                    link = self._connect(gpu_sensor)
+                    link = self._connect(told)
             except WrongFanControlError:
                 needs_install = True
                 raise

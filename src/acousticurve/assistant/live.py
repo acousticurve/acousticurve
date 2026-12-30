@@ -134,6 +134,7 @@ def limits(session: Session) -> list[Facts]:
             "limit_c": row.degrees,
             "lowest_c": row.lowest,
             "highest_you_can_request_c": row.degrees,
+            "maximum_c": row.maximum_c,
         }
         for row in session.limits
     ]

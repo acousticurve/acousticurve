@@ -9,7 +9,7 @@ from threading import Event
 from typing import get_args
 
 from acousticurve.audio.devices import InputDevice
-from acousticurve.fancontrol.model import Fan, Finding, Temperature
+from acousticurve.fancontrol.model import Fan, Finding, Temperature, Told
 from acousticurve.ui.demo import (
     DemoPc,
     DemoSession,
@@ -104,10 +104,10 @@ def _with_many(state: str, folder: Path, turn: Callable[[], object]) -> Session:
         ),
     )
     services = demo_services(folder, pc=pc)
-    link = services.connect("")
+    link = services.connect(Told())
     unseen = Finding("card-fans", "test", "The card's fans are not shown.", ("GPU",))
     vars(link)["findings"] = lambda: [unseen]
-    session = Session(replace(services, connect=lambda gpu_sensor: link), pc.clock)
+    session = Session(replace(services, connect=lambda told: link), pc.clock)
     session.start()
     until(session, lambda: session.status().detail != "", turn)
     until(session, lambda: session.microphone_page().state == "off", turn)

@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, QStandardPaths, QUrl, Slot
 from PySide6.QtGui import QDesktopServices, QImage
 
 from ..assistant.setup_text import for_claude_code, for_others, server_command
+from ..fancontrol.maximum import PAGES
 from . import picture
 from .pages import Message
 
@@ -99,6 +100,12 @@ class Desktop(QObject):
     def show_help(self, page: str) -> None:
         """page: the name of a file in docs/, without its ending."""
         _open(_ROOT / "docs" / f"{page}{'.html' if _PACKAGED else '.md'}")
+
+    @Slot(str)
+    def show_maximums(self, page: str) -> None:
+        """page: a manufacturer's, where people can look up a maximum temperature."""
+        if page in PAGES.values():
+            QDesktopServices.openUrl(QUrl(page))
 
     @Slot()
     def get_fancontrol(self) -> None:

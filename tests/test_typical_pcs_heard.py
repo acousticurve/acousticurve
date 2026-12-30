@@ -54,7 +54,7 @@ class Window:
                 list_microphones=lambda: [device],
                 refresh_microphones=lambda: [device],
                 open_microphone=self._open,
-                connect=lambda gpu_sensor: pc.link,
+                connect=lambda told: pc.link,
                 run_sound_test=self._run,
                 save_profile=self._save,
                 load_latest=lambda: None,

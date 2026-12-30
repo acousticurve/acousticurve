@@ -16,7 +16,7 @@ from ..dsp.spectrum import Spectrum
 from ..dsp.thresholds import Thresholds
 from ..fancontrol import link as fancontrol
 from ..fancontrol import single
-from ..fancontrol.model import FanControlError, FanLink, LongTestLink
+from ..fancontrol.model import FanControlError, FanLink, LongTestLink, Told
 from ..log import log_to
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.power import NvidiaPower
@@ -71,9 +71,9 @@ def real_services(folder: Path) -> Services:
 
     connected: list[fancontrol.FanControlLink] = []
 
-    def connect(gpu_sensor: str) -> LongTestLink:
+    def connect(told: Told) -> LongTestLink:
         fancontrol.recover(work)
-        connected[:] = [fancontrol.connect(work, gpu_sensor)]
+        connected[:] = [fancontrol.connect(work, told)]
         return connected[0]
 
     def own_config() -> Path:

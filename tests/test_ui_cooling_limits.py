@@ -1,7 +1,10 @@
+from dataclasses import replace
+
 import pytest
 
+from acousticurve.fancontrol.guards import protection_for
 from acousticurve.fancontrol.model import Readings, Temperature
-from acousticurve.ui.cooling_limits import PartLimits
+from acousticurve.ui.cooling_limits import Level, PartLimits, too_high
 
 CPU = Temperature("/amdcpu/0/temperature/0", "CPU Package", 90)
 GPU = Temperature("/gpu-nvidia/0/temperature/0", "GPU Core", 85)
@@ -58,3 +61,165 @@ def test_the_limits_of_an_earlier_test_are_offered_again() -> None:
     assert again.by_sensor(ALL) == limits.by_sensor(ALL)
     again.choose("CPU", 80)
     assert again.rows(ALL, NOW, fahrenheit=False)[0].degrees == 80
+
+
+CPU_95 = replace(CPU, maximum_c=95)
+CARD_93 = replace(GPU, limit_c=88, maximum_c=93)
+KNOWN = [CPU_95, CARD_93, HOT_SPOT, RAM, DRIVE, WATER]
+OWN_GRAPHICS = Temperature(
+    "/gpu-amd/0/temperature/0", "GPU Core", 85, device="AMD Radeon(TM) Graphics"
+)
+LEVELS: tuple[Level, ...] = ("low", "medium", "high")
+
+
+def degrees(limits: PartLimits, temperatures: list[Temperature]) -> list[int]:
+    return [r.degrees for r in limits.rows(temperatures, NOW, fahrenheit=False)]
+
+
+@pytest.mark.parametrize(
+    ("level", "cpu", "gpu"), [("low", 80, 78), ("medium", 85, 83), ("high", 90, 88)]
+)
+def test_each_level_is_measured_from_the_maximum(
+    level: Level, cpu: int, gpu: int
+) -> None:
+    limits = PartLimits(level)
+    # RAM and drives are the same in all of them.
+    assert degrees(limits, KNOWN) == [cpu, gpu, 65, 70]
+    rows = limits.rows(KNOWN, NOW, fahrenheit=False)
+    assert [row.highest for row in rows] == [90, 88, 65, 75]
+    assert [row.maximum_c for row in rows] == [95, 93, None, None]
+    assert rows[0].reading == "Now 45 °C, maximum 95 °C"
+    assert limits.by_sensor(KNOWN)[HOT_SPOT.identifier] == min(95 + gpu - 83, 95)
+
+
+@pytest.mark.parametrize(
+    ("level", "expected"),
+    [("low", [80, 75]), ("medium", [85, 80]), ("high", [85, 80])],
+)
+def test_nothing_goes_higher_than_before_without_a_known_maximum(
+    level: Level, expected: list[int]
+) -> None:
+    limits = PartLimits(level)
+    assert degrees(limits, ALL)[:2] == expected
+    limits.choose("CPU", 100)
+    limits.choose("GPU", 100)
+    assert degrees(limits, ALL)[:2] == [85, 80]
+    assert all(
+        limit <= t.limit_c - 5
+        for t in ALL
+        if (limit := limits.by_sensor(ALL).get(t.identifier)) is not None
+    )
+
+
+@pytest.mark.parametrize("level", LEVELS)
+@pytest.mark.parametrize("more", [0, 1, 100])
+def test_the_protection_is_always_above_a_limit_and_below_the_maximum(
+    level: Level, more: int
+) -> None:
+    limits = PartLimits(level)
+    for part, now in zip(("CPU", "GPU"), degrees(limits, KNOWN), strict=False):
+        limits.choose(part, now + more)
+    found = limits.by_sensor(KNOWN)
+    for one in KNOWN:
+        if one is WATER:
+            continue
+        limit = found[one.identifier]
+        protection = protection_for(one, limit)
+        assert limit < protection
+        assert protection <= one.limit_c or protection < (one.maximum_c or 0)
+
+
+def test_the_sensors_of_an_intel_cpu_share_its_limit() -> None:
+    package = Temperature("/intelcpu/0/temperature/4", "Package", 90, maximum_c=100)
+    core = replace(package, identifier="/intelcpu/0/temperature/2")
+    # Nobody knows how hot this one may get.
+    other = replace(package, identifier="/intelcpu/0/temperature/9", maximum_c=None)
+    found = PartLimits("high").by_sensor([other, package, core])
+    assert [*found.values()] == [85, 95, 95]
+    assert [*PartLimits("medium").by_sensor([package]).values()] == [90]
+
+
+def test_the_separate_gpu_decides_and_not_the_one_in_the_cpu() -> None:
+    both = [CPU_95, OWN_GRAPHICS, CARD_93]
+    assert degrees(PartLimits("high"), both) == [90, 88]
+    found = PartLimits("high").by_sensor(both)
+    assert found[OWN_GRAPHICS.identifier] == 80
+    assert degrees(PartLimits(), [CPU_95, OWN_GRAPHICS]) == [85, 80]
+
+
+def test_the_options_show_the_temperatures_of_this_pc() -> None:
+    options = PartLimits().options(KNOWN, fahrenheit=False)
+    assert [(o.key, o.name, o.tag, o.chosen, o.facts) for o in options] == [
+        ("low", "Low limits", "", False, ("CPU 80 °C, GPU 78 °C",)),
+        ("medium", "Medium limits", "Recommended", True, ("CPU 85 °C, GPU 83 °C",)),
+        ("high", "High limits", "", False, ("CPU 90 °C, GPU 88 °C",)),
+    ]
+    assert options[2].text == (
+        "5 °C below the maximum. Warmer parts allow slower, quieter fans."
+    )
+    in_fahrenheit = PartLimits().options(KNOWN, fahrenheit=True)
+    assert in_fahrenheit[2].text.startswith("9 °F below the maximum.")
+    assert in_fahrenheit[2].facts == ("CPU 194 °F, GPU 190 °F",)
+    assert PartLimits().options([RAM, DRIVE], fahrenheit=False) == ()
+
+
+def test_the_options_do_not_promise_more_where_no_maximum_is_known() -> None:
+    low, medium, high = PartLimits().options(ALL, fahrenheit=False)
+    assert high.facts == medium.facts == ("CPU 85 °C, GPU 80 °C",)
+    assert low.facts == ("CPU 80 °C, GPU 75 °C",)
+    assert not any("maximum." in o.text and "below" in o.text for o in (low, high))
+
+
+def test_a_changed_limit_shows_until_another_level_is_chosen() -> None:
+    limits = PartLimits()
+    limits.choose("CPU", 88)
+    limits.choose("RAM", 60)
+    limits.settle(KNOWN)
+    chosen = limits.options(KNOWN, fahrenheit=False)[1]
+    assert chosen.chosen
+    assert chosen.facts == ("CPU 85 °C, GPU 83 °C", "Changed: CPU 88 °C")
+    limits.choose("CPU", 85)
+    limits.settle(KNOWN)
+    assert len(limits.options(KNOWN, fahrenheit=False)[1].facts) == 1
+    limits.choose("CPU", 88)
+    limits.choose_level("medium", KNOWN)
+    assert degrees(limits, KNOWN) == [85, 83, 60, 70], "RAM is not a part of it"
+
+
+def test_what_was_chosen_can_be_kept() -> None:
+    limits = PartLimits()
+    assert not limits.is_chosen
+    limits.choose("GPU", 80)
+    limits.choose_level("high", KNOWN)
+    limits.choose("CPU", 87)
+    limits.choose("GPU", 88)
+    limits.settle(KNOWN)
+    assert limits.is_chosen and limits.kept == {"CPU": 87}
+    again = PartLimits(limits.level, limits.kept)
+    assert again.is_chosen
+    assert again.by_sensor(KNOWN) == limits.by_sensor(KNOWN)
+
+
+def test_limits_of_an_earlier_test_that_differ_count_as_changed() -> None:
+    before = {CPU.identifier: 85.0, GPU.identifier: 80.0, RAM.identifier: 60.0}
+    limits = PartLimits()
+    limits.remember(before)
+    assert degrees(limits, KNOWN) == [85, 80, 60, 70]
+    facts = limits.options(KNOWN, fahrenheit=False)[1].facts
+    assert facts[1:] == ("Changed: GPU 80 °C",)
+    limits.choose_level("high", KNOWN)
+    assert degrees(limits, KNOWN) == [90, 88, 60, 70]
+
+
+def test_a_copy_for_somebody_else_can_only_be_lower() -> None:
+    limits = PartLimits("medium")
+    copy = limits.lowered({"CPU": 90, "GPU": 70}, KNOWN)
+    assert degrees(copy, KNOWN)[:2] == [85, 70]
+    assert degrees(limits, KNOWN)[:2] == [85, 83]
+
+
+def test_a_saved_limit_may_be_too_high_for_a_maximum_that_is_known_now() -> None:
+    # From before the maximum was known. The protection still fits in between.
+    assert too_high({CPU.identifier: 85.0}, [replace(CPU, maximum_c=89)]) == ()
+    assert too_high({CPU.identifier: 87.0}, [replace(CPU, maximum_c=89)]) == ("CPU",)
+    assert too_high({CPU.identifier: 87.0, "gone": 99.0}, [CPU]) == ()

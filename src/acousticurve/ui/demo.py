@@ -36,6 +36,7 @@ from ..fancontrol.model import (
     LongTestLink,
     Readings,
     Temperature,
+    Told,
     UnusedHeader,
     WrongFanControlError,
 )
@@ -127,6 +128,10 @@ type DemoState = Literal[
     "cooling-gpu-load",
     "cooling-gpu-ask",
     "cooling-ram-off",
+    "cooling-high",
+    "cooling-maximum",
+    "cooling-maximum-entered",
+    "cooling-limits",
     "cooling-warm",
     "cooling-everyday",
     "cooling-soon",
@@ -298,9 +303,9 @@ def _nearer(warmer_c: float, slow: float, seconds: float) -> float:
 class _DemoLink:
     restart_covered = True
 
-    def __init__(self, pc: DemoPc, gpu_sensor: str) -> None:
+    def __init__(self, pc: DemoPc, told: Told) -> None:
         self._pc = pc
-        self._gpu_sensor = gpu_sensor
+        self._told = told
 
     def fans(self) -> list[Fan]:
         return [f.fan for f in self._pc.fans]
@@ -312,12 +317,15 @@ class _DemoLink:
         ]
 
     def temperatures(self) -> list[Temperature]:
-        return [
-            replace(t, guarded=True, shows_gpu=True)
-            if t.identifier == self._gpu_sensor
-            else t
-            for t, _ in self._pc.temperatures
-        ]
+        return [self._as_told(t) for t, _ in self._pc.temperatures]
+
+    def _as_told(self, one: Temperature) -> Temperature:
+        if one.identifier == self._told.gpu_sensor:
+            one = replace(one, guarded=True, shows_gpu=True)
+        entered = self._told.maximums.get(one.device)
+        if one.maximum_c is None and entered is not None:
+            one = replace(one, maximum_c=entered, maximum_entered=True)
+        return one
 
     def findings(self) -> list[Finding]:
         return [*self._pc.findings]
@@ -488,14 +496,14 @@ def demo_services(
             raise MicrophoneError(f"Could not open {device.name}. Is it plugged in?")
         return _DemoMicrophone(device, on_block, pc)
 
-    def connect(gpu_sensor: str) -> LongTestLink:
+    def connect(told: Told) -> LongTestLink:
         if pc.fancontrol == "missing" or (pc.taken and not pc.gives_back):
             raise FanControlError("FanControl isn't running. Start it, then try again.")
         if pc.fancontrol == "old":
             raise WrongFanControlError(
                 "Your FanControl is too old for AcoustiCurve. Update it and try again."
             )
-        return _DemoLink(pc, gpu_sensor)
+        return _DemoLink(pc, told)
 
     def run_sound_test(
         link: FanLink,
@@ -792,10 +800,22 @@ class DemoSession(Session):
     def _change_cooling(self, state: DemoState, folder: Path) -> None:
         cooling = self._pc.cooling
         # With the limits of the overheat protection on a real PC.
+        ask = state in ("cooling-maximum", "cooling-maximum-entered")
         (cpu, cpu_c), (gpu, gpu_c), *others = _TEMPERATURES
         self._pc.temperatures = (
-            (replace(cpu, limit_c=90), cpu_c),
-            (replace(gpu, limit_c=85), gpu_c),
+            (replace(cpu, limit_c=90, maximum_c=95), cpu_c),
+            (
+                replace(
+                    gpu,
+                    identifier="/gpu-amd/0/temperature/0" if ask else gpu.identifier,
+                    limit_c=85,
+                    device="AMD Radeon RX 7800 XT"
+                    if ask
+                    else "NVIDIA GeForce RTX 4080",
+                    maximum_c=None if ask else 90,
+                ),
+                gpu_c,
+            ),
             *others,
             (_DRIVE, 38.0),
         )
@@ -840,7 +860,7 @@ class DemoSession(Session):
                 cooling.current = "AcoustiCurve quiet (28 December).json"
             case _:
                 pass
-        if state in ("cooling-unchecked", "cooling-results") or (
+        if state in ("cooling-unchecked", "cooling-results", "cooling-limits") or (
             state.startswith("curves") and state != "curves-none"
         ):
             cooling.latest = SavedCooling(
@@ -873,6 +893,14 @@ class DemoSession(Session):
             self.choose_cooling_test("full")
         elif state in ("cooling-everyday", "cooling-soon"):
             self.record_everyday(True)
+        elif state == "cooling-high":
+            self.choose_level("high")
+            self.set_limit("CPU", 88)
+        elif state == "cooling-maximum-entered":
+            self.enter_maximum("GPU", 90)
+            yield lambda: self.cooling_page().maximums[0].entered_c is not None
+        elif state == "cooling-limits":
+            self.change_cooling_limits()
         elif state == "cooling-check-failed":
             # Below the highest that the page allows, so it can be changed.
             self.set_limit("GPU", 77)

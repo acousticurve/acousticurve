@@ -74,9 +74,13 @@ def test_it_counts_for_the_sensor_that_people_name_too() -> None:
     assert limits(None, PLUGIN)[PLUGIN] == 85
 
 
-@pytest.mark.parametrize(("most", "offered"), [(93, 83), (88, 78), (None, 80)])
-def test_the_limit_of_the_cooling_test_follows(most: int | None, offered: int) -> None:
+@pytest.mark.parametrize(
+    ("most", "offered", "highest"), [(93, 83, 88), (88, 78, 83), (None, 80, 80)]
+)
+def test_the_limit_of_the_cooling_test_follows(
+    most: int | None, offered: int, highest: int
+) -> None:
     shown = [Sensor(CARD, "Temperature", "GPU Core", "Card", 50)]
     found = list_temperatures({}, shown, "", most)
     (row,) = PartLimits().rows(found, None, fahrenheit=False)
-    assert (row.degrees, row.highest) == (offered, offered)
+    assert (row.degrees, row.highest) == (offered, highest)

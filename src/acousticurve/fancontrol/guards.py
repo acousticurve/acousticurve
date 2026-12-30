@@ -7,7 +7,7 @@ from dataclasses import replace
 from types import MappingProxyType
 
 from .config import objects, section, text
-from .maximum import find_maximums
+from .maximum import find_maximums, name_of
 from .model import FanControlError, Temperature
 from .options import DRIVE, device_of, drives_read_every_s, is_drive, is_nvidia
 from .rpc import Sensor
@@ -46,7 +46,7 @@ _DEVICE_LIMIT = re.compile(r"CPU Temperature Limit|Warning Temperature", re.IGNO
 _BELOW_DEVICE_LIMIT_C = 5.0
 _NEAREST_C = 2.0
 """The same in a cooling test with a limit that needs it."""
-_LIMIT_BELOW_C = 5.0
+LIMIT_BELOW_C = 5.0
 """The highest limit is this far below a known maximum, or else below the overheat
 protection. Where that has the fans at full speed, a curve comes too late."""
 _NOTHING: Mapping[str, float] = MappingProxyType({})
@@ -56,7 +56,7 @@ def highest_limit(temperature: Temperature) -> float:
     """The highest one that people can set for the cooling test and the curves."""
     known = temperature.maximum_c
     top = temperature.limit_c if known is None else max(temperature.limit_c, known)
-    return float(math.floor(top - _LIMIT_BELOW_C))
+    return float(math.floor(top - LIMIT_BELOW_C))
 
 
 def protection_for(temperature: Temperature, limit_c: float) -> float:
@@ -64,10 +64,10 @@ def protection_for(temperature: Temperature, limit_c: float) -> float:
     Above every limit that people can set, and only closer to the maximum than in the
     sound test if the limit needs it. Never closer if nobody knows the maximum."""
     maximum = temperature.maximum_c
-    if maximum is None or not limit_c > temperature.limit_c - _LIMIT_BELOW_C:
+    if maximum is None or not limit_c > temperature.limit_c - LIMIT_BELOW_C:
         return temperature.limit_c
     usual = maximum - _BELOW_DEVICE_LIMIT_C
-    if limit_c <= usual - _LIMIT_BELOW_C:
+    if limit_c <= usual - LIMIT_BELOW_C:
         return usual
     return maximum - _NEAREST_C
 
@@ -146,6 +146,7 @@ def list_temperatures(
 
     drives_s = drives_read_every_s(config)
     maximums = find_maximums(temperatures, gpu_sensor, card_limit_c, said)
+    without = find_maximums(temperatures, gpu_sensor, card_limit_c)
     card_c = (
         _GPU_LIMIT_C if card_limit_c is None else card_limit_c - _BELOW_DEVICE_LIMIT_C
     )
@@ -171,9 +172,10 @@ def list_temperatures(
             ),
             identifier in guarded,
             drives_s if is_drive(identifier) else 1.0,
-            sensor.origin if sensor else "",
+            name_of(sensor) if sensor else "",
             is_said,
             maximum,
+            maximum is not None and identifier not in without,
         )
 
     return [describe(i) for i in dict.fromkeys([*guarded, *measured])]

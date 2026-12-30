@@ -173,6 +173,7 @@ class Session:
             lambda: self._cooling.result,
             self._cooling.way_to_check,
             self._gpu,
+            self._cooling.too_high,
         )
         self._settings = Settings()
 
@@ -229,6 +230,11 @@ class Session:
         )
         self._gpu.answer = self._settings.has_gpu
         self._fans.gpu_sensor = self._settings.gpu_sensor
+        self._fans.maximums = self._settings.maximums
+        if self._settings.level:
+            self._cooling.restore_limits(
+                self._settings.level, self._settings.part_limits
+            )
         if self._settings.calibration_file is not None:
             self._use_calibration(Path(self._settings.calibration_file))
         self._file_worker.submit(
@@ -950,6 +956,26 @@ class Session:
     def set_limit(self, part: str, degrees: int) -> None:
         if not self.testing:
             self._cooling.set_limit(part, degrees)
+            self._remember_limits()
+
+    def choose_level(self, key: str) -> None:
+        if not self.testing:
+            self._cooling.choose_level(key)
+            self._remember_limits()
+
+    def _remember_limits(self) -> None:
+        level, parts = self._cooling.chosen_limits
+        self._remember(replace(self._settings, level=level, part_limits=parts))
+
+    def enter_maximum(self, part: str, degrees: int) -> None:
+        if self.testing or not self._cooling.enter_maximum(part, degrees):
+            return
+        self._remember(replace(self._settings, maximums=self._fans.maximums))
+        _logger.info("Maximum of the %s: %s", part, degrees or "not known")
+
+    def change_cooling_limits(self) -> None:
+        if not self.testing and self.cooling_page().can_change_limits:
+            self._cooling.change_limits()
 
     def record_everyday(self, wanted: bool) -> None:
         if not self.testing:
@@ -1232,6 +1258,7 @@ class Session:
         if self.testing or setup is None or self._cooling.why_not_start(setup):
             return
         self._cooling.take_over(limits_c, full=full)
+        self._remember_limits()
         self._begin_cooling(setup)
 
     def calculate_curves(self) -> None:

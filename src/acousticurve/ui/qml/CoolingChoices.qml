@@ -26,6 +26,76 @@ Column {
     }
 
     Column {
+        visible: choices.cooling.levels.length > 0
+        width: parent.width
+
+        Gap {}
+
+        Heading {
+            text: "How warm may your PC get?"
+        }
+
+        Gap {
+            size: 4
+        }
+
+        Words {
+            color: Theme.ink2
+            text: "This sets the limits of your CPU and GPU. RAM and drives have the same limits in all three."
+            width: parent.width
+        }
+
+        Gap {
+            size: 12
+        }
+
+        OptionCards {
+            name: "How warm your PC may get"
+            options: choices.cooling.levels
+            width: parent.width
+
+            onChosen: key => choices.actions.choose_level(key)
+        }
+
+        Repeater {
+            model: choices.cooling.maximums.length
+
+            Column {
+                id: unknown
+
+                required property int index
+                readonly property var asked: choices.cooling.maximums[index] ?? ({
+                        "part": "",
+                        "message": {
+                            "mark": "none",
+                            "fact": "",
+                            "text": ""
+                        },
+                        "lowest": 0,
+                        "highest": 0,
+                        "entered_c": null,
+                        "maker": "",
+                        "page": ""
+                    })
+
+                width: choices.width
+
+                Gap {
+                    size: 12
+                }
+
+                MaximumQuestion {
+                    asked: unknown.asked
+                    width: parent.width
+
+                    onEntersMaximum: degrees => choices.actions.enter_maximum(unknown.asked.part, degrees)
+                    onOpensPage: choices.desktop.show_maximums(unknown.asked.page)
+                }
+            }
+        }
+    }
+
+    Column {
         visible: choices.cooling.limits.length > 0
         width: parent.width
 

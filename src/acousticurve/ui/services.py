@@ -10,7 +10,7 @@ from typing import Protocol
 from ..audio.devices import InputDevice
 from ..curves.plan import CurvePlan, Point
 from ..dsp.arrays import Floats
-from ..fancontrol.model import FanLink, LongTestLink
+from ..fancontrol.model import FanLink, LongTestLink, Told
 from ..measure.cooling import CoolingProgress
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.model import Microphone, Progress, SoundTestPlan, SoundTestResult
@@ -56,8 +56,8 @@ class SavedResult:
 class CoolingSetup:
     plan: CoolingTestPlan
     limits: Mapping[str, float]
-    """By temperature, each at least 5 degrees below the one of the overheat
-    protection."""
+    """By temperature, each below the overheat protection, which is below the maximum of
+    the part."""
     sound: Profile
     """Which speeds are quiet, for the speeds that the test tries together at the
     end."""
@@ -217,7 +217,7 @@ class Services:
     """Called only while no microphone is open."""
     open_microphone: Callable[[InputDevice, OnBlock], LiveMicrophone]
     """Returns it running, or raises MicrophoneError."""
-    connect: Callable[[str], LongTestLink]
+    connect: Callable[[Told], LongTestLink]
     """Raises FanControlError."""
     run_sound_test: RunSoundTest
     save_profile: Callable[[SoundTestResult, Path | None], Path]

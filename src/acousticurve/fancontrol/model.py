@@ -122,6 +122,18 @@ class Temperature:
     maximum_c: float | None = None
     """How hot this part of a CPU or GPU may get by its manufacturer. None if nobody
     knows."""
+    maximum_entered: bool = False
+    """People said it, as nothing else does."""
+
+
+@dataclass(frozen=True)
+class Told:
+    """What people said of their hardware, because nothing on the PC does."""
+
+    gpu_sensor: str = ""
+    """The temperature that shows their separate GPU, by identifier."""
+    maximums: Mapping[str, float] = field(default_factory=dict)
+    """How hot a CPU or GPU may get, by what FanControl calls it."""
 
 
 @dataclass(frozen=True)

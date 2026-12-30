@@ -7,7 +7,7 @@ from typing import get_args
 
 import pytest
 
-from acousticurve.fancontrol.model import FanLink
+from acousticurve.fancontrol.model import FanLink, Told
 from acousticurve.measure.model import (
     Progress,
     SoundTestError,
@@ -146,7 +146,7 @@ def test_leaving_the_guide_gives_the_fans_back_at_once(
 
 def test_stopping_the_demo_gives_the_fans_back(tmp_path: Path) -> None:
     services = demo_services(tmp_path, pace=0)
-    link = services.connect("")
+    link = services.connect(Told())
     before = link.read().percent
     microphone = services.open_microphone(services.list_microphones()[0], _ignore)
     cancelled = threading.Event()
@@ -380,6 +380,22 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: (s.cooling_page().messages[0].fact, s.cooling_page().next.enabled),
         ("FanControl is not set to read your RAM.", True),
     ),
+    "cooling-high": (
+        lambda s: [o.facts for o in s.cooling_page().levels if o.chosen],
+        [("CPU 90 °C, GPU 85 °C", "Changed: CPU 88 °C")],
+    ),
+    "cooling-maximum": (
+        lambda s: [(q.part, q.maker, q.entered_c) for q in s.cooling_page().maximums],
+        [("GPU", "AMD", None)],
+    ),
+    "cooling-maximum-entered": (
+        lambda s: [q.message.fact for q in s.cooling_page().maximums],
+        ["You entered 90 °C as the maximum of your GPU."],
+    ),
+    "cooling-limits": (
+        lambda s: (s.cooling_page().title, len(s.cooling_page().levels)),
+        ("Change your temperature limits", 3),
+    ),
     "cooling-warm": (
         lambda s: s.cooling_page().next.note,
         "You can start once the CPU is below 75 °C.",
@@ -412,7 +428,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             "close to its limit" in s.cooling_page().messages[0].fact,
             s.cooling_page().next.label,
         ),
-        (True, "Continue the test"),
+        (True, "Change the limits"),
     ),
     "cooling-nothing": (lambda s: s.cooling_page().text, "Nothing was measured."),
     "cooling-not-back": (lambda s: s.fans_left is not None, True),
