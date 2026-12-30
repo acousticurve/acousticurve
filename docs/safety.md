@@ -49,7 +49,8 @@ This part describes the sound test. In the copied config, each tested fan follow
 If the maximum temperature of a device is known and that maximum minus 5 °C is lower, the lower value is used. The
 maximum comes from the device, from [a list in the
 app](cooling-and-curves.md#if-the-maximum-of-your-cpu-or-gpu-is-not-known) or from you. The list and your own value can
-only lower these limits in the sound test, never raise them.
+only lower these limits in the sound test, never raise them. With several NVIDIA GPUs, each one has the maximum of its own
+model.
 
 **FanControl itself applies the overheat protection.** It keeps working if AcoustiCurve hangs, crashes or is closed. If
 it speeds a fan up during a recording, the app cools the PC down and repeats that recording. If that doesn't help, the
@@ -126,12 +127,12 @@ The cooling test heats the PC on purpose, to measure how much each fan cools. Yo
 GPU, RAM and drives. The highest you can set for a CPU or GPU is 5 °C below its maximum temperature. For RAM and drives,
 and if the maximum isn't known, it is 5 °C below the limits in the table above.
 
-**The overheat protection is always above your limit and below the maximum.** In the cooling test it is 5 °C below the
-maximum of a CPU or GPU, as in the sound test. If you set a limit closer to the maximum than 10 °C, it moves up for this
-test, to 2 °C below the maximum at most. If the maximum isn't known, it never moves up.
+**In the cooling test, the overheat protection runs all fans in the test at 100% at your limit.** So with the highest limit
+that you can set, that is 5 °C below the maximum. The test config never puts it higher than 2 °C below the maximum of a CPU
+or GPU, whatever limit it is given. If the maximum isn't known, it is never higher than in the table above.
 
-**An AI assistant can't raise a limit.** It can ask for lower limits than those in the window, but it can't choose
-between low, medium and high limits, and it can't enter a maximum temperature.
+**An AI assistant can't raise a limit.** It can ask for a test with lower limits than those in the window, and they count
+for that test only. It can't choose between low, medium and high limits, and it can't enter a maximum temperature.
 
 **How slow the fans get.** All fans in the test run at 100%, and one at a time runs slower: at 40% in the Quick test, at
 25% and 50% in the Full test. At the end, the app tries the calculated speeds of all fans together. No fan in the test
@@ -141,8 +142,7 @@ follow your own curves. A fan or pump that follows a tested fan never runs slowe
 **What happens when a part gets hot**, from the first step to the last:
 
 1. **From 4 °C below a limit**, FanControl speeds up all fans in the test, up to 100% at the limit. This overheat
-   protection is part of the test config, so it also works without AcoustiCurve. It uses your limit, or its own if that
-   is lower. It starts closer to the limit than in the sound test, because it would otherwise speed the fans up in most
+   protection is part of the test config, so it also works without AcoustiCurve. It starts closer to the limit than in the sound test, because it would otherwise speed the fans up in most
    steps under load.
 2. **From 2 °C below a limit**, the app sets all fans in the test to 100% and skips the speed that was too slow. Two new
    readings in a row have to be that high, because a single one can be wrong. The fans stay at 100% until every part is

@@ -66,18 +66,25 @@ again. You can create curves again after that.
 The app looks for the maximum in this order:
 
 1. **What the hardware reports**: Intel CPUs, NVIDIA GPUs through their driver, and a few others.
-2. **A list in the app**, with values from the websites of AMD and NVIDIA. It contains desktop Ryzen CPUs and the GeForce
-   cards from the GTX 16 to the RTX 50 series. It has no Radeon cards, because we found no value from AMD for their GPU
-   temperature.
+2. **A list in the app**, with values from the websites of AMD and NVIDIA. It contains desktop Ryzen CPUs and most GeForce
+   cards from the GTX 16 to the RTX 50 series. It leaves out names that a laptop GPU has as well, such as GeForce RTX 2060.
+   It has no Radeon cards, because we found no value from AMD for their GPU temperature.
 3. **What you enter.** If neither knows your part, the page says so. **Open AMD's page**, or that of another
    manufacturer, opens their website in your browser. AcoustiCurve itself doesn't use the internet. Search there for your
-   exact model, then enter its maximum temperature in °C. For a CPU that can be 70 to 100 °C, and for a GPU 70 to 95 °C.
+   exact model, then enter its maximum temperature in °C. For a CPU that can be 50 to 100 °C, and for a GPU 70 to 95 °C.
+
+If both the hardware and the list have a value, the lower one counts.
+
+The app keeps what you entered for this CPU or GPU, and asks again if FanControl shows another one. **If you
+[selected a sensor](fancontrol-settings.md#if-another-program-reads-your-gpu) of another program for your GPU, check the
+maximum yourself after you change the GPU.** Such a sensor doesn't tell which GPU it shows. The app then only notices a
+new GPU if FanControl or the NVIDIA driver lists it.
 
 For a GPU, don't enter the maximum of the hot spot or junction. That sensor is hotter than the GPU temperature, so the
 limit would be too high.
 
-If you don't find a value, leave it empty. Without a maximum, the limits are at most 85 °C for the CPU and 80 °C for the GPU, and
-**High limits** is the same as **Medium limits**.
+If you don't find a value, leave it empty. Without a maximum, the limits are at most 85 °C for the CPU and 80 °C for the
+GPU, and **High limits** is the same as **Medium limits** for that part.
 
 Parts without a temperature in FanControl have no row, and neither the test nor the curves can protect them. Without a
 CPU temperature, the test doesn't start. If your PC has a separate GPU, the test doesn't start without its temperature
@@ -124,7 +131,11 @@ Nothing else is measured again.
 
 **"The limit of your GPU was too high in this test."** The maximum of the part is lower than the app knew during the test,
 for example because you have corrected it. There are no curves from this result until you press **Check the new speeds**,
-which tries them again with a lower limit.
+which tries them again with a lower limit. If FanControl is already using these curves, the Curves page says so, and how
+to go back to your own config.
+
+**"The limit of your GPU is too high as long as its maximum is not known."** You removed the maximum that you had entered,
+or the GPU's driver doesn't report it any more. Enter it again, or check the new speeds with a lower limit.
 
 **"The new speeds are not confirmed ..."** The part named there got too close to its limit with all speeds that were
 tried. If its limit can still be raised, and the part allows it, press **Change the limits**. The steps that were

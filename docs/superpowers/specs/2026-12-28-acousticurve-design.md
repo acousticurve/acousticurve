@@ -803,40 +803,58 @@ High limits**.
 choose for the first time, the limits of an earlier result still count, shown as changed. A new choice clears what was
 changed for the CPU and GPU, not for RAM and drives. After a test, "Change the limits" is always there and keeps every step.
 
-**The overheat protection lies between the limit and the maximum.** `guards.protection_for` is the only place that decides
-where:
+**The protection of the cooling test ends at the limit.** Its curve in the test config starts 4 °C below the person's limit
+and has every fan at 100% at the limit itself, so there is nothing between the two. `guards.cap_for` only says how high it may
+end, whatever limit a test is given:
 
-| | Protection | Highest limit |
+| | At most | Highest limit on the page |
 | --- | --- | --- |
-| Maximum known, sound test | 5 °C below the maximum, or the usual value if that is lower | |
-| Maximum known, cooling test | the same; up to 2 °C below the maximum if the limit needs it | 5 °C below the maximum |
-| Maximum not known | the usual value | 5 °C below the usual value, as before |
+| Sound test | 5 °C below the maximum, or the usual value if that is lower | |
+| Cooling test, maximum known | the same; for a limit closer than 10 °C to the maximum, 2 °C below it | 5 °C below the maximum |
+| Cooling test, maximum not known | the usual value | 5 °C below the usual value, as before |
 
-- The curve of the test config still ends at the person's own limit, which is lower than the protection. The test itself
-  acts 2 °C below the limit. With the highest limit, that is 5 and 7 °C below the maximum.
+- The test itself acts 2 °C below the limit. With the highest limit, that is 7 °C below the maximum, and the protection has
+  every fan at 100% at 5 °C below it.
 - In the sound test, fans stand still. Its protection only ever gets lower through a maximum from the list or from people.
   Only the NVIDIA driver can raise it above the usual value, as before.
 - A GPU's hot spot and the GPU in a CPU never get a higher limit than before, whatever the choice.
 - New curves reach 100% at the limit, so at most 5 °C below the maximum. Simulated for all three choices.
-- If the maximum known now leaves no room for the protection above the limit of a saved result, that result gives no curves
-  until the new speeds were tried again with a lower limit. A result with 85 °C for a CPU with a maximum of 89 °C still does.
-- An AI assistant can only lower limits. No request can change the choice or enter a maximum.
+- A saved result whose limit is less than 2 °C below the maximum known now gives no curves until the new speeds were tried
+  again with a lower limit. A result with 85 °C for a CPU with a maximum of 89 °C still does. The same goes for a limit that
+  only a known maximum allows, once nobody knows it any more. For that, a result keeps the maximums of its time. Results of
+  older versions have none, and still count up to 85 °C: only an NVIDIA driver allowed more than the usual 80 °C for a GPU
+  then, and it gave 85 °C for a card with 95 °C.
+- If FanControl already uses such curves, the Curves page says so and names the config to go back to. After a restart of the
+  app it can only say that the config in use is one of ours, not from which test.
+- An AI assistant can only lower limits, for the test that it asked for. No request can change the choice or enter a maximum.
 
 **Where the maximum comes from**, in this order:
 
 1. *The hardware.* The limit that some CPUs report, the NVIDIA driver, and for Intel each core's temperature plus its
-   "Distance to TjMax". The sums of all cores have to agree and to be from 70 to 115 °C, and at most 105 °C counts.
+   "Distance to TjMax". The sums of all cores have to agree and to be from 50 to 115 °C, and at most 105 °C counts. If the
+   table has the part as well, the lower number counts.
+   - The driver is asked for all its cards (`nvidia-smi -q`), and each number goes to the card of the same name in
+     FanControl. Two cards of one name get the lower one. A number without a matching name counts only if there is one NVIDIA
+     card, both for the driver and in FanControl. For a sensor that people named, there must be one NVIDIA card and no other
+     separate GPU in FanControl.
 2. *`fancontrol/maximums.json`*, with the manufacturer's page for each number, read on 2026-12-30. The whole name has to
    match, apart from the maker's name and what describes the cooler or the graphics part. Everything else counts as unknown.
    - 216 desktop Ryzen processors, from AMD's table of specifications. Those without a page of their own there were left out,
      and so were laptop processors, whose maker can set another limit.
-   - 39 GeForce cards from NVIDIA's comparison page. Where it gives two numbers, the lower one counts. These are NVIDIA's own
-     numbers; a card of another maker may differ, but its driver comes first.
+   - 32 GeForce cards from NVIDIA's comparison page. Where it gives two numbers, the lower one counts. These are NVIDIA's own
+     numbers; a card of another maker may differ.
+   - GeForce GTX 1650, GTX 1660 Ti, RTX 2060, RTX 2070 (also SUPER) and RTX 2080 (also SUPER) were left out: NVIDIA's list of
+     supported chips for the Linux driver has a laptop chip of exactly the same name for each. From the RTX 30 series on, those
+     are called "Laptop GPU".
    - Left out: Radeon, as the 110 °C that are quoted for them are for the hot spot, and the GTX 10 series, for which no page
      of NVIDIA with the number was found.
 3. *People.* The page opens the manufacturer's site in the browser, one address for everybody, so it tells nothing about the
-   PC. A CPU can be 70 to 100 °C, a GPU 70 to 95 °C, which keeps out the 110 °C of a hot spot. The number belongs to the name
-   of the part, so another CPU or GPU does not get it.
+   PC. A CPU can be 50 to 100 °C, as AMD lists 61 °C for the FX-8350, and a GPU 70 to 95 °C, which keeps out the 110 °C of a
+   hot spot. No limit goes below 40 °C, so for a CPU under 55 °C the low limit is 40 °C. The number is kept for the name of the
+   part and its place in FanControl, so another CPU or GPU does not get it.
+   - A sensor of another program does not tell which GPU it shows. There the number is also kept for the GPUs that FanControl
+     and the NVIDIA driver list: if one is added or replaced, the page asks again. A GPU that neither lists can be replaced
+     without the app noticing, such as a Radeon whose source is off. The docs say so.
 
 Some older Ryzen processors show a "Tctl" that is 10, 20 or 27 °C higher than the real temperature. The offset counts only
 where both values are shown.
