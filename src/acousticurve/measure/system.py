@@ -13,6 +13,9 @@ _PROCESS_TERMINATE = 0x1
 _PROCESS_SET_QUOTA = 0x100
 _JOB_EXTENDED_LIMITS = 9
 _JOB_KILL_ON_CLOSE = 0x2000
+_EACH_CORE = 0
+_POWER_THROTTLING = 4
+_EXECUTION_SPEED = 0x1
 
 
 class _MemoryStatus(ctypes.Structure):
@@ -22,6 +25,14 @@ class _MemoryStatus(ctypes.Structure):
         ("total", ctypes.c_uint64),
         ("available", ctypes.c_uint64),
         ("rest", ctypes.c_uint64 * 5),
+    )
+
+
+class _PowerThrottling(ctypes.Structure):
+    _fields_ = (
+        ("version", ctypes.c_uint32),
+        ("decides", ctypes.c_uint32),
+        ("throttled", ctypes.c_uint32),
     )
 
 
@@ -46,6 +57,47 @@ def free_memory() -> int:
         available: int = status.available
         return available
     return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+
+
+def cpu_cores() -> int:
+    """Whole ones, however many threads each has. Fast and slow ones count alike."""
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32")
+        size = ctypes.c_uint32(0)
+        kernel32.GetLogicalProcessorInformationEx(_EACH_CORE, None, ctypes.byref(size))
+        buffer = ctypes.create_string_buffer(max(size.value, 1))
+        if kernel32.GetLogicalProcessorInformationEx(
+            _EACH_CORE, buffer, ctypes.byref(size)
+        ):
+            return count_cores(buffer.raw[: size.value])
+    # Most have two threads each. Too few cores only make this load a lighter one.
+    return max((os.cpu_count() or 1) // 2, 1)
+
+
+def count_cores(listed: bytes) -> int:
+    """listed: one entry for each core, that begins with its kind and its length."""
+    count = at = 0
+    while at + 8 <= len(listed):
+        length = int.from_bytes(listed[at + 4 : at + 8], "little")
+        if length < 8:
+            break
+        count, at = count + 1, at + length
+    return max(count, 1)
+
+
+def ask_for_speed() -> None:
+    """Windows treats this process like a program in the foreground. Else it could save
+    power on one without a window, by a lower clock or on slow cores."""
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        wanted = _PowerThrottling(1, _EXECUTION_SPEED, 0)
+        kernel32.SetProcessInformation(
+            ctypes.c_void_p(kernel32.GetCurrentProcess()),
+            _POWER_THROTTLING,
+            ctypes.byref(wanted),
+            ctypes.sizeof(wanted),
+        )
 
 
 def own_command(*given: str) -> Sequence[str]:

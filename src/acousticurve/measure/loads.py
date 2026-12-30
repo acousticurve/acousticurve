@@ -28,6 +28,8 @@ _PIECE = 2**21
 _MOST_RAM_BYTES = 4 * 2**30
 _CHECK_S = 0.2
 _LONGEST_END_S = 3.0
+FEW_CORES = "few-cores"
+"""The CPU load on so many cores as is said in place of a share."""
 _ALONE_S = 60.0
 """The longest for a load that runs without a test, which nobody looks after."""
 
@@ -55,7 +57,10 @@ class ProcessLoads:
             found.append("gpu")
         return found
 
-    def start(self, shares: Shares, seconds: float) -> None:
+    def few_cores(self) -> list[int]:
+        return few_of(system.cpu_cores(), cpu_threads())
+
+    def start(self, shares: Shares, seconds: float, cores: int = 0) -> None:
         self.stop()
         state_file = self._state_file if self._state_file.exists() else None
         if state_file is None:
@@ -66,9 +71,12 @@ class ProcessLoads:
             for load, share in shares.items():
                 if not share:
                     continue
+                few = load == "cpu" and cores > 0
                 process = subprocess.Popen(
-                    _command(load, seconds, share, state_file),
-                    creationflags=_creation_flags(load),
+                    _command(FEW_CORES, seconds, cores, state_file)
+                    if few
+                    else _command(load, seconds, share, state_file),
+                    creationflags=_creation_flags(FEW_CORES if few else load),
                     env=environment,
                 )
                 self._processes.append((load, process))
@@ -98,13 +106,16 @@ class ProcessLoads:
             raise LoadStuckError(f"the {loads} is still running")
 
 
-def _creation_flags(load: Load) -> int:
+def _creation_flags(kind: str) -> int:
     """Windows and the user's programs come first, but the GPU load is no work for the
     CPU: it only hands over the next piece. With the priority of the CPU load it had to
-    wait for that, and an RTX 3080 Ti drew 41 W instead of 340 W."""
+    wait for that, and an RTX 3080 Ti drew 41 W instead of 340 W.
+
+    A load on a few cores leaves the others to them. With a low priority, Windows could
+    run it on the slow cores of a CPU that has two kinds, unlike a game."""
     if sys.platform != "win32":
         return 0
-    if load == "gpu":
+    if kind in ("gpu", FEW_CORES):
         return subprocess.CREATE_NO_WINDOW
     return subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
 
@@ -113,8 +124,8 @@ def load_main(argv: Sequence[str]) -> int:
     """The whole life of a load's process.
 
     argv is what follows --load: the kind, the seconds, the app's process number, the
-    share of a full load and, during a test, its state file. Or it is the question of
-    has_separate_gpu.
+    share of a full load (or the number of cores) and, during a test, its state file.
+    Or it is the question of has_separate_gpu.
     """
     if [*argv] == [graphics_load.LOOK]:
         return graphics_load.look_for_separate_gpu()
@@ -128,6 +139,8 @@ def load_main(argv: Sequence[str]) -> int:
     except KeyError, TypeError, ValueError:
         return 2
     system.keep_awake()
+    if kind == FEW_CORES:
+        system.ask_for_speed()
     ends = time.monotonic() + length
     over = threading.Event()
     # Daemons: a graphics driver that hangs must not keep the process alive.
@@ -154,9 +167,13 @@ def divide(kind: str, share: float) -> tuple[int, float]:
     as much power as all, and as it came from fewer cores, the processor got 11 °C
     hotter. A PC with few threads has no other way to run half of another load either.
     """
+    most = _LOADS[kind][0]()
+    if kind == FEW_CORES:
+        if share not in range(1, most + 1):
+            raise ValueError(f"{share} is not a number of cores")
+        return int(share), 1.0
     if not 0 < share <= 1:
         raise ValueError(f"{share} is not a share")
-    most = _LOADS[kind][0]()
     if kind == "cpu":
         return most, share
     threads = max(math.ceil(most * share - 1e-9), 1)
@@ -165,6 +182,14 @@ def divide(kind: str, share: float) -> tuple[int, float]:
 
 def cpu_threads() -> int:
     return max((os.process_cpu_count() or 1) - 2, 1)
+
+
+def few_of(cores: int, threads: int) -> list[int]:
+    """Half and a quarter of the cores, but fewer than the full load keeps busy.
+
+    A core that works while others rest runs faster and gets hotter, as in games."""
+    some = dict.fromkeys(((cores + 1) // 2, max((cores + 2) // 4, 1)))
+    return [few for few in some if few < min(cores, threads)]
 
 
 def ram_threads() -> int:
@@ -195,9 +220,9 @@ def _hang_watch(state_file: Path | None = None) -> Callable[[], bool]:
 
 
 def _command(
-    load: Load, seconds: float, share: float, state_file: Path | None
+    kind: str, seconds: float, share: float, state_file: Path | None
 ) -> Sequence[str]:
-    given: list[str] = [load, str(seconds), str(os.getpid()), str(share)]
+    given: list[str] = [kind, str(seconds), str(os.getpid()), str(share)]
     if state_file is not None:
         given.append(str(state_file))
     return system.own_command("--load", *given)
@@ -228,6 +253,7 @@ def _copy(over: threading.Event, pace: Pace) -> None:
 
 _LOADS: dict[str, tuple[Callable[[], int], Callable[[threading.Event, Pace], None]]] = {
     "cpu": (cpu_threads, _multiply),
+    FEW_CORES: (cpu_threads, _multiply),
     "gpu": (lambda: 1, graphics_load.run),
     "ram": (ram_threads, _copy),
 }
