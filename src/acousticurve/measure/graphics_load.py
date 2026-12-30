@@ -46,7 +46,7 @@ _SEPARATE, _NONE_SEPARATE, _UNKNOWN, _ONLY_AN_NVIDIA = 10, 11, 12, 13
 """Exit codes. A window has no output, and Python itself uses the low numbers."""
 _LONGEST_LOOK_S = 20.0
 _LONGEST_END_S = 1.0
-_NVIDIA = 0x10DE
+_NVIDIA, _AMD = 0x10DE, 0x1002
 
 
 class _Adapter(NamedTuple):
@@ -131,8 +131,11 @@ def _is_only_an_nvidia(adapters: Sequence[_Adapter]) -> bool:
         return False
     models = {a.model for a in separate}
     each_once = max(Counter(a.backend for a in separate).values()) == 1
-    # OpenGL can list a card that is too old for the others.
-    makers = {a.vendor for a in adapters if a.kind != "Unknown"} | {0}
+    # OpenGL can list a card that is too old for the others. It has 0 for a maker that
+    # wgpu does not know by that name, which can be AMD.
+    makers = {a.vendor for a in adapters if a.kind != "Unknown"}
+    if _AMD in makers:
+        makers.add(0)
     strangers = {a.vendor for a in adapters} - makers
     return len(models) == 1 and each_once and not strangers
 

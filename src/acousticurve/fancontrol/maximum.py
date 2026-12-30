@@ -164,7 +164,7 @@ def _cards_of(
     graphics = [s for s in sensors if is_graphics(s.identifier)]
     if is_nvidia(sensor.identifier):
         shown = {
-            device_of(s.identifier): _model(s.origin)
+            device_of(s.identifier) or s.identifier: _model(s.origin)
             for s in graphics
             if is_nvidia(s.identifier)
         }
@@ -187,7 +187,8 @@ def _cards_of(
 
 def _most_in_a_source(devices: Iterable[str]) -> int:
     """The same card can be in two sources of FanControl, but only once in each."""
-    return max(Counter(device.rpartition("/")[0] for device in devices).values())
+    counted = Counter(device.rpartition("/")[0] for device in devices)
+    return max(counted.values(), default=0)
 
 
 def entered_for(
