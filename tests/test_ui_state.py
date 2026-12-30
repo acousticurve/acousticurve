@@ -134,7 +134,7 @@ def test_lists_of_words() -> None:
         (1, "about 8 to 15 minutes"),
         (2, "about 14 to 30 minutes"),
         (4, "about 25 to 55 minutes"),
-        (6, "about 40 to 80 minutes"),
+        (6, "about 40 to 85 minutes"),
     ],
 )
 def test_ranges_of_time(fans: int, text: str) -> None:

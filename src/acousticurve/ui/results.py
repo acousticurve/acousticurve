@@ -59,6 +59,8 @@ type Verdict = Literal["hums", "pulses", "fine", "unknown"]
 LEAST_TOP_DB = 24.0
 """The scale of the bars reaches at least this far above the room."""
 _LEAST_PULSING = 2
+_PAIRS_IN_FULL = 2
+"""With more of them, the page says only which."""
 _TOO_FEW = "Not enough data"
 _ORDER: tuple[Verdict, ...] = ("hums", "pulses", "unknown", "fine")
 _LINKS: dict[Verdict, str] = {
@@ -223,6 +225,7 @@ def results_page(
         messages += how_it_ended(profile.ended, back=back)
     messages += _about_microphone(profile)
     messages += _misheard(profile)
+    messages += _pulsing_together(profile)
     if not profile.loudness_compares:
         messages.append(
             Message(
@@ -268,6 +271,43 @@ def _misheard(profile: Profile) -> list[Message]:
     if TOO_LOUD in notes or TOO_LOUD_0_0_1 in notes:
         found.append(f"{TOO_LOUD} They may be louder than shown.")
     return [Message("problem", "", text) for text in found]
+
+
+def _pulsing_together(profile: Profile) -> list[Message]:
+    pairs = pulsing_pairs(profile)
+    if len(pairs) <= _PAIRS_IN_FULL:
+        return [Message("problem", *text) for text in pairs]
+    names = {f.identifier: f.name for f in profile.fans}
+    swells = [p.fans for p in profile.pairs if p.rate_hz is not None]
+    which = "; ".join(
+        f"{names[one]} and {names[other]}"
+        for one, other in swells
+        if one in names and other in names
+    )
+    fact = f"{len(pairs)} pairs of fans pulse when they run together."
+    return [Message("problem", fact, f"{which}. Each fan's page shows the speeds.")]
+
+
+def pulsing_pairs(profile: Profile, fan: str | None = None) -> list[tuple[str, str]]:
+    """What was heard of two fans at a time, as a fact and what to do. fan: only the
+    pairs with this one, by its identifier."""
+    names = {f.identifier: f.name for f in profile.fans}
+    found: list[tuple[str, str]] = []
+    for pair in profile.pairs:
+        if pair.rate_hz is None or not all(one in names for one in pair.fans):
+            continue
+        if fan is not None and fan not in pair.fans:
+            continue
+        one, other = (names[i] for i in pair.fans)
+        at, at_other = (f"{p:g}%" for p in pair.percents)
+        text = (
+            f"With {one} at {at} and {other} at {at_other}, the sound got louder "
+            f"and quieter {pair.rate_hz:.1f} times a second. It happens wherever "
+            "their tones are almost the same, so run one of them a little "
+            "faster or slower."
+        )
+        found.append((f"{one} and {other} pulse when they run together.", text))
+    return found
 
 
 def _advice(fan: FanResult, judged: Judgement) -> str:
@@ -402,6 +442,8 @@ def _answer(profile: Profile, judged: Sequence[Judgement]) -> tuple[str, str]:
     if not humming:
         these = "this fan" if len(clear) == 1 else "these fans"
         fine = f"No speeds to avoid{'' if whole else f' with {these}'}."
+        if not pulsing and pulsing_pairs(profile):
+            fine = "No fan has a speed to avoid by itself, but some pulse together."
         return title, _SWELLS if pulsing else fine
     if not all(judged[i].avoidable for i in humming):
         return title, "Open each fan's page to see what you can do."
@@ -453,7 +495,8 @@ def fan_page(profile: Profile, index: int, unused: Sequence[UnusedHeader]) -> Fa
     room_db = quiet_room_db(profile)
     steps = heard(fan)
     percents = [s.percent for s in fan.steps]
-    notes = [*_notes(fan, judged), *_about_microphone(profile)]
+    pairs = [_note(*text) for text in pulsing_pairs(profile, fan.identifier)]
+    notes = [*_notes(fan, judged), *pairs, *_about_microphone(profile)]
     # Which part of the test the microphone or the room changed in is not known.
     offset_db = profile.dba_offset_db if profile.loudness_compares else None
     if not profile.loudness_compares:

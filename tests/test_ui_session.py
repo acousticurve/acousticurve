@@ -1300,6 +1300,19 @@ def test_looking_for_a_better_place(rig: Rig) -> None:
     assert session.test_page().place is None
 
 
+def test_the_pairs_at_the_end_can_be_skipped(rig: Rig) -> None:
+    rig.begin_test()
+    session = rig.session
+    assert not session.test_page().can_skip
+    rig.on_progress(Progress("pair", "Listening to A and B together", 38, 40))
+    rig.until(lambda: session.test_page().can_skip)
+    session.skip_pairs()
+    assert rig.plan is not None and rig.plan.wishes is not None
+    assert rig.plan.wishes.get() == "skip"
+    session.stop_test()
+    assert not session.test_page().can_skip
+
+
 def test_stopping_before_a_fan_is_finished(rig: Rig) -> None:
     rig.begin_test()
     rig.session.stop_test()

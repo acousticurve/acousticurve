@@ -119,6 +119,22 @@ Two fans at almost the same speed produce two tones that are so close together t
 louder and quieter in a regular rhythm. This is called beating. The app tracks the loudness of each tone during the
 recording. At least four regular cycles count as pulsing.
 
+Fans on two headers are measured one at a time, so the app first works out which of them can pulse: two fans whose tones,
+or multiples of them, are at most 10 Hz apart. The louder tone must be audible, which means that it stands out from the
+noise at similar frequencies (within about 100 Hz), as in the standard ISO 1996-2. The loudness must also change by at
+least 3 dB. If both tones are equally loud and there is little noise, the sound fades out almost completely between two
+peaks. If one is 15 dB quieter, the change is about 3 dB.
+
+A fan can be louder next to another one than alone. On one real PC with two fans on the CPU cooler, it was about 10 dB.
+The app therefore also listens to pairs whose tones would only be audible if they were that much louder. A pair that was
+heard counts as audible within 10 percentage points of the speeds used there. At other speeds, the app goes by how loud
+each fan was alone, so it can miss pulsing there.
+
+At the end of the sound test, each of these pairs runs together, with all other selected fans stopped. The app picks
+speeds where the tones are about 2.5 Hz apart, because that is easy to hear, waits until both speeds are steady, and
+uses their RPM to look for exactly that rhythm. A pair that isn't heard there counts as not pulsing. If there was a noise,
+or if a fan didn't keep its speed, the pair stays undecided.
+
 ## What is saved
 
 For each fan, the app saves the speeds, their loudness, the tones and the ranges that hum. For each speed, it also saves

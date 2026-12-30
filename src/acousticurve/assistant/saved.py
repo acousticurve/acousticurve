@@ -107,7 +107,23 @@ def sound_result(folder: Path, name: str | None, *, values: bool) -> Facts:
         "levels_compare_between_fans": profile.loudness_compares,
         "fans": fans,
         "fans_not_finished": [fan.name for fan in profile.remaining],
+        "pairs_that_ran_together": _pairs(profile),
     }
+
+
+def _pairs(profile: Profile) -> list[Facts]:
+    names = {fan.identifier: fan.name for fan in profile.fans}
+    return [
+        {
+            "speeds_percent": {
+                names.get(fan, fan): percent
+                for fan, percent in zip(pair.fans, pair.percents, strict=True)
+            },
+            "pulse": pair.rate_hz is not None,
+            "times_a_second": None if pair.rate_hz is None else round(pair.rate_hz, 1),
+        }
+        for pair in profile.pairs
+    ]
 
 
 def cooling_result(folder: Path, name: str | None, *, values: bool) -> Facts:
