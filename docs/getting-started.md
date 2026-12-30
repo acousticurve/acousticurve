@@ -64,7 +64,7 @@ Press **Start the sound test**, then stay quiet and leave the PC alone. After a 
 5. When the PC gets hot, and at least every 5 minutes, all selected fans run at full speed for up to 2 minutes to cool
    it down. Then the test continues where it left off.
 6. After the last fan, two fans at a time run together if they could make a [pulsing sound](results.md#a-pulsing-sound).
-   This takes about 20 seconds per pair and usually no more than 3 minutes. **Skip this part** ends it and keeps all
+   This takes 30 to 55 seconds per pair and usually no more than 3 minutes. **Skip this part** ends it and keeps all
    results.
 7. The selected fans run at full speed briefly to make sure they all start. Then your own settings are restored.
 

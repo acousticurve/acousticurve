@@ -608,7 +608,7 @@ class Session:
             return None
         pairs, more = pairs[:_PAIRS_NAMED], len(pairs) - _PAIRS_NAMED
         named = "; ".join([*pairs, *([f"{more} more"] if more > 0 else [])])
-        text = f"Not checked for pulsing together: {named}."
+        text = f"Not checked for pulsing together, or without a clear result: {named}."
         if plan is None:
             return Next("", text)
         minutes = range_text(estimate_range(plan))

@@ -1353,7 +1353,7 @@ def test_stopping_keeps_the_finished_fans_and_offers_the_others(rig: Rig) -> Non
         (Message("good", "", BACK),),
     )
     assert [r.verdict for r in page.rows] == ["hums", "not-tested"]
-    assert page.next == Next("Test the remaining fan", "About 8 to 15 minutes")
+    assert page.next == Next("Test the remaining fan", "About 8 to 16 minutes")
     rig.until(lambda: rig.session.results_page().saved_file is not None)
 
     rig.outcome = None
@@ -1736,7 +1736,7 @@ def test_the_remaining_fans_wait_until_nobody_can_mistake_a_pump_for_one(
 def test_with_air_the_remaining_fans_are_tested_at_once(rig: Rig) -> None:
     session = unfinished_from_another_day(rig, False)
     assert session.results_page().next == Next(
-        "Test the remaining fan", "About 8 to 15 minutes"
+        "Test the remaining fan", "About 8 to 16 minutes"
     )
     session.tick("b", False)
     page = session.results_page()
