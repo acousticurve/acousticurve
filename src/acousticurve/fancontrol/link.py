@@ -33,6 +33,7 @@ from .guards import (
     list_temperatures,
     with_limits,
 )
+from .listen import ListenedRpc, Listener, own_names
 from .model import (
     Fan,
     FanControlError,
@@ -126,6 +127,7 @@ def connect(
     work_folder: Path,
     told: Told | None = None,
     has_only_an_nvidia_card: Callable[[], bool] = lambda: False,
+    listener: Listener | None = None,
 ) -> FanControlLink:
     """work_folder is the app's own, for what a test needs while it runs.
 
@@ -142,6 +144,7 @@ def connect(
         only_nvidia=bool(told.gpu_sensor)
         and len(cards) == 1
         and has_only_an_nvidia_card(),
+        listener=listener,
     )
 
 
@@ -174,8 +177,10 @@ class FanControlLink:
         cards: Sequence[Card] = (),
         *,
         only_nvidia: bool = False,
+        listener: Listener | None = None,
     ) -> None:
-        self._rpc = rpc
+        self._rpc = rpc if listener is None else ListenedRpc(rpc, listener)
+        self._listener = listener
         self._told = told or Told()
         self._cards = cards
         self._only_nvidia = only_nvidia
@@ -226,15 +231,19 @@ class FanControlLink:
         fans = [f.identifier for f in setup.fans]
         temperatures = [t.identifier for t in setup.temperatures]
         power, usage = setup.power_sensors, setup.usage_sensors
-        values = self._rpc.values(
-            [
-                *fans,
-                *setup.speed_sensors.values(),
-                *temperatures,
-                *chain.from_iterable([*power.values(), *usage.values()]),
-                *setup.other_speeds.values(),
-            ]
-        )
+        wanted = [
+            *fans,
+            *setup.speed_sensors.values(),
+            *temperatures,
+            *chain.from_iterable([*power.values(), *usage.values()]),
+            *setup.other_speeds.values(),
+        ]
+        if self._running is None and self._listener is not None and self._listener.on:
+            # One question for both. During a test, GuardWatch looks at all sensors.
+            shown = {s.identifier: s.value for s in self._rpc.sensors()}
+            values = {identifier: shown.get(identifier) for identifier in wanted}
+        else:
+            values = self._rpc.values(wanted)
         tested: set[str] = set()
         others = None if self._running is None else self._running.others
         if self._running is not None:
@@ -399,6 +408,8 @@ class FanControlLink:
             self._setup = _understand(
                 config, sensors, self._told, self._cards, self._only_nvidia
             )
+            if self._listener is not None:
+                self._listener.name(own_names(config))
         return self._setup
 
     def _user_config(self) -> Path:
