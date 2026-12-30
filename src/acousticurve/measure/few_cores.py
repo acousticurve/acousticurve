@@ -20,10 +20,26 @@ ends up can be worked out from how slow it is."""
 ROOM_C = 5.0
 """So far below its limit the CPU has to stay with all fans at 100%. With less, the
 fans would run at nearly 100% under every load, for a few degrees."""
+SETTLES_S = 60.0
+"""For the load on all cores afterwards, before a fan slows down. Many CPUs draw more
+power for up to a minute after they had less to do."""
+COOLS_S = 180.0
+"""The longest wait for a CPU that still gets cooler."""
+WARMS_S = 170.0
+"""If they begin with a cool PC: first so long, or their cooler is still far from where
+it ends up. A CPU that draws more power for a minute has also stopped with that."""
+BOOSTS_S = 60.0
+"""Before a try counts, if the CPU draws more power at first."""
 JUMPS_IN_S = 10.0
 """For that spot. Until then, one reading close to a limit is enough to stop."""
 _CHIP_S = 12
 """Readings, one a second, until only the cooler still changes."""
+_BOOST_C = 2.0
+"""A CPU that gets cooler by this much, soon after its load has started, drew more power
+at first."""
+_BOOST_ENDS = 150
+_DROPS = 30
+"""Readings within which it does. A cooler that gets warm meanwhile hides less then."""
 _USUAL_SLOWNESS_S = 120.0
 _LEAST_S, _MOST_S = 40.0, 400.0
 _AVERAGED = 10
@@ -48,6 +64,20 @@ def has_more_room(few: FewCores, limits: Mapping[str, float]) -> bool:
     if not few.too_hot or few.too_hot not in limits:
         return False
     return few.reached_c <= limits[few.too_hot] - ROOM_C
+
+
+def after_boost(rise: Floats) -> Floats | None:
+    """What is left of a rise once the CPU has stopped drawing more power than it can
+    for long. None if it never did. rise: one reading a second, from the start."""
+    if len(rise) < _CHIP_S + 2 * _BOOST_ENDS:
+        return None
+    calm = np.convolve(rise[_CHIP_S:], np.ones(_AVERAGED) / _AVERAGED, "valid")
+    soon = np.lib.stride_tricks.sliding_window_view(calm, _DROPS)[:_BOOST_ENDS]
+    drops = soon[:, 0] - soon.min(axis=1)
+    top = int(np.argmax(drops))
+    if drops[top] < _BOOST_C:
+        return None
+    return rise[_CHIP_S + top + int(np.argmin(soon[top])) :]
 
 
 def slowness_s(rise: Floats) -> float:

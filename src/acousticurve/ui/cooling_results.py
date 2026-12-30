@@ -339,9 +339,9 @@ def few_cores_message(result: CoolingResult, *, fahrenheit: bool) -> Message | N
         "unknown",
         f"With only {busy_cores(found.cores)}, your CPU reaches {least}{reached} even "
         "with all fans at 100%.",
-        "Faster fans can't prevent that. Many games keep only a few cores busy, and "
-        "the new curves then run your fans at or near 100%. With a higher limit for "
-        "the CPU, they would run slower.",
+        "Faster fans can't prevent that. Many games keep only a few cores busy. If one "
+        "gets your CPU that hot, the new curves run your fans at up to 100%. With a "
+        "higher limit for the CPU, they would run slower.",
     )
 
 
@@ -358,14 +358,19 @@ def _few_cores_note(found: OnFewCores, *, fahrenheit: bool) -> str:
         limit = format_temperature(found.limit_c, fahrenheit=fahrenheit)
         return (
             f"{start} reaches {reached} even with all fans at 100%. That is close to "
-            f"its limit of {limit}, so the new curves then run your fans at nearly "
+            f"its limit of {limit}, so the new curves can then run your fans at nearly "
             "100%."
         )
     hotter = difference_text(found.hotter_c or 0.0, fahrenheit=fahrenheit)
-    return (
-        f"{start} gets {hotter} hotter than with all cores busy. The new curves take "
-        "that into account."
-    )
+    text = f"{start} gets {hotter} hotter than with all cores busy."
+    if found.checked:
+        text += " The new curves take that into account."
+    elif found.checked is False:
+        text += (
+            " The new speeds are only confirmed for all cores. If a few get your CPU "
+            "close to its limit, the new curves run your fans faster, up to 100%."
+        )
+    return text
 
 
 def few_cores_notes(result: CoolingResult, *, fahrenheit: bool) -> tuple[str, ...]:

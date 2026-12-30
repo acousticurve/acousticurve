@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from ..measure.cooling_model import CoolingResult, CoolingStep, Load
+from ..measure.cooling_model import CoolingResult, CoolingStep, FewCores, Load
 from ..measure.few_cores import ROOM_C, has_more_room, whole_load
 from .effects import CoolingModel
 from .speeds import FULL
@@ -54,6 +54,9 @@ class OnFewCores:
     hotter_c: float | None
     """Than with all cores busy. None if it was stopped before that showed, as it came
     too close to its limit. It would have got hotter still."""
+    checked: bool | None
+    """The new speeds kept the CPU below its limit then as well. None if no speeds were
+    confirmed yet."""
     room: Room
     """Between reached_c and the limit, for slower fans. Unknown if it was stopped near
     a limit that was lower than the one now."""
@@ -69,7 +72,10 @@ def on_few_cores(cooling: CoolingResult) -> OnFewCores | None:
         if limit is None:
             return None
         room: Room = "unknown" if has_more_room(few, cooling.limits) else "none"
-        return OnFewCores(few.cores, few.too_hot, few.reached_c, limit, None, room)
+        kept = False if cooling.checked else None
+        return OnFewCores(
+            few.cores, few.too_hot, few.reached_c, limit, None, kept, room
+        )
     heat = few_cores_heat(cooling)
     if heat is None:
         return None
@@ -85,7 +91,20 @@ def on_few_cores(cooling: CoolingResult) -> OnFewCores | None:
         reached[sensor],
         cooling.limits[sensor],
         heat.hotter_c[sensor],
+        _is_checked(cooling, few) if cooling.checked else None,
         room,
+    )
+
+
+def _is_checked(cooling: CoolingResult, few: FewCores) -> bool:
+    """Not if the test was stopped before that, or found no speeds that are enough."""
+    if few.check is None:
+        return False
+    found = few.check.temperatures
+    return all(
+        found[sensor] <= cooling.limits[sensor] - CONFIRMED_C
+        for sensor in few.sensors
+        if sensor in found and sensor in cooling.limits
     )
 
 

@@ -258,8 +258,8 @@ def test_a_few_busy_cores_that_get_hotter_are_one_line_in_the_notes() -> None:
     (line,) = [n for n in notes(result) if "busy cores" in n]
     assert line == (
         "With only 4 busy cores, as in many games, your CPU gets 6 °C hotter than with "
-        "all cores busy. The new curves take that into account."
-    )
+        "all cores busy."
+    ), "nothing was checked yet"
     assert "11 °F hotter" in notes(result, fahrenheit=True)[0]
     (close,) = [n for n in notes(on_few_cores(81)) if "busy cores" in n]
     assert "reaches 81 °C even with all fans at 100%" in close
@@ -285,6 +285,25 @@ def test_what_no_fan_can_prevent_is_said_plainly(
     )
     assert about.text.startswith("Faster fans can't prevent that.")
     assert not any("busy cores" in note for note in notes(result))
+
+
+@pytest.mark.parametrize(
+    ("checked_c", "taken"), [(82.0, True), (84.0, False), (None, False)]
+)
+def test_only_what_the_check_confirmed_is_said_to_be_taken_into_account(
+    checked_c: float | None, taken: bool
+) -> None:
+    """It can also find no speeds that are enough, or be stopped before that."""
+    result = on_few_cores(76)
+    few = result.few_cores
+    assert few is not None
+    if checked_c is not None:
+        hot = {**few.steps[0].temperatures, CPU: checked_c}
+        few = replace(few, check=replace(few.steps[0], temperatures=hot))
+    result = replace(result, few_cores=few, checked=CHECKED.checked)
+    (line,) = [n for n in notes(result) if "busy cores" in n]
+    assert ("take that into account" in line) == taken
+    assert ("only confirmed for all cores" in line) != taken
 
 
 def test_a_higher_limit_than_that_of_the_test_leaves_it_open() -> None:

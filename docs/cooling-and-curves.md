@@ -144,12 +144,14 @@ The title sums it up, such as "3 of your 4 fans make a difference". Each fan the
 - **"CPU got close to its limit at 30%, with the other fans at 60%."** This speed was skipped.
 
 **"With only 4 busy cores, as in many games, your CPU gets 5 °C hotter than with all cores busy."** Each busy core gets
-more power if the others have nothing to do. The new curves take that into account.
+more power if the others have nothing to do. If the page adds that the new curves take that into account, their speeds
+were tried like this too. If it says that they are only confirmed for all cores, your fans run faster when a few cores get
+the CPU close to its limit.
 
 **"With only 4 busy cores, your CPU reaches 84 °C even with all fans at 100%."** Faster fans can't prevent that, because
 the heat can't leave these few cores quickly enough. The curves are made for the load on all cores, so your PC stays quiet
-when it can. In a game that keeps the CPU this hot, your fans run at or near 100%. If that is too loud, choose a higher
-limit for the CPU under **Change the limits**, if yours isn't the highest yet. If neither sentence is there, a few cores don't
+when it can. In a game that gets the CPU this hot, your fans can run at 100%. Many games don't. If that is too loud,
+choose a higher limit for the CPU under **Change the limits**, if yours isn't the highest yet. If neither sentence is there, a few cores don't
 get your CPU hotter, or the result is from a test without this step.
 
 **"The new speeds were tried together under load."** You can save new curves.

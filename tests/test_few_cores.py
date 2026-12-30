@@ -28,6 +28,7 @@ from acousticurve.measure.cooling_time import estimate_range, estimate_seconds
 from acousticurve.measure.few_cores import (
     REST_S,
     TRY_S,
+    after_boost,
     ends_at,
     in_which,
     slowness_s,
@@ -220,7 +221,7 @@ def test_too_hot_with_all_fans_at_full_speed_ends_it_at_once() -> None:
     assert few.reached_c >= 77
     assert max(celsius for _, celsius in seen) < 80
     assert len(seen) < 2 * TRY_S
-    assert pc.tried_cores == [4], "no other number of cores would do better"
+    assert pc.tried_cores == [4, 4], "no other number of cores would do better"
     assert not open_steps(result.plan, result), "the test goes on without it"
     assert len(result.steps) == len(run(SimulatedPC(), 79).steps)
 
@@ -232,11 +233,55 @@ def test_a_very_hot_core_passes_its_limit_by_little() -> None:
     few = few_of(run(pc, 75))
     assert few.too_hot == "cpu"
     assert max(celsius for _, celsius in seen) < 75 + 6
-    assert pc.tried_cores == [4], "it would do the same from a cool PC"
+    assert pc.tried_cores == [4, 4], "only a cool PC tells that it is the core"
+
+
+def test_a_cooler_that_is_hot_from_all_cores_is_no_hot_core() -> None:
+    """It is stopped within seconds, but the load itself would end 2 degrees below."""
+    pc = hot_cores()
+    pc.cooler_s = 200.0
+    few = few_of(run(pc, 79))
+    assert pc.tried_cores[:2] == [4, 4], "the first one was stopped"
+    assert not few.too_hot and few.steps[0].temperatures["cpu"] < 79
+
+
+def test_all_cores_settle_at_full_speed_before_the_fans_slow_down() -> None:
+    pc = hot_cores()
+    seen: list[tuple[float, tuple[Load, ...], int, float]] = []
+    pc.on_read = lambda: seen.append(
+        (pc.now, pc.active, pc.busy, min(pc.actual().values()))
+    )
+    run(pc)
+    last = [i for i, one in enumerate(seen) if one[2] == 2][-1]
+    back = [one for one in seen[last + 1 :] if one[1] == EVERYTHING]
+    slowed = next(one for one in back if one[3] < 100)
+    assert slowed[0] - back[0][0] >= 60
+
+
+def test_speeds_that_all_cores_confirmed_survive_a_stop_in_the_last_round() -> None:
+    pc, check = hot_cores(), Script(SPEEDS)
+    check.tries_few_cores = True
+    test = CoolingTest(
+        pc, pc, PLAN, LIMITS, pc.clock, pc.sleep, FakeMeter(None), has_gpu=True
+    )
+    saved: list[CoolingResult] = []
+    with pytest.raises(CoolingTestError) as caught:
+        test.run(
+            lambda now: None,
+            lambda: check.confirmed and pc.busy > 0,
+            save=saved.append,
+            make_check=check.make,
+        )
+    stopped = caught.value.result
+    assert stopped is not None and stopped.checked == SPEEDS
+    assert saved[-1].checked == SPEEDS, "also if the app is ended"
+    assert few_of(stopped).check is None
+    assert not open_steps(stopped.plan, stopped)
+    assert estimate_seconds(stopped.plan, stopped) == 0
 
 
 def test_too_hot_only_with_slower_fans_leaves_what_is_known() -> None:
-    pc = hot_cores(2.5)
+    pc = hot_cores(2.2)
     seen = watch(pc)
     result = run(pc, 82)
     few = few_of(result)
@@ -246,13 +291,6 @@ def test_too_hot_only_with_slower_fans_leaves_what_is_known() -> None:
     after = pc.events[at + 1 :]
     assert after[0] == "stop" and "front 100" in after[:4]
     assert max(celsius for _, celsius in seen) < 82
-
-
-def test_heat_that_all_cores_left_in_the_cooler_does_not_count() -> None:
-    pc = hot_cores()
-    few = few_of(run(pc, 78))
-    assert pc.tried_cores[:3] == [4, 4, 2], "once more from a cool PC"
-    assert not few.too_hot and len(few.steps) == 1
 
 
 def test_a_part_that_got_too_hot_while_it_ran_still_stops_the_test() -> None:
@@ -422,11 +460,11 @@ def test_it_takes_six_minutes_of_a_quick_test() -> None:
 
 def test_the_time_to_expect_has_it() -> None:
     drive_only = replace(PLAN, loads=(("gpu",),))
-    assert estimate_seconds(drive_only) == estimate_seconds(PLAN) - 180
+    assert estimate_seconds(drive_only) == estimate_seconds(PLAN) - 240
     shortest, longest = estimate_range(PLAN)
     assert (shortest, longest) == (
-        estimate_range(drive_only)[0] + 180,
-        estimate_range(drive_only)[1] + 360,
+        estimate_range(drive_only)[0] + 240,
+        estimate_range(drive_only)[1] + 420,
     )
     whole = run(hot_cores())
     left = estimate_seconds(PLAN, whole)
@@ -457,3 +495,57 @@ def test_where_a_cooler_ends_up_shows_before_it_is_there(
     assert found == pytest.approx(slowness, rel=0.25)
     for start, end in ((68, 74), (74, 68)):
         assert ends_at(after(70, start, end), found) == pytest.approx(end, abs=2.5)
+
+
+def test_a_cpu_that_draws_more_power_at_first_is_noticed_without_its_watts() -> None:
+    rng = np.random.default_rng(5)
+    at = np.arange(600)
+    plain = 70 - 25 * np.exp(-at / 120) - 20 * np.exp(-at / 3)
+    plain = np.asarray(plain + rng.normal(0, 1, 600), np.float64)
+    assert after_boost(plain) is None and after_boost(plain[:60]) is None
+    boosted = np.where(at < 55, plain + 10, plain)
+    later = after_boost(boosted)
+    assert later is not None
+    assert len(later) == pytest.approx(600 - 58, abs=8)
+
+
+def test_such_a_cpu_gets_a_minute_before_a_try_counts() -> None:
+    pc = hot_cores()
+    began: list[float] = []
+
+    def boost() -> None:
+        chip = 32.0 if _is_new(pc, began) else 20.0
+        cpu = replace(PARTS["cpu"], spot_c=2.0, chip={"cpu": chip})
+        pc.parts = {**PARTS, "cpu": cpu}
+
+    pc.on_read = boost
+    pc.power = no_power
+    seen = watch_busy(pc)
+    few = few_of(run(pc))
+    assert few.cores == 4
+    assert seen[4] >= TRY_S + 60
+
+
+def _is_new(pc: SimulatedPC, began: list[float]) -> bool:
+    if not pc.runs.get("cpu"):
+        began.clear()
+        return False
+    if not began:
+        began.append(pc.now)
+    return pc.now - began[0] < 55
+
+
+def watch_busy(pc: SimulatedPC) -> dict[int, int]:
+    """For how many seconds the CPU load first ran on so many cores."""
+    seen: dict[int, int] = {}
+    look, runs = pc.on_read, list[int]()
+
+    def count() -> None:
+        look()
+        if pc.busy and (not runs or runs[-1] != pc.busy):
+            runs.append(pc.busy)
+        if pc.busy and runs.count(pc.busy) == 1:
+            seen[pc.busy] = seen.get(pc.busy, 0) + 1
+
+    pc.on_read = count
+    return seen

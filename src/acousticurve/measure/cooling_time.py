@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from .cooling_model import CoolingResult, CoolingTestPlan
 from .cooling_resume import OpenSteps, open_steps
-from .few_cores import REST_S, TRY_S, in_which
+from .few_cores import REST_S, SETTLES_S, TRY_S, in_which
 
 COOL_DOWN_S = 300
 """At most this long before each set of loads."""
@@ -89,7 +89,7 @@ def few_cores_seconds(
         return _FEW_CORES_S * (_MORE_TIMES if missing else 1)
     if in_which(plan.loads) not in missing:
         return 0.0
-    return _FEW_CORES_S * (_TRIES + (_MORE_TIMES if hotter else 0))
+    return SETTLES_S + _FEW_CORES_S * (_TRIES + (_MORE_TIMES if hotter else 0))
 
 
 def count_steps(plan: CoolingTestPlan, missing: OpenSteps) -> int:

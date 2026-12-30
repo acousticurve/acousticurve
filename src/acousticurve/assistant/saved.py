@@ -211,6 +211,7 @@ def _on_few_cores(result: CoolingResult) -> Facts | str:
         if found.hotter_c is None
         else round(found.hotter_c, 1),
         "limit_c": found.limit_c,
+        "new_speeds_confirmed_for_this": found.checked is True,
         "text": "" if about is None else _said(about),
     }
 
