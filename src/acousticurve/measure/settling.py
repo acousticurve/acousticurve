@@ -24,6 +24,27 @@ that just happened, such as a graphics card whose own fans stopped for a moment.
 _FALLS_C = 0.1
 """From one window to the next. A slow cooler that cools less than that is nearly as
 cool as it gets."""
+_CHIP_S = 20
+"""Seconds until a chip has followed its load or the fans. What still changes then is
+its cooler, or a part without one."""
+_SLOWNESSES_S = np.geomspace(30, 1200, 24)
+"""What is tried to find out how slow a part is."""
+_USUAL_SLOWNESS_S = 120.0
+_UNSURE = 1.75
+"""How many times as slow or as quick a part may be as is known. With less air it gets
+slower: on one PC the memory took 75 to 210 s, and the drives 170 to 370 s."""
+_UNKNOWN = 2.5
+"""The same while nothing is known yet."""
+_UNKNOWN_AT_FIRST = 10.0
+"""And while it can still be a big water loop."""
+_LATEST = 240
+"""Readings that tell where a part ends up. With more, it would matter for longer if the
+slowness is wrong."""
+_CHANGED_C = 2.0
+_MISSED = 0.1
+"""How much of a change may differ from the curve that shows how slow a part is."""
+_SOONEST = 60
+"""Readings before anybody can tell where a temperature ends up."""
 _PARTS = 4
 """The window's power is compared in parts, so that short spikes do not count."""
 
@@ -117,6 +138,84 @@ class Recording:
             return True
         return sum(seen[:WINDOW]) - sum(seen[WINDOW:]) >= _FALLS_C * WINDOW
 
+    def ends(
+        self, slowness: Mapping[str, float], *, first: bool = False
+    ) -> dict[str, tuple[float, float]]:
+        """Where each temperature ends up, and how far off that can be.
+
+        A part nears its final temperature by the same share in every second. So once
+        its slowness is known, a few minutes tell where that is. A reading that jumps
+        about does not follow such a curve, and then its latest average counts more.
+
+        slowness: the seconds that parts take for 63% of a change, where that is known.
+        first: the load has just started, and a slight rise can be the start of a long
+        one.
+        """
+        if self.step_length < _SOONEST:
+            return {s: (seen[-1], math.inf) for s, seen in self._values.items() if seen}
+        seen, seconds = self._after_chips(_LATEST)
+        lately = seen[-_SOONEST:].mean(axis=0)
+        spread = np.maximum(seen.var(axis=0), 1e-9)
+        slowest = {s for s, slow in slowness.items() if slow == math.inf}
+        usual = np.array(
+            [
+                _USUAL_SLOWNESS_S
+                if s in slowest
+                else slowness.get(s, _USUAL_SLOWNESS_S)
+                for s in self._values
+            ]
+        )
+        found: list[Floats] = []
+        unknown = _UNKNOWN_AT_FIRST if first else _UNKNOWN
+        unsure = np.array([_UNSURE if s in slowness else unknown for s in self._values])
+        for times in (1.0, 1 / unsure, unsure):
+            end, _, missed = _nearing(seen, seconds, usual * times)
+            found.append(lately + (1 - np.minimum(missed / spread, 1)) * (end - lately))
+        middle, *others = found
+        off = np.max([np.abs(other - middle) for other in others], axis=0)
+        return {
+            sensor: (
+                end,
+                math.inf if sensor in slowest or self._read_once(sensor) else within,
+            )
+            for sensor, end, within in zip(
+                self._values, middle.tolist(), off.tolist(), strict=True
+            )
+        }
+
+    def slowness(self) -> dict[str, float]:
+        """The seconds that parts take for 63% of a change, where this step shows it.
+        Infinite for one that is too slow to tell, such as a big water loop."""
+        if self.step_length < WINDOW:
+            return {}
+        seen, seconds = self._after_chips()
+        tries = [_nearing(seen, seconds, slow) for slow in _SLOWNESSES_S]
+        missed = np.array([one[2] for one in tries])
+        best = missed.argmin(axis=0)
+        found: dict[str, float] = {}
+        for at, sensor in enumerate(self._values):
+            slow = float(_SLOWNESSES_S[best[at]])
+            away = abs(float(tries[best[at]][1][at]))
+            changed = away * (1 - math.exp(-len(seconds) * INTERVAL_S / slow))
+            clear = missed[best[at], at] <= _MISSED * seen[:, at].var()
+            if changed >= _CHANGED_C and clear and best[at] > 0:
+                slowest = best[at] == len(tries) - 1
+                found[sensor] = math.inf if slowest else slow
+        return found
+
+    def _after_chips(self, latest: int = 0) -> tuple[Floats, Floats]:
+        start = self._step_start + _CHIP_S
+        if latest:
+            start = max(start, self._length - latest)
+        seen: Floats = np.array([v[start:] for v in self._values.values()], float).T
+        seconds: Floats = np.arange(len(seen), dtype=float) * INTERVAL_S
+        return seen, seconds
+
+    def _read_once(self, sensor: str) -> bool:
+        """Or not even that, in this step."""
+        every = self._seldom.get(sensor, 0.0)
+        return self.step_length <= 2 * round(every / INTERVAL_S)
+
     def ends_at(self) -> dict[str, float]:
         """Where each temperature ends up, for a step that ran out of time: rather too
         high than too low. One that no longer rises ends at its average.
@@ -200,3 +299,17 @@ class Recording:
     def _latest_power(self) -> dict[HeatSource, Floats]:
         start = self._length - self._window()
         return {s: np.array(seen[start:], float) for s, seen in self._power.items()}
+
+
+def _nearing(
+    seen: Floats, seconds: Floats, slowness: Floats | float
+) -> tuple[Floats, Floats, Floats]:
+    """Where each column ends up if it is this slow, how far from there it began, and
+    the mean square of what that misses."""
+    falls = np.exp(-seconds[:, None] / slowness) * np.ones(seen.shape[1])
+    around = falls - falls.mean(axis=0)
+    means = seen.mean(axis=0)
+    away: Floats = (around * (seen - means)).sum(axis=0) / (around**2).sum(axis=0)
+    missed: Floats = np.square(seen - means - around * away).mean(axis=0)
+    end: Floats = means - away * falls.mean(axis=0)
+    return end, away, missed

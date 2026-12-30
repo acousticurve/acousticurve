@@ -183,7 +183,7 @@ def test_the_bar_has_a_part_for_each_fan() -> None:
     assert done(page)[0] == ("All fans", 0.5, True)
     page = run.tell("step", "", "a", done=2)
     assert done(page)[:2] == [("All fans", 1, False), ("Exhaust", 0, True)]
-    run.now += 280
+    run.now += 125
     assert done(run.page())[1] == ("Exhaust", 0.5, True)
     run.now += 2000
     assert done(run.page())[1] == ("Exhaust", 0.95, True)

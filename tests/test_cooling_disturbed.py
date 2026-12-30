@@ -108,7 +108,7 @@ def test_a_step_disturbed_twice_is_no_effect_of_the_fan(
     # The step at 50% still tells what the exhaust does.
     for result in (calm, disturbed):
         model = CoolingModel(result.steps, result.left_out)
-        assert model.effect("rear", "cpu", 50).degrees == pytest.approx(5, abs=0.3)
+        assert model.effect("rear", "cpu", 50).degrees == pytest.approx(5, abs=0.5)
 
 
 def test_a_disturbed_step_is_measured_when_the_test_goes_on(

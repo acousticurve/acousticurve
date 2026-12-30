@@ -10,7 +10,8 @@ from acousticurve.measure.cooling import (
     CoolingTestError,
 )
 from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan
-from acousticurve.measure.cooling_time import estimate_seconds
+from acousticurve.measure.cooling_resume import open_steps
+from acousticurve.measure.cooling_time import TimeLeft, estimate_seconds
 
 LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
 PLAN = CoolingTestPlan(tuple(FANS), everyday_s=600)
@@ -36,8 +37,10 @@ def run(
     return seen, result
 
 
-@pytest.mark.parametrize(("fans", "hours"), [(4, 5), (6, 7)])
-def test_five_to_seven_hours_for_four_to_six_fans(fans: int, hours: float) -> None:
+@pytest.mark.parametrize(("fans", "hours"), [(4, 2.8), (6, 3.6)])
+def test_about_three_to_four_hours_for_four_to_six_fans(
+    fans: int, hours: float
+) -> None:
     """And one more to try the new speeds."""
     plan = CoolingTestPlan(tuple(map(str, range(fans))))
     measuring = estimate_seconds(plan, check=False) / 3600
@@ -58,7 +61,7 @@ def test_what_is_done_takes_no_time() -> None:
 
 @pytest.mark.parametrize("cooler_s", [30, 100, 200, 900])
 def test_the_time_left_falls_steadily_to_the_end(cooler_s: float) -> None:
-    """The steps take 4 to 8 minutes here, and 9 in the first estimate."""
+    """The steps take 2 to 10 minutes here, and 5 in the first estimate."""
     pc = SimulatedPC(cooler_s=cooler_s)
     seen, _ = run(pc)
     whole = 600 + estimate_seconds(PLAN, check=False)
@@ -76,6 +79,20 @@ def test_halfway_the_time_left_is_about_right(cooler_s: float) -> None:
     first, last = seen[0][0], seen[-1][0]
     at, now = next((at, now) for at, now in seen if at > (first + last) / 2)
     assert now.seconds_left == pytest.approx(last - at, rel=0.35)
+
+
+def test_the_long_first_step_does_not_make_the_others_longer() -> None:
+    """It has to find out how slow each part is."""
+    left = TimeLeft(PLAN, open_steps(PLAN, None), 0)
+    for _ in range(330):
+        left.tick(1, loaded=False)
+    left.load_started()
+    left.step_started()
+    before = left.seconds
+    for _ in range(540):
+        left.tick(1, loaded=True)
+    left.step_finished()
+    assert before - left.seconds == pytest.approx(540, abs=60)
 
 
 def test_the_minutes_are_told_during_a_step() -> None:

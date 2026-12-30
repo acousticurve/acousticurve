@@ -20,7 +20,7 @@ from .state import isolated, number_of
 
 CHECK = "New speeds"
 _ALL = "All fans"
-_USUAL_STEP_S = 560.0
+_USUAL_STEP_S = 250.0
 """Only for how wide the parts of the bar are."""
 _CHECK_ROUNDS = 2
 _ALMOST = 0.95

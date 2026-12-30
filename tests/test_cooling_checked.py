@@ -171,7 +171,7 @@ def test_a_speed_that_the_protection_raises_a_little_is_not_confirmed() -> None:
     result = run(SimulatedPC(), Script(SLOW).make, limits={**LIMITS, "cpu": 79.5})
     celsius = result.checks[0].temperatures["cpu"]
     held = 100 * (celsius - 75.5) / 4
-    assert 31 < held < 33
+    assert 31 < held < 36
     assert result.checked["front"] == 40
     assert result.checked["rear"] == pytest.approx(held)
     assert result.checked["floor"] == pytest.approx(held)
@@ -457,7 +457,7 @@ def test_the_time_left_includes_the_check(tested: CoolingResult) -> None:
     whole = estimate_seconds(PLAN)
     only_steps = estimate_seconds(PLAN, check=False)
     assert whole - only_steps == estimate_seconds(PLAN, tested)
-    assert estimate_seconds(PLAN, tested) == pytest.approx(2 * 2 * 622, abs=5)
+    assert estimate_seconds(PLAN, tested) == pytest.approx(2 * 2 * 600, abs=5)
     assert estimate_seconds(PLAN, tested, check=False) == 0
     assert estimate_seconds(PLAN, replace(tested, checked=SLOW)) == 0
 
@@ -488,10 +488,10 @@ def test_a_finished_test_takes_no_more_time() -> None:
     assert estimate_range(result.plan, result) == (0, 0)
 
 
-def test_quick_takes_over_an_hour_and_a_half_with_its_check() -> None:
+def test_quick_takes_an_hour_with_its_check() -> None:
     plan = CoolingTestPlan.quick(["a", "b", "c", "d"])
-    assert estimate_seconds(plan, check=False) / 60 == pytest.approx(71, abs=2)
-    assert estimate_seconds(plan) / 60 == pytest.approx(92, abs=2)
+    assert estimate_seconds(plan, check=False) / 60 == pytest.approx(40, abs=2)
+    assert estimate_seconds(plan) / 60 == pytest.approx(60, abs=2)
 
 
 SOUNDS = profile(
