@@ -121,7 +121,7 @@ def follow(
     key = group[0]
     everyday = _hottest(result.everyday, group)
     rises = [_hottest(rise, group) for rise in result.load_rises]
-    averaging = choose_averaging(key, everyday, rises)
+    averaging = choose_averaging(key, everyday, rises, result.limits[key])
     new: list[Sensor] = []
     sources: list[str] = []
     for sensor in group:

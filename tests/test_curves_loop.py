@@ -249,9 +249,13 @@ def measured() -> CoolingResult:
 
 def make_config(
     humming: tuple[tuple[float, float], ...] = HUMMING,
+    everyday_use: TemperatureLog | None = None,
 ) -> dict[str, object]:
     fans = profile(sound(FRONT, bad=humming), sound(REAR, loud=-44, bad=humming))
-    plan = build_plan(fans, measured(), {})
+    result = measured()
+    if everyday_use is not None:
+        result = replace(result, everyday=everyday_use)
+    plan = build_plan(fans, result, {})
     empty: dict[str, object] = {
         "FanControl": {
             "Controls": [{"Identifier": fan} for fan in FANS],
@@ -343,6 +347,20 @@ def test_averaging_makes_fans_turn_less_often(
     after = sum(count_turns(p, 3) for p in usual.percents.values())
     assert before > 10
     assert after < before / 4
+
+
+def test_nobody_has_to_record_everyday_use_for_calm_fans() -> None:
+    unrecorded = make_config(everyday_use=TemperatureLog(1, {}))
+    busier = [(min(cpu + 60, 150), gpu) for cpu, gpu in everyday()]
+    calm = run(busier, unrecorded)
+    plain = run(busier, without_averaging(unrecorded))
+    before = sum(count_turns(p, 3) for p in plain.percents.values())
+    after = sum(count_turns(p, 3) for p in calm.percents.values())
+    assert before > 10
+    assert after < before / 4
+    hot = run(on_and_off(), make_config(everyday_use=TemperatureLog(1, {})))
+    for sensor, limit in LIMITS.items():
+        assert np.max(hot.temperatures[sensor]) < limit
 
 
 def test_quieter_than_full_speed_in_everyday_use(usual: Run) -> None:

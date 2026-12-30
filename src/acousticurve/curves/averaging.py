@@ -1,5 +1,6 @@
 """Whether to average a temperature, and for how long, so fans ignore its spikes."""
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -25,11 +26,22 @@ _SUDDEN_C = 3.0
 _CHIP_S = 10.0
 """After this a chip has followed its load, and only the cooler still warms."""
 _SLOPE_S = 30.0
+_LEFT_C = 1.0
+"""Less than this does not tell how quickly a cooler warms."""
 
-type Why = Literal["spikes", "calm", "no gain", "too quick", "not measured"]
-"""Averaged because of spikes, or not averaged because: it is calm enough; averaging
-removes too few turns; it warms so quickly that any delay costs too much; there is no
-recording of everyday use or of a starting load."""
+_ROOM_C = 5.0
+"""So far below the limit a part has to stay while the fans do not react yet."""
+_WARMER_START_C = 10.0
+"""Everyday use may be this much warmer than the test was before the load started."""
+_CATCHES_UP = 1.5
+"""The average has all of a jump after its own length. It then still lags behind the
+cooler by half of it."""
+
+type Why = Literal["jumps", "spikes", "calm", "no gain", "too quick", "not measured"]
+"""Averaged because it is a chip, which jumps with its load, or because of spikes in
+everyday use. Or not averaged because: it is calm enough; averaging removes too few
+turns; it warms so quickly that any delay costs too much; there is no recording of a
+starting load, or of everyday use for a part that does not jump."""
 
 
 @dataclass(frozen=True)
@@ -45,6 +57,8 @@ class Averaging:
     """After a load starts, without the first jump, which no fan can prevent."""
     delay_c: float = 0.0
     """How much warmer it gets before the fans react, because of the averaging."""
+    longest_s: int = 0
+    """A longer average could let it get too warm."""
 
 
 @dataclass(frozen=True)
@@ -54,39 +68,109 @@ class ExistingSensor:
 
 
 def choose_averaging(
-    sensor: str, everyday: TemperatureLog, load_rises: Sequence[TemperatureLog]
+    sensor: str,
+    everyday: TemperatureLog,
+    load_rises: Sequence[TemperatureLog],
+    limit_c: float | None = None,
 ) -> Averaging:
+    """A chip gets the longest average that is safe: the longer, the calmer the fans.
+    Other parts get one only if everyday use showed that they need it."""
     values = _readings(everyday, sensor)
     warming = _warming(sensor, load_rises)
-    if len(values) < 2 or warming is None:
+    if warming is None:
+        return Averaging(None, "not measured")
+    longest = LONGEST_S
+    while longest >= SHORTEST_S and not _is_safe(
+        longest, sensor, values, load_rises, warming, limit_c
+    ):
+        longest -= 1
+    jumps = heats_suddenly(sensor, load_rises)
+    if len(values) < 2 and not jumps:
         return Averaging(None, "not measured")
     hours = len(values) * everyday.interval_s / 3600
 
     def turns_after(seconds: float) -> float:
+        if len(values) < 2:
+            return 0.0
         window = max(1, round(seconds / everyday.interval_s))
         return count_turns(moving_average(values, window)) / hours
 
-    before = count_turns(values) / hours
+    before = turns_after(0)
+    if jumps:
+        if longest < SHORTEST_S:
+            return Averaging(None, "too quick", before, before, warming)
+        return Averaging(
+            longest,
+            "jumps",
+            before,
+            turns_after(longest),
+            warming,
+            warming * longest / 2,
+            longest,
+        )
     if before < _RARE_PER_HOUR:
         return Averaging(None, "calm", before, before, warming)
 
-    seconds = LONGEST_S
+    wanted = LONGEST_S
     # From the longest down: a very short average may do nothing yet, which must not
     # look like the point from which a longer one gains little.
-    while seconds > SHORTEST_S:
-        turns = turns_after(seconds - 1)
-        longer = turns_after((seconds - 1) * _LONGER)
+    while wanted > SHORTEST_S:
+        turns = turns_after(wanted - 1)
+        longer = turns_after((wanted - 1) * _LONGER)
         if turns >= _RARE_PER_HOUR and longer < turns * (1 - _LITTLE):
             break
-        seconds -= 1
-    wanted = seconds
-    while seconds >= SHORTEST_S and warming * seconds / 2 >= _MOST_DELAY_C:
-        seconds -= 1
+        wanted -= 1
+    seconds = min(wanted, longest)
     after = turns_after(seconds)
     if seconds < SHORTEST_S or after > before * (1 - _LITTLE):
         why = "no gain" if seconds == wanted else "too quick"
         return Averaging(None, why, before, before, warming)
-    return Averaging(seconds, "spikes", before, after, warming, warming * seconds / 2)
+    return Averaging(
+        seconds, "spikes", before, after, warming, warming * seconds / 2, longest
+    )
+
+
+def _is_safe(
+    seconds: int,
+    sensor: str,
+    everyday: Floats,
+    load_rises: Sequence[TemperatureLog],
+    warming: float,
+    limit_c: float | None,
+) -> bool:
+    """Whether fans that react so late cost little, or the part stays cool meanwhile."""
+    if warming * seconds / 2 < _MOST_DELAY_C:
+        return True
+    if limit_c is None:
+        return False
+    return all(
+        _warmest(seconds, _readings(rise, sensor), rise.interval_s, everyday)
+        <= limit_c - _ROOM_C
+        for rise in load_rises
+        if len(_readings(rise, sensor))
+    )
+
+
+def _warmest(seconds: int, rise: Floats, interval_s: float, everyday: Floats) -> float:
+    """What the part reaches before the fans react, if its load starts in everyday use.
+
+    How quickly it warms at first does not depend on the fans, so the test can tell.
+    """
+    jump = _jump(rise, interval_s)
+    rate = _slow_rate(rise, interval_s)
+    if jump is None or rate is None:
+        return math.inf
+    at, gain = jump
+    followed = (
+        at + round((_SUDDEN_S + _CHIP_S) / interval_s) if gain >= _SUDDEN_C else 0
+    )
+    if followed >= len(rise):
+        return math.inf
+    warmer = _WARMER_START_C
+    if len(everyday):
+        before = float(np.median(rise[: at + 1]))
+        warmer = max(warmer, float(np.median(everyday)) - before)
+    return float(rise[followed]) + warmer + rate * seconds * _CATCHES_UP
 
 
 def find_averaged_sensor(
@@ -104,7 +188,7 @@ def find_averaged_sensor(
             and identifier(item.get("SelectedTempSource")) == sensor
             and isinstance(seconds, int | float)
             and choice.seconds / _LONGER <= seconds <= choice.seconds * _LONGER
-            and choice.warming_c_per_s * seconds / 2 < _MOST_DELAY_C
+            and seconds <= choice.longest_s
         ):
             fitting.append(ExistingSensor(own, seconds))
     wanted = choice.seconds
@@ -182,4 +266,17 @@ def _slow_rate(values: Floats, interval_s: float) -> float | None:
     smooth = moving_average(values, max(1, round(_SUDDEN_S / interval_s)))
     if len(smooth) <= span:
         return None
-    return max(0.0, float(np.max(smooth[span:] - smooth[:-span])) / _SLOPE_S)
+    seen = max(0.0, float(np.max(smooth[span:] - smooth[:-span])) / _SLOPE_S)
+    return max(seen, _rate_at_start(smooth, interval_s) if gain >= _SUDDEN_C else 0.0)
+
+
+def _rate_at_start(smooth: Floats, interval_s: float) -> float:
+    """How quickly the cooler warmed when the load started. A small one is nearly done
+    by the time that the chip has followed, so this is worked out from what was left."""
+    ends_at = float(np.median(smooth[-round(_SLOPE_S / interval_s) :]))
+    left = ends_at - float(smooth[0])
+    if left < _LEFT_C:
+        return 0.0
+    half = int(np.argmax(smooth >= smooth[0] + left / 2)) * interval_s
+    lasts_s = max(half, 1.0) / math.log(2)
+    return left / lasts_s * math.exp((_SUDDEN_S + _CHIP_S) / lasts_s)
