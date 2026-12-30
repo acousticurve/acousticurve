@@ -179,7 +179,7 @@ GPU. Every new curve reaches 100% at the limit of each part, even for a fan that
 **An average keeps your fans calm**, but they also react a little later. When a heavy load comes in repeated bursts, the
 CPU can be slightly above its limit for a little longer than without it. If FanControl loses the sensor, your fans keep
 their speed for as many seconds as the average covers before FanControl notices. There is no average for a part that the
-test could only heat with less than a full load, that gets close to its limit even with all fans at 100%, or that draws
+test could not put under its full load, that gets close to its limit even with all fans at 100%, or that draws
 more power for a while when a load starts.
 
 **What to expect under load** lists every part with a limit. "Not known" means that the test didn't heat or measure the

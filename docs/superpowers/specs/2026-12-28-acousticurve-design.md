@@ -361,9 +361,12 @@ and the GPU, the app looks at the rise when a load starts. RAM and drives are ne
   2 s is not. That they jump with their load shows in the recording of a starting load, so nobody has to record everyday
   use (since 2026-12-31; before, there was no average at all without that recording, which is optional and off by
   default).
-- No average for a part whose own load the test had to lower: under a full one it has less room than the test shows.
+- No average for a part whose own load the test had to lower or leave out: under a full one it has less room than the
+  test shows.
 - No average for a CPU whose temperature falls by 2 °C or more soon after the load started. It draws more power for a
-  while then, as many do, and warms its cooler faster than what comes after shows.
+  while then, as many do, and warms its cooler faster than what comes after shows. A sensor whose readings scatter with
+  a standard deviation of about 1.25 °C or more, or a pause in the load of a few seconds, can look the same. That part
+  then goes without an average too, which is the safe side.
 - Lag: a sudden load first heats the chip at once, which no fan can prevent, then the cooler slowly, which fans can. A
   window is safe if its delay times that slow rate stays under 2 °C. A longer one is safe too if the part stays 5 °C
   under its limit until the average has caught up, for a load that starts 10 °C warmer than in the test. A small
