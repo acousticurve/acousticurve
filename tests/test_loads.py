@@ -260,18 +260,29 @@ def test_most_threads_are_used(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (loads.cpu_threads(), loads.ram_threads()) == (1, 1)
 
 
+@pytest.mark.parametrize("processors", [24, 4, 2])
+@pytest.mark.parametrize("share", [1.0, 0.5])
+def test_the_cpu_load_works_on_all_its_threads_and_rests(
+    monkeypatch: pytest.MonkeyPatch, processors: int, share: float
+) -> None:
+    """On a real processor, half of the threads drew the same power as all of them and
+    made it 11 °C hotter."""
+    monkeypatch.setattr(os, "process_cpu_count", lambda: processors)
+    assert loads.divide("cpu", share) == (loads.cpu_threads(), share)
+
+
 @pytest.mark.parametrize(
     ("processors", "share", "threads"),
-    [(24, 1.0, 22), (24, 0.7, 16), (24, 0.35, 8), (4, 0.5, 1), (2, 0.35, 1)],
+    [(24, 1.0, 8), (24, 0.7, 6), (24, 0.35, 3), (4, 0.5, 1)],
 )
-def test_a_smaller_share_takes_fewer_threads(
+def test_a_smaller_share_of_the_ram_load_takes_fewer_threads(
     monkeypatch: pytest.MonkeyPatch, processors: int, share: float, threads: int
 ) -> None:
     monkeypatch.setattr(os, "process_cpu_count", lambda: processors)
-    found, each = loads.divide(loads.cpu_threads(), share)
+    found, each = loads.divide("ram", share)
     assert found == threads
     # What fewer whole threads cannot give, each one gives by resting.
-    assert found * each == pytest.approx(share * loads.cpu_threads())
+    assert found * each == pytest.approx(share * loads.ram_threads())
 
 
 def test_a_worker_rests_for_its_share(monkeypatch: pytest.MonkeyPatch) -> None:

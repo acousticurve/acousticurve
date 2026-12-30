@@ -47,6 +47,8 @@ class Run:
         stage: CoolingStage,
         message: str = "",
         fan: str | None = None,
+        *,
+        left_s: float | None = 3000.0,
         **more: float,
     ) -> CoolingPage:
         now = CoolingProgress(
@@ -54,7 +56,7 @@ class Run:
             message,
             int(more.get("done", 0)),
             int(more.get("total", 5)),
-            more.get("left_s", 3000.0),
+            left_s,
             more.get("everyday_s", 0.0),
             EVERYTHING,
             fan,
@@ -154,6 +156,14 @@ def test_a_fan_that_needs_more_to_spin_is_not_said_to_run_as_slowly() -> None:
 def test_the_time_left(seconds: float, left: tuple[str, str]) -> None:
     page = Run().tell("step", "", "a", done=1, left_s=seconds)
     assert (page.time_left, page.time_unit) == left
+
+
+def test_it_says_when_nobody_knows_how_long_it_takes() -> None:
+    page = Run().tell("step", "", "a", done=1, left_s=None)
+    assert (page.time_left, page.time_unit) == ("", "")
+    assert page.text.endswith(
+        "This takes longer than expected, so nobody can tell how much time is left."
+    )
 
 
 def test_normal_use_can_be_skipped_and_calls_people_back_at_its_end() -> None:

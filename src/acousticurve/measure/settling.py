@@ -24,6 +24,12 @@ that just happened, such as a graphics card whose own fans stopped for a moment.
 _FALLS_C = 0.1
 """From one window to the next. A slow cooler that cools less than that is nearly as
 cool as it gets."""
+_CHIP_S = 20
+"""Seconds until a chip has followed its load. What still changes then is its cooler."""
+_USUAL_SLOWNESS_S = 120.0
+"""How long many parts take for 63% of a change."""
+_SOONEST, _LATEST = 60, 240
+"""Readings that tell about where a part ends up, at least and at most."""
 _PARTS = 4
 """The window's power is compared in parts, so that short spikes do not count."""
 
@@ -65,21 +71,24 @@ class Recording:
     def step_length(self) -> int:
         return self._length - self._step_start
 
-    def settled(self) -> bool:
-        if self.step_length < WINDOW:
+    def settled(self, windows: int = 1) -> bool:
+        """windows: over how many. In a single one, noise can hide a slow rise."""
+        length = windows * WINDOW
+        if self.step_length < length:
             return False
-        seconds = np.arange(WINDOW) * INTERVAL_S
+        seconds = np.arange(length) * INTERVAL_S
         seconds -= seconds.mean()
-        often = [sensor not in self._seldom for sensor in self._values]
-        per_minute = 60 * (seconds @ self._latest()[often].T) / (seconds @ seconds)
+        often = [s for s in self._values if s not in self._seldom]
+        seen = np.array([self._values[s][-length:] for s in often], float)
+        per_minute = 60 * (seen.reshape(-1, length) @ seconds) / (seconds @ seconds)
         return bool(np.all(np.abs(per_minute) < _STEADY_PER_MINUTE)) and all(
-            self._seldom_settled(sensor, every)
+            self._seldom_settled(sensor, every, windows)
             for sensor, every in self._seldom.items()
         )
 
-    def _seldom_settled(self, sensor: str, every_s: float) -> bool:
-        """By two different readings, both of this step."""
-        apart = 2 * round(every_s / INTERVAL_S)
+    def _seldom_settled(self, sensor: str, every_s: float, windows: int) -> bool:
+        """By different readings, all of this step."""
+        apart = 2 * windows * round(every_s / INTERVAL_S)
         if self.step_length <= apart:
             return False
         seen = self._values[sensor]
@@ -103,6 +112,10 @@ class Recording:
         old, new = (sum(part) / len(part) if part else None for part in known)
         return old, new
 
+    def moved(self, sensor: str) -> bool:
+        """Whether it has shown more than one value in this step."""
+        return len({*self._values[sensor][self._step_start :]}) > 1
+
     def averages(self) -> dict[str, float]:
         means = self._latest().mean(axis=1)
         return {
@@ -116,6 +129,20 @@ class Recording:
         if len(seen) < 2 * WINDOW:
             return True
         return sum(seen[:WINDOW]) - sum(seen[WINDOW:]) >= _FALLS_C * WINDOW
+
+    def about_ends_at(self, sensor: str) -> float | None:
+        """Roughly where a part ends up, as if it were as slow as many are. Good enough
+        to compare two loads, but not to say that a part stays below its limit. None if
+        it is too soon to tell."""
+        readings = 2 * round(self._seldom.get(sensor, 0.0) / INTERVAL_S)
+        if self.step_length < _SOONEST or self.step_length <= readings:
+            return None
+        start = max(self._step_start + _CHIP_S, self._length - _LATEST)
+        seen: Floats = np.array(self._values[sensor][start:], float)
+        falls = np.exp(-np.arange(len(seen), dtype=float) / _USUAL_SLOWNESS_S)
+        around = falls - falls.mean()
+        away = float(around @ seen / (around @ around))
+        return float(seen.mean() - away * falls.mean())
 
     def ends_at(self) -> dict[str, float]:
         """Where each temperature ends up, for a step that ran out of time: rather too

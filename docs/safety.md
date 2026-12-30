@@ -157,11 +157,12 @@ fan never runs slower than it did when the test began.
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
 **Each load starts with all fans at 100%.** If a part then gets too close to its limit, there is no room to slow a fan
-down. The app then lowers the load on that part to 70%, then 50%, then 35%, until every part stays cool enough. Too close
-is 5 °C for the CPU and drives, and 2 °C for a separate GPU, which speeds up its own fans as it gets warmer. For RAM it is
-8 °C. RAM can go without a load of its own, because the CPU and the GPU warm it too, and then it can get as close as 2 °C. If a part still gets too hot, the other loads
-are lowered as well. Then the PC cools down once, and the test starts again with the load it found. If even 35% is too
-much, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
+down. The app then lowers the load on that part until every part stays cool enough: the GPU and RAM loads to 70%, then
+50%, then 35%, and the CPU load to 50%. If half the CPU load is still too much, the test runs without one, because a CPU
+with less to do doesn't always get cooler. Too close is 5 °C for the CPU and drives, and 2 °C for a separate GPU, which speeds up its own fans as it gets warmer. For RAM it is
+8 °C. RAM can go without a load of its own, because the CPU and the GPU warm it too, and then it can get as close as 2 °C. If a part still gets too hot, the app
+lowers the other loads one at a time and measures which of them heats that part. Then the PC cools down once, and the
+test starts again with the load it found. If nothing is left to lower, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
 
 **The load always stops first.** When the test ends, for whatever reason, the app ends the load and then restores your
 fan settings. The load runs in separate programs, and they also end by themselves. The CPU and RAM loads have a low
@@ -185,8 +186,8 @@ If the app can't end a load, the page tells you to restart the PC.
   applies. The sound test still works in all these cases, because it doesn't heat the GPU.
 - if you [selected a sensor for your GPU temperature](fancontrol-settings.md#if-another-program-reads-your-gpu) and it
   doesn't get at least 3 °C warmer during that short load.
-- if a part gets this close to its limit even at 35% load with all fans at 100%, and the test then has no load left that
-  heats a separate GPU.
+- if a part gets this close to its limit even with the lowest load that the test tries and all fans at 100%, and the
+  test then has no load left that heats a separate GPU.
 - if Windows can't be set to [restore your settings after a restart](#after-a-restart-or-if-fancontrol-was-closed). The
   sound test starts anyway and tells you, but this test takes much longer.
 - if a laptop runs on battery when you want to start.

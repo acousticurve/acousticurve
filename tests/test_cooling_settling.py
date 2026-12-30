@@ -127,3 +127,15 @@ def test_noise_hardly_changes_the_estimate() -> None:
     noise = np.random.default_rng(2).normal(0, 0.5, 1800)
     values = (np.array(warming(80, 15)) + noise).tolist()
     assert 78.5 < filled({"cpu": values}).ends_at()["cpu"] < 82.5
+
+
+@pytest.mark.parametrize("minutes", [1, 2, 3])
+def test_about_where_a_part_ends_up_shows_after_two_minutes(minutes: float) -> None:
+    recording = filled({"cpu": warming(80, minutes, seconds=120)})
+    assert recording.about_ends_at("cpu") == pytest.approx(80, abs=11)
+
+
+def test_nobody_can_tell_from_a_few_readings() -> None:
+    assert filled({"cpu": warming(80, 2, seconds=50)}).about_ends_at("cpu") is None
+    drive = filled({"drive": [40.0] * 60 + [45.0] * 60}, {"drive": 60.0})
+    assert drive.about_ends_at("drive") is None

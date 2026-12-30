@@ -15,6 +15,7 @@ from .cooling_model import (
     TemperatureLog,
     load_name,
 )
+from .cooling_step import loads_that_ran
 from .cooling_together import compared_with, is_shared
 
 _DIFFERS = 0.1
@@ -44,7 +45,7 @@ def power_changes(before: CoolingStep, after: CoolingStep) -> dict[HeatSource, f
     An idle source can double its few watts at any time, so it is compared with the
     loaded ones.
     """
-    loaded = heat_sources(after.loads)
+    loaded = heat_sources(loads_that_ran(after))
     most = max((before.power_w.get(source, 0) for source in loaded), default=0)
     changes: dict[HeatSource, float] = {}
     for source, watts in before.power_w.items():

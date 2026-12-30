@@ -221,6 +221,7 @@ def test_what_was_checked_and_how_a_step_was_measured(tmp_path: Path) -> None:
         shares={"cpu": 0.7, "ram": 0.0},
         rpm={"/control/1": 610.0, "Some Card GPU Fan 1": 1200.0},
         others={"/control/3": 55.0},
+        pauses=True,
     )
     result = replace(
         RESULT,
@@ -233,6 +234,19 @@ def test_what_was_checked_and_how_a_step_was_measured(tmp_path: Path) -> None:
     loaded = load_cooling(path)
     assert loaded.steps == result.steps and loaded.checks == result.checks
     assert loaded.checked == result.checked and loaded.load_shares == result.load_shares
+
+
+def test_a_file_that_does_not_say_how_the_load_was_lowered_is_an_older_one(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "result.json"
+    step = MeasuredStep(("cpu",), {}, {}, True, shares={"cpu": 0.5}, pauses=True)
+    save_cooling(replace(RESULT, steps=[step]), path)
+    text = path.read_text(encoding="utf-8")
+    data = json.loads(text)
+    del data["steps"][0]["measured"]["pauses"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert load_cooling(path).steps == [replace(step, pauses=False)]
 
 
 def test_files_from_before_the_check_still_load(tmp_path: Path) -> None:

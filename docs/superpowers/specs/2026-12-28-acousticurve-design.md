@@ -766,6 +766,26 @@ without a result.
 - *RAM keeps 8 °C only while it has a load of its own.* Without one, its heat comes from the others, which are what a game
   does too. They get less load only from 2 °C under its limit.
 
+**A lower CPU load, and a stricter check (2026-12-31, from recordings of the same PC).** This replaces the load levels of the
+CPU and "nothing changed there" above.
+
+- *The CPU load always uses all of its threads, and a lower one pauses.* On about half of the threads the CPU drew as much as
+  on all (159 and 156 W) and got 82 instead of 71 °C. With all threads and pauses it was at 70.5 °C under a full load, 73.9 at
+  70% and 67.8 at 50%, and at 35% it had peaks of 84.5 °C. So the test only tries half the load, and then none.
+- *Which load heats another part is measured.* The RAM was at 57 °C with the CPU load and at 39 °C without it, while the GPU
+  drew 270 W. When RAM or a drive is too hot, the other loads get lower one at a time, and one that made less than 3 °C of
+  difference gets back what it had.
+- *A saved step says that its load paused.* A test with half the load on half of the threads cannot be continued, as the same
+  share means more heat there.
+- *Steps still end when every temperature stands still.* Ending them earlier, from how slow each part is, looked like half the
+  time in a simulation with little noise. With 1 °C of noise and a slow water loop it confirmed speeds up to 12 °C above a
+  limit. With limits on the error that hold for every slowness the noise allows, it saved no time (80 simulated PCs, quick
+  test: 92 minutes or more, as before), so it was dropped.
+- *The check needs six steady minutes instead of two.* Noise can hide a slow rise for two minutes. In 1080 simulated quick
+  tests with one part of 60 to 1500 s, noise up to 2 °C, 1 °C steps, or a reading once a minute, 7 confirmed results were
+  above a limit instead of 48, all with 1500 s. The quick test took 95 instead of 92 minutes on 120 other PCs, and the full
+  test 327 instead of 320 on 30.
+
 **CPU power.** On the same PC FanControl listed no power sensor at all, so nothing showed whether another program changed the
 CPU load. Windows has the RAPL registers as performance counters there (`\Energy Meter(*)\Power`, in milliwatts, one
 instance per core and `..._PKG` for the whole processor). They need no administrator rights, and one query took about 1 ms.

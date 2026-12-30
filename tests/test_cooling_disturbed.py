@@ -1,7 +1,9 @@
 """Another program that works while the cooling test runs."""
 
+import random
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from functools import partial
 
 import pytest
 from cooling_pc import FANS, FakeMeter, SimulatedPC
@@ -82,6 +84,22 @@ def test_a_calm_pc_repeats_nothing(calm: CoolingResult) -> None:
     run(SimulatedPC(), messages.append)
     assert not any("again:" in message for message in messages)
     assert {step.power_change for step in calm.steps} == {"none"}
+
+
+@pytest.mark.parametrize("seed", [8, 10, 17, 20])
+def test_a_program_that_works_now_and_then_does_not_change_a_step(seed: int) -> None:
+    """A step that nobody marks as disturbed has to be right."""
+    chance, pc = random.Random(seed), SimulatedPC(cooler_s=100)
+    at = pc.now + 500
+    while at < pc.now + 15000:
+        lasts, watts = chance.uniform(30, 150), chance.uniform(40, 80)
+        pc.at[at] = partial(pc.extra_w.__setitem__, "cpu", watts)
+        pc.at[at + lasts] = partial(pc.extra_w.__setitem__, "cpu", 0.0)
+        at += lasts + chance.uniform(300, 900)
+    for step in run(pc).steps:
+        if step.steady and step.power_change != "disturbed":
+            ends = pc.steady(step.loads, step.percents)["cpu"]
+            assert step.temperatures["cpu"] == pytest.approx(ends, abs=2)
 
 
 def test_a_step_with_more_power_is_repeated(calm: CoolingResult) -> None:

@@ -23,6 +23,9 @@ _ALL = "All fans"
 _USUAL_STEP_S = 560.0
 """Only for how wide the parts of the bar are."""
 _CHECK_ROUNDS = 2
+_NOBODY_KNOWS = (
+    "This takes longer than expected, so nobody can tell how much time is left."
+)
 _ALMOST = 0.95
 """A step that takes longer than usual is not finished before it is."""
 _SOON_S = 60.0
@@ -163,6 +166,8 @@ class RunningCooling:
             title, text = "Stopping", "Restoring your fan settings."
         elif not over:
             time_left, time_unit = self._time_left()
+            if self._now is not None and self._now.seconds_left is None:
+                text = f"{text} {_NOBODY_KNOWS}".strip()
         soon = self.in_everyday and not over and self._everyday_left_s <= _SOON_S
         messages: tuple[Message, ...] = ()
         if soon:
@@ -236,9 +241,11 @@ class RunningCooling:
 
     def _time_left(self) -> tuple[str, str]:
         now = self._now
-        if now is None or (now.seconds_left <= 0 and not self.in_everyday):
+        if now is None:
             return "", ""
         seconds = now.everyday_left_s if self.in_everyday else now.seconds_left
+        if not seconds:
+            return "", ""
         minutes = max(1, math.ceil(seconds / 60))
         if minutes < 60:
             return str(minutes), "minute left" if minutes == 1 else "minutes left"

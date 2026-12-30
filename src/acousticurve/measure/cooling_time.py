@@ -1,5 +1,7 @@
 """How long the cooling test takes, and how long it still has to go."""
 
+from collections.abc import Sequence
+
 from .cooling_model import CoolingResult, CoolingTestPlan
 from .cooling_resume import OpenSteps, open_steps
 
@@ -23,6 +25,8 @@ _SEARCH_S = 900.0
 that long."""
 _CATCH_UP_S = 300.0
 _FASTEST = 4.0
+_TOO_FEW = 0.75
+"""Below this share of what is expected, the time left is corrected at once."""
 
 
 def estimate_seconds(
@@ -76,8 +80,9 @@ def steps_with_all(plan: CoolingTestPlan) -> int:
 class TimeLeft:
     """The time left, to be shown while the test runs.
 
-    It goes by the steps measured so far, but does not jump when they correct it: it
-    only passes faster or slower for a while, and never rises.
+    It goes by how long this PC has taken for its steps so far. When they correct it by
+    a little, it only passes faster or slower for a while. It rises when that would tell
+    people far too little.
     """
 
     def __init__(
@@ -99,8 +104,18 @@ class TimeLeft:
         """Loads that the check still has to run."""
         self._usual_s = _usual_step_s(plan)
         self._measured: list[float] = []
+        """With the time to cool down before the step, or for one that was left out."""
+        self._checked: list[float] = []
         self._in_step = 0.0
-        self.seconds = self._expected()
+        self._lost = 0.0
+        self._shown = self._expected()
+
+    @property
+    def seconds(self) -> float | None:
+        """None if nobody can tell: the last step takes longer than any before."""
+        if self._shown <= 0 and self.steps + self._checks > 0:
+            return None
+        return self._shown
 
     def everyday_over(self) -> None:
         self.everyday_s = 0
@@ -108,6 +123,7 @@ class TimeLeft:
     def load_started(self) -> None:
         self._loads -= 1
         self._warm_ups_s = self._loads * _WARM_UP_S
+        self._in_step = 0
 
     def load_again(self) -> None:
         """A lower one, after another cooldown."""
@@ -123,6 +139,7 @@ class TimeLeft:
             self._round -= 1
 
     def check_step_finished(self) -> None:
+        self._checked.append(self._in_step)
         self._in_step = 0
         self._checks = max(0, self._checks - 1)
 
@@ -131,15 +148,14 @@ class TimeLeft:
         rounds = max(1, self._checks // self._round) if again else 0
         self._checks = rounds * self._round
 
-    def step_started(self) -> None:
-        self._in_step = 0
-
     def step_finished(self) -> None:
-        self._measured.append(self._in_step)
-        self._in_step = 0
+        self._measured.append(self._lost + self._in_step)
+        self._lost = self._in_step = 0
         self.steps -= 1
 
     def step_left_out(self) -> None:
+        self._lost += self._in_step
+        self._in_step = 0
         self.steps -= 1
 
     def tick(self, seconds: float, *, loaded: bool) -> None:
@@ -149,17 +165,24 @@ class TimeLeft:
             self.everyday_s = max(0, self.everyday_s - seconds)
         else:
             self._warm_ups_s = max(0, self._warm_ups_s - seconds)
-        ahead = self.seconds - self._expected()
-        pace = min(max(1 + ahead / _CATCH_UP_S, 0), _FASTEST)
-        self.seconds = max(0, self.seconds - pace * seconds)
+        expected = self._expected()
+        if self._shown < _TOO_FEW * expected - _CATCH_UP_S or self._shown <= 0:
+            self._shown = expected
+            return
+        pace = min(max(1 + (self._shown - expected) / _CATCH_UP_S, 0), _FASTEST)
+        self._shown = max(0, self._shown - pace * seconds)
 
     def _expected(self) -> float:
-        known = _TRUST * self._usual_s + sum(self._measured)
-        step = known / (_TRUST + len(self._measured))
-        steps = self.steps * step + self._checks * (step + FULL_SPEED_S)
-        longest = step if self.steps else step + FULL_SPEED_S
-        steps -= min(self._in_step, longest)
-        return self.everyday_s + self._warm_ups_s + max(0, steps)
+        step = _average(self._usual_s, _TRUST, self._measured)
+        check = _average(step + FULL_SPEED_S, 1, self._checked)
+        left = self.steps * step + self._checks * check
+        left -= min(self._in_step, step if self.steps else check)
+        return self.everyday_s + self._warm_ups_s + max(0, left)
+
+
+def _average(usual_s: float, trust: int, measured: Sequence[float]) -> float:
+    """trust: as many of the measured ones as the usual one counts."""
+    return (trust * usual_s + sum(measured)) / (trust + len(measured))
 
 
 def _usual_step_s(plan: CoolingTestPlan) -> float:

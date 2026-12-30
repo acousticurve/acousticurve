@@ -134,6 +134,19 @@ def test_the_speeds_are_tried_after_the_last_step(tested: CoolingResult) -> None
     assert not result.notes
 
 
+@pytest.mark.parametrize("cooler_s", [600, 900, 1500])
+def test_a_jumpy_reading_does_not_hide_that_a_slow_part_still_warms(
+    cooler_s: float, tested: CoolingResult
+) -> None:
+    """Such as a processor on a big water loop, whose limit would be passed later."""
+    pc = SimulatedPC(cooler_s=cooler_s, jumps_c=1.0)
+    check = Script(SLOW)
+    run(pc, check.make, earlier=tested)
+    (seen,) = check.seen
+    assert not isinstance(seen, str)
+    assert seen["cpu"] > pc.steady(("cpu",), SLOW)["cpu"] - 6
+
+
 def test_what_the_overheat_protection_made_of_the_speeds_is_what_counts() -> None:
     """It can hold every fan above the speed that the check asked for."""
     pc = SimulatedPC(guard_percent=35.0)
@@ -214,7 +227,7 @@ def test_a_finished_test_goes_straight_to_the_check(tested: CoolingResult) -> No
     result = run(pc, check.make, earlier=tested, plan=plan, save=saved.append)
     assert result.checked == saved[-1].checked == SLOW
     assert result.steps == tested.steps
-    assert pc.now - 1000 < 1100
+    assert pc.now - 1000 < 1400
     assert pc.events[:2] == ["begin 100", "start cpu"]
 
 
@@ -421,8 +434,8 @@ def test_the_check_runs_under_the_same_share_of_a_load() -> None:
     cpu = replace(PARTS["cpu"], chip={"cpu": 30}, cooler={"cpu": 30})
     pc, check = SimulatedPC(parts={**PARTS, "cpu": cpu}), Script(SLOW)
     result = run(pc, check.make, limits={**LIMITS, "cpu": 85})
-    assert pc.shares == [1, 0.7, 0.7, 1, 0.7, 1]
-    assert result.checked == SLOW and result.load_shares["cpu"] == 0.7
+    assert pc.shares == [1, 0.5, 0.5, 1, 0.5, 1]
+    assert result.checked == SLOW and result.load_shares["cpu"] == 0.5
 
 
 def test_a_load_that_had_less_power_confirms_nothing() -> None:
@@ -464,13 +477,13 @@ def test_the_time_left_includes_the_check(tested: CoolingResult) -> None:
     pc, check = SimulatedPC(guard_band_c=None), Script(SLOW, MEDIUM)
     seen: list[tuple[float, CoolingProgress]] = []
     run(pc, check.make, limits=HOT, tell=lambda now: seen.append((pc.now, now)))
-    left = [now.seconds_left for _, now in seen]
+    left = [now.seconds_left or 0 for _, now in seen]
     assert left[0] == pytest.approx(whole, abs=1)
     assert left == sorted(left, reverse=True)
     checking = [now for _, now in seen if now.stage == "check" and now.loads]
     assert [now.round for now in checking] == sorted(now.round for now in checking)
     assert {now.round for now in checking} == {1, 2}
-    assert "round 1" in checking[0].message and checking[0].seconds_left > 600
+    assert "round 1" in checking[0].message and (checking[0].seconds_left or 0) > 600
     assert all(now.done == now.total == 10 for now in checking)
 
 

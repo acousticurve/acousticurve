@@ -1,5 +1,5 @@
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
@@ -13,10 +13,12 @@ from acousticurve.measure.cooling import (
 )
 from acousticurve.measure.cooling_model import (
     CoolingResult,
+    CoolingStep,
     CoolingTestPlan,
     TemperatureLog,
 )
 from acousticurve.measure.cooling_resume import open_steps
+from acousticurve.measure.cooling_step import MeasuredStep
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 
 LIMITS = {"cpu": 75.0, "gpu": 85.0, "ram": 80.0}
@@ -234,3 +236,37 @@ def test_a_saved_result_does_not_change_afterwards() -> None:
     keep: Callable[[CoolingResult], None] = saved.append
     build(SimulatedPC()).run(ignore, never, keep)
     assert len(saved[0].steps) == 0 and len(saved[1].steps) == 1
+
+
+@pytest.mark.parametrize("share", [0.7, 0.5, 0.35])
+@pytest.mark.parametrize("stopped_in", ["CPU load, Exhaust at 50%", None])
+def test_a_cpu_load_that_was_lowered_in_another_way_does_not_go_on(
+    share: float, stopped_in: str | None
+) -> None:
+    """Half of the threads heated a processor far more than half of the time does."""
+    earlier = (
+        stop_in(stopped_in) if stopped_in else build(SimulatedPC()).run(ignore, never)
+    )
+    steps = [
+        replace(step, shares={"cpu": share}, pauses=False)
+        if isinstance(step, MeasuredStep) and "cpu" in step.loads
+        else step
+        for step in earlier.steps
+    ]
+    pc = SimulatedPC()
+    with pytest.raises(CoolingTestError, match="lowered the CPU load in another way"):
+        build(pc, replace(earlier, steps=steps)).run(ignore, never)
+    assert "start cpu" not in pc.events
+
+
+def test_a_test_begun_with_version_0_0_2_goes_on() -> None:
+    """It knew only full loads, and did not write down how much of them ran."""
+    earlier = stop_in("GPU load, Exhaust at 50%")
+    known = [field.name for field in fields(CoolingStep)]
+    steps = [
+        CoolingStep(**{name: getattr(step, name) for name in known})
+        for step in earlier.steps
+    ]
+    result = build(SimulatedPC(), replace(earlier, steps=steps)).run(ignore, never)
+    assert [*result.steps[: len(steps)]] == steps
+    assert not open_steps(PLAN, result)

@@ -144,7 +144,7 @@ class _DemoRun:
         self._notes: tuple[str, ...] = ()
         self._part = max((step.part + 1 for step in self._steps), default=0)
         self._now = CoolingProgress("checking", "", 0, 0)
-        self._told: tuple[str, int] | None = None
+        self._told: tuple[str, int | None] | None = None
         self._percents: dict[str, float] = {}
 
     def skip_everyday(self) -> None:
@@ -246,7 +246,6 @@ class _DemoRun:
     ) -> None:
         """asked: its speed in the plan, if it runs at another one."""
         self._pc.heat.under_load = True
-        self._time.step_started()
         others = self._shared if fan is not None else percent
         speeds = dict.fromkeys(self._plan.fans, others)
         self._set(speeds if fan is None else speeds | {fan: percent})
@@ -314,7 +313,8 @@ class _DemoRun:
         which: int = 0,
     ) -> None:
         left = self._time.seconds
-        if (told := (message, math.ceil(left / 60))) == self._told:
+        minutes = None if left is None else math.ceil(left / 60)
+        if (told := (message, minutes)) == self._told:
             return
         self._told = told
         now = CoolingProgress(
