@@ -6,12 +6,13 @@ from ..measure.cooling_model import CoolingResult, less_load
 from ..pairs import Pulses
 from ..profile.store import Profile
 from .averaging import FullLoad
-from .avoid import Apart, from_quiet, keep_apart
+from .avoid import Apart, from_quiet, keep_apart, louder_than
 from .basis import MARGIN_C, SLOWEST_UNDER_LOAD, Basis, find_basis
 from .current import steady_at
 from .effects import MATTERS_C, CoolingModel, Effect
 from .explain import (
     Faster,
+    StillPulsing,
     not_heated,
     part_of_full_load,
     runs_faster,
@@ -139,7 +140,9 @@ def build_plan(
                     parts,
                     speeds[fan],
                     needed[fan],
-                    next_from(speeds[fan], SLOWEST_UNDER_LOAD),
+                    before[fan]
+                    if before[fan] > next_from(basis.speeds[fan], SLOWEST_UNDER_LOAD)
+                    else None,
                     averaged,
                     cooling.names,
                 )
@@ -160,18 +163,7 @@ def build_plan(
         notes.append(not_heated(cold))
     if less := less_load(cooling.load_shares):
         notes.append(part_of_full_load(less))
-    for apart, when in ((cool, "while your PC is cool"), (load, "under load")):
-        notes += [
-            still_pulses(
-                [names[fan] for fan in pair.fans],
-                pair.percents,
-                when,
-                apart.more_db,
-                heard=pair.heard,
-                unchecked=apart.unchecked,
-            )
-            for pair in apart.left
-        ]
+    notes += _still_pulsing(cool, load, names)
     levels = {fan: one.levels for fan, one in speeds.items()}
     return CurvePlan(
         fans=tuple(planned),
@@ -221,14 +213,19 @@ def _keep_apart(
         """Under load. No fan is slower there than while the PC is cool."""
         return {fan: max(percent, quiet[fan]) for fan, percent in needed.items()}
 
+    quiet = {fan: one.quiet for fan, one in basis.speeds.items()}
+    quiet_louder_db = louder_than(basis.speeds, quiet)
+    load_louder_db = louder_than(basis.speeds, needed)
     cool = keep_apart(
         pulsing,
         basis.speeds,
-        {fan: one.quiet for fan, one in basis.speeds.items()},
+        quiet,
         steady(
             dict.fromkeys(cooling.names, _COLD_C), dict.fromkeys(cooling.names, _COOL_C)
         ),
-        lambda quiet: as_cool(with_quiet(quiet)),
+        # A faster quiet speed can make a fan louder under load as well.
+        lambda faster: max(quiet_louder_db(faster), load_louder_db(with_quiet(faster))),
+        lambda faster: as_cool(with_quiet(faster)),
     )
     load = keep_apart(
         pulsing,
@@ -238,9 +235,25 @@ def _keep_apart(
             {s: t - _LESS_LOAD_C for s, t in warm.items()},
             {s: t + _LESS_LOAD_C for s, t in warm.items()},
         ),
+        load_louder_db,
         as_cool,
     )
     return cool, load
+
+
+def _still_pulsing(cool: Apart, load: Apart, names: Mapping[str, str]) -> list[str]:
+    """A note for each group of fans, also if it pulses at both sets of speeds."""
+    notes: dict[frozenset[str], list[StillPulsing]] = {}
+    for apart, when in ((cool, "while your PC is cool"), (load, "under load")):
+        for group in apart.left:
+            one = StillPulsing(
+                {names[fan]: percent for fan, percent in group.percents.items()},
+                when,
+                group.heard,
+                apart.unchecked,
+            )
+            notes.setdefault(frozenset(group.percents), []).append(one)
+    return [still_pulses(times) for times in notes.values()]
 
 
 def _faster(

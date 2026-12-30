@@ -12,13 +12,14 @@ def why(
     parts: Mapping[str, str],
     speeds: Speeds,
     needed: float,
-    slowest: float,
+    cools_at: float | None,
     averaged: Mapping[str, int],
     names: Mapping[str, str],
 ) -> str:
-    """parts: what each sensor measures, such as "the GPU". slowest: the speed that it
-    has under load in any case. averaged: over how many seconds, for each sensor whose
-    average the curves use. names: of the sensors."""
+    """parts: what each sensor measures, such as "the GPU". cools_at: the speed that the
+    PC needs of it under load, None if that is no more than it has in any case; needed
+    can be faster, so that fans do not pulse. averaged: over how many seconds, for each
+    sensor whose average the curves use. names: of the sensors."""
     most = sorted(effects, key=lambda e: (e.too_warm, e.degrees), reverse=True)
     followed = dict.fromkeys(parts[e.sensor] for e in most if e.matters)
     if speeds.quiet >= FULL:
@@ -34,10 +35,10 @@ def why(
                 f" Uses the average temperature {listed(each)}, to smooth out short "
                 "spikes."
             )
-    elif needed > max(speeds.quiet, slowest):
+    elif cools_at is not None:
         text = (
             "Hardly cooled anything by itself in the test, but all fans together keep "
-            f"your PC cool enough with this one at {needed:g}% under load."
+            f"your PC cool enough with this one at {cools_at:g}% under load."
         )
     else:
         text = (
@@ -108,33 +109,35 @@ def _because(change: Faster) -> str:
     return f"because it {would} pulse with {listed(change.others)}"
 
 
-def still_pulses(
-    names: Sequence[str],
-    percents: Sequence[float],
-    when: str,
-    more_db: float | None,
-    *,
-    heard: bool,
-    unchecked: bool,
-) -> str:
-    """Two fans. when: they run at these speeds. more_db: how much louder all fans would
-    be without that, None if no speeds avoid it."""
-    if more_db is not None:
-        why = (
-            f"To avoid that, your fans would have to be about {more_db:.0f} dB louder, "
-            "so these speeds stay."
-        )
-    elif unchecked:
+@dataclass(frozen=True)
+class StillPulsing:
+    percents: Mapping[str, float]
+    """The speeds of the fans, by name."""
+    when: str
+    """They run at these speeds."""
+    heard: bool
+    unchecked: bool
+
+
+def still_pulses(times: Sequence[StillPulsing]) -> str:
+    """The same fans, while the PC is cool, under load or both."""
+    names = list(times[0].percents)
+    at = [
+        f"{listed(f'{one.percents[name]:g}%' for name in names)} {one.when}"
+        for one in times
+    ]
+    if any(one.unchecked for one in times):
         why = (
             "Faster speeds would avoid that, but a part could then get warmer than in "
             "the cooling test, so these speeds stay."
         )
     else:
-        why = "No faster speeds were found that avoid that."
-    return (
-        f"{listed(names)} {'' if heard else 'may '}pulse together at "
-        f"{listed(f'{percent:g}%' for percent in percents)}, their speeds {when}. {why}"
-    )
+        why = (
+            "Nothing was found that avoids it without making your fans much louder "
+            "or one of them hum, so these speeds stay."
+        )
+    may = "" if any(one.heard for one in times) else "may "
+    return f"{listed(names)} {may}pulse together: at {', and at '.join(at)}. {why}"
 
 
 def not_heated(names: Sequence[str]) -> str:

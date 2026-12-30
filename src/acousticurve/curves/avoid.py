@@ -1,23 +1,20 @@
-"""Speeds at which no two fans pulse together, where that is worth being louder.
+"""Speeds at which no two fans pulse together, where that hardly makes them louder.
 
 The curves rest at two sets of speeds, all quiet ones and all needed ones, and pass
 through what is between. Fans only get faster for this, so they still cool enough.
 """
 
 import heapq
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import count
 
 from ..pairs import Pulsing
 from .speeds import Speeds, at_least, total_level
 
-_FAINT_DB, _DEEP_DB = 3.0, 10.0
-_LEAST_WORTH_DB, _MOST_WORTH_DB = 3.0, 5.0
-"""What a pair that pulses may cost. A review of studies for the UK government (WSP and
-Parsons Brinckerhoff, 2016) counts sound that swells and fades by 3 dB as 3 dB louder
-than it is, and by 10 dB or more as 5 dB louder. That is for all of a sound, so several
-pairs together are not worth more than the most either."""
+_HEARD_WORTH_DB, _PREDICTED_WORTH_DB = 3.0, 1.0
+"""How much louder all fans together may get so that fans do not pulse: more if that was
+heard than if it was only calculated. The owner's choice, as no study tells it."""
 _MOST_TRIES = 1000
 """A count and not a time, so that every run finds the same on every PC."""
 
@@ -28,16 +25,23 @@ of a third one can hide a pair."""
 
 
 @dataclass(frozen=True)
+class Together:
+    """Fans that sound as one tone which swells and fades. Each pulses with another."""
+
+    percents: Mapping[str, float]
+    heard: bool
+    """Two of them at least. False: only calculated."""
+
+
+@dataclass(frozen=True)
 class Apart:
     percents: dict[str, float]
     because: Mapping[str, tuple[Pulsing, ...]]
     """For each fan that got faster: what would pulse with it at its former speed."""
-    left: tuple[Pulsing, ...]
+    left: tuple[Together, ...]
     """These still pulse."""
-    more_db: float | None
-    """How much louder all fans would be without those. None: no speeds avoid them."""
     unchecked: bool = False
-    """Faster speeds would avoid them, but a part could get warmer than in the test."""
+    """Faster speeds would avoid some, but a part could get warmer than in the test."""
 
 
 def keep_apart(
@@ -45,17 +49,17 @@ def keep_apart(
     speeds: Mapping[str, Speeds],
     percents: Percents,
     held: Percents,
+    louder_db: Callable[[Percents], float],
     is_safe: Callable[[Percents], bool] = lambda _: True,
 ) -> Apart:
     """The least loudness and pulsing, from these speeds up. percents: allowed ones.
 
-    held: fans whose speed cannot be changed. is_safe: whether every part stays as cool
-    with these speeds as it did.
+    held: fans whose speed cannot be changed. louder_db: how much louder all fans get
+    with these speeds. is_safe: whether every part stays as cool with them as it did.
     """
-    choices = {fan: at_least(speeds[fan], percents[fan]) for fan in percents}
 
-    def pairs(at: Percents) -> list[Pulsing]:
-        return [one for one in pulsing({**held, **at}) if _worth_db(one) > 0]
+    def pairs(at: Percents) -> Sequence[Pulsing]:
+        return pulsing({**held, **at})
 
     refused = False
 
@@ -65,26 +69,23 @@ def keep_apart(
         refused = refused or not fine
         return fine
 
-    best, clear_db = _search(choices, percents, pairs, safe)
-    best = _without_needless(best, percents, pairs, is_safe)
-    left = tuple(pairs(best))
+    search = _Search(speeds, percents, pairs, louder_db)
+    best = search.best(safe)
+    left = _together(pairs(best))
     unchecked = False
-    if left and clear_db is None and refused:
-        _, elsewhere_db = _search(choices, percents, pairs, lambda _: True)
-        unchecked = elsewhere_db is not None
+    if left and refused:
+        anyhow = search.best(lambda _: True)
+        unchecked = _worth_db(pairs(anyhow)) < _worth_db(pairs(best))
     return Apart(
         best,
         {
             fan: tuple(
-                one
-                for one in pairs({**best, fan: percents[fan]})
-                if fan in one.fans and one not in left
+                one for one in pairs({**best, fan: percents[fan]}) if fan in one.fans
             )
             for fan in best
             if best[fan] > percents[fan]
         },
         left,
-        None if clear_db is None else clear_db - _loudness(choices, best),
         unchecked,
     )
 
@@ -99,66 +100,126 @@ def from_quiet(speeds: Speeds, quiet: float) -> Speeds:
     )
 
 
-def _worth_db(pair: Pulsing) -> float:
-    if pair.depth_db < _FAINT_DB:
-        return 0.0
-    share = min((pair.depth_db - _FAINT_DB) / (_DEEP_DB - _FAINT_DB), 1.0)
-    return _LEAST_WORTH_DB + share * (_MOST_WORTH_DB - _LEAST_WORTH_DB)
+def louder_than(
+    speeds: Mapping[str, Speeds], before: Percents
+) -> Callable[[Percents], float]:
+    """How much louder all of these fans are together than at these speeds."""
+
+    def level(percents: Percents) -> float:
+        return total_level(speeds[fan].levels[p] for fan, p in percents.items())
+
+    before_db = level(before)
+    return lambda percents: level(percents) - before_db
 
 
-def _loudness(speeds: Mapping[str, Speeds], percents: Percents) -> float:
-    return total_level(speeds[fan].levels[p] for fan, p in percents.items())
+def _together(pairs: Sequence[Pulsing]) -> tuple[Together, ...]:
+    """One for all fans that pulse with each other, also by way of a third one."""
+    groups: list[Together] = []
+    for pair in pairs:
+        percents = dict(zip(pair.fans, pair.percents, strict=True))
+        heard, others = pair.heard, list[Together]()
+        for group in groups:
+            if group.percents.keys() & percents.keys():
+                percents = {**group.percents, **percents}
+                heard = heard or group.heard
+            else:
+                others.append(group)
+        groups = [*others, Together(percents, heard)]
+    return tuple(groups)
 
 
-def _search(
-    speeds: Mapping[str, Speeds],
-    start: Percents,
-    pairs: FindPairs,
-    is_safe: Callable[[Percents], bool],
-) -> tuple[dict[str, float], float | None]:
-    """The best speeds, and how loud the quietest ones are at which nothing pulses.
+def _worth_db(pairs: Sequence[Pulsing]) -> float:
+    """Of all that pulses. Fewer fans in a group are no gain, as it still pulses."""
+    return sum(
+        _HEARD_WORTH_DB if group.heard else _PREDICTED_WORTH_DB
+        for group in _together(pairs)
+    )
 
-    From the quietest up, only fans that pulse there get faster.
-    """
-    order = count()
-    best, best_db = dict(start), float("inf")
-    start_db = _loudness(speeds, start)
-    waiting = [(start_db, next(order), dict(start))]
-    seen = {tuple(start.values())}
-    for _ in range(_MOST_TRIES):
-        if not waiting:
-            break
-        loudness, _, now = heapq.heappop(waiting)
-        if now != start and not is_safe(now):
-            continue
-        found = pairs(now)
-        rated = loudness + sum(map(_worth_db, found))
-        if rated < best_db and loudness <= start_db + _MOST_WORTH_DB:
-            best, best_db = now, rated
-        if not found:
-            return best, loudness
-        for fan in dict.fromkeys(fan for pair in found for fan in pair.fans):
-            for percent in speeds[fan].allowed if fan in speeds else ():
-                faster = {**now, fan: percent}
+
+@dataclass(frozen=True)
+class _Search:
+    speeds: Mapping[str, Speeds]
+    start: Percents
+    pairs: FindPairs
+    louder_db: Callable[[Percents], float]
+
+    def best(self, is_safe: Callable[[Percents], bool]) -> dict[str, float]:
+        """From the quietest up, only fans that pulse there get faster."""
+        start = dict(self.start)
+        found = self.pairs(start)
+        at_first = _pairs_of(found)
+        if not at_first:
+            return start
+        best, best_db = start, self.louder_db(start) + _worth_db(found)
+        most_db = _most_db(at_first.values())
+        order = count()
+        waiting = [(self.louder_db(start), next(order), start)]
+        seen = {tuple(start.values())}
+        for _ in range(_MOST_TRIES):
+            if not waiting:
+                break
+            louder_db, _, now = heapq.heappop(waiting)
+            if now != start and not is_safe(now):
+                continue
+            found = self.pairs(now)
+            left = _pairs_of(found)
+            ended = [heard for pair, heard in at_first.items() if pair not in left]
+            rated_db = louder_db + _worth_db(found)
+            allowed = louder_db <= _most_db(ended) and self._moved_are_free(now, found)
+            if rated_db < best_db and allowed:
+                best, best_db = now, rated_db
+            if not found:
+                # The others are louder.
+                break
+            for faster in self._faster(now, found):
                 key = tuple(faster.values())
-                if percent > now[fan] and key not in seen:
-                    seen.add(key)
-                    level = _loudness(speeds, faster)
-                    heapq.heappush(waiting, (level, next(order), faster))
-    return best, None
+                if key in seen:
+                    continue
+                seen.add(key)
+                more_db = self.louder_db(faster)
+                if more_db <= most_db:
+                    heapq.heappush(waiting, (more_db, next(order), faster))
+        return self._without_needless(best, is_safe)
+
+    def _faster(
+        self, now: Percents, found: Sequence[Pulsing]
+    ) -> list[dict[str, float]]:
+        fans = dict.fromkeys(fan for pair in found for fan in pair.fans)
+        return [
+            {**now, fan: percent}
+            for fan in fans
+            if fan in now
+            for percent in self.speeds[fan].clear
+            if percent > now[fan]
+        ]
+
+    def _without_needless(
+        self, percents: dict[str, float], is_safe: Callable[[Percents], bool]
+    ) -> dict[str, float]:
+        """A fan that got faster first may not need it any more once another one did."""
+        for fan, percent in self.start.items():
+            back = {**percents, fan: percent}
+            if back == percents or not is_safe(back):
+                continue
+            found = self.pairs(back)
+            as_good = _worth_db(found) <= _worth_db(self.pairs(percents))
+            if as_good and self._moved_are_free(back, found):
+                percents = back
+        return percents
+
+    def _moved_are_free(self, now: Percents, found: Sequence[Pulsing]) -> bool:
+        """No fan got faster only to go on pulsing, or to pulse with another one."""
+        return all(
+            now.get(fan) == self.start.get(fan) for pair in found for fan in pair.fans
+        )
 
 
-def _without_needless(
-    percents: dict[str, float],
-    start: Percents,
-    pairs: FindPairs,
-    is_safe: Callable[[Percents], bool],
-) -> dict[str, float]:
-    """A fan that got faster first may not need it any more once another one did."""
-    for fan, percent in start.items():
-        back = {**percents, fan: percent}
-        if back == percents or not is_safe(back):
-            continue
-        if sum(map(_worth_db, pairs(back))) <= sum(map(_worth_db, pairs(percents))):
-            percents = back
-    return percents
+def _pairs_of(found: Sequence[Pulsing]) -> dict[frozenset[str], bool]:
+    """Whether each was heard."""
+    return {frozenset(pair.fans): pair.heard for pair in found}
+
+
+def _most_db(heard: Iterable[bool]) -> float:
+    """What all fans together may cost where these pairs end."""
+    each = [_HEARD_WORTH_DB if one else _PREDICTED_WORTH_DB for one in heard]
+    return max(each, default=0.0)
