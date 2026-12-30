@@ -1086,14 +1086,23 @@ def test_a_speed_file_in_use_is_tried_again(
     opened = Path.open
     failures = [PermissionError(), PermissionError()]
 
-    def busy(self: Path, mode: str, buffering: int) -> object:
-        if failures:
+    def busy(
+        self: Path,
+        mode: str = "r",
+        buffering: int = -1,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> object:
+        # The watch on the guard reads files meanwhile, on a thread of its own.
+        if failures and mode != "r":
             raise failures.pop()
-        return opened(self, mode, buffering)
+        return opened(self, mode, buffering, encoding, errors, newline)
 
     monkeypatch.setattr(Path, "open", busy)
     setup.link.set_percent(EXHAUST, 50)
     monkeypatch.undo()
+    assert not failures
     assert setup.link.read().percent[EXHAUST] == 50.0
 
 
