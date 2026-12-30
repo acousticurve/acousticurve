@@ -16,7 +16,14 @@ from typing import Literal
 from ..measure.model import MicrophoneKind, SoundTestResult
 from ..profile.store import Profile
 from .pages import Card, CardLine, CardRow, Headline, ResultRow, SoundCurves, Strip
-from .results import Judgement, judge, results_page, sound_curves, split_reason
+from .results import (
+    Judgement,
+    judge,
+    pulsing_pairs,
+    results_page,
+    sound_curves,
+    split_reason,
+)
 from .state import listed, number_of, ranges_text, short_name
 
 ADDRESS = "github.com/acousticurve"
@@ -30,6 +37,7 @@ _LONGEST_NAME = 40
 """In the text, which nothing can shorten later."""
 
 _FINE = "No hum at any speed."
+_FINE_BUT = "No hum at any speed, but two of them pulse when they run together."
 _LINES = "Each line up: about twice as loud."
 """They are 10 dB apart. The picture has no dB, as that needs explaining."""
 _ONE_FAN_ONLY = "Loudness is only comparable within one fan."
@@ -88,7 +96,7 @@ def make_card(result: SoundTestResult) -> Card:
     problems = count["hums"] or count["pulses"]
     if len(fans) == 1 or problems == 1:
         return _headline_card(profile, fans, text)
-    return _rows_card(profile, fans, *_summary(fans), text)
+    return _rows_card(profile, fans, *_summary(profile, fans), text)
 
 
 def _found(profile: Profile) -> list[_Fan]:
@@ -233,7 +241,7 @@ def _card(
 # Their words
 
 
-def _summary(fans: Sequence[_Fan]) -> tuple[str, str]:
+def _summary(profile: Profile, fans: Sequence[_Fan]) -> tuple[str, str]:
     """Title and lead for a finished test of several fans."""
     count = Counter(f.verdict for f in fans)
     for verdict in ("hums", "pulses", "fine"):
@@ -255,7 +263,7 @@ def _summary(fans: Sequence[_Fan]) -> tuple[str, str]:
         )
     if verdict == "fine":
         if some == len(fans):
-            return title, _FINE
+            return title, _FINE_BUT if pulsing_pairs(profile) else _FINE
         rest = len(fans) - some
         others = "the other one" if rest == 1 else f"the other {rest}"
         return title, f"The result for {others} is inconclusive."

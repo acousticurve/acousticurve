@@ -136,7 +136,8 @@ def result_of(name: str, fan: str) -> SoundTestResult:
 def test_before_the_first_message() -> None:
     test = Run().test
     assert (test.title, test.minutes_left()) == ("Starting", None)
-    assert [p.name for p in test.parts()] == ["Setup", "Rear exhaust", "Front intake"]
+    names = ["Setup", "Rear exhaust", "Front intake", "Pairs"]
+    assert [p.name for p in test.parts()] == names
     assert sum(p.share for p in test.parts()) == pytest.approx(1)
     assert [f.message for f in test.fans(None)] == [Message("none", "", "Waiting")] * 2
 
@@ -182,7 +183,7 @@ def test_a_flush_belongs_to_the_fan_that_comes_next() -> None:
     run = Run()
     run.start()
     run.sweep("a")
-    assert [p.done for p in run.test.parts()] == [1, 1, 0]
+    assert [p.done for p in run.test.parts()][:3] == [1, 1, 0]
     run.say("flush", "b")
     assert run.test.parts()[2].current
     assert run.test.fans(None)[1].message.text == "Full speed, cooling the PC"
@@ -194,10 +195,27 @@ def test_parts_fill_up() -> None:
     run = Run()
     run.start()
     run.sweep("a", 8)
-    room, rear, front = run.test.parts()
+    room, rear, front, _ = run.test.parts()
     assert (room.done, room.current) == (1, False)
     assert rear.current and rear.done == pytest.approx(8 / 17)
     assert (front.done, front.current) == (0, False)
+
+
+def test_the_pairs_at_the_end_have_a_part_of_their_own() -> None:
+    run = Run()
+    run.start()
+    for fan in ("a", "b"):
+        run.measure(fan, breaks=())
+    assert run.done == TOTAL
+    for done, left_min in ((0, 1), (1, 1)):
+        run.test.add(Progress("pair", "Both", TOTAL + done, TOTAL + 2))
+        assert run.test.hears_pairs
+        assert run.test.minutes_left() == left_min
+        pairs = run.test.parts()[-1]
+        assert pairs.current
+        assert [p.done for p in run.test.parts()][:3] == [1, 1, 1]
+    run.test.add(Progress("restoring", "Restoring", TOTAL + 2, TOTAL + 2))
+    assert run.test.parts()[-1].done == 1 and not run.test.hears_pairs
 
 
 def test_a_finished_fan_shows_its_verdict() -> None:
@@ -219,7 +237,7 @@ def test_a_finished_fan_shows_its_verdict() -> None:
 def test_a_resumed_test_starts_with_the_finished_fans() -> None:
     earlier = result_of("Rear exhaust", "a")
     run = Run(replace(PLAN, earlier=earlier))
-    assert [p.name for p in run.test.parts()] == ["Setup", "Front intake"]
+    assert [p.name for p in run.test.parts()] == ["Setup", "Front intake", "Pairs"]
     rear, front = run.test.fans(None)
     assert rear.message.text == "Hums at 45 to 55%"
     assert front.message.text == "Waiting"

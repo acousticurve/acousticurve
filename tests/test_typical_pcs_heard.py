@@ -197,7 +197,8 @@ def test_a_typical_pc_as_the_window_sets_it_up(
     for fan in fans:
         about_the_tone = fan in hums
         most = 1 + about_the_tone + (fan in followed)
-        assert len(window.fan_page(fan).notes) <= most
+        notes = window.fan_page(fan).notes
+        assert sum("when they run together" not in n.fact for n in notes) <= most
 
 
 ROOM = "GPU Fan 1 did not stop, so the background noise recording includes its sound"

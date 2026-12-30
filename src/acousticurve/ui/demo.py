@@ -45,6 +45,7 @@ from ..measure.cooling import CoolingProgress
 from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
+from ..pairs import ListenedPair
 from ..profile.store import FanToTest, Profile, save_profile
 from ..report import save_report
 from .demo_cooling import (
@@ -593,9 +594,18 @@ def example_result() -> SoundTestResult:
             room_db=_ROOM_DB,
             full_speed_db=-55.0,
             temperatures=_example_heat([fan.name for fan in fans]),
+            pairs=_example_pairs(cpu, front, chassis),
         ),
         _heard(),
     )
+
+
+def _example_pairs(*fans: _DemoFan) -> list[ListenedPair]:
+    ids = [f.fan.identifier for f in fans]
+    return [
+        ListenedPair((ids[0], ids[1]), (80.0, 77.5), 181.0, 2.4, 14.0),
+        ListenedPair((ids[0], ids[2]), (65.0, 70.0), 152.0, None, None),
+    ]
 
 
 def _example_heat(fans: Sequence[str]) -> HeatHistory:

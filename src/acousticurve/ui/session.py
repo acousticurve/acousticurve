@@ -502,6 +502,7 @@ class Session:
             stopping=stopping,
             next=Next("", ""),
             place=None if self._stopping else test.place,
+            can_skip=test.hears_pairs and not stopping,
         )
 
     def _before_test(self, asked: Sequence[str] | None = None) -> SoundTestPage:
@@ -572,6 +573,9 @@ class Session:
 
     def go_on_anyway(self) -> None:
         self._wishes.put("go on")
+
+    def skip_pairs(self) -> None:
+        self._wishes.put("skip")
 
     def _to_test(self, asked: Sequence[str] | None) -> list[Fan]:
         found = self._fans.found
