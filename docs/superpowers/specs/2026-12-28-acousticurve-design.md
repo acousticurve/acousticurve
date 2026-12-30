@@ -1181,9 +1181,16 @@ change grows with the watts: from 60 to 40% they cost 4.3 °C at 154 W and 3.0 �
 - *Each try takes 90 s*: 20 s without a CPU load, as a few cores leave the cooler less warm than all of them, then 70 s of
   load. Where the temperature ends up is worked out from how slowly this cooler warmed up in the first step (off by -2.1
   to +2.2 °C on 90% of simulated PCs). Two tries with all fans at 100%, and only if one is hotter, one at the shared speed
-  and one in the check: 3 or 6 minutes.
+  and one in the check. With the minute below that is 4 or 7 minutes, and more if a try has to be repeated.
 - *Limits.* All rules of the other steps apply. In the first 10 s one reading 2 °C below the limit ends the load, as a core
-  is hot within seconds. If it gets there later, it runs once more from a cool PC, as that can be heat of the load before.
+  is hot within seconds. Such a stop can also come from a cooler that is still hot from all cores: that gave 7 of 97
+  simulated PCs fans that were 5 to 14 dB too loud. So only a second try counts. It waits until the CPU gets no cooler, and
+  then runs for 4 minutes, as a cooler that starts cold is too far from its end for a shorter one.
+- *Afterwards* the load on all cores runs with all fans at 100% for at least a minute before a fan slows down. Many CPUs
+  draw more power for about a minute after they had less to do. A CPU that did so in the first step (its temperature fell
+  by 2 °C or more while the load went on) also gets a minute in each try before that counts.
+- *A stop during the last round* keeps the speeds that the load on all cores has confirmed. The pages then say that
+  they are only confirmed for all cores.
 - *Windows chooses the cores.* The load asks for full speed (HighQoS) and has a normal priority, or a hybrid CPU could
   move it to its slow cores.
 - *The share* of the fans' effect is what was measured at the two speeds, blended with the ratio of the watts, or 0.85
@@ -1200,7 +1207,8 @@ help, that is a little above the speed under full load. If they cannot, they run
 keeps the CPU there. A flatter end would be quieter, but then the curve would no longer reach full speed at the limit.
 Only a higher limit helps, so the pages say that.
 
-Simulated with 300 PCs of 2 to 64 cores, on seeds that neither the design nor the tests used. Half of them do not have
+Simulated with 300 PCs of 2 to 64 cores, on seeds that neither the design nor the tests used, before the second try, the
+minute afterwards and the kept speeds were added. Half of them do not have
 the effect, a third has no power reading. "Game" is 50 minutes with a few busy cores and the GPU load, "game after full
 load" is 20 minutes of it after 40 minutes with everything under load:
 
