@@ -23,6 +23,8 @@ ENDED_EARLY = "The test did not finish."
 """How a note on that begins."""
 ENDED_EARLY_0_0_1 = "The test ended early."
 """As in the results that version 0.0.1 saved."""
+LESS_LOAD = ", so the test used "
+"""In the note on a load that was too much, after the reason."""
 
 
 def load_name(loads: Sequence[Load]) -> str:
@@ -96,6 +98,20 @@ class LoadRunner(Protocol):
 
     def stop(self) -> None:
         """Safe to call twice. Raises OSError if a load does not end."""
+        ...
+
+
+class ProcessorMeter(Protocol):
+    """What Windows says of the processor, for when FanControl does not know it."""
+
+    def start(self) -> None: ...
+
+    def watts(self) -> float | None:
+        """At once; None while there is no recent value."""
+        ...
+
+    def stop(self) -> None:
+        """Safe to call twice."""
         ...
 
 

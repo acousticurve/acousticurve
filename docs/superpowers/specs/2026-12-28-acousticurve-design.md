@@ -726,6 +726,12 @@ without a result.
 - *RAM keeps 8 °C only while it has a load of its own.* Without one, its heat comes from the others, which are what a game
   does too. They get less load only from 2 °C under its limit.
 
+**CPU power.** On the same PC FanControl listed no power sensor at all, so nothing showed whether another program changed the
+CPU load. Windows has the RAPL registers as performance counters there (`\Energy Meter(*)\Power`, in milliwatts, one
+instance per core and `..._PKG` for the whole processor). They need no administrator rights, and one query took about 1 ms.
+`measure/processor_power.py` reads them once a second when FanControl has no value. Only the cooling test uses them, to
+compare steps, never to protect anything.
+
 **After the safety review of 2026-12-29:**
 
 - In the cooling test the overheat protection of the test config starts 4 °C below a limit, not 10 °C as in the sound test,

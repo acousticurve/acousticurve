@@ -81,6 +81,7 @@ class Window:
         monkeypatch.setattr(real_cooling, "CoolingTest", test)
         monkeypatch.setattr(real_cooling, "ProcessLoads", loads)
         monkeypatch.setattr(real_cooling, "NvidiaPower", lambda: FakeMeter(None))
+        monkeypatch.setattr(real_cooling, "ProcessorPower", lambda: FakeMeter(None))
         monkeypatch.setattr(real_cooling, "connect_rpc", lambda: pc.fake)
         monkeypatch.setattr(real_cooling, "has_separate_gpu", lambda: True)
         runs = "gpu" in pc.available()

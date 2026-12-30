@@ -24,6 +24,7 @@ from ..measure.cooling_store import load_cooling, save_cooling
 from ..measure.graphics_load import has_graphics_card, has_separate_gpu
 from ..measure.loads import ProcessLoads
 from ..measure.power import NvidiaPower
+from ..measure.processor_power import ProcessorPower
 from ..profile.store import Profile
 from .cooling_results import spins_from
 from .desktop import on_battery
@@ -122,6 +123,7 @@ class _Run:
             setup.plan,
             setup.limits,
             graphics_power=NvidiaPower(),
+            processor_power=ProcessorPower(),
             earlier=setup.earlier,
             air_cooled=setup.air_cooled,
             has_gpu=setup.has_gpu,

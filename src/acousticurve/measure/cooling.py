@@ -43,6 +43,7 @@ from .cooling_heat import (
 from .cooling_model import (
     ENDED_EARLY,
     ENDED_EARLY_0_0_1,
+    LESS_LOAD,
     MATTERS_C,
     CoolingResult,
     CoolingStep,
@@ -52,6 +53,7 @@ from .cooling_model import (
     Load,
     LoadRunner,
     PowerMeter,
+    ProcessorMeter,
     Shares,
     SpeedCheck,
     TemperatureLog,
@@ -169,7 +171,6 @@ them set a limit."""
 _CHECKING = "Checking the new speeds together"
 _NOT_CHECKED = "The new speeds were not checked"
 _NOT_CONFIRMED = "The new speeds are not confirmed"
-_LESS_LOAD = ", so the test used "
 _UNMEASURED = " showed no temperature when the test began, so it was not measured."
 
 _NOTHING: Mapping[str, float] = MappingProxyType({})
@@ -304,6 +305,7 @@ class CoolingTest:
         graphics_power: PowerMeter | None = None,
         earlier: CoolingResult | None = None,
         *,
+        processor_power: ProcessorMeter | None = None,
         air_cooled: bool = False,
         spins_from: Mapping[str, float] = _NOTHING,
         has_gpu: bool | None = None,
@@ -333,6 +335,7 @@ class CoolingTest:
         self._clock = clock
         self._sleep = sleep
         self._meter = graphics_power or NvidiaPower()
+        self._processor_meter = processor_power
         self._earlier = earlier
         self._air_cooled = air_cooled
         self._spins_from = spins_from
@@ -405,6 +408,7 @@ class CoolingTest:
         self._room: dict[str, float] = {}
         """The same, kept for the search for a lower load."""
         self._metered = False
+        self._processor_metered = False
 
         self._part = 0
         self._everyday = TemperatureLog(INTERVAL_S, {})
@@ -476,8 +480,9 @@ class CoolingTest:
         except Exception as error:
             _logger.exception("the fans could not be given back")
             lost = f"Your fan settings may not be restored: {error}"
-        with suppress(Exception):
-            self._meter.stop()
+        for meter in filter(None, (self._meter, self._processor_meter)):
+            with suppress(Exception):
+                meter.stop()
         return _Afterwards(lost, still, load)
 
     def _tell_lost(self) -> None:
@@ -818,6 +823,9 @@ class CoolingTest:
         if number(readings.power_w.get("gpu")) is None or self._gpu_sensor:
             self._metered = True
             self._meter.start()
+        if self._processor_meter and number(readings.power_w.get("cpu")) is None:
+            self._processor_metered = True
+            self._processor_meter.start()
         for temperature in listed:
             sensor = temperature.identifier
             value = _celsius(first.get(sensor))
@@ -977,9 +985,13 @@ class CoolingTest:
             self._notes = [
                 note
                 for note in self._notes
-                if not (note.startswith(name) and _LESS_LOAD in note)
+                if not (note.startswith(name) and LESS_LOAD in note)
             ]
-            self._note(f"{name}: {why}{_LESS_LOAD}{less_load(shares)}.")
+            no_ram = " The other loads still warm your RAM."
+            self._note(
+                f"{name}: {why}{LESS_LOAD}{less_load(shares)}."
+                f"{no_ram if shares.get('ram') == 0 else ''}"
+            )
         self._keep()
 
         for fan, percents in missing.items():
@@ -1991,7 +2003,10 @@ class CoolingTest:
         graphics = number(readings.power_w.get("gpu"))
         if graphics is None and self._metered:
             graphics = self._meter.watts()
-        return {"cpu": number(readings.power_w.get("cpu")), "gpu": graphics}
+        processor = number(readings.power_w.get("cpu"))
+        if processor is None and self._processor_meter and self._processor_metered:
+            processor = self._processor_meter.watts()
+        return {"cpu": processor, "gpu": graphics}
 
     def _tell(
         self,

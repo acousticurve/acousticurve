@@ -565,6 +565,31 @@ def test_nvidia_smi_is_only_asked_when_fancontrol_has_no_graphics_power() -> Non
     assert result.steps[0].power_w["gpu"] == pytest.approx(200)
 
 
+def test_windows_is_only_asked_when_fancontrol_has_no_processor_power() -> None:
+    def tested(pc: SimulatedPC, meter: FakeMeter) -> CoolingResult:
+        test = CoolingTest(
+            pc,
+            pc,
+            PLAN,
+            LIMITS,
+            pc.clock,
+            pc.sleep,
+            FakeMeter(),
+            processor_power=meter,
+        )
+        return test.run(lambda progress: None, lambda: False)
+
+    meter = FakeMeter(120.0)
+    result = tested(SimulatedPC(), meter)
+    assert (meter.started, meter.stopped) == (0, 1)
+    assert result.steps[-1].power_w["cpu"] == pytest.approx(140)
+
+    pc = SimulatedPC(power=lambda source: 15.0 if source == "gpu" else None)
+    result = tested(pc, meter)
+    assert (meter.started, meter.stopped) == (1, 2)
+    assert result.steps[0].power_w["cpu"] == pytest.approx(120)
+
+
 def test_unknown_power_is_a_gap_or_left_out() -> None:
     pc = SimulatedPC(power=lambda source: None)
     result = build(pc, meter=FakeMeter(None)).run(lambda progress: None, lambda: False)

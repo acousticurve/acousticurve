@@ -18,7 +18,7 @@ FanControl's settings have a list of sources. You can turn each one on or off.
 
 | Source | What it provides | If it is off |
 | --- | --- | --- |
-| CPU | CPU temperature and power draw | No test can start |
+| CPU | CPU temperature, and its power draw on some PCs. For the cooling test, the app can also read the power draw from Windows | No test can start |
 | Motherboard, Controller, Embedded EC | Fans connected to your motherboard or a fan controller | Those fans are missing |
 | GPU, NvAPI, ADLX | GPU temperature and fans | No cooling test and no new curves if your PC has a separate GPU. See the next section. |
 | Memory | RAM temperature, if your modules have a sensor | The tests can't monitor your RAM, and the new curves can't take it into account |

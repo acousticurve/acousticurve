@@ -169,6 +169,8 @@ def test_why_it_ended_is_apart_from_the_other_notes() -> None:
     assert ended_early(WHOLE) == ""
     less = replace(WHOLE, load_shares={"cpu": 1.0, "gpu": 0.35, "ram": 0.0})
     assert "used 35% of the GPU load and no RAM load, because" in notes(less)[0]
+    why = "CPU, GPU and RAM load: DIMM A2 came close, so the test used no RAM load."
+    assert notes(replace(less, notes=[why])) == (why,), "not the same thing twice"
 
 
 def test_a_missing_power_reading_is_one_line_in_the_notes() -> None:

@@ -8,6 +8,7 @@ from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import (
     ENDED_EARLY,
     ENDED_EARLY_0_0_1,
+    LESS_LOAD,
     MATTERS_C,
     CoolingResult,
     CoolingStep,
@@ -284,7 +285,8 @@ def notes(result: CoolingResult) -> tuple[str, ...]:
         for note in result.notes
         if not note.startswith((ENDED_EARLY, ENDED_EARLY_0_0_1, *_UNCHECKED))
     ]
-    if less := less_load(result.load_shares):
+    less = less_load(result.load_shares)
+    if less and not any(LESS_LOAD in note for note in found):
         found.insert(
             0,
             f"The test used {less}, because with more a part got close to its limit "
