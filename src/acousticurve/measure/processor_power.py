@@ -13,11 +13,12 @@ type ReadCounters = Callable[[], Mapping[str, float]]
 _EVERY_S = 1.0
 _OLDEST_S = 10.0
 _BELIEVABLE_W = 1.0, 2000.0
-_COUNTER = r"\Energy Meter(*)\Power"
+POWER = r"\Energy Meter(*)\Power"
 """Of the RAPL registers, since Windows 11 on many PCs. Needs no administrator."""
 _WHOLE = "_pkg"
 """How the name of a whole processor ends. The others are its cores and its RAM."""
-_AS_FLOAT = 0x200
+_AS_FLOAT = 0x200 | 0x8000
+"""Not cut off at 100, which matters for percent."""
 _MORE_DATA = 0x800007D2
 
 
@@ -31,7 +32,7 @@ class ProcessorPower:
         every_s: float = _EVERY_S,
     ) -> None:
         self._clock = clock
-        self._connect = connect or _connect
+        self._connect = connect or _connect_power
         self._every_s = every_s
         self._stopped = threading.Event()
         self._latest = -math.inf, 0.0
@@ -80,16 +81,19 @@ class _Item(ctypes.Structure):
     _fields_ = (("name", ctypes.c_wchar_p), ("value", _Value))
 
 
-def _connect() -> ReadCounters:
+def _connect_power() -> ReadCounters:
+    return connect(POWER)
+
+
+def connect(name: str) -> ReadCounters:
+    """name: of a counter, in English, with a * for all of its instances."""
     if sys.platform != "win32":
         raise OSError("only Windows has these counters")
     pdh = ctypes.WinDLL("pdh")
     query, counter = ctypes.c_void_p(), ctypes.c_void_p()
     _check(pdh.PdhOpenQueryW(None, None, ctypes.byref(query)))
     # The English name works in every language of Windows.
-    _check(
-        pdh.PdhAddEnglishCounterW(query, _COUNTER, None, ctypes.byref(counter)),
-    )
+    _check(pdh.PdhAddEnglishCounterW(query, name, None, ctypes.byref(counter)))
 
     def read() -> Mapping[str, float]:
         _check(pdh.PdhCollectQueryData(query))

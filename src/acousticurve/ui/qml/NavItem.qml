@@ -4,6 +4,8 @@ import QtQuick.Controls.Basic
 AbstractButton {
     id: item
 
+    // What is wrong there. It takes the place of the name.
+    property string alert: ""
     property bool current: false
     property bool done: false
     property bool low: false
@@ -11,7 +13,7 @@ AbstractButton {
     property bool running: false
     property string sign: ""
 
-    Accessible.name: [text, running ? "running" : "", current ? "open now" : done ? "done" : ""].filter(t => t).join(", ")
+    Accessible.name: [text, running ? "running" : "", alert, current ? "open now" : done ? "done" : ""].filter(t => t).join(", ")
     Accessible.role: Accessible.Button
     implicitHeight: Math.max(Theme.px(low ? 30 : 36), label.implicitHeight + Theme.px(low ? 4 : 8))
 
@@ -63,9 +65,9 @@ AbstractButton {
             anchors.leftMargin: Theme.px(10)
             anchors.right: badge.visible ? badge.left : parent.right
             anchors.verticalCenter: parent.verticalCenter
-            color: !item.enabled && !item.current ? Theme.ink3 : item.current || item.hovered ? Theme.ink : Theme.ink2
-            strong: item.current || item.running
-            text: item.text
+            color: item.alert !== "" ? Theme.humtext : !item.enabled && !item.current ? Theme.ink3 : item.current || item.hovered ? Theme.ink : Theme.ink2
+            strong: item.current || item.running || item.alert !== ""
+            text: item.alert || item.text
         }
 
         Small {
