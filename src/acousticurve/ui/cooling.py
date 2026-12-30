@@ -310,6 +310,8 @@ class Cooling:
         then = "The test goes on from there."
         if is_whole(result):
             then = "Only the new speeds are calculated and tried again."
+            if result.checked:
+                then += " You can create curves again after that."
         space = difference_text(LIMIT_BELOW_C, fahrenheit=self._fans.fahrenheit)
         warning = _CHARGER
         if not self._battery():

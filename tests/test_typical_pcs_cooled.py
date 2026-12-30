@@ -285,6 +285,9 @@ def test_an_original_that_nobody_knows_is_said_to_be_unknown(window: Window) -> 
 )
 def test_stop_in_every_stage(window: Window, stage: CoolingStage, way: str) -> None:
     session = window.session
+    session.choose_level("high")
+    assert {row.part: row.degrees for row in session.limits}["GPU"] == 80
+    # Neither fan gets this card too warm at 40%, so no speed in between is tried.
     session.record_everyday(stage in ("checking", "everyday"))
     window.at[stage] = session.stop_test
     if way == "close":

@@ -119,6 +119,7 @@ def test_another_choice_later_keeps_what_was_measured(rig: LevelRig) -> None:
     page = rig.session.cooling_page()
     assert page.state == "before" and page.levels and not page.tests
     assert "5 °C below the maximum" in page.text
+    assert "You can create curves again after that." in page.text
     rig.session.choose_level("high")
     assert rig.session.cooling_page().next.label == "Check the new speeds"
     rig.session.show_next()

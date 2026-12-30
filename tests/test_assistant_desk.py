@@ -315,7 +315,7 @@ def test_a_limit_can_be_lowered_and_never_raised(reach: Reach) -> None:
 
 def test_a_higher_choice_of_the_person_is_no_way_past_it(reach: Reach) -> None:
     session = reach("cooling")
-    let_in(session)
+    clock = let_in(session)
     session.choose_level("high")
     (cpu, gpu, *_) = limits(session)
     assert (cpu["limit_c"], cpu["maximum_c"]) == (90, 95)
@@ -326,6 +326,7 @@ def test_a_higher_choice_of_the_person_is_no_way_past_it(reach: Reach) -> None:
     session.choose_level("low")
     look_around(session)
     assert outcome(session)[0] == "ended", "it was for other limits"
+    clock.now += 10
     ask(session, "request-cooling-test", **{**COOLING, "limits_c": {"CPU": 78}})
     accept(session)
     assert session.testing
