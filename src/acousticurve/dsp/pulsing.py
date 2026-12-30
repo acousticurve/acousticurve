@@ -1,5 +1,6 @@
 """Pulsing: a tone that swells and fades because two fans turn at almost one speed."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -88,3 +89,54 @@ def _envelope(samples: Floats, rate: int, freq_hz: float) -> Floats:
         pieces @ (weights * np.cos(turn)), pieces @ (weights * np.sin(turn))
     )
     return envelope
+
+
+@dataclass(frozen=True)
+class Swelling:
+    """What two tones do together."""
+
+    rate_hz: float
+    depth_db: float
+    """From the quietest to the loudest moment, with the noise at the same pitch."""
+    regular: float
+    """How many times stronger than what noise alone does at a rate."""
+
+
+def find_swelling(
+    samples: Floats, rate: int, freq_hz: float, slowest_hz: float, fastest_hz: float
+) -> Swelling | None:
+    """The clearest swelling around a frequency, in a range of swells a second. None if
+    the recording is too short for the range.
+
+    Unlike find_pulse it is told what to look for, so it can find it in more noise.
+    """
+    # The power of two tones together is a plain sine, without multiples.
+    power = _envelope(samples, rate, freq_hz) ** 2
+    count, mean = len(power), float(np.mean(power))
+    window = np.hanning(count)
+    size = 8 * count
+    found = np.abs(np.fft.rfft((power - mean) * window, size)) ** 2
+    found *= 2 / (size * np.sum(window**2))
+    rates = np.fft.rfftfreq(size, 1 / _ENVELOPE_RATE)
+    width = 2 * _ENVELOPE_RATE / count
+    slowest_hz = max(slowest_hz, _FEWEST_SWELLS * _ENVELOPE_RATE / count)
+    looked_at = (rates >= slowest_hz) & (rates <= fastest_hz)
+    if mean <= 0 or not np.any(looked_at):
+        return None
+    # A cough or a drift is strongest at the slowest rates and has no peak of its own.
+    peaks = np.zeros(len(found), dtype=np.bool_)
+    peaks[1:-1] = (found[1:-1] >= found[:-2]) & (found[1:-1] >= found[2:])
+    if not np.any(looked_at & peaks):
+        return Swelling(slowest_hz, 0.0, 0.0)
+    rate_hz = float(rates[np.argmax(np.where(looked_at & peaks, found, 0.0))])
+    regular = np.abs(rates - rate_hz) <= width
+    others = (rates > width) & (rates < _REACH_HZ) & (abs(rates - rate_hz) > 2 * width)
+    # The median of noise is ln 2 times its mean.
+    noise = float(np.median(found[others])) / math.log(2) * np.count_nonzero(regular)
+    strength = float(np.sum(found[regular]))
+    swing = math.sqrt(2 * max(strength - noise, 0.0)) / mean
+    if noise <= 0 or swing >= 1:
+        depth = _DEEPEST_DB
+    else:
+        depth = min(_DEEPEST_DB, 10 * math.log10((1 + swing) / (1 - swing)))
+    return Swelling(rate_hz, depth, strength / max(noise, 1e-30))
