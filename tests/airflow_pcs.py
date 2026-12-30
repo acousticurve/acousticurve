@@ -50,9 +50,14 @@ class AirflowPart(Part):
     @override
     def aims(self, shares: Shares, percent: Mapping[str, float]) -> list[float]:
         chip, cooler = super().aims(shares, dict.fromkeys(percent, FULL))
-        at_40 = self._extra(dict.fromkeys(percent, 40.0))
-        more = self.all_slow * self._extra(percent) / at_40
+        more = self.held_back(percent) - 1
         return [chip, cooler + (chip + cooler) * more]
+
+    def held_back(self, percent: Mapping[str, float]) -> float:
+        """How many times as warm it gets as with all fans at full speed. What heats up
+        more with the same power also takes that much longer."""
+        at_40 = self._extra(dict.fromkeys(percent, 40.0))
+        return 1 + self.all_slow * self._extra(percent) / at_40
 
     def _extra(self, percent: Mapping[str, float]) -> float:
         air = {
@@ -118,7 +123,9 @@ class AirflowPC(SimulatedPC):
         blows = {fan: p if self._turns[fan] else 0.0 for fan, p in blows.items()}
         kicks = self.noise.normal(0, 0.03, len(self.parts)).tolist()
         for (key, part), kick in zip(self.parts.items(), kicks, strict=True):
-            slowness = part.cooler_s if isinstance(part, AirflowPart) else self.cooler_s
+            slowness = self.cooler_s
+            if isinstance(part, AirflowPart):
+                slowness = part.cooler_s * part.held_back(blows)
             aims = part.aims(self.runs, blows)
             for i, own in enumerate((self.chip_s, slowness)):
                 share = min(passed / own, 1.0)
