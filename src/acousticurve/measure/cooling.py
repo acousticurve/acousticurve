@@ -133,6 +133,8 @@ _STILL_RISING_C = 1.0
 _NEW_READING_S = 10.0
 """How late a sensor that is seldom read can be."""
 _LONGEST_READING_S = 600.0
+_JUMP_C = 10.0
+"""More than a drive heats up between two readings, as no load of the test uses it."""
 _COOL_ENOUGH_C = 5.0
 """So far below its limit every part has to be before a fan gets slower. Under a slow
 cooler it would else be too warm again at once, whatever that fan does."""
@@ -2039,6 +2041,13 @@ class CoolingTest:
         """What both of the last two readings reached: a single one can be wrong."""
         return min(self._before[sensor], self._latest[sensor])
 
+    def _reached(self, sensor: str) -> float:
+        """With a slower fan: a sensor that is read once a minute does not get a second
+        reading first, unless this one can hardly be right."""
+        latest, before = self._latest[sensor], self._before[sensor]
+        seldom = self._read_every_s[sensor] > _NEW_READING_S
+        return latest if seldom and latest - before < _JUMP_C else min(before, latest)
+
     def _may_be_hot(self) -> bool:
         """The latest reading was, and only the next one tells whether it was right."""
         return any(
@@ -2067,11 +2076,13 @@ class CoolingTest:
 
     def _check_limits(self) -> None:
         for sensor, limit in self._limits.items():
-            if self._lately(sensor) < self._warm_to.get(sensor, limit - _MARGIN_C):
+            slowed = min(self._percents.values()) < FULL
+            now = self._reached(sensor) if slowed else self._lately(sensor)
+            if now < self._warm_to.get(sensor, limit - _MARGIN_C):
                 continue
             if self._warm_to:
                 raise _LoadTooHotError(sensor)
-            if min(self._percents.values()) < FULL:
+            if slowed:
                 raise _TooWarmError(sensor)
             if not self._is_at(sensor, limit - _MARGIN_C, at_once=limit):
                 continue

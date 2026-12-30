@@ -236,6 +236,10 @@ class SimulatedPC:
         asleep = self.card_sleeps and self.now - self._card_at > _AWAKE_S
         return key in self.missing or (key == "gpu" and asleep)
 
+    def read_last(self, key: str) -> float:
+        """What a sensor showed the last time."""
+        return self._shown[key][1]
+
     def _temperature(self, key: str) -> float:
         if key in self.stuck:
             return self.stuck[key]
