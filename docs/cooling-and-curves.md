@@ -37,8 +37,8 @@ No fan runs slower in the test than the sound test found it spinning. If that is
 If a part gets too warm with a fan at its slow speed, the test also tries that fan halfway to the speed of the others.
 
 How long it takes depends on the number of fans and on how quickly your PC reaches a steady temperature. The page shows
-a range for each test before you start, and the time left while it runs. For six fans, that is about 2 to 3 hours for
-Quick. Full takes most of a day.
+a range for each test before you start, and the time left while it runs. For six fans, that is about 1 to 3 hours for
+Quick, and 4.5 to 12 hours for Full.
 
 **Record normal use first** is optional. For 30 minutes you use your PC as usual, with your fans on your own settings.
 The app records how much the temperatures go up and down, so that the new curves can ignore short spikes. Press **Start
@@ -100,7 +100,7 @@ either. If only the source for your RAM or drives is turned off in FanControl, t
 ## What happens in the test
 
 1. The PC cools down with all fans in the test at 100%. Then the load starts, and the app waits until the temperatures
-   settle.
+   settle, or until it can tell where each one will end up. The later steps end in the same way.
 2. All fans run slower together: at 80%, then at 60%. Fans at 100% can make up for one that runs slower, so its step
    would show little. If a part gets too close to its limit for the next steps, the fans go back to 80% or 100%. If a
    part is less than 4 °C below its limit even with all fans at 100%, they stay there.
@@ -112,8 +112,8 @@ either. If only the source for your RAM or drives is turned off in FanControl, t
 6. Your fan settings are restored.
 
 If a part gets too close to its limit at a slower speed, all fans go to 100% until every part has cooled down enough,
-which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at
-100%, the test puts less load on that part, and the results say how much. [How your fans are
+which can take up to 4 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at
+100%, the test puts less load on that part, or none on the CPU if half a load doesn't help. The results say how much. [How your fans are
 protected](safety.md#the-cooling-test) explains the rest.
 
 ## Stop and continue

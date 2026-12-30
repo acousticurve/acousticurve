@@ -380,7 +380,7 @@ crash Windows.
 | Test | Time | Why |
 | --- | --- | --- |
 | Sound | about 8 to 15 minutes for one fan, 25 to 55 for four, 40 to 80 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record. The cooling breaks make the difference |
-| Cooling | 5 to 7 hours for four to six fans | heat is slow: the owner's 16 full-load steps took 2.5 hours, 9 minutes each |
+| Cooling | 5 to 7 hours for four to six fans; about 3 to 4 since steps end earlier (9.12) | heat is slow: the owner's 16 full-load steps took 2.5 hours, 9 minutes each |
 
 **The sound test's range (30 December).** The first estimate, 40 minutes for six fans, counted one cooling break and
 three speeds recorded again for each fan. Two tests of one real PC:
@@ -725,6 +725,24 @@ without a result.
   there (12.2 instead of 15.8 dB quieter at 60% load).
 - *RAM keeps 8 °C only while it has a load of its own.* Without one, its heat comes from the others, which are what a game
   does too. They get less load only from 2 °C under its limit.
+
+**A lower CPU load, and shorter steps (2026-12-30, from recordings of the same PC).** This replaces the load levels of the
+CPU and "nothing changed there" above.
+
+- *The CPU load always uses all of its threads, and a lower one pauses.* On about half of the threads the CPU drew as much as
+  on all (159 and 156 W) and got 82 instead of 71 °C. With all threads and pauses it was at 70.5 °C under a full load, 73.9 at
+  70% and 67.8 at 50%, and at 35% it had peaks of 84.5 °C. So the test only tries half the load, and then none.
+- *Which load heats another part is measured.* The RAM was at 57 °C with the CPU load and at 39 °C without it, while the GPU
+  drew 270 W. When RAM or a drive is too hot, the other loads get lower one at a time, and one that made less than 3 °C of
+  difference gets back what it had.
+- *A step ends once it is known where every part ends up.* The test learns from each step how slow a part is, and the
+  estimate has to be right within 1 °C, plus 0.1 °C for each degree below the limit, or within half of that in the check. A
+  part that is too slow to tell, such as a big water loop, still gets all of the time. The first step under a load takes
+  longest, as every other one is compared with it.
+- *What that brings:* 15 recorded steps would have ended after 260 instead of 573 s on average. The CPU would have been off by
+  0.5 °C and the RAM by 0.2 °C (medians), drives by 1 °C. On 240 simulated PCs the quick test took 55 instead of 94 minutes,
+  with a median error of 0.88 instead of 0.84 °C at quiet speeds, and the full test on 60 PCs 174 instead of 327 minutes. No
+  part got above its limit. The whole test has not run on a real PC this way.
 
 **CPU power.** On the same PC FanControl listed no power sensor at all, so nothing showed whether another program changed the
 CPU load. Windows has the RAPL registers as performance counters there (`\Energy Meter(*)\Power`, in milliwatts, one

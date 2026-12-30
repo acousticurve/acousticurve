@@ -151,17 +151,18 @@ fan never runs slower than it did when the test began.
 2. **From 2 °C below a limit**, the app sets all fans in the test to 100% and skips the speed that was too slow. Two new
    readings in a row have to be that high, because a single one can be wrong. For a sensor that FanControl reads only
    now and then, such as a drive once a minute, the first one is enough, unless it jumped by 10 °C or more. The fans
-   stay at 100% until every part is 5 °C below its limit, for 10 minutes at most. If 100% can't cool a part that far,
+   stay at 100% until every part is 5 °C below its limit, for 4 minutes at most. If 100% can't cool a part that far,
    the app waits until it stops getting cooler. If a part is always that close to its limit, it is enough that it gets
    as cool as it was with all fans at the speed they share.
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
 **Each load starts with all fans at 100%.** If a part then gets too close to its limit, there is no room to slow a fan
-down. The app then lowers the load on that part to 70%, then 50%, then 35%, until every part stays cool enough. Too close
-is 5 °C for the CPU and drives, and 2 °C for a separate GPU, which speeds up its own fans as it gets warmer. For RAM it is
-8 °C. RAM can go without a load of its own, because the CPU and the GPU warm it too, and then it can get as close as 2 °C. If a part still gets too hot, the other loads
-are lowered as well. Then the PC cools down once, and the test starts again with the load it found. If even 35% is too
-much, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
+down. The app then lowers the load on that part until every part stays cool enough: the GPU and RAM loads to 70%, then
+50%, then 35%, and the CPU load to 50%. If half the CPU load is still too much, the test runs without one, because a CPU
+with less to do doesn't always get cooler. Too close is 5 °C for the CPU and drives, and 2 °C for a separate GPU, which speeds up its own fans as it gets warmer. For RAM it is
+8 °C. RAM can go without a load of its own, because the CPU and the GPU warm it too, and then it can get as close as 2 °C. If a part still gets too hot, the app
+lowers the other loads one at a time and measures which of them heats that part. Then the PC cools down once, and the
+test starts again with the load it found. If nothing is left to lower, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
 
 **The load always stops first.** When the test ends, for whatever reason, the app ends the load and then restores your
 fan settings. The load runs in separate programs, and they also end by themselves. The CPU and RAM loads have a low
