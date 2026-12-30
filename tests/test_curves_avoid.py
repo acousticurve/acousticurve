@@ -372,7 +372,7 @@ def test_tones_of_a_sound_test_are_avoided() -> None:
             replace(
                 step,
                 rpm=round(20 * faster * step.percent),
-                tones=[Tone(3 * faster * step.percent, step.level_db - 6, 20)],
+                tones=[Tone(3 * faster * step.percent, step.level_db - 6, 25)],
             )
             for step in fan.steps
         ]
@@ -380,7 +380,7 @@ def test_tones_of_a_sound_test_are_avoided() -> None:
 
     fans = profile(
         with_tones(sound(FRONT), 1),
-        with_tones(sound(REAR, loud=-52), 1.02),
+        with_tones(sound(REAR, loud=-46), 1.02),
         sound(FLOOR),
     )
     before = made()

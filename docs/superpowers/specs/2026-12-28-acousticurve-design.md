@@ -1075,30 +1075,39 @@ The detector of 8.3 reported only the first of these, so it misses real ones. At
    slower, so the cooling stays safe. Of all ways out the one that adds the least loudness wins. If each costs more than
    the pulsing is worth, the speeds stay and the app says so.
 
-**How speeds are chosen (`curves/avoid.py`).** First the quiet speeds, then those under load, which are never below the
-quiet ones. Only speeds that a curve may use anyway count, so skipped ranges and Start % hold. A pair is worth 3 dB if
-it swells by 3 dB, rising to 5 dB from 10 dB on, and all pairs together never more than 5 dB at one of the two sets. The
-numbers are those of a
-[review for the UK government](https://assets.publishing.service.gov.uk/media/5a751664e5274a59fa7174c2/Phase_2_Report_-_Wind_Turbine_AM_Review_Issue_3__FINAL_.pdf)
-(2016, 4.5.23 and 4.5.24) for wind turbines, which swell about once a second; for fans they are an assumption. Speeds at
-which the model says that any part gets more than 0.1 °C warmer do not count, so a confirmed check stays confirmed; if
-only those would help, the app says so. A fan without a new curve counts if the user's own curve keeps it at one speed,
-and is never changed.
+**How speeds are chosen (`curves/avoid.py`) [owner, 2026-12-31].** A louder PC needs a clear gain, so:
 
-**Measured on 729 made-up PCs** with two to eight fans, whose fans were often of one model and differed by about 2% in speed.
-That makes pulsing common, so the first column does not tell how common it is on real PCs.
+- All fans together get at most 3 dB(A) louder at one of the two sets to end a pair that was heard, and at most 1 dB(A)
+  to end one that is only predicted. This is a choice; no study was found that gives a number for fans.
+- A fan that gets faster must not pulse with any other fan afterwards. Fans that pulse with each other count as one
+  sound, so leaving a group in which others go on pulsing is no gain.
+- A fan is never moved to a speed at which it hums, that the user skips or that was not measured, also not to 100%.
+- Speeds at which the model says that any part gets more than 0.1 °C warmer do not count, so a confirmed check stays
+  confirmed. If only those would help, the app says so.
+- First come the quiet speeds, then those under load, which are never below the quiet ones. A fan without a new curve
+  counts if the user's own curve keeps it at one speed, and is never changed.
 
-| Speeds | Plans with a pulsing pair, before | After | Louder on average | At most |
-| --- | --- | --- | --- | --- |
-| Quiet | 49% | 2.5% | 0.9 dB | 4.7 dB |
-| Under load, Quietest | 47% | 4.0% | 0.6 dB | 6.7 dB |
-| Under load, Balanced | 46% | 7.0% | 0.5 dB | 6.7 dB |
-| Under load, Coolest | 45% | 13% | 0.3 dB | 5.1 dB |
+Only pairs that people can hear count, by the rule in `dsp/audible.py`.
 
-Under load it can be more than 5 dB, as a faster quiet speed can also raise the speed under load. No plan put a part over
-its limit or lost its confirmed check. In nine of ten plans that still pulse under load, a fan is at 95% or faster.
-Followed second by second on 182 of these PCs under changing CPU loads, all fans were at one of the two sets for only
-40% of the time. Some pair pulsed for 50% of the time before and 25% after. The speeds in between are not avoided.
+**Measured on 729 made-up PCs** with two to eight fans, often of one model with speeds that differ by about 2%. The two
+halves of the table are the two extremes: nothing was listened to, or every pair was played and heard, which also counts
+tones as up to 10 dB louder.
+
+| Pairs | Speeds | Plans with a pulsing pair, before | After | Louder, all plans | Louder, changed plans | At most |
+| --- | --- | --- | --- | --- | --- | --- |
+| Predicted | Quiet | 2.1% | 1.1% | 0.01 dB | 0.7 dB | 1.0 dB |
+| Predicted | Under load, Quietest | 1.0% | 0.1% | 0.01 dB | 0.6 dB | 1.0 dB |
+| Predicted | Under load, Balanced | 1.0% | 0.3% | 0.00 dB | 0.5 dB | 0.9 dB |
+| Predicted | Under load, Coolest | 1.2% | 0.3% | 0.00 dB | 0.3 dB | 0.4 dB |
+| All heard | Quiet | 48% | 9% | 0.6 dB | 1.4 dB | 3.0 dB |
+| All heard | Under load, Quietest | 47% | 8% | 0.5 dB | 1.0 dB | 3.0 dB |
+| All heard | Under load, Balanced | 48% | 10% | 0.4 dB | 0.9 dB | 3.0 dB |
+| All heard | Under load, Coolest | 49% | 13% | 0.3 dB | 0.7 dB | 3.0 dB |
+
+No plan put a part over its limit or lost its confirmed check. Followed second by second on 182 of these PCs under
+changing CPU loads, all fans were at one of the two sets for only about 40% of the time. Some pair pulsed for 2.0% of
+the time before and 1.4% after if only predicted, and for 51% and 30% if all were heard. The speeds in between are not
+avoided.
 
 Interface between the two halves, in `src/acousticurve/pairs.py`:
 
