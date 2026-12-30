@@ -1075,8 +1075,13 @@ The detector of 8.3 reported only the first of these, so it misses real ones. At
    for one Hz at 186 Hz. A swell counts from 3 dB in that band. Checked with 15 recordings of the owner's PC: the pairs
    at 80%, at 100% and at about 1230, 1080 and 930 rpm are found; the empty room, single fans and both at 50% are not.
    In the sweeps the two cooler fans are up to 10 dB quieter than together, so by the strict rule only one of three
-   saved results predicts them. The choice of what to listen to therefore allows 10 dB more; that number comes from one
-   PC, and nothing else uses it. A pair that was heard counts as audible while both fans are within 10 percentage points
+   saved results predicts them. A sound test of the two alone, with the other fans of the PC running, chose no pair at
+   all, as a tone of one of them was only found at a few speeds. Listening therefore has no limit for how loud a tone
+   must be: every pair whose tones can come within 5 Hz of each other is a candidate, with a blade count guessed from as
+   few as two speeds, and a fan's own tone counts at 3 dB above the noise where it was not found. How far the fainter
+   tone stands out only gives the order, and the speeds: the slowest within 3 dB of the best. Only the result is strict.
+   Pairs that did not fit into the time are named on Results, where "Check fans together" records the background and
+   listens to them, without a new sweep. A pair that was heard counts as audible while both fans are within 10 percentage points
    of the speeds at which it was listened to. Everywhere else its tones count as loud as in the sweeps. So two fans that
    are only that loud together, and were heard at 95%, are not reported at 80%, although the owner's do pulse there.
    In ten simulated PCs with random speeds, 16 of 869 reported pairs did not pulse, and 173 of 1026 that did were

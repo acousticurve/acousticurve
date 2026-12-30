@@ -135,6 +135,8 @@ Two fans running at almost the same speed can sound like a single tone that gets
   plugged in there, and that your motherboard's manual allows a fan on it.
 - If they are on two headers, run one a little faster than the other. At the end of the sound test, the app runs such fans
   together and lists the pairs that pulse, as in "Front intake and Rear exhaust pulse when they run together."
+- If Results says that some pairs were not checked, select **Check fans together**. It takes a few minutes, and your
+  results for each fan stay the same.
 
 ## Share a result
 
