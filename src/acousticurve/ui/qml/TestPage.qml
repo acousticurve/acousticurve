@@ -267,6 +267,7 @@ PageFrame {
                             named: row.index === page.test.fans.length - 1
                             value: row.fan?.strip ?? ({
                                     "bars": [],
+                                    "lines": [],
                                     "spoken": ""
                                 })
                             y: Theme.px(8)
@@ -282,7 +283,7 @@ PageFrame {
 
         Small {
             visible: !page.finding
-            text: "Each bar is one speed. Taller bars are louder. Hums are only identified once all speeds of a fan are measured."
+            text: "Each bar is one speed. Each line up is 10 dB more, which sounds about twice as loud. Hums are only identified once all speeds of a fan are measured."
             width: parent.width
         }
     }

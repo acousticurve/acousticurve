@@ -287,6 +287,17 @@ def test_strips_share_one_scale_above_the_room() -> None:
     assert [b.state for b in quiet.strip.bars[:3]] == ["hidden", "hidden", "measured"]
 
 
+def test_lines_every_10_db_fit_the_scale_of_the_bars() -> None:
+    """Ten dB sound about twice as loud, twice the height does not."""
+    (alone,) = results_page(profile(fan("A")), TODAY).rows
+    assert alone.strip.lines == pytest.approx([10 / 24, 20 / 24])
+    loud = replace(
+        fan("B"), steps=[replace(s, level_db=s.level_db + 30) for s in fan().steps]
+    )
+    for row in results_page(profile(fan("A"), loud), TODAY).rows:
+        assert row.strip.lines == pytest.approx([db / 52 for db in range(10, 52, 10)])
+
+
 def test_a_strip_reads_as_one_sentence() -> None:
     (row,) = results_page(profile(fan("Exhaust", (45, 55))), TODAY).rows
     assert row.strip.spoken == (

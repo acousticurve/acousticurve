@@ -24,6 +24,31 @@ Flow {
     Row {
         spacing: Theme.px(7)
 
+        Column {
+            anchors.verticalCenter: twice.verticalCenter
+            spacing: Theme.px(5)
+
+            Repeater {
+                model: 2
+
+                Rectangle {
+                    color: Theme.control
+                    height: 1
+                    width: Theme.px(14)
+                }
+            }
+        }
+
+        Small {
+            id: twice
+
+            text: "Each line up is 10 dB more, which sounds about twice as loud"
+        }
+    }
+
+    Row {
+        spacing: Theme.px(7)
+
         StripedBar {
             anchors.verticalCenter: hums.verticalCenter
             height: Theme.px(12)

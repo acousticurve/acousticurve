@@ -148,7 +148,7 @@ Rectangle {
 
             readonly property int words: key.height + 10 + (others.visible ? others.height : 0)
             readonly property int parts: others.visible ? 3 : 2
-            readonly property int barsHeight: Math.max(120, Math.min(others.visible ? 250 : 330, card.room - words - 96 - parts * 24))
+            readonly property int barsHeight: Math.max(78, Math.min(others.visible ? 250 : 330, card.room - words - 96 - parts * 24))
             readonly property real gap: Math.max(8, (card.room - words - 96 - barsHeight) / parts)
 
             visible: card.one
@@ -159,6 +159,7 @@ Rectangle {
                 id: strip
 
                 bars: card.value.strip?.bars ?? []
+                lines: card.value.strip?.lines ?? []
                 barsHeight: answer.barsHeight
                 colours: shades
                 wide: true
@@ -314,6 +315,7 @@ Rectangle {
 
                         axis: row.last
                         bars: row.modelData.strip.bars
+                        lines: row.modelData.strip.lines
                         // Fewer fans have more room.
                         barsHeight: card.count > 3 ? 78 : card.count > 2 ? 104 : 146
                         colours: shades

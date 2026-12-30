@@ -175,6 +175,7 @@ def test_says_what_happens_now() -> None:
     ]
     assert rear.strip.spoken == "Rear exhaust: 6 of 17 speeds measured"
     assert rear.strip.bars[5].height == pytest.approx(9 / 24)
+    assert rear.strip.lines == pytest.approx([10 / 24, 20 / 24])
 
 
 def test_a_flush_belongs_to_the_fan_that_comes_next() -> None:

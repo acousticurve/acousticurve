@@ -95,6 +95,9 @@ class Strip:
     bars: tuple[Bar, ...]
     spoken: str
     """The whole strip as one sentence, for screen readers."""
+    lines: tuple[float, ...]
+    """The heights of 10 dB above the room, 20 dB and so on. Each sounds about twice as
+    loud as the one below, which twice the height of a bar does not."""
 
 
 @dataclass(frozen=True)

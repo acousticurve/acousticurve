@@ -2,7 +2,11 @@
 
 ## The charts
 
-Each fan has a bar chart with one bar per speed, from 20 to 100%. Taller bars are louder.
+Each fan has a bar chart with one bar per speed, from 20 to 100%. Taller bars are louder. The bottom of the chart is your
+background noise, not silence.
+
+The faint lines are 10 dB apart. As a rule of thumb, 10 dB more sounds about twice as loud, so count lines instead of
+comparing heights: a bar twice as tall isn't twice as loud. The rule is less exact for very quiet sounds.
 
 | Bar | Meaning |
 | --- | --- |

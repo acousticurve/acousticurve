@@ -212,6 +212,7 @@ def results_page(
             Strip(
                 tuple(Bar(p, 0.0, "waiting") for p in percents),
                 f"{fan.name} was not tested.",
+                lines_every_10_db(top_db),
             ),
         )
         for fan in profile.remaining
@@ -376,6 +377,7 @@ def _begun(
     strip = Strip(
         _bars(fan, [], room_db, percents, top_db),
         f"{fan.name}, loudness at {measured} speed. Not finished.",
+        lines_every_10_db(top_db),
     )
     return ResultRow(
         -1,
@@ -493,7 +495,11 @@ def fan_strip(
     judged = judge(fan)
     bars = _bars(fan, judged.hums, room_db, percents, top_db)
     speeds = f"{percents[0]:g} to {percents[-1]:g}%" if percents else "0%"
-    return Strip(bars, f"{fan.name}, loudness from {speeds} speed. {judged.title}.")
+    return Strip(
+        bars,
+        f"{fan.name}, loudness from {speeds} speed. {judged.title}.",
+        lines_every_10_db(top_db),
+    )
 
 
 def _bars(
@@ -533,6 +539,11 @@ def loudest_db(profile: Profile) -> float:
     """Above the room: the top of a scale that all fans share."""
     room_db = quiet_room_db(profile)
     return max([LEAST_TOP_DB, *(level - room_db for level in _levels(profile))])
+
+
+def lines_every_10_db(top_db: float) -> tuple[float, ...]:
+    """As parts of the scale of the bars."""
+    return tuple(db / top_db for db in range(10, math.ceil(top_db), 10))
 
 
 def _levels(profile: Profile) -> list[float]:

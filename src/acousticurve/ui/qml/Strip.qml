@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-// The picture of a fan: one bar for each speed, taller is louder.
+// The picture of a fan: one bar for each speed, and a line for every 10 dB above the room.
 Item {
     id: strip
 
@@ -57,6 +57,19 @@ Item {
         height: strip.barsHeight
         width: strip.width
         y: strip.tagged ? Theme.px(22) : 0
+
+        Repeater {
+            model: strip.value.lines
+
+            Rectangle {
+                required property real modelData
+
+                color: Theme.line
+                height: 1
+                width: strip.width
+                y: Math.round(strip.barsHeight * (1 - modelData))
+            }
+        }
 
         Repeater {
             model: strip.bars.length
@@ -164,7 +177,17 @@ Item {
             text: "Hums"
             x: (strip.place(modelData.first) + strip.place(modelData.last) + strip.cell - width) / 2
             visible: strip.tagged
-            y: plot.y + plot.height * (1 - Math.max(0.09, strip.tallest(x + width / 2, width))) - height - 1
+            y: plot.y + plot.height * (1 - Math.max(0.09, strip.tallest(x + width / 2, width + 6))) - height - 1
+
+            // No line runs through the word.
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: -3
+                anchors.rightMargin: -3
+                color: Theme.surface
+                visible: strip.value.lines.length > 0
+                z: -1
+            }
         }
     }
 

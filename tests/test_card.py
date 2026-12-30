@@ -53,7 +53,9 @@ def test_the_approved_picture() -> None:
     assert (card.headline.name, card.headline.does) == (REAR, "hums")
     assert card.headline.where == "at 45\xa0to\xa055% speed"
     assert card.lead == "Run it at 40% or below, or at 60% or above."
-    assert card.key == "Taller is louder. Dashed: masked by background noise."
+    assert card.key == (
+        "Each line up: about twice as loud. Dashed: masked by background noise."
+    )
     assert [(line.verdict, line.names, line.text) for line in card.lines] == [
         ("pulses", FRONT, "pulses at 40% and above"),
         ("fine", f"{CPU} and {TOP}", "do not hum"),
@@ -259,7 +261,11 @@ def test_striped_bars_are_at_the_speeds_that_the_words_name(name: str) -> None:
 def test_every_picture_says_what_its_bars_are() -> None:
     for example in EXAMPLES.values():
         card = make_card(example)
-        assert card.sound is not None or "Taller is louder." in card.key
+        assert card.sound is not None or (
+            "Each line up: about twice as loud." in card.key
+        )
+        for strip in [card.strip, *(row.strip for row in card.rows)]:
+            assert strip is None or strip.lines
 
 
 def test_names_cannot_break_a_line_or_turn_it_around() -> None:

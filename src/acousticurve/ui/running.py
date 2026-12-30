@@ -15,7 +15,14 @@ from ..measure.soundtest import (
 )
 from .heat_chart import NO_READING, heat_chart, spoken_now
 from .pages import Bar, FanInTest, HeatChart, Message, PartOfTest, PlaceNow, Strip
-from .results import LEAST_TOP_DB, fan_strip, judge, loudest_db, quiet_room_db
+from .results import (
+    LEAST_TOP_DB,
+    fan_strip,
+    judge,
+    lines_every_10_db,
+    loudest_db,
+    quiet_room_db,
+)
 
 _TRUST_PLAN = 0.75
 """The plan's word counts for as much as this many measured fans."""
@@ -306,7 +313,8 @@ class RunningTest:
                 state = "measuring" if percent == measuring else "waiting"
                 bars.append(Bar(percent, 0.0, state))
         count = f"{len(heard)} of {len(bars)} speeds measured"
-        return Strip(tuple(bars), f"{self._names[fan]}: {count}")
+        spoken = f"{self._names[fan]}: {count}"
+        return Strip(tuple(bars), spoken, lines_every_10_db(top_db))
 
     def _top_db(self) -> float:
         heard = [h.above_room_db for fan in self._heard.values() for h in fan.values()]

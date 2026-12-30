@@ -7,6 +7,7 @@ Item {
     id: strip
 
     required property var bars
+    required property var lines
     required property CardColours colours
     property bool wide: false
     property bool axis: true
@@ -68,6 +69,20 @@ Item {
         height: strip.barsHeight
         width: strip.width
         y: strip.above
+
+        Repeater {
+            model: strip.lines
+
+            Rectangle {
+                required property real modelData
+
+                antialiasing: true
+                color: strip.colours.line
+                height: 2
+                width: strip.width
+                y: Math.round(strip.barsHeight * (1 - modelData))
+            }
+        }
 
         Repeater {
             model: strip.count
@@ -156,7 +171,16 @@ Item {
             strong: true
             text: "Hums"
             x: Math.round(Math.max(0, Math.min(strip.width - width, middle - width / 2)))
-            y: strip.above + Math.round(strip.barsHeight * (1 - strip.tallest(x + width / 2, width))) - height - 2
+            y: strip.above + Math.round(strip.barsHeight * (1 - strip.tallest(x + width / 2, width + 16))) - height - 2
+
+            // No line runs through the word.
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: -8
+                anchors.rightMargin: -8
+                color: strip.colours.canvas
+                z: -1
+            }
         }
     }
 

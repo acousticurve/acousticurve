@@ -11,6 +11,7 @@ PageFrame {
     readonly property var start: shown.start
     // Made up, to explain the picture of a fan.
     readonly property var example: ({
+            "lines": [],
             "spoken": "Example of a fan's loudness from 20 to 100% speed. It hums at 45 to 55%.",
             "bars": [0.041, 0.055, 0.086, 0.127, 0.191, 0.573, 0.7, 0.595, 0.405, 0.464, 0.527, 0.586, 0.641, 0.695, 0.745, 0.795, 0.841].map((height, i) => ({
                         "percent": 20 + 5 * i,

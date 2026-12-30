@@ -30,6 +30,8 @@ _LONGEST_NAME = 40
 """In the text, which nothing can shorten later."""
 
 _FINE = "No hum at any speed."
+_LINES = "Each line up: about twice as loud."
+"""They are 10 dB apart. The picture has no dB, as that needs explaining."""
 _ONE_FAN_ONLY = "Loudness is only comparable within one fan."
 
 type _Verdict = Literal["hums", "pulses", "fine", "unknown", "unfinished", "not-tested"]
@@ -143,7 +145,7 @@ def _headline_card(profile: Profile, fans: Sequence[_Fan], text: str) -> Card:
         headline=headline,
         lead=lead,
         strip=first.row.strip,
-        key=f"Taller is louder.{dashed}",
+        key=f"{_LINES}{dashed}",
         lines=_lines(others),
         compares=compares,
     )
@@ -161,7 +163,7 @@ def _rows_card(
         lead=lead,
         rows=tuple(CardRow(f.name, _says(f, common), f.row.strip) for f in shown),
         more=_counted(fans[len(shown) :]),
-        key="Each bar is one fan speed. Taller is louder.",
+        key=f"One bar per speed. {_LINES}",
         dashed=_dashed(shown),
         compares="Loudness is only comparable within this PC.",
     )
