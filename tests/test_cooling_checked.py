@@ -477,13 +477,13 @@ def test_the_time_left_includes_the_check(tested: CoolingResult) -> None:
     pc, check = SimulatedPC(guard_band_c=None), Script(SLOW, MEDIUM)
     seen: list[tuple[float, CoolingProgress]] = []
     run(pc, check.make, limits=HOT, tell=lambda now: seen.append((pc.now, now)))
-    left = [now.seconds_left for _, now in seen]
+    left = [now.seconds_left or 0 for _, now in seen]
     assert left[0] == pytest.approx(whole, abs=1)
     assert left == sorted(left, reverse=True)
     checking = [now for _, now in seen if now.stage == "check" and now.loads]
     assert [now.round for now in checking] == sorted(now.round for now in checking)
     assert {now.round for now in checking} == {1, 2}
-    assert "round 1" in checking[0].message and checking[0].seconds_left > 600
+    assert "round 1" in checking[0].message and (checking[0].seconds_left or 0) > 600
     assert all(now.done == now.total == 10 for now in checking)
 
 

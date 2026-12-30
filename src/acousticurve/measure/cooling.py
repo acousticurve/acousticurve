@@ -258,9 +258,9 @@ class CoolingProgress:
     total: int
     """Steps, also those from before a stop and those left out. Everyday use and cooling
     down are not counted."""
-    seconds_left: float = 0.0
-    """Until the whole test is over, everyday use included. Never rises, and is told
-    again whenever its minutes change."""
+    seconds_left: float | None = 0.0
+    """Until the whole test is over, everyday use included. Told again whenever its
+    minutes change. None if nobody can tell."""
     everyday_left_s: float = 0.0
     """Until the PC must be left alone."""
     loads: tuple[Load, ...] = ()
@@ -389,7 +389,7 @@ class CoolingTest:
         self._cancelled: Callable[[], bool] = lambda: False
         self._save: Callable[[CoolingResult], None] = lambda result: None
         self._now = CoolingProgress("checking", "", 0, 0)
-        self._told: tuple[str, int] | None = None
+        self._told: tuple[str, int | None] | None = None
         self._total = 0
         self._time = TimeLeft(plan, {}, 0)
 
@@ -1614,7 +1614,6 @@ class CoolingTest:
         full: CoolingStep | None = None,
     ) -> CoolingStep:
         """The step, or another try if the heat was not steady or not that of full."""
-        self._time.step_started()
         longest_s = self._plan.longest_step_s
         step = self._step(loads, recording, longest_s, starts=stage == "load-rise")
         self._steps.append(step)
@@ -1970,7 +1969,6 @@ class CoolingTest:
                     self._read_into(spare)
                     self._check_limits()
                 spare.start_step()
-            self._time.step_started()
             self._start(loads, self._shares, tries=3)
             try:
                 seconds = AFTER if unsure else FULL_SPEED_S
@@ -2385,7 +2383,8 @@ class CoolingTest:
     def _report(self) -> None:
         """When the message or the minutes left are new."""
         left = 0 if self._now.stage == "restoring" else self._time.seconds
-        told = (self._now.message, math.ceil(left / 60))
+        minutes = None if left is None else math.ceil(left / 60)
+        told = (self._now.message, minutes)
         if told == self._told:
             return
         if self._told is None or self._told[0] != told[0]:

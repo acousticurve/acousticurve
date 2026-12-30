@@ -386,7 +386,7 @@ def test_progress_counts_the_shared_speeds_and_never_goes_back() -> None:
         shares = [now.done / now.total for now in seen if now.total]
         assert all(b >= a - 0.03 for a, b in pairwise(shares))
         assert seen[-1].done == seen[-1].total
-        left = [now.seconds_left for now in seen]
+        left = [now.seconds_left or 0 for now in seen]
         assert left == sorted(left, reverse=True) and left[-1] == 0
 
 

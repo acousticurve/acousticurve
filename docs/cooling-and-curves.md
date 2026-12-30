@@ -38,7 +38,8 @@ If a part gets too warm with a fan at its slow speed, the test also tries that f
 
 How long it takes depends on the number of fans and on how quickly your PC reaches a steady temperature. The page shows
 a range for each test before you start, and the time left while it runs. For six fans, that is about 2 to 3 hours for
-Quick. Full takes most of a day.
+Quick. Full takes most of a day. The time left goes up if your PC takes longer than expected. If nobody can tell how much
+is left, the page says so.
 
 **Record normal use first** is optional. For 30 minutes you use your PC as usual, with your fans on your own settings.
 The app records how much the temperatures go up and down, so that the new curves can ignore short spikes. Press **Start
