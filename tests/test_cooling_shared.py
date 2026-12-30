@@ -142,6 +142,46 @@ def test_a_shared_speed_that_gets_a_part_too_warm_ends_at_once() -> None:
     assert not open_steps(PLAN, result)
 
 
+@pytest.mark.parametrize(("limit", "tried"), [(67.5, False), (68.5, True)])
+def test_all_fans_stay_at_full_speed_if_a_part_is_close_to_its_limit(
+    limit: float, tried: bool
+) -> None:
+    """The card gets to 64 degrees at 100%. A processor would get less load."""
+    pc = unguarded()
+    seen: set[float] = set()
+    pc.on_read = lambda: seen.update(pc.percent.values())
+    plan = replace(PLAN, loads=(("gpu",),))
+    limits = {**LIMITS, "gpu": limit}
+    test = CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, FakeMeter())
+    result = test.run(lambda now: None, lambda: False)
+    assert (80 in seen) is tried
+    assert not open_steps(plan, result)
+
+
+def test_heat_does_not_end_the_test_while_all_fans_are_slowed_together() -> None:
+    """It goes on with the others at 100%, as if there had been no room."""
+    pc = unguarded()
+    left_80: list[float] = []
+
+    def warm_spell() -> None:
+        if 80 in pc.percent.values():
+            pc.room = 31
+        elif pc.room > 22:
+            left_80.append(pc.now)
+            pc.room = 40 if pc.now - left_80[0] < 15 else 22
+
+    pc.on_read = warm_spell
+    result = run(pc, cpu=78)
+    assert left_80
+    assert speeds(result.steps) == [
+        (100, 100, 100),
+        (40, 100, 100),
+        (100, 40, 100),
+        (100, 100, 40),
+        (100, 100, 100),
+    ]
+
+
 def test_a_fan_that_cannot_run_slower_than_the_others_is_measured_faster() -> None:
     """It would show nothing at 55% while they run at 60%."""
     result = run(SimulatedPC(), spins_from={"rear": 55.0, "floor": 45.0})

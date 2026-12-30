@@ -21,6 +21,10 @@ _ROUNDED_BY = 1e-6
 MARGIN_C = 2.0
 """Below a limit, where a step ends at once."""
 
+_LEAST_ROOM_C = 4.0
+"""Closer to a limit with all fans at 100%, slowing them all gained little on simulated
+PCs, and some more tests ended for heat."""
+
 
 def is_shared(step: CoolingStep) -> bool:
     return step.fan is None and step.asked < FULL
@@ -61,6 +65,15 @@ def expected_at(
         for sensor, before in full.temperatures.items()
         if sensor in now
     }
+
+
+def may_slow_all(full: CoolingStep, limits: Mapping[str, float]) -> bool:
+    """Whether every part is far enough below its limit with all fans at 100%."""
+    return all(
+        celsius <= limits[sensor] - _LEAST_ROOM_C
+        for sensor, celsius in full.temperatures.items()
+        if sensor in limits
+    )
 
 
 def leaves_room(

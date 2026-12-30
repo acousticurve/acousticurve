@@ -78,6 +78,7 @@ from .cooling_together import (
     expected_at,
     is_shared,
     leaves_room,
+    may_slow_all,
     own_speed,
     tells_enough,
 )
@@ -1107,7 +1108,14 @@ class CoolingTest:
         if not self._plan.slows_together:
             return full
         before = self._time.steps
-        found = self._find_shared(name, loads, full)
+        found: CoolingStep | None = None
+        if may_slow_all(full, self._limits):
+            try:
+                found = self._find_shared(name, loads, full)
+            except _HotError as hot:
+                # The first step showed that 100% cools it, so that gets more time.
+                _logger.info("no shared speed: %s", hot)
+                self._recover(hot.sensor)
         if (measured := before - self._time.steps) == 0:
             self._time.step_left_out()
         else:
