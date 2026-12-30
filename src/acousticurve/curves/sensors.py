@@ -3,7 +3,7 @@
 import os.path
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -124,19 +124,30 @@ def follow(
     key = group[0]
     everyday = _hottest(result.everyday, group)
     rises = [_hottest(rise, group) for rise in result.load_rises]
-    averaging = choose_averaging(key, everyday, rises, result.limits[key], full_load)
+    if part_name(key, result).source is None:
+        averaging = Averaging(None, "no chip")
+    elif _had_less_load(key, result):
+        averaging = Averaging(None, "less load")
+    else:
+        limit = result.limits[key]
+        averaging = choose_averaging(key, everyday, rises, limit, full_load)
     new: list[Sensor] = []
     sources: list[str] = []
+    seconds: list[int] = []
     for sensor in group:
         own = find_averaged_sensor(config, sensor, averaging)
         if averaging.seconds is None:
             sources.append(sensor)
         elif own is not None:
             sources.append(own.identifier)
+            seconds.append(round(own.seconds))
         else:
             name = _new_name(f"{result.names[sensor]} (averaged)", taken)
             new.append(AveragedSensor(name, sensor, averaging.seconds))
             sources.append(new[-1].identifier)
+            seconds.append(averaging.seconds)
+    if seconds:
+        averaging = replace(averaging, seconds=max(seconds))
     name = result.names[key]
     if len(group) > 1:
         name = _new_name(_shared_name([result.names[s] for s in group]), taken)
@@ -152,6 +163,16 @@ def follow(
         _usual(everyday, key, averaging),
         all(was_heated(sensor, result) for sensor in group),
     )
+
+
+def _had_less_load(sensor: str, result: CoolingResult) -> bool:
+    """Whether the load that heats it was lowered, as something got too hot. Under a
+    full one it has less room below its limit than the test shows."""
+    source = part_name(sensor, result).source
+    own = {source}
+    if source == "gpu" and not separate_gpus([result.temperature(sensor)]):
+        own = {"cpu", "gpu"}
+    return any(much < 1 for load, much in result.load_shares.items() if load in own)
 
 
 def _one_kind(one: str, other: str, result: CoolingResult) -> bool:

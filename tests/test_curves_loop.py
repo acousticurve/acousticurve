@@ -21,12 +21,12 @@ from test_curves_samples import (
     RAM,
     REAR,
     TODAY,
+    count_turns,
     profile,
     sound,
     warmer,
 )
 
-from acousticurve.curves.averaging import count_turns
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.config import as_object, identifier, objects, section_of
 from acousticurve.curves.export import export_config

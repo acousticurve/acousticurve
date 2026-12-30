@@ -12,15 +12,30 @@ def why(
     speeds: Speeds,
     needed: float,
     slowest: float,
+    averaged: Mapping[str, int],
 ) -> str:
     """parts: what each sensor measures, such as "the GPU". slowest: the speed that it
-    has under load in any case."""
+    has under load in any case. averaged: over how many seconds, for each sensor whose
+    average the curves use."""
     most = sorted(effects, key=lambda e: (e.too_warm, e.degrees), reverse=True)
     followed = dict.fromkeys(parts[e.sensor] for e in most if e.matters)
     if speeds.quiet >= FULL:
         text = "Always runs at 100%."
     elif followed:
         text = f"Follows {listed(followed)}."
+        over = {
+            parts[e.sensor]: averaged[e.sensor]
+            for e in most
+            if e.matters and e.sensor in averaged
+        }
+        if over:
+            each = [
+                f"of {part} over {seconds} seconds" for part, seconds in over.items()
+            ]
+            text += (
+                f" Uses the average temperature {listed(each)}, to smooth out short "
+                "spikes."
+            )
     elif needed > max(speeds.quiet, slowest):
         text = (
             "Hardly cooled anything by itself in the test, but all fans together keep "

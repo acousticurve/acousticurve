@@ -74,6 +74,12 @@ def build_plan(
     ]
     temperatures = [_predict(one, model, cooling, everything) for one in followed]
     parts = {sensor: part_name(sensor, cooling).in_text for sensor in limited}
+    averaged = {
+        sensor: seconds
+        for one in followed
+        if (seconds := one.averaging.seconds) is not None
+        for sensor in one.sensors
+    }
 
     curves: list[Curve] = []
     planned: list[FanPlan] = []
@@ -113,6 +119,7 @@ def build_plan(
                     speeds[fan],
                     needed[fan],
                     next_from(speeds[fan], SLOWEST_UNDER_LOAD),
+                    averaged,
                 ),
                 followed[main].sensors,
                 graphs[main].points,

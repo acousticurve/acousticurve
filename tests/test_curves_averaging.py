@@ -5,7 +5,6 @@ from acousticurve.curves.averaging import (
     LONGEST_S,
     FullLoad,
     choose_averaging,
-    count_turns,
     find_averaged_sensor,
     heats_suddenly,
     moving_average,
@@ -49,56 +48,47 @@ NOTHING = TemperatureLog(1, {})
 """Nobody recorded everyday use, which is optional."""
 
 
-def test_counts_only_turns_of_three_degrees() -> None:
-    small: Floats = np.array([40, 42, 40, 42, 40], dtype=np.float64)
-    assert count_turns(small) == 0
-    spikes: Floats = np.array([40, 50, 40, 50, 40], dtype=np.float64)
-    assert count_turns(spikes) == 3  # the first rise is no turn
-    drifting: Floats = np.linspace(40, 80, 100)
-    assert count_turns(drifting) == 0
-
-
 def test_moving_average_only_looks_back() -> None:
     values: Floats = np.array([0, 0, 6, 0, 0, 0], dtype=np.float64)
     assert moving_average(values, 3).tolist() == [0, 0, 2, 2, 2, 0]
 
 
-def test_a_calm_temperature_is_not_averaged() -> None:
-    calm = log(45 + np.sin(np.arange(3600.0) / 5))
-    choice = choose_averaging(CPU, calm, [no_chip()])
+@pytest.mark.parametrize("everyday", [NOTHING, spiky()])
+def test_a_part_that_does_not_jump_with_its_load_is_not_averaged(
+    everyday: TemperatureLog,
+) -> None:
+    choice = choose_averaging(CPU, everyday, [no_chip()], 85)
     assert choice.seconds is None and choice.why == "calm"
-    assert choice.turns_per_hour == choice.averaged_turns_per_hour == 0
 
 
-def test_rare_spikes_are_not_averaged() -> None:
-    choice = choose_averaging(CPU, spiky(every_s=900), [no_chip()])
-    assert choice.seconds is None and choice.why == "calm"
-    assert 0 < choice.turns_per_hour < 12
+def boosted(more: float, for_s: float, noise: float = 0) -> TemperatureLog:
+    """A CPU that draws so many times the power for a while when its load starts."""
+    chip = cooler = 0.0
+    values: list[float] = []
+    for second in range(900):
+        power = 0 if second < 20 else more if second < 20 + for_s else 1
+        chip += (20 * power - chip) * 0.4
+        cooler += (15 * power - cooler) / 150
+        values.append(40 + chip + cooler)
+    noises = np.random.default_rng(2).normal(0, noise, len(values))
+    return log(np.array(values) + noises)
 
 
-def test_frequent_spikes_are_averaged_and_the_numbers_returned() -> None:
-    choice = choose_averaging(CPU, spiky(), [no_chip()])
-    assert choice.why == "spikes" and choice.seconds is not None
-    assert choice.averaged_turns_per_hour < choice.turns_per_hour / 3
-    assert choice.warming_c_per_s == pytest.approx(15 / 200, rel=0.2)
-    assert choice.delay_c == pytest.approx(choice.warming_c_per_s * choice.seconds / 2)
-    assert choice.delay_c < 2
+@pytest.mark.parametrize("more", [1.3, 1.6, 2.0])
+@pytest.mark.parametrize("for_s", [10, 14, 28, 56])
+def test_no_average_for_a_cpu_that_draws_more_power_at_first(
+    more: float, for_s: float
+) -> None:
+    """It heats its cooler faster than what comes after that shows."""
+    warms = [boosted(more, for_s, noise=0.5)]
+    choice = choose_averaging(CPU, NOTHING, warms, 85, FullLoad(75, 80))
+    assert choice.seconds is None and choice.why == "boost"
 
 
-def test_a_longer_average_would_gain_little() -> None:
-    everyday = spiky()
-    choice = choose_averaging(CPU, everyday, [no_chip(slow_c=2)])
-    assert choice.seconds is not None
-    values = everyday.values[CPU]
-    now = count_turns(moving_average(values, choice.seconds))
-    longer = count_turns(moving_average(values, round(choice.seconds * 1.5)))
-    assert longer > now * 0.85 or choice.averaged_turns_per_hour < 12
-
-
-def test_short_windows_that_do_nothing_yet_do_not_end_the_search() -> None:
-    # From 2 to 3 s nothing changes, as every spike lasts 8 s; from 8 s on it does.
-    choice = choose_averaging(CPU, spiky(every_s=60, long_s=8, high=15), [no_chip()])
-    assert choice.seconds is not None and choice.seconds > 8
+def test_small_ups_and_downs_are_no_boost() -> None:
+    warms = [boosted(1, 0, noise=1.0)]
+    choice = choose_averaging(CPU, NOTHING, warms, 85, FullLoad(75, 80))
+    assert choice.seconds is not None and choice.seconds > 10
 
 
 def test_a_cooler_that_warms_quickly_shortens_the_average() -> None:
@@ -121,18 +111,6 @@ def test_no_averaging_where_it_would_cost_too_much() -> None:
     assert choice.seconds is None and choice.why == "too quick"
 
 
-def test_a_time_too_short_to_help_is_because_it_warms_too_quickly() -> None:
-    everyday = spiky(every_s=60, long_s=8, high=15)
-    choice = choose_averaging(CPU, everyday, [no_chip(slow_c=60)])
-    assert choice.seconds is None and choice.why == "too quick"
-
-
-def test_slow_swings_are_not_averaged_as_it_would_not_help() -> None:
-    swings = log(50 + 10 * np.sin(np.arange(3600.0) * 2 * np.pi / 240))
-    choice = choose_averaging(CPU, swings, [no_chip(slow_c=2)])
-    assert choice.seconds is None and choice.why == "no gain"
-
-
 def test_without_a_measured_rise_nothing_is_averaged() -> None:
     choice = choose_averaging(CPU, spiky(), [])
     assert choice.seconds is None and choice.why == "not measured"
@@ -146,11 +124,6 @@ def test_a_chip_is_always_averaged_as_it_jumps_with_its_load(
 ) -> None:
     choice = choose_averaging(CPU, everyday, [rise(slow_c=5)], 85)
     assert choice.seconds == LONGEST_S and choice.why == "jumps"
-
-
-def test_a_slow_part_that_nobody_recorded_is_not_averaged() -> None:
-    choice = choose_averaging(CPU, NOTHING, [no_chip()], 85)
-    assert choice.seconds is None and choice.why == "not measured"
 
 
 def test_the_average_may_be_longer_where_the_load_leaves_room() -> None:
@@ -252,5 +225,5 @@ def test_ignores_sensors_that_do_not_fit() -> None:
     assert find_averaged_sensor(config(time_sensor("Long", 300)), CPU, choice) is None
     assert find_averaged_sensor(config(), CPU, choice) is None
     assert find_averaged_sensor({}, CPU, choice) is None
-    calm = choose_averaging(CPU, log(np.full(3600, 45.0)), [rise()])
+    calm = choose_averaging(CPU, NOTHING, [no_chip()])
     assert find_averaged_sensor(config(time_sensor("Any", 5)), CPU, calm) is None

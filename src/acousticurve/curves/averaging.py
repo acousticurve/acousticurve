@@ -13,12 +13,7 @@ from .config import identifier, objects, section_of
 
 SHORTEST_S = 2
 LONGEST_S = 60
-_TURN_C = 3.0
-_RARE_PER_HOUR = 12.0
-"""One turn in five minutes: nobody minds a fan that follows it."""
 _LONGER = 1.5
-_LITTLE = 0.15
-"""Making the average longer by half must remove at least this share of the turns."""
 _MOST_DELAY_C = 2.0
 
 _SUDDEN_S = 5.0
@@ -28,6 +23,9 @@ _CHIP_S = 10.0
 _SLOPE_S = 30.0
 _LEFT_C = 1.0
 """Less than this does not tell how quickly a cooler warms."""
+_BOOST_LASTS_S = 150.0
+_BOOST_C = 2.0
+"""A CPU that cools down by this much under its load drew more power at first."""
 
 _ROOM_C = 5.0
 """So far below the limit a part has to stay while the fans do not react yet."""
@@ -39,12 +37,14 @@ _CATCHES_UP = 1.5
 """The average has all of a jump after its own length. It then still lags behind the
 cooler by half of it."""
 
-type Why = Literal["jumps", "spikes", "calm", "no gain", "too quick", "not measured"]
-"""Averaged because it is a chip, which jumps with its load, or because of spikes in
-everyday use. Or not averaged because: it is calm enough; averaging removes too few
-turns; it warms so quickly, or has so little room below its limit, that any delay
-costs too much; there is no recording of a starting load, or of everyday use for a part
-that does not jump."""
+type Why = Literal[
+    "jumps", "calm", "too quick", "boost", "less load", "not measured", "no chip"
+]
+"""Averaged because it jumps with its load. Or not averaged because: it does not; it
+warms so quickly, or has so little room below its limit, that any delay costs too much;
+it draws more power for a while when a load starts; the test had to lower its load, so
+nobody knows how hot it gets under a full one; there is no recording of a starting load;
+it is neither a CPU nor a GPU."""
 
 
 @dataclass(frozen=True)
@@ -53,9 +53,6 @@ class Averaging:
 
     seconds: int | None
     why: Why
-    turns_per_hour: float = 0.0
-    """How often it goes up or down by 3 degrees in everyday use."""
-    averaged_turns_per_hour: float = 0.0
     warming_c_per_s: float = 0.0
     """After a load starts, without the first jump, which no fan can prevent."""
     delay_c: float = 0.0
@@ -87,61 +84,24 @@ def choose_averaging(
     limit_c: float | None = None,
     full_load: FullLoad | None = None,
 ) -> Averaging:
-    """A chip gets the longest average that is safe: the longer, the calmer the fans.
-    Other parts get one only if everyday use showed that they need it."""
-    values = _readings(everyday, sensor)
+    """For a CPU or GPU: the longest average that is safe. The longer, the calmer the
+    fans. everyday: may be empty, as people need not record it."""
     warming = _warming(sensor, load_rises)
     if warming is None:
         return Averaging(None, "not measured")
+    if not heats_suddenly(sensor, load_rises):
+        return Averaging(None, "calm", warming)
+    if any(_boosts(_readings(rise, sensor), rise.interval_s) for rise in load_rises):
+        return Averaging(None, "boost", warming)
+    values = _readings(everyday, sensor)
     longest = LONGEST_S
     while longest >= SHORTEST_S and not _is_safe(
         longest, sensor, values, load_rises, warming, limit_c, full_load
     ):
         longest -= 1
-    jumps = heats_suddenly(sensor, load_rises)
-    if len(values) < 2 and not jumps:
-        return Averaging(None, "not measured")
-    hours = len(values) * everyday.interval_s / 3600
-
-    def turns_after(seconds: float) -> float:
-        if len(values) < 2:
-            return 0.0
-        window = max(1, round(seconds / everyday.interval_s))
-        return count_turns(moving_average(values, window)) / hours
-
-    before = turns_after(0)
-    if jumps:
-        if longest < SHORTEST_S:
-            return Averaging(None, "too quick", before, before, warming)
-        return Averaging(
-            longest,
-            "jumps",
-            before,
-            turns_after(longest),
-            warming,
-            warming * longest / 2,
-            longest,
-        )
-    if before < _RARE_PER_HOUR:
-        return Averaging(None, "calm", before, before, warming)
-
-    wanted = LONGEST_S
-    # From the longest down: a very short average may do nothing yet, which must not
-    # look like the point from which a longer one gains little.
-    while wanted > SHORTEST_S:
-        turns = turns_after(wanted - 1)
-        longer = turns_after((wanted - 1) * _LONGER)
-        if turns >= _RARE_PER_HOUR and longer < turns * (1 - _LITTLE):
-            break
-        wanted -= 1
-    seconds = min(wanted, longest)
-    after = turns_after(seconds)
-    if seconds < SHORTEST_S or after > before * (1 - _LITTLE):
-        why = "no gain" if seconds == wanted else "too quick"
-        return Averaging(None, why, before, before, warming)
-    return Averaging(
-        seconds, "spikes", before, after, warming, warming * seconds / 2, longest
-    )
+    if longest < SHORTEST_S:
+        return Averaging(None, "too quick", warming)
+    return Averaging(longest, "jumps", warming, warming * longest / 2, longest)
 
 
 def _is_safe(
@@ -246,22 +206,6 @@ def heats_suddenly(sensor: str, load_rises: Sequence[TemperatureLog]) -> bool:
     return not jumps or max(jumps) >= _SUDDEN_C
 
 
-def count_turns(values: Floats, by: float = _TURN_C) -> int:
-    """How often it changes direction, ignoring changes smaller than by."""
-    turns = 0
-    direction = 0
-    low = high = float(values[0])
-    for value in values.tolist():
-        low, high = min(low, value), max(high, value)
-        if direction >= 0 and value <= high - by:
-            turns += direction != 0
-            direction, low = -1, value
-        elif direction <= 0 and value >= low + by:
-            turns += direction != 0
-            direction, high = 1, value
-    return turns
-
-
 def moving_average(values: Floats, window: int) -> Floats:
     """Over the last readings, as FanControl does it; shorter at the start."""
     total = np.concatenate([[0.0], np.cumsum(values)])
@@ -294,6 +238,20 @@ def _jump(values: Floats, interval_s: float) -> tuple[int, float] | None:
     gains = values[span:] - values[:-span]
     at = int(np.argmax(gains))
     return at, float(gains[at])
+
+
+def _boosts(values: Floats, interval_s: float) -> bool:
+    """Whether the power fell soon after the load started, as with many CPUs. The cooler
+    warmed faster until then, which cannot be told from the jump of the chip."""
+    jump = _jump(values, interval_s)
+    if jump is None:
+        return False
+    at = jump[0] + round(_SUDDEN_S / interval_s)
+    smooth = moving_average(values, max(1, round(_SUDDEN_S / interval_s)))
+    early = smooth[at : at + round(_BOOST_LASTS_S / interval_s)]
+    if not len(early):
+        return False
+    return float(np.max(np.maximum.accumulate(early) - early)) >= _BOOST_C
 
 
 def _slow_rate(values: Floats, interval_s: float) -> float | None:

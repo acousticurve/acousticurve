@@ -3,6 +3,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from itertools import pairwise
 
+import numpy as np
 import pytest
 from test_curves_samples import (
     CPU,
@@ -34,12 +35,14 @@ from acousticurve.curves.plan import (
     HighestCurve,
     HottestSensor,
 )
+from acousticurve.dsp.arrays import Floats
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
     LeftOutStep,
     Load,
+    Shares,
     TemperatureLog,
 )
 
@@ -274,6 +277,44 @@ def test_a_chip_near_its_limit_at_full_speed_is_not_averaged() -> None:
         assert (cpu.averaging.seconds is not None) == averaged
 
 
+def seconds_of(made: CurvePlan, sensor: str) -> int | None:
+    (one,) = [t for t in made.temperatures if sensor in t.sensors]
+    return one.averaging.seconds
+
+
+@pytest.mark.parametrize(
+    ("shares", "still_averaged"),
+    [
+        ({"cpu": 1.0, "gpu": 1.0, "ram": 0.0}, {CPU, GPU}),
+        ({"cpu": 0.7, "gpu": 1.0, "ram": 1.0}, {GPU}),
+        ({"cpu": 0.0, "gpu": 1.0, "ram": 1.0}, {GPU}),
+        ({"cpu": 1.0, "gpu": 0.5, "ram": 1.0}, {CPU}),
+    ],
+)
+def test_no_average_for_a_part_whose_own_load_was_lowered(
+    shares: Shares, still_averaged: set[str]
+) -> None:
+    """Under a full load it gets hotter than the test shows."""
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, replace(cooling(STEPS, LIMITS), load_shares=shares), {})
+    assert {s for s in (CPU, GPU) if seconds_of(made, s) is not None} == still_averaged
+
+
+def test_a_drive_that_is_read_once_a_minute_is_not_averaged() -> None:
+    """Its temperature then goes up in steps, as if it were a chip."""
+    drive = "/nvme/0/temperature/0"
+    slow = chip_rise(38, sudden=0, slow=25)
+    steps = one_at_a_time(lambda p: {**with_floor(p), drive: 55.0}, ALL)
+    names = {**NAMES, drive: "SSD"}
+    unrecorded: dict[str, Floats] = {}
+    for everyday in (unrecorded, {drive: spiky(38)}):
+        result = cooling(steps, {**LIMITS, drive: 80}, everyday, names=names)
+        rises = {**result.load_rises[0].values, drive: np.repeat(slow[::60], 60)}
+        result = replace(result, load_rises=[TemperatureLog(1, rises)])
+        fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+        assert seconds_of(build_plan(fans, result, {}), drive) is None
+
+
 def test_spiky_temperatures_are_averaged_instead_of_delayed() -> None:
     fans = profile(sound(FRONT), sound(REAR))
     result = cooling(one_at_a_time(heat, (FRONT, REAR)), LIMITS, {CPU: spiky(45)})
@@ -285,7 +326,6 @@ def test_spiky_temperatures_are_averaged_instead_of_delayed() -> None:
     assert curve.response_up_s == 0 and curve.response_down_s == 10
     (cpu,) = [t for t in made.temperatures if t.sensors == (CPU,)]
     assert cpu.averaging.seconds == averaged.seconds
-    assert cpu.averaging.averaged_turns_per_hour < cpu.averaging.turns_per_hour
 
 
 def test_reuses_the_averaged_sensor_of_the_user() -> None:
@@ -301,6 +341,9 @@ def test_reuses_the_averaged_sensor_of_the_user() -> None:
     reused = build_plan(fans, result, {"FanControl": {"CustomSensors": [own]}})
     assert [s.name for s in reused.sensors] == ["GPU (averaged)"]
     assert graph(reused, "Exhaust from CPU").sensor == "Time/Mine"
+    own["SelectedTime"] = made.seconds - 5
+    reused = build_plan(fans, result, {"FanControl": {"CustomSensors": [own]}})
+    assert any(f"CPU over {made.seconds - 5} seconds" in f.why for f in reused.fans)
 
 
 def two_sticks(percents: Mapping[str, float]) -> dict[str, float]:
@@ -333,13 +376,18 @@ def test_sensors_that_differ_keep_their_own_curves() -> None:
 
 def test_like_sensors_are_averaged_before_they_are_joined() -> None:
     fans = profile(sound(FRONT), sound(REAR))
-    steps = one_at_a_time(two_sticks, (FRONT, REAR))
-    everyday = {RAM: spiky(38), RAM2: spiky(39)}
-    result = cooling(steps, {**LIMITS, RAM2: 55}, everyday)
-    rises = {**result.load_rises[0].values, RAM: chip_rise(38), RAM2: chip_rise(38)}
+    core = "/cpu/0/temperature/1"
+
+    def two_cores(percents: Mapping[str, float]) -> dict[str, float]:
+        warm = heat(percents)
+        return {**warm, core: warm[CPU] + 1}
+
+    steps = one_at_a_time(two_cores, (FRONT, REAR))
+    result = cooling(steps, {**LIMITS, core: 85}, names={**NAMES, core: "Core"})
+    rises = {**result.load_rises[0].values, core: chip_rise(46)}
     result = replace(result, load_rises=[TemperatureLog(1, rises)])
     made = build_plan(fans, result, {})
-    first, second = averaged_from(made, RAM), averaged_from(made, RAM2)
+    first, second = averaged_from(made, CPU), averaged_from(made, core)
     (hottest,) = [s for s in made.sensors if isinstance(s, HottestSensor)]
     assert hottest.sources == (first.identifier, second.identifier)
 
@@ -750,8 +798,19 @@ def test_the_change_is_that_of_all_fans_together() -> None:
 def test_a_fan_says_what_it_follows_and_shows_that_curve() -> None:
     made = plan(bad=((45, 55),))
     front, rear, floor = made.fans
-    assert front.why == "Follows the GPU and the CPU. Skips 45 to 55%."
-    assert rear.why == "Follows the RAM and the CPU."
+    cpu, gpu = seconds_of(made, CPU), seconds_of(made, GPU)
+    assert front.why == (
+        "Follows the GPU and the CPU. Uses the average temperature of the GPU over "
+        f"{gpu} seconds and of the CPU over {cpu} seconds, to smooth out short "
+        "spikes. Skips 45 to 55%."
+    )
+    assert rear.why == (
+        "Follows the RAM and the CPU. Uses the average temperature of the CPU over "
+        f"{cpu} seconds, to smooth out short spikes."
+    )
+    without = replace(cooling(STEPS, LIMITS), load_shares={"cpu": 0.5, "gpu": 0.5})
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    assert build_plan(fans, without, {}).fans[1].why == "Follows the RAM and the CPU."
     assert front.over == (GPU,) and rear.over == (RAM,)
     assert front.points == graph(made, "Front intakes from GPU").points
     assert front.skips == ((45, 55),) and rear.skips == ()
