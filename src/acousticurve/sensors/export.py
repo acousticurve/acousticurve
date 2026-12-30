@@ -1,0 +1,131 @@
+"""The recorded sensors as a CSV file, for a spreadsheet."""
+
+import csv
+import os
+import threading
+import time
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import suppress
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+
+from .samples import Block, Channel
+from .store import KEEP_DAYS, UNITS, SensorFileError, Store
+
+type Period = Literal["hour", "day", "readings", "averages"]
+"""The last hour, the last 24 hours, every reading there is, or five minutes of all."""
+
+_LENGTH_S = {"hour": 3600.0, "day": 86400.0, "readings": (KEEP_DAYS + 1) * 86400.0}
+_DIGITS = {"Rpm": 0, "Frequency": 0, "Voltage": 3}
+_AT_ONCE = 200
+"""Rows. In between, the window and the spectrum get their turn."""
+
+
+_CANNOT_WRITE = (
+    "The file cannot be written there. If it is open in another program, close it "
+    "there first."
+)
+
+
+class StoppedError(SensorFileError):
+    """Somebody has stopped it."""
+
+
+def export_csv(
+    recorded: Path,
+    place: Path,
+    period: Period,
+    cancelled: threading.Event,
+    clock: Callable[[], float] = time.time,
+) -> int:
+    """How many rows it wrote. Leaves nothing behind if it fails.
+
+    Raises SensorFileError."""
+    partial = place.with_name(f"{place.name}.tmp")
+    try:
+        with Store(recorded, is_new=False) as store:
+            rows = _write(store, partial, period, cancelled, clock())
+        os.replace(partial, place)
+    except BaseException as error:
+        with suppress(OSError):
+            partial.unlink()
+        if isinstance(error, OSError):
+            raise SensorFileError(_CANNOT_WRITE) from error
+        raise
+    return rows
+
+
+def _write(
+    store: Store,
+    partial: Path,
+    period: Period,
+    cancelled: threading.Event,
+    now_s: float,
+) -> int:
+    start_s = 0.0 if period == "averages" else now_s - _LENGTH_S[period]
+    channels = store.channels(start_s)
+    if period == "averages":
+        older = store.channels(0.0, "statistics")
+        channels = list(dict.fromkeys([*older, *channels]))
+    column = {channel: i for i, channel in enumerate(channels)}
+    line = ",".join(["%s", *(_format(channel) for channel in channels)]) + "\n"
+    rows = 0
+    # With its mark, as Excel takes a file without one for another alphabet.
+    with partial.open("w", encoding="utf-8-sig", newline="") as file:
+        csv.writer(file, lineterminator="\n").writerow(["Time", *headings(channels)])
+        for block in _blocks(store, period, start_s):
+            order = [column[channel] for channel in block.channels]
+            values = np.full((len(block.time), len(channels)), np.nan)
+            values[:, order] = block.values
+            wanted = block.time_s >= start_s
+            times, values = block.time_s[wanted].tolist(), values[wanted]
+            for first in range(0, len(times), _AT_ONCE):
+                if cancelled.is_set():
+                    raise StoppedError("The export was stopped.")
+                began = time.perf_counter()
+                part = values[first : first + _AT_ONCE].tolist()
+                text = "".join(
+                    line % (_local(at), *row)
+                    for at, row in zip(times[first:], part, strict=False)
+                )
+                file.write(text.replace("nan", ""))
+                rows += len(part)
+                time.sleep(time.perf_counter() - began)
+    if not rows:
+        raise SensorFileError("Nothing was recorded in this period.")
+    return rows
+
+
+def _blocks(store: Store, period: Period, start_s: float) -> Iterator[Block]:
+    if period == "averages":
+        yield from (found.mean for found in store.statistics())
+    else:
+        yield from store.readings(start_s)
+
+
+def headings(channels: Sequence[Channel]) -> list[str]:
+    """Such as "GPU Core [Some Card] (°C)", each only once."""
+    found: list[str] = []
+    for channel in channels:
+        origin = f" [{channel.origin}]" if channel.origin else ""
+        unit = f" ({UNITS[channel.kind]})" if channel.kind in UNITS else ""
+        name = f"{channel.name or channel.identifier}{origin}"
+        heading, number = f"{name}{unit}", 1
+        while heading in found:
+            number += 1
+            heading = f"{name} {number}{unit}"
+        found.append(heading)
+    return found
+
+
+def _format(channel: Channel) -> str:
+    if channel.kind in UNITS:
+        return f"%.{_DIGITS.get(channel.kind, 1)}f"
+    return "%.7g"
+
+
+def _local(at_s: float) -> str:
+    return datetime.fromtimestamp(at_s).isoformat(" ", "seconds")

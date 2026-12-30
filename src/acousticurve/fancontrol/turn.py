@@ -56,7 +56,7 @@ def our_turn(
         yield
     finally:
         if ours:
-            _release(file)
+            release(file)
         os.close(file)
 
 
@@ -65,7 +65,7 @@ def _wait_for(
 ) -> bool:
     """False if the one that has it hangs. This one then goes on without it."""
     seen, looked, silent_s = sign_of_life(), monotonic(), 0.0
-    while not _take(file):
+    while not take(file):
         on_wait()
         sleep(_LOOK_S)
         sign, now = sign_of_life(), monotonic()
@@ -78,7 +78,9 @@ def _wait_for(
     return True
 
 
-def _take(file: int) -> bool:
+def take(file: int) -> bool:
+    """Lock an open file, until release() or the end of this process. False if another
+    one has it."""
     try:
         if sys.platform == "win32":
             os.lseek(file, 0, os.SEEK_SET)
@@ -90,7 +92,7 @@ def _take(file: int) -> bool:
     return True
 
 
-def _release(file: int) -> None:
+def release(file: int) -> None:
     if sys.platform == "win32":
         os.lseek(file, 0, os.SEEK_SET)
         msvcrt.locking(file, msvcrt.LK_UNLCK, 1)
