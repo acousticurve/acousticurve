@@ -19,6 +19,7 @@ from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    LeftOutStep,
 )
 from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.cooling_together import compared_with, is_shared
@@ -186,6 +187,36 @@ def test_a_fan_that_gets_a_part_too_warm_is_tried_halfway_to_the_others() -> Non
     (step,) = [step for step in result.steps if step.fan == "rear"]
     assert (step.percents["rear"], step.asked) == (60, 40)
     assert not open_steps(PLAN, result)
+
+
+def left_out(rear: float, others: float) -> CoolingResult:
+    """A test that was stopped after the exhaust got the processor too warm."""
+    result = run(unguarded())
+    speeds = {**dict.fromkeys(FANS, others), "rear": rear}
+    left = LeftOutStep(("cpu",), "rear", 40, "too-warm", "cpu", speeds, 88)
+    return replace(result, steps=result.steps[:2], left_out=(left,))
+
+
+def tried(earlier: CoolingResult, cpu: float) -> list[tuple[float, float]]:
+    """The speeds of the exhaust and of the front fan, when the test goes on."""
+    test = build(unguarded(), cpu, earlier=earlier)
+    result = test.run(lambda now: None, lambda: False)
+    assert not open_steps(PLAN, result)
+    return [
+        (step.percents["rear"], step.percents["front"])
+        for step in result.steps
+        if step.fan == "rear"
+    ]
+
+
+def test_a_test_that_goes_on_tries_halfway_beside_the_same_others() -> None:
+    assert tried(left_out(rear=30, others=60), cpu=90) == [(45, 60)]
+
+
+def test_too_warm_beside_slower_others_is_not_too_warm_beside_faster_ones() -> None:
+    """With the limit at 75 there is no room for others at 60 or 80% any more."""
+    assert tried(left_out(rear=30, others=60), cpu=75) == [(40, 100)]
+    assert tried(left_out(rear=40, others=100), cpu=75) == [(70, 100)]
 
 
 def test_every_load_starts_with_all_fans_at_full_speed() -> None:

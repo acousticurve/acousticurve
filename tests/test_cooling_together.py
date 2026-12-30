@@ -177,3 +177,13 @@ def test_the_speed_halfway_to_the_others_is_not_tried_twice() -> None:
     assert open_steps(plan, result(plan, left)) == {LOADS: {"front": [50]}}
     halfway = LeftOutStep(LOADS, "front", 49, "too-warm", "cpu", hot | {"front": 49.0})
     assert not open_steps(plan, result(plan, left, halfway))
+
+
+def test_a_fan_as_fast_as_the_others_has_no_speed_halfway() -> None:
+    plan = CoolingTestPlan(FANS[:1], (LOADS,), (40.0,), shared=(80.0, 60.0))
+    hot = {f: 60.0 for f in FANS}
+    left = LeftOutStep(LOADS, "front", 40, "too-warm", "cpu", hot | {"front": 100.0})
+    assert not open_steps(plan, result(plan, left))
+    # One of the others may have to run faster to spin.
+    left = replace(left, percents={"front": 100.0, "rear": 70.0, "floor": 60.0})
+    assert not open_steps(plan, result(plan, left))

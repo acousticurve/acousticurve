@@ -52,8 +52,10 @@ def _needs_halfway(
 ) -> bool:
     """Whether the test ended before it tried this fan between the plan's fastest speed,
     which got something too warm, and that of the others."""
+    others = [speed for fan, speed in left.percents.items() if fan != left.fan]
     return (
         left.why == "too-warm"
+        and _ran_at(left) < min(others, default=FULL)
         and left.percent == max(slower_percents(plan), default=FULL)
         and (left.loads, left.fan, left.percent) not in measured
         and not any(

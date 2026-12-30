@@ -1397,9 +1397,14 @@ class CoolingTest:
         self._slower_step(name, loads, fan, percent, full, halfway)
 
     def _was_too_warm(self, loads: tuple[Load, ...], fan: str, percent: float) -> bool:
+        """Before the test was stopped, with no fan slower than it would be now."""
+        now = {**self._others, fan: self._own_speed(fan, percent)}
         return any(
             (one.loads, one.fan, one.percent, one.why)
             == (loads, fan, percent, "too-warm")
+            and all(
+                speed >= now.get(other, FULL) for other, speed in one.percents.items()
+            )
             for one in self._left_out
         )
 
