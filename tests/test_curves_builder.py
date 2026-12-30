@@ -300,6 +300,46 @@ def test_no_average_for_a_part_whose_own_load_was_lowered(
     assert {s for s in (CPU, GPU) if seconds_of(made, s) is not None} == still_averaged
 
 
+@pytest.mark.parametrize(
+    ("loads", "averaged"),
+    [(("cpu",), {CPU}), (("gpu",), {GPU}), (("gpu", "ram"), {GPU}), (("ram",), set())],
+)
+def test_no_average_for_a_part_whose_own_load_never_ran(
+    loads: tuple[Load, ...], averaged: set[str]
+) -> None:
+    """Even the least of it was too much. Other loads may still warm the part."""
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    result = cooling([replace(step, loads=loads) for step in STEPS], LIMITS)
+    made = build_plan(fans, result, {})
+    assert {s for s in (CPU, GPU) if seconds_of(made, s) is not None} == averaged
+
+
+@pytest.mark.parametrize(
+    ("room", "text"),
+    [
+        (8, "of GPU over {0} seconds, of Hot Spot over {1} seconds and"),
+        (1, "of GPU over {0} seconds"),
+    ],
+)
+def test_two_sensors_of_a_card_say_their_own_times(room: float, text: str) -> None:
+    spot = "/gpu/0/temperature/2"
+
+    def two(percents: Mapping[str, float]) -> dict[str, float]:
+        warm = heat(percents)
+        return {**warm, spot: warm[GPU] + 12}
+
+    steps = one_at_a_time(two, (FRONT, REAR))
+    fastest = heat({FRONT: 100.0, REAR: 100.0})[GPU] + 12
+    limits = {CPU: 85.0, GPU: 90.0, spot: fastest + room}
+    result = cooling(steps, limits, names={**NAMES, spot: "Hot Spot"})
+    rises = {**result.load_rises[0].values, spot: chip_rise(52)}
+    result = replace(result, load_rises=[TemperatureLog(1, rises)])
+    made = build_plan(profile(sound(FRONT), sound(REAR)), result, {})
+    seconds = seconds_of(made, GPU), seconds_of(made, spot)
+    assert (seconds[1] is None) == (room == 1)
+    assert text.format(*seconds) in made.fans[0].why
+
+
 def test_a_drive_that_is_read_once_a_minute_is_not_averaged() -> None:
     """Its temperature then goes up in steps, as if it were a chip."""
     drive = "/nvme/0/temperature/0"

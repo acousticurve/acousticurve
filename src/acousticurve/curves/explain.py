@@ -13,25 +13,22 @@ def why(
     needed: float,
     slowest: float,
     averaged: Mapping[str, int],
+    names: Mapping[str, str],
 ) -> str:
     """parts: what each sensor measures, such as "the GPU". slowest: the speed that it
     has under load in any case. averaged: over how many seconds, for each sensor whose
-    average the curves use."""
+    average the curves use. names: of the sensors."""
     most = sorted(effects, key=lambda e: (e.too_warm, e.degrees), reverse=True)
     followed = dict.fromkeys(parts[e.sensor] for e in most if e.matters)
     if speeds.quiet >= FULL:
         text = "Always runs at 100%."
     elif followed:
         text = f"Follows {listed(followed)}."
-        over = {
-            parts[e.sensor]: averaged[e.sensor]
-            for e in most
-            if e.matters and e.sensor in averaged
-        }
-        if over:
-            each = [
-                f"of {part} over {seconds} seconds" for part, seconds in over.items()
-            ]
+        each: list[str] = []
+        for part in followed:
+            sensors = [e.sensor for e in effects if parts[e.sensor] == part]
+            each += _averages(part, sensors, averaged, names)
+        if each:
             text += (
                 f" Uses the average temperature {listed(each)}, to smooth out short "
                 "spikes."
@@ -49,6 +46,24 @@ def why(
     if speeds.skips:
         text += f" Skips {listed(map(_range, speeds.skips))}."
     return text
+
+
+def _averages(
+    part: str,
+    sensors: Sequence[str],
+    averaged: Mapping[str, int],
+    names: Mapping[str, str],
+) -> list[str]:
+    """A part can have several sensors, such as the hot spot of a GPU. Each is named if
+    they are not all averaged over the same time."""
+    times = {sensor: averaged.get(sensor) for sensor in sensors}
+    if len({*times.values()}) == 1:
+        times = {part: times[sensors[0]]}
+    return [
+        f"of {names.get(one, one)} over {seconds} seconds"
+        for one, seconds in times.items()
+        if seconds is not None
+    ]
 
 
 def not_heated(names: Sequence[str]) -> str:

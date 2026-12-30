@@ -42,9 +42,9 @@ type Why = Literal[
 ]
 """Averaged because it jumps with its load. Or not averaged because: it does not; it
 warms so quickly, or has so little room below its limit, that any delay costs too much;
-it draws more power for a while when a load starts; the test had to lower its load, so
-nobody knows how hot it gets under a full one; there is no recording of a starting load;
-it is neither a CPU nor a GPU."""
+it draws more power for a while when a load starts; the test lowered its load or left it
+out, so nobody knows how hot it gets under a full one; there is no recording of a
+starting load; it is neither a CPU nor a GPU."""
 
 
 @dataclass(frozen=True)

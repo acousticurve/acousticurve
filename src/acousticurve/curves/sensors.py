@@ -126,7 +126,7 @@ def follow(
     rises = [_hottest(rise, group) for rise in result.load_rises]
     if part_name(key, result).source is None:
         averaging = Averaging(None, "no chip")
-    elif _had_less_load(key, result):
+    elif not _had_its_full_load(key, result):
         averaging = Averaging(None, "less load")
     else:
         limit = result.limits[key]
@@ -165,14 +165,15 @@ def follow(
     )
 
 
-def _had_less_load(sensor: str, result: CoolingResult) -> bool:
-    """Whether the load that heats it was lowered, as something got too hot. Under a
-    full one it has less room below its limit than the test shows."""
-    source = part_name(sensor, result).source
-    own = {source}
-    if source == "gpu" and not separate_gpus([result.temperature(sensor)]):
-        own = {"cpu", "gpu"}
-    return any(much < 1 for load, much in result.load_shares.items() if load in own)
+def _had_its_full_load(sensor: str, result: CoolingResult) -> bool:
+    """Whether the load that heats it ran, and was never lowered as something got too
+    hot. Else it has less room below its limit than the test shows."""
+    own = part_name(sensor, result).source
+    if own == "gpu" and not separate_gpus([result.temperature(sensor)]):
+        # The one in a CPU gets its heat from there.
+        own = "cpu"
+    ran = {load for step in result.steps for load in loads_that_ran(step)}
+    return own in ran and result.load_shares.get(own, 1.0) >= 1
 
 
 def _one_kind(one: str, other: str, result: CoolingResult) -> bool:

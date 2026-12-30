@@ -120,6 +120,7 @@ def build_plan(
                     needed[fan],
                     next_from(speeds[fan], SLOWEST_UNDER_LOAD),
                     averaged,
+                    cooling.names,
                 ),
                 followed[main].sensors,
                 graphs[main].points,
