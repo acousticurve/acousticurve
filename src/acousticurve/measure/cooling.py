@@ -1316,6 +1316,7 @@ class CoolingTest:
         except _LoadTooHotError as too_hot:
             del self._rises[rises:]
             too_hot.ends_c = rise.about_ends_at(too_hot.sensor)
+            self._warmed |= {s for s in self._sources(loads) if self._warms(rise, s)}
             raise
         finally:
             self._warm_to = {}
@@ -1406,10 +1407,16 @@ class CoolingTest:
 
     def _cool_for_try(self, sensor: str) -> None:
         recording = self._new_recording()
-        while recording.step_length < _COOLS_FOR_TRY_S:
-            if self._lately(sensor) < self._room[sensor] - _COOLS_FOR_TRY_C:
-                return
+        start = self._warmth()
+        while (
+            recording.step_length < _COOLS_FOR_TRY_S
+            and self._lately(sensor) >= self._room[sensor] - _COOLS_FOR_TRY_C
+        ):
             self._read_into(recording)
+            self._check_that_it_cools(start)
+        hot = [s for s, c in self._limits.items() if self._lately(s) >= c - _MARGIN_C]
+        if hot:
+            self._recover(hot[0])
 
     def _room_for(self, sensor: str, shares: Shares) -> float:
         if is_memory(sensor):
@@ -1739,6 +1746,9 @@ class CoolingTest:
         for source in self._sources(loads):
             if self._warms(recording, source):
                 self._warmed.add(source)
+                continue
+            if source in self._warmed and not self._shares.get(source, 1.0):
+                # The RAM load hardly warms a processor that cools down from its own.
                 continue
             sensors = self._warmed_by(source)
             if source == "gpu" and self._needs_gpu and stayed_idle(recording, source):

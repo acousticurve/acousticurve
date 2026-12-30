@@ -26,6 +26,7 @@ from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.cooling_step import LessLoad
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 
+DRIVE = "/nvme/0/temperature/0"
 LIMITS = {"cpu": 85.0, "gpu": 80.0, "ram": 65.0}
 LOADS: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",))
 PLAN = CoolingTestPlan(tuple(FANS), LOADS, (40.0,), everyday_s=0)
@@ -229,6 +230,43 @@ def test_a_drive_that_is_read_once_a_minute_gets_time_to_cool_down() -> None:
     limits = {"cpu": 85.0, "gpu": 80.0, "/nvme/0/temperature/0": 70.0}
     result = build(pc, AT_ONCE, limits=limits).run(lambda now: None, lambda: False)
     assert result.load_shares == {"cpu": 0.5, "gpu": 1, "ram": 1}
+
+
+def pc_with_drive(degrees: float, cooler_s: float) -> SimulatedPC:
+    """Whose drive the CPU load and the GPU load warm, half of that each."""
+    drive = Part("SSD", {}, {"cpu": degrees / 2, "gpu": degrees / 2}, {"front": 0.2})
+    return SimulatedPC(parts={**PARTS, DRIVE: drive}, cooler_s=cooler_s)
+
+
+def test_a_part_that_gets_too_hot_without_a_load_ends_the_test() -> None:
+    """Also while another one cools down, before the next load is tried."""
+    pc = pc_with_drive(51, cooler_s=200)
+    broke_at: list[float] = []
+
+    def breaks(now: CoolingProgress) -> None:
+        if now.stage == "find-load" and not broke_at:
+            broke_at.append(pc.now)
+            pc.at[pc.now + 15] = lambda: pc.stuck.update(ram=95.0)
+
+    test = build(pc, AT_ONCE, limits={**LIMITS, "ram": 80.0, DRIVE: 70.0})
+    with pytest.raises(CoolingTestError, match="Memory got close") as caught:
+        test.run(breaks, lambda: False)
+    assert caught.value.ended_by == "heat"
+    assert pc.now - broke_at[0] < 30
+    assert len(pc.started) == 1, "no load starts with a part that is too hot"
+
+
+@pytest.mark.parametrize("cooler_s", [200, 300])
+def test_a_processor_that_still_cools_down_without_a_load_is_not_broken(
+    cooler_s: float,
+) -> None:
+    """The RAM load hardly warms it, and it got warm under its own load before."""
+    pc = pc_with_drive(60, cooler_s)
+    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 70.0}
+    test = CoolingTest(
+        pc, pc, AT_ONCE, limits, pc.clock, pc.sleep, FakeMeter(), has_gpu=True
+    )
+    assert test.run(lambda now: None, lambda: False).load_shares["cpu"] == 0
 
 
 def test_the_gpu_in_the_cpu_is_not_the_cards_doing() -> None:
