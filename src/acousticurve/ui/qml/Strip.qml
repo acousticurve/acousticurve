@@ -39,7 +39,17 @@ Item {
 
     Accessible.name: value.spoken
     Accessible.role: Accessible.Graphic
-    implicitHeight: plot.y + barsHeight + (named ? Theme.px(4) + axis.height : 1)
+    // The highest bar beside or below a word that is this wide.
+    function tallest(middle: real, wide: real): real {
+        let most = 0;
+        for (let i = 0; i < bars.length; i++) {
+            if (place(i) + cell > middle - wide / 2 && place(i) < middle + wide / 2)
+                most = Math.max(most, bars[i].height);
+        }
+        return most;
+    }
+
+    implicitHeight: plot.y + barsHeight + (named ? 8 + Theme.px(4) + axis.height : 8)
 
     Item {
         id: plot
@@ -47,19 +57,6 @@ Item {
         height: strip.barsHeight
         width: strip.width
         y: strip.tagged ? Theme.px(22) : 0
-
-        Repeater {
-            model: strip.stretches
-
-            Rectangle {
-                required property var modelData
-
-                color: Theme.humwash
-                height: plot.height
-                width: strip.place(modelData.last) + strip.cell - strip.place(modelData.first) + strip.gap
-                x: strip.place(modelData.first) - strip.gap / 2
-            }
-        }
 
         Repeater {
             model: strip.bars.length
@@ -138,6 +135,22 @@ Item {
             width: parent.width
             y: parent.height
         }
+
+        // Below the bars: whatever stands behind one looks like loudness.
+        Repeater {
+            model: strip.stretches
+
+            Rectangle {
+                required property var modelData
+
+                color: Theme.hum
+                height: 4
+                radius: 2
+                width: strip.place(modelData.last) + strip.cell - x
+                x: strip.place(modelData.first)
+                y: parent.height + 4
+            }
+        }
     }
 
     Repeater {
@@ -151,6 +164,7 @@ Item {
             text: "Hums"
             x: (strip.place(modelData.first) + strip.place(modelData.last) + strip.cell - width) / 2
             visible: strip.tagged
+            y: plot.y + plot.height * (1 - Math.max(0.09, strip.tallest(x + width / 2, width))) - height - 1
         }
     }
 
@@ -160,7 +174,7 @@ Item {
         height: Theme.type(19)
         visible: strip.named
         width: strip.width
-        y: plot.y + plot.height + Theme.px(4)
+        y: plot.y + plot.height + 8 + Theme.px(4)
 
         Repeater {
             model: strip.bars.length

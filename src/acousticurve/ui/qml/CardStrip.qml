@@ -50,7 +50,17 @@ Item {
         return start(index) + (places[index]?.width ?? 0);
     }
 
-    implicitHeight: above + barsHeight + 2 + (axis ? 46 : 0)
+    // The highest bar beside or below a word that is this wide.
+    function tallest(middle: real, wide: real): real {
+        let most = 0;
+        for (let i = 0; i < count; i++) {
+            if (end(i) > middle - wide / 2 && start(i) < middle + wide / 2)
+                most = Math.max(most, bars[i].height);
+        }
+        return most;
+    }
+
+    implicitHeight: above + barsHeight + 16 + (axis ? 46 : 0)
 
     Item {
         id: plot
@@ -58,19 +68,6 @@ Item {
         height: strip.barsHeight
         width: strip.width
         y: strip.above
-
-        Repeater {
-            model: strip.stretches
-
-            Rectangle {
-                required property var modelData
-
-                color: strip.colours.humwash
-                height: plot.height
-                width: Math.min(strip.width, strip.end(modelData.last) + Math.floor(strip.gap / 2)) - x
-                x: Math.max(0, strip.start(modelData.first) - Math.floor(strip.gap / 2))
-            }
-        }
 
         Repeater {
             model: strip.count
@@ -128,6 +125,23 @@ Item {
             width: parent.width
             y: parent.height
         }
+
+        // Below the bars: whatever stands behind one looks like loudness.
+        Repeater {
+            model: strip.stretches
+
+            Rectangle {
+                required property var modelData
+
+                antialiasing: true
+                color: strip.colours.hum
+                height: 8
+                radius: 4
+                width: strip.end(modelData.last) - x
+                x: strip.start(modelData.first)
+                y: parent.height + 7
+            }
+        }
     }
 
     Repeater {
@@ -142,7 +156,7 @@ Item {
             strong: true
             text: "Hums"
             x: Math.round(Math.max(0, Math.min(strip.width - width, middle - width / 2)))
-            y: strip.above - height - 1
+            y: strip.above + Math.round(strip.barsHeight * (1 - strip.tallest(x + width / 2, width))) - height - 2
         }
     }
 
@@ -156,11 +170,11 @@ Item {
             readonly property bool last: index === strip.count - 1
 
             color: strip.colours.ink2
-            text: first ? `${percent}%` : `${percent}`
+            text: strip.wide && !first && !last ? `${percent}` : `${percent}%`
             visible: strip.wide ? percent % 20 === 0 : percent % 40 === 20
             wrapMode: Text.NoWrap
             x: Math.round(first ? 0 : last ? strip.width - width : (strip.start(index) + strip.end(index) - width) / 2)
-            y: strip.above + strip.barsHeight + 6
+            y: strip.above + strip.barsHeight + 18
         }
     }
 }

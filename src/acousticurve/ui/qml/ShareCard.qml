@@ -314,7 +314,7 @@ Rectangle {
                         axis: row.last
                         bars: row.modelData.strip.bars
                         // Fewer fans have more room.
-                        barsHeight: card.count > 3 ? 92 : card.count > 2 ? 118 : 160
+                        barsHeight: card.count > 3 ? 78 : card.count > 2 ? 104 : 146
                         colours: shades
                         width: 460
                         x: parent.width - width

@@ -9,10 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 from draw_cards import SIZE, Drawer
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtQuick import QQuickItem
-from shared_results import EXAMPLES
+from shared_results import EXAMPLES, FRONT, REAR, TOP, fan, humming, result
 
 from acousticurve.ui import picture, window
 from acousticurve.ui.card import cards, make_card
@@ -46,6 +46,13 @@ def texts(item: QQuickItem) -> Iterator[tuple[str, QRectF]]:
         yield from texts(child)
 
 
+def strips(item: QQuickItem) -> Iterator[QQuickItem]:
+    for child in item.childItems():
+        if child.isVisible() and child.property("barsHeight") and child.property("bars"):
+            yield child
+        yield from strips(child)
+
+
 @pytest.mark.parametrize("name", EXAMPLES)
 def test_nothing_runs_out_of_the_picture_or_over_something_else(
     drawer: Drawer, name: str
@@ -63,6 +70,30 @@ def test_nothing_runs_out_of_the_picture_or_over_something_else(
             assert shared.width() <= 1 or shared.height() <= 4, (one, other, shared)
 
 
+def amber(image: QImage, x: int, y: int) -> bool:
+    red, _, blue, _ = image.pixelColor(x, y).getRgb()
+    return red > blue + 25
+
+
+@pytest.mark.parametrize("dark", [True, False])
+def test_only_loudness_makes_a_bar_tall(drawer: Drawer, dark: bool) -> None:
+    """A column behind a quiet bar that hums was taken for one at 100%."""
+    quiet = result(humming(REAR, (45, 45)), fan(FRONT, [30.0] * 17), humming(TOP))
+    card = make_card(quiet)
+    item = drawer.item(card, dark=dark)
+    strip = next(strips(item))
+    image = drawer.draw(card, dark=dark)
+    middle = strip.width() * 5.5 / 17
+    top = strip.mapToItem(item, QPointF(middle, 0))
+    item.setVisible(False)
+    height = strip.property("barsHeight")
+    loud = card.rows[0].strip.bars[5].height
+    assert loud < 0.6
+    seen = [amber(image, round(top.x()), round(top.y()) + y) for y in range(height)]
+    assert not any(seen[: int(height * (1 - loud)) - 2])
+    assert all(seen[int(height * (1 - loud)) + 3 : height - 1])
+
+
 def test_its_colours_are_the_ones_of_the_window() -> None:
     qml = Path(window.__file__).with_name("qml")
     theme = {
@@ -75,7 +106,7 @@ def test_its_colours_are_the_ones_of_the_window() -> None:
         r'color (\w+): dark \? "(#\w+)" : "(#\w+)"',
         (qml / "CardColours.qml").read_text(),
     )
-    assert len(pairs) == 10
+    assert len(pairs) == 9
     for name, dark, light in pairs:
         assert theme[name] == (dark, light), name
 

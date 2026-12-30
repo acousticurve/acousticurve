@@ -14,6 +14,7 @@ from shared_results import (
     TOP,
     USUAL,
     begun,
+    droning,
     ended,
     fan,
     humming,
@@ -125,11 +126,19 @@ def test_one_fan_without_a_hum() -> None:
 def test_several_fans_get_a_row_each_and_those_with_a_problem_come_first() -> None:
     card = make_card(EXAMPLES["several"])
     assert (card.title, card.lead) == (
-        "2 of 4 fans hum",
-        "Avoid the speeds at which they hum.",
+        "2 of 4 fans hum at some speeds",
+        "Avoid the speeds marked in amber.",
     )
     assert [r.name for r in card.rows] == [REAR, FRONT, TOP, CPU]
     assert card.more == ""
+
+
+def test_a_title_does_not_say_that_they_always_hum() -> None:
+    """Unless one of them does."""
+    both = make_card(result(humming(REAR), humming(FRONT)))
+    assert both.title == "Both fans hum at some speeds"
+    one_always = make_card(result(humming(REAR), droning(FRONT)))
+    assert one_always.title == "Both fans hum"
 
 
 def test_fans_that_do_not_fit_are_counted() -> None:

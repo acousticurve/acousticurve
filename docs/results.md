@@ -7,7 +7,7 @@ Each fan has a bar chart with one bar per speed, from 20 to 100%. Taller bars ar
 | Bar | Meaning |
 | --- | --- |
 | Teal | Measured, no hum at this speed. |
-| Amber with stripes | The fan hums at this speed. |
+| Amber with stripes, amber line below | The fan hums at this speed. |
 | Dashed | Masked by background noise. The fan is no louder than this. |
 
 <!-- Screenshot: Results page, a fan that hums above two that do not. -->

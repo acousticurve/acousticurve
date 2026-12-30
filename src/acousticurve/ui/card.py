@@ -244,7 +244,7 @@ def _summary(fans: Sequence[_Fan]) -> tuple[str, str]:
     does = _DOES[verdict][some > 1]
     title = f"{some} of {len(fans)} fans {does}"
     if some == len(fans):
-        title = f"All {some} fans {does}"
+        title = f"All {some} fans {does}" if some > 2 else f"Both fans {does}"
         if verdict == "fine":
             title = f"These {some} fans {does}"
     if verdict == "pulses":
@@ -259,7 +259,7 @@ def _summary(fans: Sequence[_Fan]) -> tuple[str, str]:
         return title, f"The result for {others} is inconclusive."
     stuck = [f for f in fans if f.judged is not None and not f.judged.avoidable]
     if not stuck:
-        return title, "Avoid the speeds at which they hum."
+        return f"{title} at some speeds", "Avoid the speeds marked in amber."
     if len(stuck) == some:
         return title, "No fan speed avoids it."
     who = "one of them" if len(stuck) == 1 else f"{len(stuck)} of them"

@@ -12,7 +12,6 @@ QtObject {
     readonly property color data: dark ? "#2FA3B5" : "#008A9E"
     readonly property color hum: dark ? "#D08614" : "#C47A00"
     readonly property color humtext: dark ? "#F5BC62" : "#8A4F00"
-    readonly property color humwash: dark ? "#2ED08614" : "#2BE8960A"
     readonly property color ok: dark ? "#6CCB8E" : "#1B7440"
     readonly property color stripe: Qt.tint(canvas, Qt.alpha(hum, 0.58))
 }
