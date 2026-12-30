@@ -131,6 +131,10 @@ class CoolingModel:
         """The slowest speed about which the cooling test tells enough."""
         return min(self._tells_from(step, fan) for step in self._steps)
 
+    def slowest_measured(self, fan: str) -> float:
+        """The slowest speed at which it really ran."""
+        return min(step.percents[fan] for step in self._steps)
+
     def _tells_from(self, step: CoolingStep, fan: str) -> float:
         percent = step.percents[fan]
         before = compared_with(self._steps, step) if step.fan == fan else None

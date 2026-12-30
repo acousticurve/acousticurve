@@ -9,6 +9,7 @@ from cooling_pc import FANS, FULL, FakeMeter, SimulatedPC
 from test_curves_samples import FRONT, profile, sound
 
 from acousticurve.curves.builder import build_plan
+from acousticurve.curves.check import CurveCheck
 from acousticurve.curves.plan import (
     AveragedSensor,
     CurveError,
@@ -192,3 +193,32 @@ def test_a_test_that_was_stopped_gives_no_unsafe_curve(
         assert "cooling test" in str(error)
         return
     stays_cool(plan, limits)
+
+
+@pytest.mark.parametrize("spins_from", [65.0, 75.0])
+def test_a_check_counts_with_a_fan_that_cannot_run_slowly(spins_from: float) -> None:
+    """It keeps its own curve, as it was only measured near full speed. The check holds
+    it at the slowest speed it had, and that has to be the one the curves expect."""
+    fans = [
+        replace(one, steps=[s for s in one.steps if s.percent >= spins_from])
+        if one.identifier == "front"
+        else one
+        for one in SOUNDS.fans
+    ]
+    sounds = replace(SOUNDS, fans=fans)
+    pc = SimulatedPC(guard_band_c=None)
+    plan = replace(CoolingTestPlan.quick(tuple(FANS)), loads=(("cpu",),))
+    limits = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
+    result = CoolingTest(
+        pc,
+        pc,
+        plan,
+        limits,
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        has_gpu=False,
+        spins_from={"front": spins_from},
+    ).run(lambda now: None, lambda: False, make_check=lambda r: CurveCheck(sounds, r))
+    assert result.checked["front"] >= spins_from
+    assert build_plan(sounds, result, {}).checked
