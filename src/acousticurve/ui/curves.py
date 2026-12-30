@@ -82,11 +82,14 @@ class Curves:
         way_to_check: Callable[[CoolingResult], Way],
         gpu: Gpu,
         too_high: Callable[[CoolingResult], Sequence[Message]],
+        own_limits: Callable[[CoolingResult], Sequence[Message]],
     ) -> None:
         """worker: the thread that FanControl has. sound, cooling: the latest tests.
         way_to_check: what the cooling page offers for trying the speeds together.
-        too_high: why a limit of the test gives no curves, if one is too high."""
+        too_high: why a limit of the test gives no curves, if one is too high.
+        own_limits: with which it would go on, if they are not those of the page."""
         self._too_high = too_high
+        self._own_limits = own_limits
         self._way_to_check = way_to_check
         self._gpu = gpu
         self._services = services
@@ -198,11 +201,12 @@ class Curves:
         if page.next is None or not page.next.enabled:
             return ""
         if page.state == "none":
+            if self._whole() is None:
+                return "cooling"
             if self._broken:
                 self.again()
                 return ""
-            waits = self._made_from is None and self._whole() is not None
-            return "start" if waits else "cooling"
+            return "start" if self._made_from is None else "cooling"
         if page.state == "ready":
             cooling = self._cooling()
             if cooling is not None and not self._is_checked(cooling):
@@ -512,6 +516,7 @@ class Curves:
                 following = way.next
                 if way.leads_to == "begin":
                     following = replace(following, label="Check them now")
+                    messages += self._own_limits(cooling)
         elif state == "saving":
             following = Next("Save as a new config", "Saving...", enabled=False)
         elif state == "switching" and self._saved is None:  # back to the own config

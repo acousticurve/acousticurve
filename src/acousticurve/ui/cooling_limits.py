@@ -44,6 +44,9 @@ class PartLimits:
         self.is_chosen = level is not None
         self._chosen: dict[str, int] = dict(chosen)
         self._earlier: Mapping[str, float] = {}
+        self._at_most: Mapping[str, float] = {}
+        self._changed = set[str]()
+        """The parts for which _at_most does not count any more."""
 
     @property
     def kept(self) -> Mapping[str, int]:
@@ -52,6 +55,7 @@ class PartLimits:
 
     def choose(self, part: str, degrees: int) -> None:
         self._chosen[part] = degrees
+        self._changed.add(part)
 
     def choose_level(self, level: Level, temperatures: Sequence[Temperature]) -> None:
         """For the CPU and GPU. The other parts keep their own limits."""
@@ -166,7 +170,9 @@ class PartLimits:
             lower = _below_protection(_lead(sensors)) - self._limit(part, sensors)
             for one in sensors:
                 limit = _below_protection(one) - lower
-                limits[one.identifier] = min(float(limit), guards.highest_limit(one))
+                limits[one.identifier] = min(
+                    float(limit), guards.highest_limit(one), self._most(part, one)
+                )
         return limits
 
     def lowered(
@@ -174,17 +180,33 @@ class PartLimits:
     ) -> PartLimits:
         """A copy with lower limits for some parts. A higher one than now has no effect:
         only people at the window may raise a limit."""
-        copy = PartLimits(self.level, self._chosen)
-        copy.is_chosen, copy._earlier = self.is_chosen, self._earlier
+        copy = self._copy()
         for part, sensors in _parts(temperatures):
             if (wanted := limits_c.get(part.name)) is not None:
                 copy._chosen[part.name] = min(wanted, self._limit(part, sensors))
         return copy
 
+    def no_higher_than(self, limits: Mapping[str, float]) -> PartLimits:
+        """A copy with the limits of an earlier test, by temperature, where those are
+        lower. They count until choose() changes the part."""
+        copy = self._copy()
+        copy._at_most = limits
+        return copy
+
+    def _copy(self) -> PartLimits:
+        copy = PartLimits(self.level, self._chosen)
+        copy.is_chosen, copy._earlier = self.is_chosen, self._earlier
+        return copy
+
     def _limit(self, part: Part, sensors: Sequence[Temperature]) -> int:
         highest = _highest(sensors)
-        wanted = self._wanted(part, sensors)
-        return max(min(wanted, highest), min(_LOWEST_C, highest))
+        wanted = min(self._wanted(part, sensors), self._most(part, _lead(sensors)))
+        return max(math.floor(min(wanted, highest)), min(_LOWEST_C, highest))
+
+    def _most(self, part: Part, one: Temperature) -> float:
+        if part.name in self._changed:
+            return math.inf
+        return self._at_most.get(one.identifier, math.inf)
 
     def _wanted(self, part: Part, sensors: Sequence[Temperature]) -> int:
         if (chosen := self._chosen.get(part.name)) is not None:

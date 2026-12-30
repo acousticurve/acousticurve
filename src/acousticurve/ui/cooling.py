@@ -10,6 +10,7 @@ from queue import SimpleQueue
 from typing import Literal
 
 from ..fancontrol.guards import LIMIT_BELOW_C
+from ..fancontrol.maximum import without_entry
 from ..fancontrol.model import Fan, Readings, Temperature
 from ..measure.cooling import NEAR_LIMIT, CoolingProgress, CoolingTestError, GpuTrouble
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
@@ -153,7 +154,12 @@ class Cooling:
         self._sound = sound
         self._limits = PartLimits()
         self._lent: PartLimits | None = None
-        """Lower ones, of a test that somebody outside asked for."""
+        """Those to go on with, where people chose higher ones: of a test that somebody
+        outside asked for, or of a saved one."""
+        self._lent_before: PartLimits | None = None
+        """The same before the latest test began."""
+        self._requested: PartLimits | None = None
+        """For the test that begins next."""
         self._full = False
         self._everyday = False
         self._on_battery = False
@@ -188,8 +194,11 @@ class Cooling:
             if latest is None or self.result is not None or self.running is not None:
                 return
             self.result, self._path = latest.result, latest.path
-            if not self._limits.is_chosen:
+            # Only older versions, which did not save the maximums, kept what people
+            # chose nowhere else.
+            if not self._limits.is_chosen and latest.result.maximums is None:
                 self._limits.remember(latest.result.limits)
+            self._lent = self._limits.no_higher_than(latest.result.limits)
             if latest.measured is not None:
                 day = day_text(latest.measured, self._today())
                 self._measured = f"Measured {day}"
@@ -228,8 +237,7 @@ class Cooling:
         lead = lead_of(self._shown, part)
         if asked is None or lead is None:
             return False
-        maximums = dict(self._fans.maximums)
-        maximums.pop(lead.entered_for, None)
+        maximums = without_entry(self._fans.maximums, lead.entered_for)
         if degrees:
             if not asked.lowest <= degrees <= asked.highest:
                 return False
@@ -607,7 +615,8 @@ class Cooling:
         """People have accepted a test like this. Its limits count until it is done,
         and are not what people chose."""
         if self._fans.found is not None:
-            self._lent = self._limits.lowered(limits_c, self._fans.found.temperatures)
+            now = self._fans.found.temperatures
+            self._requested = self._limits.lowered(limits_c, now)
         self._full = full
 
     @property
@@ -624,13 +633,14 @@ class Cooling:
 
     def begin(self, setup: CoolingSetup, found: Found, link: SharedLink) -> None:
         names = {f.identifier: f.name for f in found.fans}
-        self._path_before = self._path
+        self._path_before, self._lent_before = self._path, self._lent
         if setup.earlier is not None:
             names = {**setup.earlier.fans, **names}
         else:
             self._path = None
-            if setup.limits == self._limits.by_sensor(found.temperatures):
-                self._lent = None
+            own = setup.limits == self._limits.by_sensor(found.temperatures)
+            self._lent = None if own else self._requested
+        self._requested = None
         self._why = self._save_error = self._measured = ""
         self._nothing = self._choosing = self._limits_only = False
         self._trouble = ""
@@ -744,8 +754,7 @@ class Cooling:
             self.result = running.result
         else:
             self._nothing = True
-            self._lent = None
-            self._path = self._path_before
+            self._path, self._lent = self._path_before, self._lent_before
 
     # The page
 
@@ -816,6 +825,8 @@ class Cooling:
         messages[:0] = self.too_high(result)
         heat_title, heat = under_load(result, fahrenheit=fahrenheit)
         way = self._way_after(result)
+        if way.leads_to == "begin":
+            messages += self.own_limits(result)
         return CoolingPage(
             state="after",
             title=title,
@@ -862,6 +873,22 @@ class Cooling:
                 )
             )
         return tuple(messages)
+
+    def own_limits(self, result: CoolingResult) -> tuple[Message, ...]:
+        """With which this test would go on, if they are not those that people chose."""
+        own, now = self._limit_rows(self._limits), self._limit_rows(self._lent)
+        if [row.degrees for row in own] == [row.degrees for row in now]:
+            return ()
+        does = "The new speeds are checked" if is_whole(result) else "The test goes on"
+        limits = ", ".join(f"{row.part} {row.text}" for row in now)
+        return (
+            Message(
+                "unknown",
+                f"{does} with these limits: {limits}.",
+                "This test began with lower limits than your own. If you want higher "
+                "ones, press Change the limits on the Cooling test page.",
+            ),
+        )
 
     @property
     def _shown(self) -> Sequence[Temperature]:
