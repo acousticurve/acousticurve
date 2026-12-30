@@ -1133,6 +1133,9 @@ has time to play was heard, with swells of 10 dB; that counts within 10 percenta
 | All heard | Under load, Balanced | 20% | 1.8% | 0.1 dB | 0.7 dB | 2.4 dB |
 | All heard | Under load, Coolest | 19% | 2.7% | 0.1 dB | 0.5 dB | 2.2 dB |
 
+These numbers are from before the last change to the listening step (which pairs it plays, and that silence only counts
+near the speeds listened to), and were not measured again since.
+
 No plan put a part over its limit or lost its confirmed check. Followed second by second on 182 of these PCs under
 changing CPU loads, all fans were at one of the two sets for only about 40% of the time. Some pair pulsed for 2.0% of
 the time before and 1.4% after if only predicted, and for 21% and 11% if all were heard. The speeds in between are not

@@ -27,7 +27,7 @@ from acousticurve.curves.explain import why
 from acousticurve.curves.plan import CurvePlan
 from acousticurve.curves.speeds import Speeds, total_level, usable_speeds
 from acousticurve.dsp.tones import Series, Tone
-from acousticurve.pairs import Pulsing, pulsing
+from acousticurve.pairs import ListenedPair, Pulsing, pulsing
 from acousticurve.profile.store import Profile
 
 ALL = (FRONT, REAR, FLOOR)
@@ -364,8 +364,8 @@ def test_no_quiet_speed_makes_another_part_warmer_under_load(tones: Tones) -> No
         assert (one.predicted_c or 0) <= warm[one.name] + 0.1
 
 
-def test_tones_of_a_sound_test_are_avoided() -> None:
-    """With nothing made up in between: 9 blades each, one 2% faster."""
+def with_blades() -> Profile:
+    """9 blades each, one fan 2% faster."""
 
     def with_tones(fan: FanResult, faster: float) -> FanResult:
         steps = [
@@ -378,17 +378,38 @@ def test_tones_of_a_sound_test_are_avoided() -> None:
         ]
         return replace(fan, steps=steps, series=[Series(9, len(steps))])
 
-    fans = profile(
+    return profile(
         with_tones(sound(FRONT), 1),
         with_tones(sound(REAR, loud=-46), 1.02),
         sound(FLOOR),
     )
+
+
+def test_tones_of_a_sound_test_are_avoided() -> None:
+    """With nothing made up in between."""
+    fans = with_blades()
     before = made()
     assert pulsing(fans, quiet_of(before)) and pulsing(fans, needed_of(before))
     after = build_plan(fans, cooling(STEPS, LIMITS), {})
     assert not pulsing(fans, quiet_of(after))
     assert not pulsing(fans, needed_of(after))
     assert any("because it may pulse with" in fan.why for fan in after.fans)
+
+
+@pytest.mark.parametrize(
+    ("at", "depth_db", "moves"),
+    [(20, None, False), (20, 2.0, False), (20, 6.0, True), (90, None, True)],
+)
+def test_what_was_listened_to_counts_close_to_those_speeds(
+    at: float, depth_db: float | None, *, moves: bool
+) -> None:
+    """Nobody hears a swell of 2 dB, so no fan gets louder for it."""
+    rate_hz = None if depth_db is None else 1.2
+    pair = ListenedPair((FRONT, REAR), (at, at), 3.06 * at, rate_hz, depth_db)
+    fans = replace(with_blades(), pairs=[pair])
+    after = build_plan(fans, cooling(STEPS, LIMITS), {})
+    assert (quiet_of(after) != dict.fromkeys(ALL, 20)) == moves
+    assert not any("pulse together" in n and "PC is cool" in n for n in after.notes)
 
 
 def test_one_note_for_all_that_still_pulses(tones: Tones) -> None:
