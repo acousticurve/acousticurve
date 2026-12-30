@@ -41,6 +41,8 @@ class Warmer:
     settled: bool
     than: float | None = None
     """The speed that this is compared with. None: 100%, as that of all other fans."""
+    others: float = FULL
+    """What the other fans in the test ran at, both times."""
 
 
 @dataclass(frozen=True)
@@ -129,7 +131,10 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
             degrees = slow.temperatures[sensor] - fast.temperatures[sensor]
             known = most.get(part)
             if known is None or degrees > known.degrees:
-                most[part] = Warmer(part, degrees, percent, slowest.settled, than)
+                others = FULL if than is None else before.asked
+                most[part] = Warmer(
+                    part, degrees, percent, slowest.settled, than, others
+                )
     left = [
         _too_hot(one, names[one.sensor], spins_at)
         for one in result.left_out

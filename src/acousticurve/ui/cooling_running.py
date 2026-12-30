@@ -33,7 +33,6 @@ _WORDS = ChartWords(
         "slow": "Normal use, on your own settings",
         "break": "Test resumed later",
     },
-    fan="Fan name: this fan runs slower than the others",
     always=("full speed", "fan"),
 )
 
@@ -275,12 +274,21 @@ class RunningCooling:
             return message, rest or f"{waits}at the latest."
         if now.stage in ("load-rise", "repeat"):
             text = "The slower speeds are compared with these temperatures."
+            if now.stage == "repeat":
+                text = (
+                    "This was measured before. A difference shows what else has "
+                    "changed, such as the room temperature."
+                )
+            elif self._setup.plan.slows_together:
+                text = (
+                    "This shows whether there is room to slow all fans down together."
+                )
             percent = f"{now.percent or FULL:.0f}%"
             return f"Measuring all fans at {percent}", f"{load}. {text}{again}"
         if now.stage == "shared" and now.percent is not None:
             text = (
                 "If every part stays far enough below its limit, each fan is slowed "
-                "further from here."
+                "further from here and compared with these temperatures."
             )
             return (
                 f"Measuring all fans at {now.percent:.0f}%",

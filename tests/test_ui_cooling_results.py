@@ -98,6 +98,8 @@ def test_a_fan_that_cannot_run_slower_is_compared_with_its_full_speed() -> None:
     faster = replace(faster, temperatures={CPU: 71, GPU: 70})
     result = result_of(full(), together(60, 5), faster)
     assert say(result) == "CPU 4 °C warmer at 60% than at 100%."
+    (warmer,) = finding(result, "a").warmer
+    assert (warmer.percent, warmer.than, warmer.others) == (60, 100, 60)
 
 
 def test_a_speed_that_got_too_hot_says_what_the_others_ran_at() -> None:

@@ -33,8 +33,10 @@ The test measures sound. It does not tell whether a fan is worn out, or which on
 ## Cooling test
 
 - `warmer_by_c` is how much warmer a part got with this one fan at `with_this_fan_at_percent` than at
-  `than_with_this_fan_at_percent`. If the second is 60 or 80, all other fans ran at that speed too. Do not compare the
-  degrees of two results if the second number differs. A fan that makes no part warmer can run slowly.
+  `than_with_this_fan_at_percent`. All other fans ran at `with_the_other_fans_at_percent` both times. Do not compare the
+  degrees of two results if any of the three numbers differs. A fan that cannot run much slower than the others was
+  measured at 100% instead: then the second number is 100 and the third is 60 or 80. A fan that makes no part warmer can
+  run slowly.
 - `too_close_to_the_limit` means that a part got too warm with this fan at `at_percent` and the other fans at
   `with_the_other_fans_at_percent`. With the others faster, the fan may do at this speed.
 - `new_speeds_tried_together` false means that nobody has tried these speeds together yet. Do not call them safe.

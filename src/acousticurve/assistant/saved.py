@@ -262,6 +262,7 @@ def _cooled(result: CoolingResult, fan: str) -> Facts:
                 "warmer_by_c": round(one.degrees, 1),
                 "with_this_fan_at_percent": one.percent,
                 "than_with_this_fan_at_percent": FULL if one.than is None else one.than,
+                "with_the_other_fans_at_percent": one.others,
                 "settled": one.settled,
             }
             for one in found.warmer

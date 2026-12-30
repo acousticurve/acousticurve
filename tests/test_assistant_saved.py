@@ -94,6 +94,8 @@ def test_a_cooling_test_tells_what_was_measured(tmp_path: Path) -> None:
     assert [one["all_new_speeds_together"] for one in steps][-1] is True
     fans = found["fans"]
     assert isinstance(fans, list) and all(one["text"] for one in fans)
+    warmer = [part for one in fans for part in one["warmer"]]
+    assert warmer and all("with_the_other_fans_at_percent" in part for part in warmer)
 
 
 def test_a_lowered_load_is_told_by_part(tmp_path: Path) -> None:
