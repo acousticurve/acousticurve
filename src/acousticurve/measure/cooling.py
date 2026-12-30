@@ -107,10 +107,14 @@ ones, such as RAM, take some minutes to cool down."""
 _FOUND_AFTER_S = 90
 """Of a load that nothing gets too hot under. Before, nobody can tell where a part on a
 slow cooler ends up."""
-_ROOM_C = 8.0
-"""With all fans at full speed, every part has to stay this far below its limit. Else no
-slower fan could be measured. Not a graphics card: its own fans get faster as it warms,
-so near its limit there is more room than there seems to be."""
+_ROOM_C = 5.0
+"""With all fans at full speed, a processor or drive has to stay this far below its
+limit. Else hardly a slower fan could be measured. More room would need less load, and
+many processors only run at a higher clock then, and get no cooler. A graphics card
+needs none: its own fans get faster as it warms."""
+_RAM_ROOM_C = 8.0
+"""For RAM with a load of its own, which can go without. The others' heat it has to
+take, so then it needs no room either."""
 _STILL_RISING_C = 1.0
 """Warmer than this in the minute at full speed, and the fans do not help."""
 _NEW_READING_S = 10.0
@@ -1041,13 +1045,9 @@ class CoolingTest:
         self._time.load_started()
         self._warm_to = self._room = {
             # What was warm before is not the load's doing.
-            sensor: limit
-            - (
-                _ROOM_C
-                if self._lately(sensor) < limit - _ROOM_C and sensor not in self._cards
-                else _MARGIN_C
-            )
+            sensor: limit - (room if self._lately(sensor) < limit - room else _MARGIN_C)
             for sensor, limit in self._limits.items()
+            for room in (self._room_for(sensor, shares),)
         }
         rise.start_step()
         rises = len(self._rises)
@@ -1094,6 +1094,9 @@ class CoolingTest:
             self._read_into(self._new_recording())
         if self._lately(last) >= self._limits[last] - _MARGIN_C:
             self._recover(last)
+        if not shares.get("ram"):
+            for sensor in filter(is_memory, self._room):
+                self._room[sensor] = self._limits[sensor] - _MARGIN_C
         self._start(loads, shares, 1)
         recording = self._new_recording()
         levels: list[dict[str, float]] = []
@@ -1115,6 +1118,11 @@ class CoolingTest:
             if recording.settled() or all(ends[s] < c for s, c in self._room.items()):
                 return None
         return next((s for s in self._limits if self._lately(s) >= self._room[s]), None)
+
+    def _room_for(self, sensor: str, shares: Shares) -> float:
+        if is_memory(sensor):
+            return _RAM_ROOM_C if shares.get("ram") else _MARGIN_C
+        return _MARGIN_C if sensor in self._cards else _ROOM_C
 
     def _load_that_heats(self, sensor: str) -> Load | None:
         if is_memory(sensor):

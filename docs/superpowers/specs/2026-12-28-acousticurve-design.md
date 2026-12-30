@@ -716,6 +716,16 @@ curve may be just as slow as what was too hot.
   5 °C warmer within a minute. That was taken for a rise that goes on. A last third with more than 1.5 times the rise of the
   one before is now only expected to rise by as much again.
 
+**After the run with these changes (2026-12-30):** the card kept its full load of 345 W and settled at 78 °C, but the test ended
+without a result.
+
+- *The CPU was 0.2 °C over the line of 8 °C, at 77.2 °C with a limit of 85 °C.* Less load did not cool it: at 70, 50 and 35%
+  it stayed between 74 and 79 °C, and without the RAM load it got to 87 °C, as a processor with less to do runs at a higher
+  clock. The simulation behind the 8 °C had assumed that heat follows the load. The room is 5 °C now, which was the next best
+  there (12.2 instead of 15.8 dB quieter at 60% load).
+- *RAM keeps 8 °C only while it has a load of its own.* Without one, its heat comes from the others, which are what a game
+  does too. They get less load only from 2 °C under its limit.
+
 **After the safety review of 2026-12-29:**
 
 - In the cooling test the overheat protection of the test config starts 4 °C below a limit, not 10 °C as in the sound test,

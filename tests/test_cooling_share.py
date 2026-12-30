@@ -134,6 +134,23 @@ def test_a_card_keeps_its_full_load_unless_it_gets_close_to_its_limit() -> None:
     assert result.load_shares == {"cpu": 1, "gpu": 0.7, "ram": 1}
 
 
+@pytest.mark.parametrize(("degrees", "share"), [(56.5, 1), (59.5, 0.7)])
+def test_a_processor_needs_5_degrees_of_room(degrees: float, share: float) -> None:
+    """As on a real PC: at full load one with a limit of 85 °C was at 77.2 °C. With less
+    to do it only ran at a higher clock, and got no cooler."""
+    assert run(pc_with(degrees)).load_shares["cpu"] == share
+
+
+def test_ram_without_a_load_of_its_own_may_get_close_to_its_limit() -> None:
+    """The others are what a game does, so they do not get less for it."""
+    ram = Part("RAM", {"ram": 2}, {"ram": 20, "cpu": 20, "gpu": 19}, {"rear": 0.01})
+    _, result = run_with_ram(ram, AT_ONCE)
+    assert result.load_shares == {"cpu": 1, "gpu": 1, "ram": 0}
+    hotter = Part("RAM", {"ram": 2}, {"ram": 20, "cpu": 20, "gpu": 23}, {"rear": 0.01})
+    _, result = run_with_ram(hotter, AT_ONCE)
+    assert result.load_shares == {"cpu": 0.7, "gpu": 0.7, "ram": 0}
+
+
 def test_ram_that_the_others_warm_needs_no_load_of_its_own() -> None:
     ram = Part("RAM", {"ram": 2}, {"ram": 110, "cpu": 6}, {"rear": 0.5})
     _, result = run_with_ram(ram, AT_ONCE)
@@ -305,7 +322,7 @@ def test_a_test_goes_on_with_the_share_it_had(tmp_path: Path) -> None:
 def test_a_share_that_has_become_too_much_begins_that_load_afresh() -> None:
     """Steps under different loads do not compare."""
     earlier = stopped_at("CPU load, Exhaust at 40%", pc_with(60))
-    pc = pc_with(60, room=37)
+    pc = pc_with(60, room=39)
     seen: list[CoolingProgress] = []
     result = build(pc, earlier.plan, earlier).run(seen.append, lambda: False)
     assert seen[-1].done == seen[-1].total == 10
@@ -323,7 +340,7 @@ def test_notes_on_steps_that_no_longer_count_are_gone() -> None:
     old = "CPU load, Front intakes at 40%: the load kept changing."
     kept = "GPU load, Front intakes at 40%: the load kept changing."
     earlier = replace(earlier, notes=(*earlier.notes, old, kept))
-    pc = pc_with(60, room=37)
+    pc = pc_with(60, room=39)
     result = run(pc, earlier.plan, earlier)
     assert kept in result.notes and old not in result.notes
 

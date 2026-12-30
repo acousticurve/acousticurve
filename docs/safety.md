@@ -139,10 +139,10 @@ follow your own curves. A fan or pump that follows a tested fan never runs slowe
    getting cooler.
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
-**Each load starts with all fans at 100%.** If a part then gets within 8 °C of its limit, there is no room to slow a fan
-down. A separate GPU can get as close as 2 °C, because it speeds up its own fans as it gets warmer. The app then lowers
-the load on that part to 70%, then 50%, then 35%, until every part stays cool enough. Your RAM
-can go without a load of its own, because the CPU and the GPU warm it too. If a part still gets too hot, the other loads
+**Each load starts with all fans at 100%.** If a part then gets too close to its limit, there is no room to slow a fan
+down. The app then lowers the load on that part to 70%, then 50%, then 35%, until every part stays cool enough. Too close
+is 5 °C for the CPU and drives, and 2 °C for a separate GPU, which speeds up its own fans as it gets warmer. For RAM it is
+8 °C. RAM can go without a load of its own, because the CPU and the GPU warm it too, and then it can get as close as 2 °C. If a part still gets too hot, the other loads
 are lowered as well. Then the PC cools down once, and the test starts again with the load it found. If even 35% is too
 much, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
 
