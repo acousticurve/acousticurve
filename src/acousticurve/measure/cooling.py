@@ -17,6 +17,7 @@ from ..fancontrol.guards import (
     guard_percent,
     is_believable,
     is_memory,
+    protection_for,
 )
 from ..fancontrol.model import (
     FanControlError,
@@ -838,7 +839,9 @@ class CoolingTest:
                 self._read_every_s[sensor] = temperature.read_every_s
                 if temperature.guarded or is_memory(sensor):
                     self._limits.setdefault(sensor, temperature.limit_c)
-                    self._guard_limits[sensor] = temperature.limit_c
+                    self._guard_limits[sensor] = protection_for(
+                        temperature, self._limits[sensor]
+                    )
                     if source is not None:
                         self._heated_by[sensor] = source
             else:

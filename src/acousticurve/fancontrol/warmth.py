@@ -5,9 +5,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from .guards import GUARD_BAND_C, device_of, is_believable
+from .guards import GUARD_BAND_C, is_believable
 from .model import Temperature
-from .options import DRIVE
+from .options import DRIVE, device_of
 
 NO_CPU_HELP = (
     "The test slows your fans down, so it needs to monitor the "

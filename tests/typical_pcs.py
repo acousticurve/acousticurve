@@ -289,7 +289,7 @@ def _ryzen_nvidia() -> TypicalPC:
         guards={
             TCTL: 90.0,
             "/gpu-amd/0/temperature/0": 85.0,
-            f"{NVIDIA}/temperature/0": 85.0,
+            f"{NVIDIA}/temperature/0": 80.0,
             **MEMORY_GUARDS,
             **DRIVE_GUARD,
         },
@@ -475,7 +475,7 @@ def _eight_fans() -> TypicalPC:
         pumps=[f"{second}/control/0", f"{second}/control/1"],
         guards={
             PACKAGE: 90.0,
-            f"{NVIDIA}/temperature/0": 85.0,
+            f"{NVIDIA}/temperature/0": 80.0,
             **MEMORY_GUARDS,
             **DRIVE_GUARD,
             "/nvme/1/temperature/0": 79.0,
@@ -553,7 +553,7 @@ def _sleeping_card() -> TypicalPC:
         ),
         fans=[*fans, f"{NVIDIA}/control/1"],
         signals=fans,
-        guards={PACKAGE: 90.0, f"{NVIDIA}/temperature/0": 85.0, **DRIVE_GUARD},
+        guards={PACKAGE: 90.0, f"{NVIDIA}/temperature/0": 80.0, **DRIVE_GUARD},
         power_w={"cpu": 18.0},
         usage={"cpu": 3.0},
         heats={"cpu": "/intelcpu/0", "gpu": NVIDIA},

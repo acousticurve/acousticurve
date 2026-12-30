@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from acousticurve.fancontrol.guards import LONG_TEST_BAND_C
+from acousticurve.fancontrol.guards import LONG_TEST_BAND_C, with_limits
 from acousticurve.fancontrol.model import (
     Fan,
     FanControlError,
@@ -89,6 +89,8 @@ class SimulatedPC:
     events: list[str] = field(default_factory=list)
     can_cover_restart: bool = True
     restart_covered: bool = False
+    maximums: dict[str, float] = field(default_factory=dict)
+    """How hot a part may get by its manufacturer, where that is known."""
     guard_limits: dict[str, float] = field(default_factory=dict)
     """What the test asked FanControl to guard."""
     at: dict[float, Callable[[], None]] = field(default_factory=dict)
@@ -206,7 +208,14 @@ class SimulatedPC:
 
     def temperatures(self) -> list[Temperature]:
         return [
-            Temperature(key, part.name, 90, part.guarded, part.read_every_s)
+            Temperature(
+                key,
+                part.name,
+                90,
+                part.guarded,
+                part.read_every_s,
+                maximum_c=self.maximums.get(key),
+            )
             for key, part in self.parts.items()
         ]
 
@@ -281,10 +290,9 @@ class SimulatedPC:
         self.events.append(f"begin {percent:.0f}")
         self.guarded_at_begin.append({k for k in self.parts if not self._is_missing(k)})
         self._guards = {
-            t.identifier: min(t.limit_c, self.guard_limits.get(t.identifier, t.limit_c))
-            for t in self.temperatures()
+            t.identifier: t.limit_c
+            for t in with_limits(self.temperatures(), self.guard_limits)
             if t.identifier in self.guarded_at_begin[-1]
-            and (t.guarded or t.identifier in self.guard_limits)
         }
         self.restart_covered = self.can_cover_restart
         for fan in fans:

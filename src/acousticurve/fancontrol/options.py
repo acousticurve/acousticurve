@@ -21,6 +21,7 @@ WHOLE_POWER = {
 """What the power of a whole device is called, the best one first."""
 WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu", "D3D 3D": "gpu"}
 
+_PROCESSOR = re.compile(r"(amd|intel)cpu", re.IGNORECASE)
 _GRAPHICS = re.compile(r"gpu|nvapi|adlx", re.IGNORECASE)
 _NVIDIA = re.compile(r"nvapi|/gpu-nvidia/", re.IGNORECASE)
 _NVAPI = re.compile(r"nvapi", re.IGNORECASE)
@@ -37,6 +38,15 @@ def sources(config: Mapping[str, object]) -> dict[str, object]:
 def monitor(config: Mapping[str, object]) -> dict[str, object]:
     """The settings of LibreHardwareMonitor, its main source."""
     return section(sources(config), "LibreHardwareMonitorSettings")
+
+
+def device_of(identifier: str) -> str:
+    """The hardware that has this temperature."""
+    return identifier.rpartition("/temperature/")[0]
+
+
+def is_processor(identifier: str) -> bool:
+    return _PROCESSOR.search(identifier) is not None
 
 
 def is_graphics(identifier: str) -> bool:

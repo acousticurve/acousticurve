@@ -119,6 +119,9 @@ class Temperature:
     """What FanControl calls the hardware that it is in, whatever people call it."""
     shows_gpu: bool = False
     """People said that it shows their separate GPU, as nothing in FanControl does."""
+    maximum_c: float | None = None
+    """How hot this part of a CPU or GPU may get by its manufacturer. None if nobody
+    knows."""
 
 
 @dataclass(frozen=True)

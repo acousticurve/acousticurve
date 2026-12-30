@@ -8,8 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..dsp.arrays import Floats
-from ..fancontrol.guards import device_of
-from ..fancontrol.options import is_graphics
+from ..fancontrol.options import device_of, is_graphics
 from ..fancontrol.warmth import Part, part_of, separate_gpus
 from ..measure.cooling_model import CoolingResult, Load, TemperatureLog
 from ..measure.cooling_step import loads_that_ran

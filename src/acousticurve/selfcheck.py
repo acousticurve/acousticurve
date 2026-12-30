@@ -39,6 +39,7 @@ def self_check() -> int:
         passed.append(_check("window", _window))
         passed.append(_check("microphones", _microphones))
     passed.append(_check("analysis", _analysis))
+    passed.append(_check("maximum temperatures", _maximums))
     passed.append(_check("MCP server", _mcp_server))
     if not all(passed):
         return 1
@@ -69,6 +70,12 @@ def _window() -> str:
 
 def _microphones() -> str:
     return ", ".join(device.name for device in list_inputs()) or "none found"
+
+
+def _maximums() -> str:
+    from .fancontrol.maximum import count_listed
+
+    return f"{count_listed()} CPUs and GPUs"
 
 
 def _mcp_server() -> str:

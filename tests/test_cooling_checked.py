@@ -156,6 +156,15 @@ def test_the_protection_holds_fans_that_would_be_too_slow() -> None:
     assert HOT["cpu"] - 4 < end < HOT["cpu"] - 2
 
 
+def test_the_protection_that_a_high_limit_moves_up_does_not_count_too_early() -> None:
+    """With a maximum of 100 °C it does nothing yet at 88 °C, so the fans ran as slowly
+    as they were asked to."""
+    pc = SimulatedPC(room=33.5, maximums={"cpu": 100.0})
+    result = run(pc, Script(SLOW).make, limits={**LIMITS, "cpu": 95.0}, plan=CPU_ONLY)
+    assert 87 < result.checks[0].temperatures["cpu"] < 90
+    assert result.checked == SLOW
+
+
 def test_a_speed_that_the_protection_raises_a_little_is_not_confirmed() -> None:
     """A few percent decide at slow speeds, so they are no rounding."""
     result = run(SimulatedPC(), Script(SLOW).make, limits={**LIMITS, "cpu": 79.5})
