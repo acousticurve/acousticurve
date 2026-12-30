@@ -85,6 +85,8 @@ def _mcp_server() -> str:
         server_command(where_data_is()),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
+        # Windows cannot hand on what some terminals give a program for errors.
+        stderr=subprocess.DEVNULL,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ) as server:
         assert server.stdin is not None and server.stdout is not None

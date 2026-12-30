@@ -1,3 +1,4 @@
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -88,3 +89,33 @@ def test_a_wrong_answer_fails(
     monkeypatch.setattr(selfcheck, "_HUM_DB", 0.0)
     assert self_check() == 1
     assert "Failed" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("linux")
+def test_the_servers_own_errors_need_no_place_to_go(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows cannot hand on what some terminals give a program for them."""
+    given: list[int | None] = []
+    start = subprocess.Popen
+
+    def watched(
+        command: list[str],
+        *,
+        stdin: int | None = None,
+        stdout: int | None = None,
+        stderr: int | None = None,
+        creationflags: int = 0,
+    ) -> subprocess.Popen[bytes]:
+        given.extend((stdin, stdout, stderr))
+        return start(
+            command,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            creationflags=creationflags,
+        )
+
+    monkeypatch.setattr(selfcheck.subprocess, "Popen", watched)
+    assert self_check() == 0
+    assert None not in given
