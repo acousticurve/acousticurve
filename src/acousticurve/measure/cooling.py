@@ -71,6 +71,14 @@ from .cooling_time import (
     COOL_DOWN_S,
     FULL_SPEED_S,
     TimeLeft,
+    steps_with_all,
+)
+from .cooling_together import (
+    MARGIN_C,
+    expected_at,
+    leaves_room,
+    own_speed,
+    tells_enough,
 )
 from .gpu_sensor import TRIED_C, GpuSensor
 from .load_check import AFTER, stayed_idle, warmed
@@ -84,6 +92,7 @@ type CoolingStage = Literal[
     "cool-down",
     "find-load",
     "load-rise",
+    "shared",
     "step",
     "repeat",
     "check",
@@ -100,7 +109,7 @@ does not run. An earlier test, to go on with, did not have the GPU under load. O
 temperature was lost during the test."""
 type MakeCheck = Callable[[CoolingResult], SpeedCheck]
 
-_MARGIN_C = 2.0
+_MARGIN_C = MARGIN_C
 _TAKES_OVER_S = 3
 """Until a chip shows the lowered load, not the one before."""
 _RISES_IN_S, _RISES_BY_C = 20, 1.0
@@ -126,6 +135,9 @@ _LONGEST_READING_S = 600.0
 _COOL_ENOUGH_C = 5.0
 """So far below its limit every part has to be before a fan gets slower. Under a slow
 cooler it would else be too warm again at once, whatever that fan does."""
+_NEARLY_C = 1.0
+"""Warmer than with all fans at the shared speed is cool enough too: a part that is
+always close to its limit would else need all fans at 100% before every step."""
 _LONGEST_COOLING_S = 600.0
 _PEAK_S = 10
 """A processor's reading can jump by some degrees from second to second."""
@@ -138,6 +150,9 @@ and a chip can heat up by far more than a degree in that time."""
 _BUSY_AFTER_S = 30
 """What a program does for a moment does not count."""
 _DRIFT_C = 1.5
+_PASSES_S = 90, 240
+"""How long all fans keep a speed, at least and at most, to see whether there is room
+for the next slower one. That saves a step, which takes two or three times as long."""
 _LONGEST_GAP_S = 10
 """Without a temperature, or without any answer from FanControl."""
 _LONGEST_PAUSE_S = 30.0
@@ -234,10 +249,13 @@ class CoolingProgress:
     fan: str | None = None
     """The identifier of the one that runs slower."""
     percent: float | None = None
+    """Its speed. Without a fan, that of all of them, if that is not 100%."""
     round: int = 0
     """Of the check, from 1."""
     lost: bool = False
     """FanControl does not take the fans back, so they may be stopped."""
+    others: float = FULL
+    """Percent of the tested fans that this step is not about."""
 
 
 class _StoppedError(Exception):
@@ -356,8 +374,15 @@ class CoolingTest:
         self._fans: dict[str, str] = {}
         self._percents: dict[str, float] = {}
         """That the tested fans are asked for. Empty while they are not the test's."""
-        self._slowed: tuple[str, float] | None = None
-        """The one that is to run slower in this step, and its speed in the plan."""
+        self._slowed: tuple[str | None, float] | None = None
+        """The one that is to run slower in this step, and its speed in the plan. None:
+        all of them."""
+        self._shared = FULL
+        """The speed of all fans but the one that is measured."""
+        self._others: Mapping[str, float] = _NOTHING
+        """What each of them runs at then. Empty at 100%."""
+        self._usual: Mapping[str, float] = _NOTHING
+        """The temperatures with all fans at that speed."""
         self._moved = False
         """One of them may still be on its way to a new speed."""
         self._spun: set[str] = set()
@@ -870,7 +895,7 @@ class CoolingTest:
 
         self._plan = replace(self._plan, loads=self._possible_loads())
         slower = len(self._fans) * len(slower_percents(self._plan))
-        self._total = len(self._plan.loads) * (slower + 2)
+        self._total = len(self._plan.loads) * (slower + steps_with_all(self._plan))
         if self._earlier is not None:
             self._go_on_from(self._earlier)
             if self._needs_gpu and not self._cards & self._heated_by.keys():
@@ -1003,6 +1028,7 @@ class CoolingTest:
                 f"{no_ram if shares.get('ram') == 0 else ''}"
             )
         self._keep()
+        compared = self._slow_together(name, loads, first)
 
         for fan, percents in missing.items():
             to_do = [*percents]
@@ -1010,41 +1036,194 @@ class CoolingTest:
                 percent = to_do.pop(0)
                 if self._was_too_warm(loads, fan, percent):
                     # The test was stopped before it tried a faster speed.
-                    self._try_halfway(name, loads, fan, percent, first)
+                    self._try_halfway(name, loads, fan, percent, compared)
                     self._keep()
                     continue
-                step = self._slower_step(name, loads, fan, percent, first)
-                speed = self._no_slower(fan, percent)
-                same = [p for p in to_do if self._no_slower(fan, p) == speed]
+                step = self._slower_step(name, loads, fan, percent, compared)
+                speed = self._own_speed(fan, percent)
+                same = [p for p in to_do if self._own_speed(fan, p) == speed]
                 self._same_speed(same, step)
                 to_do = to_do[len(same) :]
                 if step is None and not to_do:
                     self._total += 1
                     self._time.steps += 1
-                    self._try_halfway(name, loads, fan, [percent, *same][-1], first)
-                if step is not None and _changed_nothing(first, step):
+                    self._try_halfway(name, loads, fan, [percent, *same][-1], compared)
+                if step is not None and _changed_nothing(compared, step):
                     # The guard may have held the fan at a higher speed than asked.
                     held = step.percents[fan]
                     for percent in to_do:
-                        if percent >= held:
+                        if self._own_speed(fan, percent) >= held:
                             self._leave_out(loads, fan, percent, "no-change")
-                    to_do = [percent for percent in to_do if percent < held]
+                    to_do = [p for p in to_do if self._own_speed(fan, p) < held]
                 self._keep()
 
-        self._make_room()
-        self._tell("repeat", f"{full} again", loads)
-        self._set_fans({})
-        last = self._measured("repeat", full, loads, self._new_recording(), first)
-        if last.power_change == "own":
-            self._compare_with_last(first, last)
+        last = self._last_step(name, loads, compared)
+        if last is None:
+            pass
+        elif last.power_change == "own":
+            self._compare_with_last(compared, last)
             self._note(
                 f"{name}: the power draw was different at the start and the "
                 "end, so its steps were compared with the end."
             )
         elif last.power_change == "none":
-            self._note_drift(name, first, last)
+            self._note_drift(name, compared, last)
         self._keep()
+        self._slow_no_more()
         self._stop_load()
+
+    def _slow_together(
+        self, name: str, loads: tuple[Load, ...], full: CoolingStep
+    ) -> CoolingStep:
+        """All fans to the slowest shared speed that leaves room to slow one of them
+        further. The step with all fans at the speed that the others then keep: full if
+        that is 100%."""
+        if not self._plan.slows_together:
+            return full
+        before = self._time.steps
+        found = self._find_shared(name, loads, full)
+        if (measured := before - self._time.steps) == 0:
+            self._time.step_left_out()
+        else:
+            # One was planned.
+            self._total += measured - 1
+            self._time.steps = before - 1
+        if found is None:
+            _logger.info("no room for a shared speed below 100%%")
+            return full
+        self._shared = found.asked
+        self._others = self._all_at(found.asked)
+        self._usual = found.temperatures
+        return found
+
+    def _find_shared(
+        self, name: str, loads: tuple[Load, ...], full: CoolingStep
+    ) -> CoolingStep | None:
+        """The step with all fans at the slowest shared speed that has room."""
+        percents = sorted(self._plan.shared, reverse=True)
+        found: CoolingStep | None = None
+        passed: float | None = None
+        for percent, slower in zip(percents, [*percents[1:], None], strict=True):
+            if slower is not None:
+                goes_on = self._has_room_below(name, loads, full, percent, slower)
+                if goes_on is None:
+                    break
+                if goes_on:
+                    passed = percent
+                    continue
+            step = self._shared_step(name, loads, full, percent)
+            if step is None or not self._has_room(full, step.temperatures, percent):
+                break
+            found, passed = step, None
+            if slower is None:
+                break
+            expected = expected_at(slower, full, step.temperatures, percent)
+            if not self._has_room(full, expected, slower):
+                break
+        if found is None and passed is not None:
+            # The slower one had no room after all.
+            step = self._shared_step(name, loads, full, passed)
+            if step is not None and self._has_room(full, step.temperatures, passed):
+                found = step
+        return found
+
+    def _has_room(
+        self, full: CoolingStep, now: Mapping[str, float], shared: float
+    ) -> bool:
+        # On simulated PCs, making room for the slowest of two speeds gave louder curves
+        # in more time. One that gets a part too warm is only left out.
+        slowed = own_speed(max(slower_percents(self._plan)), shared)
+        return leaves_room(full, now, self._limits, shared, slowed)
+
+    def _has_room_below(
+        self,
+        name: str,
+        loads: tuple[Load, ...],
+        full: CoolingStep,
+        percent: float,
+        slower: float,
+    ) -> bool | None:
+        """Whether the temperatures at this speed show early that there is room at the
+        slower one. None if a part got too warm."""
+        least_s, longest_s = _PASSES_S
+        self._begin_shared(name, loads, percent)
+        recording = self._new_recording()
+        try:
+            while recording.step_length < longest_s / INTERVAL_S:
+                self._read_into(recording)
+                self._check_limits()
+                if recording.step_length < least_s / INTERVAL_S:
+                    continue
+                now = {s: recording.ends_at()[s] for s in self._limits}
+                expected = expected_at(slower, full, now, percent)
+                if self._has_room(full, expected, slower):
+                    return True
+        except _TooWarmError as warm:
+            self._recover(warm.sensor)
+            return None
+        return False
+
+    def _shared_step(
+        self,
+        name: str,
+        loads: tuple[Load, ...],
+        full: CoolingStep,
+        percent: float,
+    ) -> CoolingStep | None:
+        """None if a part got too warm, or something else changed the load."""
+        message = self._begin_shared(name, loads, percent)
+        self._slowed = None, percent
+        try:
+            step = self._measured("shared", message, loads, self._new_recording(), full)
+        except _TooWarmError as warm:
+            self._recover(warm.sensor)
+            return None
+        finally:
+            self._slowed = None
+        self._keep()
+        return None if step.power_change == "disturbed" else step
+
+    def _begin_shared(self, name: str, loads: tuple[Load, ...], percent: float) -> str:
+        message = f"{name}, all fans at {percent:.0f}%"
+        self._make_room()
+        self._tell("shared", message, loads, percent=percent)
+        self._set_fans(self._all_at(percent))
+        return message
+
+    def _all_at(self, percent: float) -> dict[str, float]:
+        return {fan: self._no_slower(fan, percent) for fan in self._fans}
+
+    def _last_step(
+        self, name: str, loads: tuple[Load, ...], first: CoolingStep
+    ) -> CoolingStep | None:
+        """With the same speeds as first, to see what else has changed since. None if
+        that got a part too warm now."""
+        message = f"{name}, all fans at {self._shared:.0f}%"
+        self._make_room()
+        percent = self._shared if self._others else None
+        self._tell("repeat", f"{message} again", loads, percent=percent)
+        self._slowed = (None, self._shared) if self._others else None
+        try:
+            self._set_fans(self._others)
+            return self._measured(
+                "repeat", message, loads, self._new_recording(), first
+            )
+        except _TooWarmError as warm:
+            self._note(
+                f"{message} again: left out, because {self._names[warm.sensor]} came "
+                "close to its limit. It was cooler at the start with the same fan "
+                "speeds, so the room may have got warmer."
+            )
+            self._recover(warm.sensor)
+            self._time.step_left_out()
+            return None
+        finally:
+            self._slowed = None
+
+    def _slow_no_more(self) -> None:
+        self._shared = FULL
+        self._others = self._usual = _NOTHING
+        self._set_fans({})
 
     def _first_step(
         self,
@@ -1063,7 +1242,8 @@ class CoolingTest:
             self._read_into(rise)
             self._check_limits()
         # Every step may need two more tries, and the one at the end comes as well.
-        self._start(loads, shares, 3 * (sum(map(len, missing.values())) + 3))
+        steps = sum(map(len, missing.values())) + 1 + len(self._plan.shared)
+        self._start(loads, shares, 3 * (steps + steps_with_all(self._plan)))
         self._time.load_started()
         self._warm_to = self._room = {
             # What was warm before is not the load's doing.
@@ -1200,9 +1380,9 @@ class CoolingTest:
                 "AcoustiCurve cannot create new curves.",
                 sensor,
             )
-        steps = len(self._fans) * len(slower_percents(self._plan)) + 2
-        self._total -= steps
-        self._time.load_left_out(sum(map(len, missing.values())) + 2)
+        around = steps_with_all(self._plan)
+        self._total -= len(self._fans) * len(slower_percents(self._plan)) + around
+        self._time.load_left_out(sum(map(len, missing.values())) + around)
         self._plan = replace(self._plan, loads=rest)
         if not rest:
             raise _HotError(f"{even}, so nothing could be measured.", sensor)
@@ -1217,10 +1397,14 @@ class CoolingTest:
         percent: float,
         full: CoolingStep,
     ) -> None:
-        """Between a speed that got something too warm and 100%. Without a speed that is
-        known to do, the fan would have to stay at 100%."""
-        halfway = float(round((self._no_slower(fan, percent) + FULL) / 2))
-        self._slower_step(name, loads, fan, percent, full, min(halfway, FULL - 1))
+        """Between a speed that got something too warm and that of the others. Without a
+        speed that is known to do, the fan would have to stay at 100%."""
+        speed, others = self._own_speed(fan, percent), self._others.get(fan, FULL)
+        halfway = min(float(round((speed + others) / 2)), others - 1)
+        if self._others and halfway <= speed:
+            self._time.step_left_out()
+            return
+        self._slower_step(name, loads, fan, percent, full, halfway)
 
     def _was_too_warm(self, loads: tuple[Load, ...], fan: str, percent: float) -> bool:
         return any(
@@ -1240,7 +1424,7 @@ class CoolingTest:
     ) -> CoolingStep | None:
         """None if it was left out for heat. halfway: the speed to run at in place of
         the plan's, which got something too warm."""
-        speed = halfway or self._no_slower(fan, percent)
+        speed = halfway or self._own_speed(fan, percent)
         message = f"{name}, {self._fans[fan]} at {speed:.0f}%"
         self._make_room()
         self._tell("step", message, loads, fan, speed)
@@ -1248,7 +1432,7 @@ class CoolingTest:
         try:
             if speed < _STARTS_BY_ITSELF and self._may_have_stopped(fan):
                 self._push(fan)
-            self._set_fans({fan: speed})
+            self._set_fans({**self._others, fan: speed})
             return self._measured("step", message, loads, self._new_recording(), full)
         except _TooWarmError as warm:
             part = self._names[warm.sensor]
@@ -1260,6 +1444,14 @@ class CoolingTest:
             return None
         finally:
             self._slowed = None
+
+    def _own_speed(self, fan: str, percent: float) -> float:
+        """What it runs at for this speed of the plan, while the others keep theirs."""
+        others = self._others.get(fan)
+        if others is None:
+            return self._no_slower(fan, percent)
+        speed = self._no_slower(fan, own_speed(percent, self._shared))
+        return speed if tells_enough(speed, others) else FULL
 
     def _no_slower(self, fan: str, percent: float) -> float:
         """Than it is known to spin at."""
@@ -1304,7 +1496,12 @@ class CoolingTest:
         why: WhyLeftOut,
         sensor: str | None = None,
     ) -> None:
-        self._left_out.append(LeftOutStep(loads, fan, percent, why, sensor))
+        left = LeftOutStep(loads, fan, percent, why, sensor, part=self._part)
+        if sensor is not None:
+            reached_c = self._limits[sensor] - _MARGIN_C
+            speeds = dict(self._percents)
+            left = replace(left, percents=speeds, reached_c=reached_c)
+        self._left_out.append(left)
         self._time.step_left_out()
 
     def _measured(
@@ -1374,7 +1571,7 @@ class CoolingTest:
         return self._steps[-1]
 
     def _compare_with_last(self, first: CoolingStep, last: CoolingStep) -> None:
-        """The steps so far were compared with a 100% step that was disturbed."""
+        """The steps so far were compared with one that was disturbed."""
         self._steps = compare_with_last(self._steps, first, last)
         doubtful = {
             (step.loads, step.fan)
@@ -1556,11 +1753,13 @@ class CoolingTest:
         self._check_limits()
 
     def _is_cool_enough(self, recording: Recording) -> bool:
-        """Or as cool as full speed gets it, or it has had its time."""
+        """Or as cool as full speed gets it, or as the shared speed did, or it has had
+        its time."""
         if recording.step_length >= _LONGEST_COOLING_S:
             return True
         for sensor, limit in self._limits.items():
-            warm = self._level(sensor) >= limit - _COOL_ENOUGH_C
+            usual = self._usual.get(sensor, -math.inf) + _NEARLY_C
+            warm = self._level(sensor) >= max(limit - _COOL_ENOUGH_C, usual)
             if warm and recording.falls(sensor):
                 return False
         return True
@@ -1799,7 +1998,7 @@ class CoolingTest:
 
     def _set_fans(self, slower: Mapping[str, float]) -> None:
         """These at their speed, all others at 100%."""
-        # Speeding up first: two slow fans at once were never measured.
+        # Speeding up first: no more fans at once are slower than was measured.
         wanted = {fan: slower.get(fan, FULL) for fan in self._fans}
         for fan in sorted(wanted, key=wanted.__getitem__, reverse=True):
             if self._percents[fan] != wanted[fan]:
@@ -2040,6 +2239,7 @@ class CoolingTest:
             percent=percent,
             round=which,
             lost=lost,
+            others=self._shared,
         )
         self._report()
 

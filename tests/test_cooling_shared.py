@@ -1,0 +1,281 @@
+"""The cooling test with all fans slowed together first."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from itertools import groupby, pairwise
+
+import pytest
+from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
+
+from acousticurve.curves.effects import CoolingModel
+from acousticurve.measure.cooling import (
+    CoolingProgress,
+    CoolingTest,
+    CoolingTestError,
+)
+from acousticurve.measure.cooling_model import (
+    CoolingResult,
+    CoolingStep,
+    CoolingTestPlan,
+)
+from acousticurve.measure.cooling_resume import open_steps
+from acousticurve.measure.cooling_together import compared_with, is_shared
+
+LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
+"""Far from all of them: the processor gets to 67 degrees at 100%, 70 at 80% and 73 at
+60%."""
+PLAN = replace(CoolingTestPlan.quick(tuple(FANS), everyday_s=60), loads=(("cpu",),))
+
+
+def build(
+    pc: SimulatedPC,
+    cpu: float = 90.0,
+    plan: CoolingTestPlan = PLAN,
+    earlier: CoolingResult | None = None,
+    spins_from: Mapping[str, float] | None = None,
+) -> CoolingTest:
+    """cpu: the processor's limit."""
+    return CoolingTest(
+        pc,
+        pc,
+        plan,
+        {**LIMITS, "cpu": cpu},
+        pc.clock,
+        pc.sleep,
+        FakeMeter(),
+        earlier=earlier,
+        spins_from=spins_from or {},
+        has_gpu=False,
+    )
+
+
+def run(
+    pc: SimulatedPC,
+    cpu: float = 90.0,
+    plan: CoolingTestPlan = PLAN,
+    spins_from: Mapping[str, float] | None = None,
+) -> CoolingResult:
+    test = build(pc, cpu, plan, spins_from=spins_from)
+    return test.run(lambda now: None, lambda: False)
+
+
+def unguarded() -> SimulatedPC:
+    """The overheat protection would hold the fans of a warm step."""
+    return SimulatedPC(guard_band_c=None)
+
+
+def speeds(steps: Sequence[CoolingStep]) -> list[tuple[float, ...]]:
+    return [tuple(step.percents[fan] for fan in FANS) for step in steps]
+
+
+def test_one_fan_at_a_time_is_slowed_further_than_the_others() -> None:
+    pc = SimulatedPC()
+    result = run(pc)
+    assert speeds(result.steps) == [
+        (100, 100, 100),
+        (60, 60, 60),
+        (30, 60, 60),
+        (60, 30, 60),
+        (60, 60, 30),
+        (60, 60, 60),
+    ]
+    assert [step.asked for step in result.steps] == [100, 60, 40, 40, 40, 60]
+    for one in result.steps:
+        assert one.temperatures == pytest.approx(
+            pc.steady(one.loads, one.percents), abs=0.4
+        )
+    assert not open_steps(PLAN, result) and not result.notes
+    first = pc.events.index("front 80")
+    assert pc.events[first : first + 6] == [
+        *("front 80", "rear 80", "floor 80"),
+        *("front 60", "rear 60", "floor 60"),
+    ], "80% is only passed through, as there is room for 60%"
+
+
+def test_the_others_run_faster_where_there_is_less_room() -> None:
+    result = run(unguarded(), cpu=79)
+    assert speeds(result.steps) == [
+        (100, 100, 100),
+        (80, 80, 80),
+        (40, 80, 80),
+        (80, 40, 80),
+        (80, 80, 40),
+        (80, 80, 80),
+    ]
+
+
+def test_the_faster_speed_of_the_full_test_decides_on_the_room() -> None:
+    """At 25% a fan may get a part too warm: at 50% it still tells what it does."""
+    plan = replace(PLAN, percents=(25.0, 50.0))
+    result = run(unguarded(), cpu=77, plan=plan)
+    assert result.steps[-1].percents == dict.fromkeys(FANS, 80.0)
+    own = {(step.fan, step.percents[step.fan]) for step in result.steps if step.fan}
+    assert ("rear", 50) in own
+    assert not open_steps(plan, result)
+
+
+def test_without_room_the_others_stay_at_full_speed() -> None:
+    result = run(unguarded(), cpu=75)
+    assert speeds(result.steps) == [
+        (100, 100, 100),
+        (80, 80, 80),
+        (40, 100, 100),
+        (100, 40, 100),
+        (100, 100, 40),
+        (100, 100, 100),
+    ]
+    assert not open_steps(PLAN, result)
+
+
+def test_a_shared_speed_that_gets_a_part_too_warm_ends_at_once() -> None:
+    cpu = replace(PARTS["cpu"], fans={"front": 0.7, "rear": 0.9})
+    pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, guard_band_c=None)
+    seen: list[float] = []
+    pc.on_read = lambda: seen.append(pc.room + sum(pc.heat["cpu"]))
+    result = run(pc, cpu=74)
+    assert not any(map(is_shared, result.steps))
+    assert result.steps[-1].percents == dict.fromkeys(FANS, 100.0)
+    assert max(seen) < 73, "it ends 2 degrees below the limit"
+    assert not open_steps(PLAN, result)
+
+
+def test_a_fan_that_cannot_run_slower_than_the_others_is_measured_faster() -> None:
+    """It would show nothing at 55% while they run at 60%."""
+    result = run(SimulatedPC(), spins_from={"rear": 55.0, "floor": 45.0})
+    own = {step.fan: step.percents for step in result.steps if step.fan}
+    assert own["rear"] == {"front": 60, "rear": 100, "floor": 60}
+    assert own["floor"] == {"front": 60, "rear": 60, "floor": 45}
+    model = CoolingModel(result.steps, result.left_out)
+    assert model.slowest("rear") == 60
+    assert model.effect("rear", "cpu", 60).degrees == pytest.approx(4, abs=0.7)
+
+
+def test_no_fan_runs_slower_than_it_spins() -> None:
+    result = run(SimulatedPC(), spins_from={"rear": 85.0})
+    assert all(step.percents["rear"] >= 85 for step in result.steps)
+
+
+def test_a_fan_that_gets_a_part_too_warm_is_tried_halfway_to_the_others() -> None:
+    cpu = replace(PARTS["cpu"], fans={"front": 0.1, "rear": 1.1})
+    pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, guard_band_c=None)
+    result = run(pc, cpu=85)
+    (left,) = result.left_out
+    assert (left.fan, left.percent, left.sensor) == ("rear", 40, "cpu")
+    assert left.percents == {"front": 80, "rear": 40, "floor": 80}
+    assert left.reached_c == 83
+    (step,) = [step for step in result.steps if step.fan == "rear"]
+    assert (step.percents["rear"], step.asked) == (60, 40)
+    assert not open_steps(PLAN, result)
+
+
+def test_every_load_starts_with_all_fans_at_full_speed() -> None:
+    pc = SimulatedPC()
+    plan = replace(PLAN, loads=(("cpu",), ("gpu",)))
+    result = run(pc, plan=plan)
+    starts = [at for at, event in enumerate(pc.events) if event.startswith("start")]
+    for at in starts:
+        latest = {
+            fan: next(e for e in reversed(pc.events[:at]) if e.startswith(fan))
+            if any(e.startswith(fan) for e in pc.events[:at])
+            else f"{fan} 100"
+            for fan in FANS
+        }
+        assert set(latest.values()) == {f"{fan} 100" for fan in FANS}
+    assert len(result.steps) == 2 * 6
+
+
+def test_a_room_that_got_warmer_does_not_end_the_test() -> None:
+    """The last step only shows the drift, and all fans may be too slow for it now."""
+    pc = unguarded()
+
+    def warm() -> None:
+        if "floor 30" in pc.events and pc.percent["floor"] == 60:
+            pc.room = 32
+
+    pc.on_read = warm
+    result = run(pc, cpu=84)
+    assert len(result.steps) == 5
+    (note,) = result.notes
+    assert "all fans at 60%" in note and "warmer" in note
+    assert not open_steps(PLAN, result)
+
+
+def test_the_room_of_the_last_step_is_compared_with_the_shared_speed() -> None:
+    pc = SimulatedPC()
+
+    def warm() -> None:
+        if "floor 30" in pc.events:
+            pc.room = 25
+
+    pc.on_read = warm
+    notes = run(pc).notes
+    assert any("CPU was warmer at the end" in note for note in notes)
+
+
+def test_a_disturbed_shared_step_is_not_built_on() -> None:
+    pc = SimulatedPC()
+    since: list[float] = []
+
+    def disturb() -> None:
+        slow = all(percent < 100 for percent in pc.percent.values())
+        # Another program that keeps doing more.
+        since.append(pc.now) if slow else since.clear()
+        pc.extra_w = {"cpu": 0.15 * (since[-1] - since[0])} if slow else {}
+
+    pc.on_read = disturb
+    result = run(pc)
+    assert result.steps[-1].percents == dict.fromkeys(FANS, 100.0)
+    assert not any(
+        is_shared(step) and step.power_change != "disturbed" for step in result.steps
+    )
+    own = [step for step in result.steps if step.fan]
+    assert all(sorted(step.percents.values()) == [40, 100, 100] for step in own)
+
+
+def test_a_stopped_test_finds_its_shared_speed_again() -> None:
+    seen: list[str] = []
+    with pytest.raises(CoolingTestError) as caught:
+        build(SimulatedPC()).run(
+            lambda now: seen.append(now.message),
+            lambda: "CPU load, Exhaust at 30%" in seen,
+        )
+    earlier = caught.value.result
+    assert earlier is not None
+    assert open_steps(PLAN, earlier) == {("cpu",): {"rear": [40], "floor": [40]}}
+    pc = SimulatedPC(room=26)
+    result = build(pc, earlier=earlier).run(lambda now: None, lambda: False)
+    assert not open_steps(PLAN, result)
+    later = [step for step in result.steps if step.part == 1]
+    assert speeds(later) == [
+        (100, 100, 100),
+        (60, 60, 60),
+        (60, 30, 60),
+        (60, 60, 30),
+        (60, 60, 60),
+    ]
+    for step in later[2:4]:
+        assert compared_with(result.steps, step) is later[1]
+
+
+def test_progress_counts_the_shared_speeds_and_never_goes_back() -> None:
+    for cpu in (90.0, 79.0, 75.0):
+        seen: list[CoolingProgress] = []
+        build(unguarded(), cpu).run(seen.append, lambda: False)
+        texts = [text for text, _ in groupby(now.message for now in seen)]
+        assert "CPU load, all fans at 80%" in texts
+        during = [now for now in seen if now.stage == "shared"]
+        assert {now.message for now in during} <= {
+            "CPU load, all fans at 80%",
+            "CPU load, all fans at 60%",
+        }
+        assert all(now.fan is None for now in during)
+        shares = [now.done / now.total for now in seen if now.total]
+        assert all(b >= a - 0.03 for a, b in pairwise(shares))
+        assert seen[-1].done == seen[-1].total
+        left = [now.seconds_left for now in seen]
+        assert left == sorted(left, reverse=True) and left[-1] == 0
+
+
+def test_a_plan_from_before_runs_as_it_did() -> None:
+    result = run(SimulatedPC(), plan=replace(PLAN, shared=()))
+    assert not any(map(is_shared, result.steps)) and len(result.steps) == 5

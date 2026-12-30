@@ -350,7 +350,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         ),
         ("About 1.5 to 2.5 hours", [True, False]),
     ),
-    "cooling-full": (lambda s: s.cooling_page().next.note, "About 6 to 9 hours"),
+    "cooling-full": (lambda s: s.cooling_page().next.note, "About 6.5 to 10 hours"),
     "cooling-water": (lambda s: s.cooling_page().next.label, "Go to the Fans page"),
     "cooling-battery": (
         lambda s: s.cooling_page().next.note,
@@ -408,7 +408,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "cooling-down": (lambda s: s.cooling_page().title, "Letting the PC cool down"),
     "cooling-running": (
         lambda s: (s.cooling_page().title, s.cooling_page().fans[0].message.text),
-        ("Measuring Rear exhaust at 40%", "CPU 10 °C warmer at 40%."),
+        ("Measuring Rear exhaust at 40%", "CPU 7 °C warmer at 40% than at 80%."),
     ),
     "cooling-check": (
         lambda s: (s.cooling_page().title, s.cooling_page().time_left != ""),

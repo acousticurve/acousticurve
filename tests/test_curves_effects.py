@@ -1,7 +1,7 @@
 import pytest
 
 from acousticurve.curves.effects import CoolingModel
-from acousticurve.measure.cooling_model import CoolingStep, Load
+from acousticurve.measure.cooling_model import CoolingStep, LeftOutStep, Load
 
 CPU, GPU, RAM = "/cpu/0/temperature/0", "/gpu/0/temperature/0", "/ram/0/temperature/0"
 FRONT, REAR = "/chip/control/0", "/chip/control/1"
@@ -112,3 +112,80 @@ def test_knows_which_fans_and_temperatures_were_measured() -> None:
     assert model.sensors == (CPU, RAM)
     assert model.slowest(FRONT) == 25
     assert CoolingModel([]).fans == ()
+
+
+def own(fan: str, front: float, rear: float, cpu: float, part: int = 0) -> CoolingStep:
+    speeds = {FRONT: front, REAR: rear}
+    return CoolingStep(("cpu",), speeds, {CPU: cpu}, True, fan=fan, asked=40, part=part)
+
+
+def together(percent: float, cpu: float, part: int = 0) -> CoolingStep:
+    speeds = {FRONT: percent, REAR: percent}
+    asked = percent
+    return CoolingStep(("cpu",), speeds, {CPU: cpu}, True, asked=asked, part=part)
+
+
+FROM_60 = [
+    together(100, 60),
+    together(60, 64),
+    own(FRONT, 30, 60, 69),
+    own(REAR, 60, 30, 69),
+]
+"""Each adds 3 degrees for every 1/speed more."""
+
+
+def test_fans_that_were_slowed_together_add_up_by_one_over_their_speed() -> None:
+    model = CoolingModel(FROM_60)
+    assert model.temperature(CPU, {FRONT: 40, REAR: 40}) == pytest.approx(69)
+    assert model.temperature(CPU, {FRONT: 100, REAR: 25}) == pytest.approx(69)
+    assert model.effect(FRONT, CPU, 25).degrees == pytest.approx(9)
+    for one in FROM_60:
+        assert model.under_load(("cpu",), CPU, one.percents) == pytest.approx(
+            one.temperatures[CPU]
+        )
+
+
+def test_no_fan_makes_a_part_warmer_by_running_faster() -> None:
+    """Such a difference is noise, or the room."""
+    steps = [*FROM_60[:3], own(REAR, 60, 30, 63)]
+    model = CoolingModel(steps)
+    assert 0 <= model.effect(REAR, CPU, 25).degrees < 0.5
+    assert model.effect(FRONT, CPU, 25).degrees > 5
+
+
+def test_a_later_part_of_the_test_has_its_own_room_and_its_own_shared_speed() -> None:
+    later = [together(100, 65, 1), together(80, 66.5, 1), own(REAR, 80, 40, 70.25, 1)]
+    model = CoolingModel([*FROM_60[:3], *later])
+    assert model.effect(FRONT, CPU, 25).degrees == pytest.approx(9)
+    assert model.effect(REAR, CPU, 25).degrees == pytest.approx(9)
+    assert model.temperature(CPU, {FRONT: 40, REAR: 40}) == pytest.approx(65 + 9)
+
+
+def test_a_speed_that_got_too_warm_counts_as_at_least_so_warm() -> None:
+    at = {FRONT: 60.0, REAR: 30.0}
+    left = LeftOutStep(("cpu",), REAR, 40, "too-warm", CPU, at, reached_c=74)
+    steps = [*FROM_60[:3], own(REAR, 60, 45, 65)]
+    without, model = CoolingModel(steps), CoolingModel(steps, [left])
+    assert without.temperature(CPU, {FRONT: 60, REAR: 31}) < 70
+    assert model.temperature(CPU, {FRONT: 60, REAR: 31}) > 71
+    # It says nothing about this fan alone with the others at 100%.
+    assert model.slowest_safe(REAR) == 0
+
+
+def test_a_fan_is_only_known_by_a_step_of_its_own() -> None:
+    model = CoolingModel(FROM_60[:3])
+    assert model.knows(FRONT, ("cpu",))
+    assert not model.knows(REAR, ("cpu",)), "it only ran slower with the others"
+
+
+def test_a_load_without_a_shared_speed_is_estimated_as_before() -> None:
+    gpu = [
+        step(p, 100, {CPU: 50 + warmer}, loads=("gpu",))
+        for p, warmer in ((40, 6), (100, 0))
+    ]
+    alone, model = CoolingModel(gpu), CoolingModel([*FROM_60, *gpu])
+    for front in (25, 40, 70, 100):
+        speeds = {FRONT: float(front), REAR: 100.0}
+        assert model.under_load(("gpu",), CPU, speeds) == pytest.approx(
+            alone.under_load(("gpu",), CPU, speeds)
+        )

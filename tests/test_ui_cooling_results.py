@@ -67,6 +67,55 @@ def test_only_temperatures_with_a_limit_say_what_got_warmer() -> None:
     assert say(result) == "CPU 2 °C warmer at 40%."
 
 
+def together(percent: float, warmer: float) -> CoolingStep:
+    """All fans at this speed."""
+    step = full(warmer)
+    speeds = dict.fromkeys(step.percents, percent)
+    return replace(step, percents=speeds, asked=percent)
+
+
+def beside(fan: str, percent: float, others: float, cpu: float) -> CoolingStep:
+    """One fan at its own speed, and the processor so much warmer than at 100%."""
+    step = slower(fan, {CPU: cpu}, 40)
+    speeds = dict.fromkeys(step.percents, others) | {fan: percent}
+    return replace(step, percents=speeds)
+
+
+def test_a_fan_is_compared_with_the_speed_of_all_fans_before_it() -> None:
+    result = result_of(
+        full(),
+        together(60, 5),
+        beside("a", 30, 60, 11),
+        beside("b", 30, 60, 5.4),
+        together(60, 5),
+    )
+    assert say(result) == "CPU 6 °C warmer at 30% than at 60%."
+    assert say(result, "b") == "No part more than 1 °C warmer at 30% than at 60%."
+
+
+def test_a_fan_that_cannot_run_slower_is_compared_with_its_full_speed() -> None:
+    faster = beside("a", 100, 60, 1)
+    faster = replace(faster, temperatures={CPU: 71, GPU: 70})
+    result = result_of(full(), together(60, 5), faster)
+    assert say(result) == "CPU 4 °C warmer at 60% than at 100%."
+
+
+def test_a_speed_that_got_too_hot_says_what_the_others_ran_at() -> None:
+    left = LeftOutStep(
+        EXHAUST.loads, "a", 40, "too-warm", CPU, {"a": 30, "b": 60}, reached_c=83
+    )
+    result = replace(result_of(full(), together(60, 5)), left_out=[left])
+    assert say(result) == (
+        "CPU got close to its limit at 30%, with the other fans at 60%."
+    )
+
+
+def test_the_heat_at_full_speed_is_not_that_of_a_shared_speed() -> None:
+    result = result_of(full(), together(60, 5), beside("a", 30, 60, 11))
+    title, rows = under_load(result, fahrenheit=False)
+    assert title.endswith("all fans at 100%") and rows[0].reading == "70 °C"
+
+
 def test_the_largest_difference_under_any_load_counts() -> None:
     plan = CoolingTestPlan(("a", "b"), (("cpu",), ("gpu",)), (25.0, 50.0))
     result = result_of(

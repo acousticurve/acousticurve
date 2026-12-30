@@ -71,11 +71,14 @@ def test_before_the_test(rig: CoolingRig) -> None:
         "In the test: Exhaust and Intake. Not in the test: Pump. Only selected fans "
         "with a finished sound test are."
     )
-    assert "Exhaust and Intake, at 40%" in page.steps[1].text
+    together, alone = page.steps[1:3]
+    assert together.title == "All fans in the test run slower"
+    assert "First at 80%, then at 60%" in together.text
+    assert "Exhaust and Intake, at 30 to 40%" in alone.text
     rig.session.choose_cooling_test("full")
     page = rig.session.cooling_page()
     assert page.tests[1].chosen and page.next.note == page.tests[1].facts[0]
-    assert "at 25% and 50%" in page.steps[1].text
+    assert "at 25% and 38 to 50%" in page.steps[2].text
     rig.session.record_everyday(True)
     page = rig.session.cooling_page()
     assert page.everyday and page.steps[0].title == "You use your PC as usual"
@@ -86,13 +89,13 @@ def test_a_fan_that_does_not_spin_so_slowly_runs_faster(rig: CoolingRig) -> None
     steps = [replace(s, rpm=500 if s.percent > 40 else 0) for s in EXHAUST.steps]
     rig.with_sound(replace(EXHAUST, steps=steps), INTAKE)
     rig.session.show("cooling")
-    assert said in rig.session.cooling_page().steps[1].text
+    assert said in rig.session.cooling_page().steps[2].text
 
 
 def test_a_plan_that_every_fan_can_follow_needs_no_words(rig: CoolingRig) -> None:
     rig.with_sound()
     rig.session.show("cooling")
-    assert "slower than the sound test" not in rig.session.cooling_page().steps[1].text
+    assert "slower than the sound test" not in rig.session.cooling_page().steps[2].text
 
 
 def test_the_test_gets_what_was_chosen(rig: CoolingRig) -> None:

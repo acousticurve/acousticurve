@@ -8,8 +8,8 @@ from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import by_part
 from ..measure.cooling import CoolingProgress
 from ..measure.cooling_model import CoolingResult, load_name
-from ..measure.cooling_resume import OpenSteps, open_steps
-from ..measure.cooling_time import COOL_DOWN_S, count_steps
+from ..measure.cooling_resume import FULL, OpenSteps, open_steps
+from ..measure.cooling_time import COOL_DOWN_S, count_steps, steps_with_all
 from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
 from ..units import format_temperature
 from .cooling_results import finding, finding_text, spins_from
@@ -19,6 +19,7 @@ from .services import CoolingSetup
 from .state import isolated, number_of
 
 CHECK = "New speeds"
+_ALL = "All fans"
 _USUAL_STEP_S = 560.0
 """Only for how wide the parts of the bar are."""
 _CHECK_ROUNDS = 2
@@ -32,7 +33,7 @@ _WORDS = ChartWords(
         "slow": "Normal use, on your own settings",
         "break": "Test resumed later",
     },
-    fan="Fan name: only this fan runs slower",
+    fan="Fan name: this fan runs slower than the others",
     always=("full speed", "fan"),
 )
 
@@ -80,6 +81,8 @@ class CoolingHeat:
             kind, fan = "fan", self._names[now.fan]
         elif now.stage == "check":
             kind, fan = "fan", CHECK
+        elif now.percent is not None:
+            kind, fan = "fan", f"{_ALL} at {now.percent:.0f}%"
         self._log.phase(kind, fan)
 
     def history(self) -> HeatHistory:
@@ -119,12 +122,11 @@ class RunningCooling:
         self.lost = progress.lost or (self.lost and progress.stage == "restoring")
         # Those from before a stop are done already, and do not count here.
         left = progress.total - progress.done
-        step = max(
-            0, min(count_steps(self._missing) - left, count_steps(self._missing))
-        )
+        steps = count_steps(self._setup.plan, self._missing)
+        step = max(0, min(steps - left, steps))
         if progress.total == 0:
             step = 0
-        if step != self._step or progress.stage not in ("step", "repeat"):
+        if step != self._step or progress.stage not in ("shared", "step", "repeat"):
             self._step = step
             self._step_since = self._clock()
 
@@ -273,10 +275,26 @@ class RunningCooling:
             return message, rest or f"{waits}at the latest."
         if now.stage in ("load-rise", "repeat"):
             text = "The slower speeds are compared with these temperatures."
-            return "Measuring all fans at 100%", f"{load}. {text}{again}"
+            percent = f"{now.percent or FULL:.0f}%"
+            return f"Measuring all fans at {percent}", f"{load}. {text}{again}"
+        if now.stage == "shared" and now.percent is not None:
+            text = (
+                "If every part stays far enough below its limit, each fan is slowed "
+                "further from here."
+            )
+            return (
+                f"Measuring all fans at {now.percent:.0f}%",
+                f"{load}. {text}{again}",
+            )
         if now.fan is not None and now.percent is not None:
             name = isolated(self._names[now.fan])
-            others = " All other fans in the test run at 100%."
+            others = f" All other fans in the test run at {now.others:.0f}%"
+            faster = any(
+                self._spins.get(fan, 0.0) > now.others
+                for fan in self._setup.plan.fans
+                if fan != now.fan
+            )
+            others += ", or faster if they need that to spin." if faster else "."
             if len(self._setup.plan.fans) == 1:
                 others = ""
             return f"Measuring {name} at {now.percent:g}%", f"{load}.{others}{again}"
@@ -294,9 +312,10 @@ class RunningCooling:
         """Everything that needs a load, in its order."""
         missing: OpenSteps = self._missing
         segments: list[_Segment] = []
+        around = steps_with_all(self._setup.plan)
         if len(missing) == 1:
             ((_, fans),) = missing.items()
-            segments.append(_Segment("All fans", 1))
+            segments.append(_Segment(_ALL, around - 1))
             segments += [
                 _Segment(self._names.get(fan, fan), len(percents), fan)
                 for fan, percents in fans.items()
@@ -305,7 +324,7 @@ class RunningCooling:
             for loads, fans in missing.items():
                 name = load_name(loads)
                 name = name[0].upper() + name[1:]
-                segments.append(_Segment(name, 2 + sum(map(len, fans.values()))))
+                segments.append(_Segment(name, around + sum(map(len, fans.values()))))
         return segments
 
     @property
@@ -319,7 +338,7 @@ class RunningCooling:
     def _parts(self) -> tuple[PartOfTest, ...]:
         segments = self._segments()
         last = 1 if len(self._missing) == 1 else 0
-        """One load ends with a step at 100%, which goes with the check in the bar."""
+        """One load ends with all fans alike, which goes with the check in the bar."""
         everyday_s = self._setup.plan.everyday_s if self._setup.earlier is None else 0.0
         units = everyday_s / _USUAL_STEP_S
         total = units + sum(s.steps for s in segments) + last + self._check_steps

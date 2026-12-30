@@ -11,11 +11,12 @@ from ..measure.cooling_model import (
     LESS_LOAD,
     MATTERS_C,
     CoolingResult,
-    CoolingStep,
+    LeftOutStep,
     less_load,
 )
 from ..measure.cooling_resume import FULL, open_steps
 from ..measure.cooling_time import estimate_range
+from ..measure.cooling_together import compared_with, is_shared
 from ..profile.store import Profile
 from ..units import format_temperature
 from .heat import heat_rows
@@ -38,6 +39,18 @@ class Warmer:
     degrees: float
     percent: float
     settled: bool
+    than: float | None = None
+    """The speed that this is compared with. None: 100%, as that of all other fans."""
+
+
+@dataclass(frozen=True)
+class TooHot:
+    """A speed that was left out, because a part came close to its limit."""
+
+    part: str
+    percent: float
+    others: float = FULL
+    """What the other fans in the test ran at."""
 
 
 @dataclass(frozen=True)
@@ -48,8 +61,9 @@ class FanFinding:
     """The parts to which it makes a difference, the largest first."""
     percent: float | None = None
     """The slowest speed that was measured."""
-    too_hot: tuple[tuple[str, float], ...] = ()
-    """The parts that came close to their limit, and the speed that was left out."""
+    than: float | None = None
+    """What that is compared with, as for Warmer."""
+    too_hot: tuple[TooHot, ...] = ()
     disturbed: bool = False
     """There is no step that counts, as something else changed the load."""
 
@@ -95,26 +109,34 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
     most: dict[str, Warmer] = {}
     for loads in dict.fromkeys(s.loads for s in good):
         slowest = min((s for s in good if s.loads == loads), key=lambda s: s.asked)
-        full = _full_speed(result, slowest)
-        if full is None:
+        before = compared_with(result.steps, slowest)
+        if before is None:
             continue
+        # The overheat protection may have held it faster than asked.
+        percent = slowest.percents.get(fan, slowest.asked)
+        than = before.percents.get(fan, FULL) if is_shared(before) else None
+        slow, fast = slowest, before
+        if than is not None and percent > than:
+            # One that cannot run slower than the others was measured at 100% instead.
+            percent, than = than, percent
+            slow, fast = before, slowest
         for sensor, part in names.items():
             if sensor not in result.limits:
                 # Such as that of a voltage regulator in the CPU.
                 continue
-            if sensor not in slowest.temperatures or sensor not in full.temperatures:
+            if sensor not in slow.temperatures or sensor not in fast.temperatures:
                 continue
-            degrees = slowest.temperatures[sensor] - full.temperatures[sensor]
+            degrees = slow.temperatures[sensor] - fast.temperatures[sensor]
             known = most.get(part)
             if known is None or degrees > known.degrees:
-                # The overheat protection may have held it faster than asked.
-                percent = slowest.percents.get(fan, slowest.asked)
-                most[part] = Warmer(part, degrees, percent, slowest.settled)
-    left = {
-        names[one.sensor]: max(one.percent, spins_at)
-        for one in sorted(result.left_out, key=lambda one: one.percent)
+                most[part] = Warmer(part, degrees, percent, slowest.settled, than)
+    left = [
+        _too_hot(one, names[one.sensor], spins_at)
+        for one in result.left_out
         if one.fan == fan and one.why == "too-warm" and one.sensor in names
-    }
+    ]
+    fastest = {one.part: one for one in sorted(left, key=lambda one: one.percent)}
+    first = min(most.values(), key=lambda w: w.percent, default=None)
     return FanFinding(
         tuple(
             sorted(
@@ -122,31 +144,52 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
                 key=lambda w: -w.degrees,
             )
         ),
-        min((w.percent for w in most.values()), default=None),
-        tuple(left.items()),
+        None if first is None else first.percent,
+        None if first is None else first.than,
+        tuple(fastest.values()),
         disturbed=bool(steps) and not good,
     )
 
 
+def _too_hot(left: LeftOutStep, part: str, spins_at: float) -> TooHot:
+    ran_at = left.percents.get(left.fan)
+    if ran_at is None:
+        return TooHot(part, max(left.percent, spins_at))
+    others = [p for fan, p in left.percents.items() if fan != left.fan]
+    return TooHot(part, ran_at, min(others, default=FULL))
+
+
 def finding_text(found: FanFinding, *, fahrenheit: bool) -> str:
     """Such as "GPU 4 °C and RAM 2 °C warmer at 40%." Empty for one without any."""
+
+    def at(percent: float, than: float | None) -> str:
+        return f"{percent:.0f}%" + ("" if than is None else f" than at {than:.0f}%")
+
     texts: list[str] = []
-    for percent in dict.fromkeys(w.percent for w in found.warmer):
+    for percent, than in dict.fromkeys((w.percent, w.than) for w in found.warmer):
         parts = [
             f"{w.part} {'' if w.settled else 'at least '}"
             f"{difference_text(w.degrees, fahrenheit=fahrenheit)}"
             for w in found.warmer
-            if w.percent == percent
+            if (w.percent, w.than) == (percent, than)
         ]
-        texts.append(f"{listed(parts)} warmer at {percent:g}%.")
+        texts.append(f"{listed(parts)} warmer at {at(percent, than)}.")
     if not found.warmer and found.percent is not None:
         least = difference_text(MATTERS_C, fahrenheit=fahrenheit)
-        texts.append(f"No part more than {least} warmer at {found.percent:g}%.")
-    for part, percent in found.too_hot:
-        texts.append(f"{part} got close to its limit at {percent:g}%.")
+        where = at(found.percent, found.than)
+        texts.append(f"No part more than {least} warmer at {where}.")
+    for hot in found.too_hot:
+        others = "" if hot.others >= FULL else _with_others_at(hot.others)
+        texts.append(
+            f"{hot.part} got close to its limit at {hot.percent:.0f}%{others}."
+        )
     if found.is_empty and found.disturbed:
         texts.append("Not measured, because something else changed the load.")
     return " ".join(texts)
+
+
+def _with_others_at(percent: float) -> str:
+    return f", with the other fans at {percent:.0f}%"
 
 
 def difference_text(celsius: float, *, fahrenheit: bool) -> str:
@@ -323,7 +366,7 @@ def under_load(
     title = "How hot your PC got with the new speeds"
     if step is None:
         title = "How hot your PC got with all fans at 100%"
-        full = [s for s in result.steps if s.fan is None]
+        full = [s for s in result.steps if s.fan is None and not is_shared(s)]
         if not full:
             return "", ()
         step = max(full, key=lambda s: len(s.loads))
@@ -340,21 +383,6 @@ def under_load(
     )
     # Hot is what the test was for, so nothing here is a warning.
     return title, tuple(replace(row, warm=False) for row in rows)
-
-
-def _full_speed(result: CoolingResult, step: CoolingStep) -> CoolingStep | None:
-    """The one that this step is compared with."""
-    return next(
-        (
-            one
-            for one in result.steps
-            if one.fan is None
-            and (one.part, one.loads) == (step.part, step.loads)
-            and one.power_change != "disturbed"
-            and min(one.percents.values(), default=FULL) >= FULL
-        ),
-        None,
-    )
 
 
 def _part_names(result: CoolingResult) -> Mapping[str, str]:

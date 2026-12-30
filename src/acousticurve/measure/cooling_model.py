@@ -17,6 +17,8 @@ MATTERS_C = 1.0
 type Load = Literal["cpu", "gpu", "ram"]
 type HeatSource = Literal["cpu", "gpu"]
 """What reports its power. Memory and voltage regulators usually do not."""
+_SHARED = (80.0, 60.0)
+"""Which speeds and rules did best on simulated PCs is in the design, 9.15."""
 _LOAD_NAMES: Mapping[Load, str] = {"cpu": "CPU", "gpu": "GPU", "ram": "RAM"}
 
 ENDED_EARLY = "The test did not finish."
@@ -139,17 +141,30 @@ class CoolingTestPlan:
     loads: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",), ("cpu", "gpu", "ram"))
     """Run one after another; each is a set of loads at the same time."""
     percents: tuple[float, ...] = (25.0, 50.0)
-    """Of one fan while the others are at 100%. All at 100% is measured anyway."""
+    """Of one fan while the others are at 100%. All at 100% is measured anyway. With the
+    others slower, cooling_together.own_speed says how fast it runs."""
     everyday_s: float = 1800.0
     """Temperatures of normal use, recorded with the fans on the user's own curves."""
     longest_step_s: float = 600.0
+    shared: tuple[float, ...] = ()
+    """Percent of all fans together. The others stay at the slowest of these that leaves
+    enough room below the limits, or at 100%. Empty in plans from before this."""
+
+    @property
+    def slows_together(self) -> bool:
+        """A single fan has no others that could make up for it."""
+        return bool(self.shared) and len(self.fans) > 1
 
     @classmethod
     def quick(cls, fans: Sequence[str], everyday_s: float = 0.0) -> Self:
         """About an hour for four fans. As good as the full test once its curves have
         been checked: design, 9.12."""
         everything: tuple[Load, ...] = ("cpu", "gpu", "ram")
-        return cls(tuple(fans), (everything,), (40.0,), everyday_s)
+        return cls(tuple(fans), (everything,), (40.0,), everyday_s, shared=_SHARED)
+
+    @classmethod
+    def full(cls, fans: Sequence[str], everyday_s: float = 0.0) -> Self:
+        return cls(tuple(fans), everyday_s=everyday_s, shared=_SHARED)
 
 
 @dataclass(frozen=True, eq=False)
@@ -176,9 +191,10 @@ class CoolingStep:
     steady: bool = True
     """False: the heat kept changing, in a second try as well."""
     fan: str | None = None
-    """The one that was to run slower; None when all were to run at 100%."""
+    """The one that was to run slower than the others; None when all were to run
+    alike."""
     asked: float = 100.0
-    """Its speed in the plan. The guard may have held it higher."""
+    """Its speed in the plan, or that of all fans. The guard may have held it higher."""
     power_change: PowerChange = "none"
     part: int = 0
     """Goes up each time a stopped test goes on. The room may be warmer then, so a step
@@ -205,6 +221,12 @@ class LeftOutStep:
     why: WhyLeftOut
     sensor: str | None = None
     """The one that came close to its limit."""
+    percents: Mapping[str, float] = field(default_factory=dict, compare=False)
+    """Of every tested fan when that happened. Empty in results from before this, whose
+    other fans were at 100%."""
+    reached_c: float = field(default=0.0, compare=False)
+    """What the sensor showed then. It was still getting warmer."""
+    part: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ from cooling_results import (
     result_of,
 )
 
+from acousticurve.analysis import FanResult, StepResult
 from acousticurve.fancontrol.model import Readings, Temperature
 from acousticurve.measure.cooling import CoolingProgress, CoolingStage
 from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan
@@ -31,10 +32,13 @@ TEMPERATURES = [
 
 class Run:
     def __init__(
-        self, plan: CoolingTestPlan = QUICK, earlier: CoolingResult | None = None
+        self,
+        plan: CoolingTestPlan = QUICK,
+        earlier: CoolingResult | None = None,
+        sound: Profile = SOUND,
     ) -> None:
         self.now = 1000.0
-        setup = CoolingSetup(plan, LIMITS, SOUND, earlier)
+        setup = CoolingSetup(plan, LIMITS, sound, earlier)
         self.test = RunningCooling(setup, FANS, TEMPERATURES, lambda: self.now)
         self.heat = CoolingHeat(TEMPERATURES, FANS, lambda: self.now)
 
@@ -49,13 +53,14 @@ class Run:
             stage,
             message,
             int(more.get("done", 0)),
-            int(more.get("total", 4)),
+            int(more.get("total", 5)),
             more.get("left_s", 3000.0),
             more.get("everyday_s", 0.0),
             EVERYTHING,
             fan,
-            40.0 if fan else None,
+            more.get("percent", 40.0 if fan else None),
             int(more.get("round", 0)),
+            others=more.get("others", 100.0),
         )
         self.heat.told(now)
         self.test.add(now)
@@ -102,6 +107,30 @@ def test_the_title_says_what_happens_now() -> None:
     assert page.title == checking and "calculated speeds" in page.text
 
 
+def test_the_title_says_at_which_speed_all_fans_run() -> None:
+    run = Run()
+    page = run.tell("shared", "Load, all fans at 60%", percent=60)
+    assert page.title == "Measuring all fans at 60%"
+    assert "far enough below its limit" in page.text
+    page = run.tell("step", "", "a", done=2, percent=30, others=60)
+    assert page.title == "Measuring Exhaust at 30%"
+    assert page.text.endswith("All other fans in the test run at 60%.")
+    page = run.tell("step", "", "a", done=2, others=100)
+    assert page.text.endswith("All other fans in the test run at 100%.")
+    hot = "CPU is heating up: all fans at 100% until it cools down"
+    assert run.tell("shared", hot).title == "CPU is heating up"
+    page = run.tell("repeat", "Load, all fans at 60% again", done=4, percent=60)
+    assert page.title == "Measuring all fans at 60%"
+
+
+def test_a_fan_that_needs_more_to_spin_is_not_said_to_run_as_slowly() -> None:
+    steps = [StepResult(65, 900, -40, 1, False, True, [], [])]
+    fan = FanResult("Intake", "b", steps, [], [], [], [], [])
+    run = Run(sound=replace(SOUND, fans=[fan]))
+    page = run.tell("step", "", "a", done=2, percent=30, others=60)
+    assert "at 60%, or faster if they need that to spin." in page.text
+
+
 @pytest.mark.parametrize(
     ("seconds", "left"),
     [
@@ -140,17 +169,19 @@ def test_the_bar_has_a_part_for_each_fan() -> None:
     names = ["All fans", "Exhaust", "Intake", "Check"]
     assert [p.name for p in run.page().parts] == names
     assert sum(p.share for p in run.page().parts) == pytest.approx(1)
-    page = run.tell("step", "", "a", done=1)
+    page = run.tell("shared", "", done=1, percent=60)
+    assert done(page)[0] == ("All fans", 0.5, True)
+    page = run.tell("step", "", "a", done=2)
     assert done(page)[:2] == [("All fans", 1, False), ("Exhaust", 0, True)]
     run.now += 280
     assert done(run.page())[1] == ("Exhaust", 0.5, True)
     run.now += 2000
     assert done(run.page())[1] == ("Exhaust", 0.95, True)
-    page = run.tell("step", "", "b", done=2)
+    page = run.tell("step", "", "b", done=3)
     assert [current for _, _, current in done(page)] == [False, False, True, False]
-    page = run.tell("check", "Checking", done=4, round=1)
+    page = run.tell("check", "Checking", done=5, round=1)
     assert done(page)[-1] == ("Check", 0.25, True)
-    page = run.tell("check", "Checking", done=4, round=3)
+    page = run.tell("check", "Checking", done=5, round=3)
     assert done(page)[-1] == ("Check", 0.95, True)
 
 
@@ -162,7 +193,7 @@ def test_the_bar_of_a_test_that_goes_on_has_what_is_missing() -> None:
         ("Intake", 0, False),
         ("Check", 0, False),
     ]
-    page = Run(earlier=WHOLE).tell("cool-down", "", done=4)
+    page = Run(earlier=WHOLE).tell("cool-down", "", done=5)
     assert [p.name for p in page.parts] == ["Check"], "only that is left"
 
 
@@ -205,12 +236,15 @@ def test_the_chart_has_the_limit_of_the_hottest_part() -> None:
     assert run.test.temperatures(fahrenheit=False).lines == ()
     run.tell("load-rise")
     run.read(70, 72)
+    run.tell("shared", "", percent=60)
+    run.read(71, 72)
     run.tell("step", "", "a", done=1)
     run.read(72, 73)
     chart = run.test.temperatures(fahrenheit=False)
     assert (chart.line_text, chart.speeds_up_from) == ("Your GPU limit, 80 °C", 80)
     assert [(b.kind, b.name) for b in chart.bands] == [
         ("full speed", "All fans in the test at 100%"),
+        ("fan", "All fans at 60%"),
         ("fan", "Exhaust"),
     ]
     assert [k.kind for k in chart.key] == ["full speed", "fan"]

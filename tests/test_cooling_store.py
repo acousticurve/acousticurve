@@ -88,6 +88,35 @@ def test_result_round_trip(tmp_path: Path) -> None:
     assert [p.name for p in tmp_path.iterdir()] == ["result.cooling.json"]
 
 
+def test_what_all_fans_did_together_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    plan = CoolingTestPlan.quick(("/control/1", "/control/2"))
+    speeds = {"/control/1": 60.0, "/control/2": 30.0}
+    left = LeftOutStep(
+        ("gpu",), "/control/2", 40, "too-warm", "/gpu/0", speeds, 78.5, 2
+    )
+    save_cooling(replace(RESULT, plan=plan, left_out=[left]), path)
+    loaded = load_cooling(path)
+    assert loaded.plan == plan and loaded.plan.shared == (80, 60)
+    (found,) = loaded.left_out
+    assert (found.percents, found.reached_c, found.part) == (speeds, 78.5, 2)
+
+
+def test_a_file_from_before_fans_were_slowed_together_still_loads(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "result.json"
+    save_cooling(RESULT, path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["plan"][0]["shared"]
+    for left in data["left_out"]:
+        del left["percents"], left["reached_c"], left["part"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    loaded = load_cooling(path)
+    assert loaded.plan == RESULT.plan and not loaded.plan.slows_together
+    assert loaded.left_out == RESULT.left_out
+
+
 def test_a_crash_while_saving_leaves_the_file_from_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -40,6 +40,10 @@ def open_steps(plan: CoolingTestPlan, earlier: CoolingResult | None) -> OpenStep
     return missing
 
 
+def _ran_at(left: LeftOutStep) -> float:
+    return left.percents.get(left.fan, left.percent)
+
+
 def _needs_halfway(
     plan: CoolingTestPlan,
     left: LeftOutStep,
@@ -47,7 +51,7 @@ def _needs_halfway(
     left_out: Collection[LeftOutStep],
 ) -> bool:
     """Whether the test ended before it tried this fan between the plan's fastest speed,
-    which got something too warm, and 100%."""
+    which got something too warm, and that of the others."""
     return (
         left.why == "too-warm"
         and left.percent == max(slower_percents(plan), default=FULL)
@@ -55,7 +59,7 @@ def _needs_halfway(
         and not any(
             other.loads == left.loads
             and other.fan == left.fan
-            and other.percent > left.percent
+            and _ran_at(other) > _ran_at(left)
             for other in left_out
         )
     )

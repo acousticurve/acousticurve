@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from ..fancontrol.model import Temperature
 from ..measure.cooling import NEAR_LIMIT
 from ..measure.cooling_model import CoolingResult
+from ..measure.cooling_together import is_shared
 from ..units import format_temperature
 from .cooling_limits import highest_limit
 from .cooling_results import why_unconfirmed
@@ -82,7 +83,7 @@ def _at_full_speed(result: CoolingResult, sensor: str, *, fahrenheit: bool) -> s
     known = [
         step.temperatures[sensor]
         for step in result.steps
-        if step.fan is None and sensor in step.temperatures
+        if step.fan is None and not is_shared(step) and sensor in step.temperatures
     ]
     if not known or sensor not in result.limits:
         return ""

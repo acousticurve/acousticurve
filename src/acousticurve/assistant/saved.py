@@ -19,6 +19,7 @@ from typing import Literal
 from ..analysis import FanResult
 from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import CoolingResult, less_load
+from ..measure.cooling_resume import FULL
 from ..measure.cooling_store import load_cooling
 from ..profile.store import Profile, load_profile
 from ..ui.cooling_results import (
@@ -260,12 +261,18 @@ def _cooled(result: CoolingResult, fan: str) -> Facts:
                 "part": one.part,
                 "warmer_by_c": round(one.degrees, 1),
                 "with_this_fan_at_percent": one.percent,
+                "than_with_this_fan_at_percent": FULL if one.than is None else one.than,
                 "settled": one.settled,
             }
             for one in found.warmer
         ],
         "too_close_to_the_limit": [
-            {"part": part, "at_percent": percent} for part, percent in found.too_hot
+            {
+                "part": hot.part,
+                "at_percent": hot.percent,
+                "with_the_other_fans_at_percent": hot.others,
+            }
+            for hot in found.too_hot
         ],
     }
 

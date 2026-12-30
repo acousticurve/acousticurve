@@ -15,6 +15,7 @@ from .cooling_model import (
     TemperatureLog,
     load_name,
 )
+from .cooling_together import compared_with, is_shared
 
 _DIFFERS = 0.1
 """Of the power. Smaller differences warm a part by a degree or two at most."""
@@ -65,7 +66,8 @@ def judge(full: CoolingStep, first: CoolingStep, again: CoolingStep) -> PowerCha
 
 def _explained(full: CoolingStep, step: CoolingStep) -> bool:
     """A fan can only change the power by making something warmer."""
-    return step.fan is None or any(
+    alike = step.fan is None and step.asked == full.asked
+    return alike or any(
         degrees - full.temperatures[sensor] >= MATTERS_C
         for sensor, degrees in step.temperatures.items()
     )
@@ -74,7 +76,8 @@ def _explained(full: CoolingStep, step: CoolingStep) -> bool:
 def compare_with_last(
     steps: Sequence[CoolingStep], first: CoolingStep, last: CoolingStep
 ) -> list[CoolingStep]:
-    """The steps after the 100% step at the end showed that the first was disturbed."""
+    """The steps from first on, after the same speeds at the end showed that it was
+    disturbed."""
 
     def judged(step: CoolingStep) -> CoolingStep:
         if step is first:
@@ -86,11 +89,16 @@ def compare_with_last(
         return replace(step, power_change="disturbed")
 
     group = (first.part, first.loads)
-    return [judged(s) if (s.part, s.loads) == group else s for s in steps]
+    start = next((at for at, step in enumerate(steps) if step is first), 0)
+    return [
+        judged(s) if at >= start and (s.part, s.loads) == group else s
+        for at, s in enumerate(steps)
+    ]
 
 
 def power_notes(result: CoolingResult) -> list[str]:
-    """For the user, on the steps whose power was not that of their 100% step."""
+    """For the user, on the steps whose power was not that of the one before them with
+    all fans alike."""
     counted = [step for step in result.steps if step.power_change != "disturbed"]
     good = {(step.loads, step.fan, step.asked) for step in counted}
     notes: list[str] = []
@@ -99,16 +107,14 @@ def power_notes(result: CoolingResult) -> list[str]:
             continue
         name = load_name(step.loads)
         fan = result.fans.get(step.fan, step.fan)
-        percent = max(step.asked, step.percents.get(step.fan or "", 0.0))
+        full = compared_with(counted, step)
+        percent = step.percents.get(step.fan, 0.0)
+        than = "at full fan speed"
+        if full is not None and is_shared(full):
+            than = f"with all fans at {full.asked:.0f}%"
+        else:
+            percent = max(step.asked, percent)
         where = f"{name[0].upper()}{name[1:]}, {fan} at {percent:.0f}%"
-        full = next(
-            (
-                one
-                for one in counted
-                if one.fan is None and (one.part, one.loads) == (step.part, step.loads)
-            ),
-            None,
-        )
         changes = power_changes(full, step) if full is not None else {}
         power = " and ".join(
             f"the {SOURCE_NAMES[source]} drew {abs(change):.0%} "
@@ -118,15 +124,13 @@ def power_notes(result: CoolingResult) -> list[str]:
         power = power or "the PC drew more or less power"
         if step.power_change == "own":
             notes.append(
-                f"{where}: {power} than at full fan speed, also in a second try. That "
-                "seems to come from the fan, so its temperatures do not compare "
-                "directly."
+                f"{where}: {power} than {than}, also in a second try. That seems to "
+                "come from the fan, so its temperatures do not compare directly."
             )
         elif (step.loads, step.fan, step.asked) not in good:
             notes.append(
-                f"{where}: {power} than at full fan speed, probably because of another "
-                "program. This step does not count. Go on with the test to measure it "
-                "again."
+                f"{where}: {power} than {than}, probably because of another program. "
+                "This step does not count. Go on with the test to measure it again."
             )
     return notes
 

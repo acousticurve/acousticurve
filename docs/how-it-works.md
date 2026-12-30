@@ -136,19 +136,26 @@ to the program.
 ## The cooling test and the new curves
 
 Some fans matter for the CPU, some for the GPU, and some hardly at all. The cooling test finds out by putting the PC
-under load and running one fan slower at a time, while all others stay at 100%. What gets warmer is what that fan cools.
-The app also compares the power draw, because a CPU that draws less power gets cooler by itself.
+under load and running one fan slower at a time. What gets warmer is what that fan cools. The app also compares the
+power draw, because a CPU that draws less power gets cooler by itself.
 
-From this, it estimates every temperature for any combination of fan speeds, and looks for the quietest combination that
-keeps each part below its limit. The loudness comes from the sound test. Speeds that hum are left out: the new curves
-jump over them.
+**Why all fans run slower first.** Fans at 100% can make up for one that runs slower. Its step then shows almost
+nothing, although the fan matters once all of them are quiet. So the test first slows all fans down together, to 60% or
+80%, and slows each one further from there. If a part has no room for that below its limit, the others stay at 100%.
 
-**Why the new speeds are tried together.** The test slows down one fan at a time, but the curves slow down several at
-once. Fans that share the same airflow then make more of a difference than the sum of the single steps. In a simulation
-of 400 PCs, the calculated speeds alone would have put a part over its limit on 19% of them after the Quick test, by up
-to 12 °C. So the app runs all fans at the calculated speeds, under the same load, before you can save anything. If a
-part gets too close to its limit, the app calculates again, and from round to round fans only get faster. After this
-check, none of the simulated PCs was over a limit.
+In a simulation of 600 PCs, the estimated temperatures at quiet speeds were typically off by 0.9 °C this way, instead of
+1.5 °C with the others at 100%. The new curves were 0.8 dB quieter under load on average, and the test took 11 minutes
+longer. On about a third of those PCs there was no room to slow all fans down.
+
+From these steps, it estimates every temperature for any combination of fan speeds, and looks for the quietest
+combination that keeps each part below its limit. The loudness comes from the sound test. Speeds that hum are left out:
+the new curves jump over them.
+
+**Why the new speeds are tried together.** The estimate is never exact, because fans that share the same airflow affect
+each other. In an earlier simulation of 400 PCs, with the other fans at 100%, the calculated speeds alone would have put
+a part over its limit on 19% of them after the Quick test, by up to 12 °C. So the app runs all fans at the calculated
+speeds, under the same load, before you can save anything. If a part gets too close to its limit, the app calculates
+again, and from round to round fans only get faster. After this check, none of the simulated PCs was over a limit.
 
 Those are simulated PCs. The cooling test hasn't run on a real one yet. [Cooling test and new
 curves](cooling-and-curves.md) explains how to use it.

@@ -28,7 +28,8 @@ from ..measure.cooling_model import (
 )
 from ..measure.cooling_resume import FULL, open_steps
 from ..measure.cooling_store import save_cooling
-from ..measure.cooling_time import COOL_DOWN_S, TimeLeft
+from ..measure.cooling_time import COOL_DOWN_S, TimeLeft, steps_with_all
+from ..measure.cooling_together import own_speed
 from ..measure.model import STOPPED
 from ..profile.store import Profile
 from .services import (
@@ -44,7 +45,7 @@ from .services import (
 )
 
 _READ_S = 10.0
-_STEP_S = 540.0
+_STEP_S = 470.0
 _WARMS_S = 70.0
 _MARGIN_C = 2.0
 _CONFIG = "Quiet.json"
@@ -56,7 +57,7 @@ type Heats = Mapping[str, tuple[float, Mapping[str, float]]]
 each fan adds to that when it stops."""
 
 HEATS: Heats = {
-    "demo/cpu-temp": (27.0, {"demo/cpu": 17.0, "demo/rear": 5.0, "demo/top": 1.0}),
+    "demo/cpu-temp": (25.0, {"demo/cpu": 17.0, "demo/rear": 5.0, "demo/top": 1.0}),
     "demo/gpu-temp": (30.0, {"demo/front": 8.0, "demo/rear": 2.5}),
     "demo/memory/1": (8.0, {"demo/front": 3.0, "demo/rear": 4.0}),
     "demo/memory/2": (9.0, {"demo/front": 3.0, "demo/rear": 4.0}),
@@ -134,7 +135,8 @@ class _DemoRun:
         everyday_s = self._plan.everyday_s if setup.earlier is None else 0.0
         self._time = TimeLeft(self._plan, missing, everyday_s, check=True)
         slower = len(self._plan.fans) * len(self._plan.percents)
-        self._total = len(self._plan.loads) * (slower + 2)
+        self._total = len(self._plan.loads) * (slower + steps_with_all(self._plan))
+        self._shared = _shared(self._plan)
         earlier = setup.earlier
         self._steps = [] if earlier is None else [*earlier.steps]
         self._checks: list[CoolingStep] = []
@@ -192,11 +194,15 @@ class _DemoRun:
             self._cool_down(loads)
             name = load_name(loads)
             self._step("load-rise", f"{name}, all fans at 100%", loads)
+            shared = f"{name}, all fans at {self._shared:.0f}%"
+            if self._plan.slows_together:
+                self._step("shared", shared, loads, percent=self._shared)
             for fan, percents in fans.items():
                 for percent in percents:
-                    message = f"{name}, {self._names[fan]} at {percent:.0f}%"
-                    self._step("step", message, loads, fan, percent)
-            self._step("repeat", f"{name}, all fans at 100% again", loads)
+                    speed = own_speed(percent, self._shared)
+                    message = f"{name}, {self._names[fan]} at {speed:.0f}%"
+                    self._step("step", message, loads, fan, speed, percent)
+            self._step("repeat", f"{shared} again", loads, percent=self._shared)
             self._pc.heat.under_load = False
         self._check()
 
@@ -236,11 +242,16 @@ class _DemoRun:
         loads: tuple[Load, ...],
         fan: str | None = None,
         percent: float = FULL,
+        asked: float | None = None,
     ) -> None:
+        """asked: its speed in the plan, if it runs at another one."""
         self._pc.heat.under_load = True
         self._time.step_started()
-        self._set({fan: percent} if fan is not None else {})
-        self._steps.append(self._settle(stage, message, loads, fan, percent))
+        others = self._shared if fan is not None else percent
+        speeds = dict.fromkeys(self._plan.fans, others)
+        self._set(speeds if fan is None else speeds | {fan: percent})
+        step = self._settle(stage, message, loads, fan, percent)
+        self._steps.append(step if asked is None else replace(step, asked=asked))
         self._time.step_finished()
         self._save(self._result())
 
@@ -315,8 +326,9 @@ class _DemoRun:
             self._time.everyday_s,
             loads,
             fan,
-            percent if fan is not None else None,
+            percent if fan is not None or percent != FULL else None,
             which,
+            others=self._shared,
         )
         if self._pc.until(now):
             self._pc.then()
@@ -337,6 +349,11 @@ class _DemoRun:
             checked=self._checked,
             has_gpu=self._setup.has_gpu,
         )
+
+
+def _shared(plan: CoolingTestPlan) -> float:
+    """The processor gets too warm here with all fans at the slowest."""
+    return max(plan.shared) if plan.slows_together else FULL
 
 
 def _nothing() -> TemperatureLog:
@@ -370,7 +387,11 @@ def example_cooling(
         plan = replace(plan, loads=(("cpu", "ram"),))
     loads = plan.loads[0]
 
-    def step(percents: Mapping[str, float], fan: str | None = None) -> CoolingStep:
+    shared = dict.fromkeys(fans, _shared(plan))
+
+    def step(
+        percents: Mapping[str, float], fan: str | None = None, asked: float = FULL
+    ) -> CoolingStep:
         shown = {
             sensor: usual
             + heats[sensor][0]
@@ -382,13 +403,15 @@ def example_cooling(
             if sensor in heats
         }
         everything = dict.fromkeys(fans, FULL) | dict(percents)
-        asked = FULL if fan is None else percents[fan]
         return CoolingStep(
             loads, everything, shown, True, _POWER_W, fan=fan, asked=asked
         )
 
     limits = {"cpu": 85.0, "gpu": 80.0, "memory": 65.0}
-    steps = (step({}), *(step({fan: 40.0}, fan) for fan in fans), step({}))
+    slowed = step(shared, asked=_shared(plan)) if plan.slows_together else step({})
+    slower = own_speed(plan.percents[0], _shared(plan))
+    alone = (step(shared | {fan: slower}, fan, plan.percents[0]) for fan in fans)
+    steps = (step({}), *((slowed,) if plan.slows_together else ()), *alone, slowed)
     together = {fan: _needed(fan, 0.45) for fan in fans}
     return CoolingResult(
         plan,
@@ -408,7 +431,7 @@ def stopped(result: CoolingResult, why: str, fans: int = 2) -> CoolingResult:
     """The same after so many fans."""
     return replace(
         result,
-        steps=result.steps[: fans + 1],
+        steps=result.steps[: fans + steps_with_all(result.plan) - 1],
         notes=(f"{ENDED_EARLY} {why}",),
         checks=(),
         checked={},
