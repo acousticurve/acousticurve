@@ -827,16 +827,24 @@ end, whatever limit a test is given:
 - If FanControl already uses such curves, the Curves page says so and names the config to go back to. After a restart of the
   app it can only say that the config in use is one of ours, not from which test.
 - An AI assistant can only lower limits, for the test that it asked for. No request can change the choice or enter a maximum.
+- A saved test goes on with its own limits where they are lower than those that people chose, also after a restart of the app.
+  The page names them before that, and people can raise them there with "Change the limits". A new test starts from what people
+  chose.
 
 **Where the maximum comes from**, in this order:
 
 1. *The hardware.* The limit that some CPUs report, the NVIDIA driver, and for Intel each core's temperature plus its
    "Distance to TjMax". The sums of all cores have to agree and to be from 50 to 115 °C, and at most 105 °C counts. If the
    table has the part as well, the lower number counts.
-   - The driver is asked for all its cards (`nvidia-smi -q`), and each number goes to the card of the same name in
-     FanControl. Two cards of one name get the lower one. A number without a matching name counts only if there is one NVIDIA
-     card, both for the driver and in FanControl. For a sensor that people named, there must be one NVIDIA card and no other
-     separate GPU in FanControl.
+   - The driver is asked for all its cards (`nvidia-smi -q`; an exit code other than 0 is no answer), and each number goes to
+     the card of the same name in FanControl. Two cards of one name get the lower one. An empty name matches nothing. A number
+     without a matching name counts only if there is one NVIDIA card, both for the driver and in FanControl.
+   - For a sensor that people named, there must be one NVIDIA card, no other separate GPU in FanControl, and none in Windows:
+     people name a sensor because a source is off, so FanControl may not list the GPU that it shows. wgpu lists the adapters,
+     as for the question whether there is a separate GPU. If Windows does not answer, the card is not certain.
+   - If the card is not certain, or one of two cards of one name has no number, the lowest number of all cards that it can be
+     only lowers: the overheat protection, the highest limit, and a maximum that people entered. Up to 85 °C it counts as the
+     maximum, as the usual limits are not lower than with that.
 2. *`fancontrol/maximums.json`*, with the manufacturer's page for each number, read on 2026-12-30. The whole name has to
    match, apart from the maker's name and what describes the cooler or the graphics part. Everything else counts as unknown.
    - 216 desktop Ryzen processors, from AMD's table of specifications. Those without a page of their own there were left out,
@@ -854,7 +862,8 @@ end, whatever limit a test is given:
    part and its place in FanControl, so another CPU or GPU does not get it.
    - A sensor of another program does not tell which GPU it shows. There the number is also kept for the GPUs that FanControl
      and the NVIDIA driver list: if one is added or replaced, the page asks again. A GPU that neither lists can be replaced
-     without the app noticing, such as a Radeon whose source is off. The docs say so.
+     without the app noticing, such as a Radeon whose source is off. The docs say so. Removing or changing the number removes
+     every one for this sensor, so an old one does not come back with an earlier GPU.
 
 Some older Ryzen processors show a "Tctl" that is 10, 20 or 27 °C higher than the real temperature. The offset counts only
 where both values are shown.
