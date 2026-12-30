@@ -1,5 +1,6 @@
 """What the recorder hears, and that it costs FanControl nothing."""
 
+import os
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import override
@@ -106,6 +107,41 @@ def test_a_test_asks_no_more_than_without_a_recorder(
             assert len(listener.heard) >= 15
         link.end()
     assert asked[0] <= asked[1] + 1
+
+
+def test_the_names_come_before_the_first_sensors(tmp_path: Path) -> None:
+    """Else what is recorded begins with FanControl's own names."""
+
+    class Ordered(Listener):
+        @override
+        def hear(self, sensors: Sequence[Sensor]) -> None:
+            super().hear(sensors)
+            assert self.names
+
+    listener = Ordered()
+    _, link = linked(tmp_path, listener)
+    link.fans()
+    assert listener.heard
+
+
+def test_a_new_name_is_noticed_while_it_listens(tmp_path: Path) -> None:
+    listener = Listener()
+    fake, link = linked(tmp_path, listener)
+    link.fans()
+    text = fake.config.read_text(encoding="utf-8-sig")
+    old = listener.names[EXHAUST]
+    fake.config.write_text(text.replace(f'"{old}"', '"My fan"'), encoding="utf-8-sig")
+    os.utime(fake.config, ns=(1, 1))
+    asked = fake.asked
+    link.read()
+    assert fake.asked == asked + 1
+    assert listener.names[EXHAUST] == "My fan"
+    fake.config.write_text("{ half of", encoding="utf-8")
+    os.utime(fake.config, ns=(2, 2))
+    link._name_again(listener)
+    fake.config.unlink()
+    link._name_again(listener)
+    assert listener.names[EXHAUST] == "My fan"
 
 
 def test_people_named_some_of_their_sensors() -> None:
