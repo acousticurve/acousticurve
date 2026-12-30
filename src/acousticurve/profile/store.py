@@ -21,6 +21,7 @@ from ..dsp.spectrum import Spectrum
 from ..dsp.tones import Series, Tone
 from ..measure.disturbance import Spread, Surroundings
 from ..measure.heat_history import HeatHistory, HeatPhase, PartHeat, PhaseKind
+from ..pairs import ListenedPair
 from .json_object import JsonObject
 
 _logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ _ADDED_LATER: dict[str, object] = {
     "unfinished": None,
     "heat": [],
     "temperatures": None,
+    "pairs": [],
 }
 
 _PHASE_KINDS: tuple[PhaseKind, ...] = get_args(PhaseKind.__value__)
@@ -102,6 +104,8 @@ class Profile:
     """Only when that is what ended the test."""
     temperatures: HeatHistory | None = None
     """From its start to its end, with what the fans did."""
+    pairs: list[ListenedPair] = field(default_factory=list)
+    """Two fans at a time that were listened to together."""
 
 
 def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) -> None:
@@ -168,6 +172,7 @@ def load_profile(path: Path) -> Profile:
             data.optional("unfinished", _fan),
             data.many("heat", _heat),
             _chart(data),
+            data.many("pairs", _pair),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
@@ -175,6 +180,20 @@ def load_profile(path: Path) -> Profile:
 
 def _fan_to_test(data: JsonObject) -> FanToTest:
     return FanToTest(data.text("identifier"), data.text("name"))
+
+
+def _pair(data: JsonObject) -> ListenedPair:
+    fans = [fan for fan in data.items("fans") if isinstance(fan, str)]
+    percents = [p for p in data.items("percents") if isinstance(p, int | float)]
+    if len(fans) != 2 or len(percents) != 2:
+        raise ValueError("a pair is not two fans")
+    return ListenedPair(
+        (fans[0], fans[1]),
+        (percents[0], percents[1]),
+        data.number("freq_hz"),
+        data.optional_number("rate_hz"),
+        data.optional_number("depth_db"),
+    )
 
 
 def _heat(data: JsonObject) -> HeatAtEnd:
