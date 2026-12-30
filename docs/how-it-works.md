@@ -134,11 +134,11 @@ alone, so it can miss pulsing there.
 
 Each of these pairs runs together, with all other selected fans stopped. The app picks speeds at which both tones stand
 out well, below full speed if that is about as good, and are about 2.5 Hz apart, because that is easy to hear. It waits
-until both speeds are steady, and uses their RPM to look for exactly that rhythm. If the app
-hears it, it changes the speed of one fan, then of the other, and listens again: if the rhythm goes on, it came from
-something else. A pair
-that isn't heard counts as not pulsing near these speeds. If there was a noise, if a fan stood still or didn't keep its
-speed, or if nothing was heard from a fan without an RPM reading, the pair stays undecided.
+until both speeds are steady, and uses their RPM to look for exactly that rhythm. If the app hears it, it changes the
+speed of one fan, then of the other, and listens again: if the rhythm goes on, it came from something else. A pair that
+isn't heard counts as not pulsing near these speeds. If the loudness changes by less than 3 dB, Results mentions it, but
+the app doesn't count it as pulsing. If there was a noise, if a fan stood still or didn't keep its speed, or if nothing
+was heard from a fan without an RPM reading, the pair stays undecided.
 
 ## What is saved
 

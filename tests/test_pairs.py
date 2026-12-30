@@ -3,6 +3,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from itertools import combinations, pairwise
 
 import pytest
 from test_curves_samples import FLOOR, FRONT, REAR, profile
@@ -336,3 +337,34 @@ def test_many_speeds_are_looked_at_with_one_reading_of_the_result() -> None:
     for percent in (50, 70, 90):
         speeds = {FRONT: float(percent), REAR: float(percent)}
         assert pulses.at(speeds) == pulsing(sound, speeds)
+
+
+def test_a_faint_swell_counts_nowhere() -> None:
+    """Neither for the curves nor for Results, although a microphone found it."""
+    fans = fan(FRONT), fan(REAR)
+    clear = ListenedPair((FRONT, REAR), (90.0, 88.0), 200.0, 2.5, 3.5)
+    faint = replace(clear, depth_db=2.5)
+    at = {FRONT: 90.0, REAR: 88.0}
+    assert clear.pulses and not clear.is_faint
+    assert pulsing(replace(profile(*fans), pairs=[clear]), at)
+    assert faint.is_faint and not faint.pulses
+    assert not pulsing(replace(profile(*fans), pairs=[faint]), at)
+    silent = replace(faint, rate_hz=None, depth_db=None)
+    assert not silent.is_faint and not silent.pulses
+
+
+def test_a_fan_keeps_its_speed_from_one_pair_to_the_next() -> None:
+    fans = [fan(f"/chip/control/{i}", top_rpm=1500 + 10 * i) for i in range(4)]
+    names = [f.identifier or "" for f in fans]
+    meetings = Pulses(profile(*fans)).meetings(names)
+    assert {frozenset(m.fans) for m in meetings} == {
+        frozenset(pair) for pair in combinations(names, 2)
+    }
+    kept = [
+        bool(
+            set(zip(a.fans, a.percents, strict=True))
+            & set(zip(b.fans, b.percents, strict=True))
+        )
+        for a, b in pairwise(meetings)
+    ]
+    assert sum(kept) >= 4

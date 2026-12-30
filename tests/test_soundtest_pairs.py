@@ -261,8 +261,8 @@ def test_the_time_told_for_the_pairs_is_about_right() -> None:
 
     pc.sound_test(None).run(note, pc.cancelled)
     each = [b - a for a, b in pairwise(at)][: pair_count(pc.plan)]
-    assert len(each) >= 3 and at[-1] - at[0] < 200
-    assert 30 < sum(each) / len(each) < 60
+    assert len(each) == pair_count(pc.plan) and at[-1] - at[0] < 200
+    assert 25 < sum(each) / len(each) < 42
 
 
 @pytest.mark.parametrize("has_speed_signal", [True, False])

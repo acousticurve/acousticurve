@@ -189,8 +189,8 @@ _SLEPT = (
 _PAIRS_MOST_S = 180.0
 """At the end of a test of single fans."""
 _ONLY_PAIRS_MOST_S = 300.0
-_PAIR_S = 45.0
-"""For one pair: to take up its speeds, and two or three recordings."""
+_PAIR_S = 40.0
+"""For one pair: to take up its speeds, and one to three recordings."""
 _PAIR_RECORD_S = 11.0
 _GOOD_RATES_HZ = 0.8, 6.0
 """Swells a second that a recording shows well. For any other, the speed of one fan is
@@ -202,9 +202,19 @@ _RATE_OFF_HZ, _RATE_OFF = 0.6, 0.0025
 of the pitch."""
 _SILENT_TAKES = 2
 """Without a swell in either of them, two fans do not pulse."""
+_PLAIN = 2.0
+"""So many times what a swell needs at least, and it is not a chance, even while
+something else is heard as well."""
+_CONTROL_LEAST_S = 5.0
+_ALONE_FOR_S = 300.0
+"""How long a recording of one fan without the other stands for the room."""
 _APART_HZ = 14.0
 """So far apart, two tones no longer swell together. If a swell goes on then, it is
 another sound in the room."""
+_MOST_OF_IT = 0.7
+"""Of that, and the recording can begin."""
+_NOTHING = 3.0
+"""Times the noise. No swell at all: one take is enough."""
 _REGULAR = 6.0
 """In recordings on a real PC the swells of two fans stood 6.7 times above the noise."""
 
@@ -372,6 +382,17 @@ class _Watched:
         return long_enough and max(values) - min(values) < _STEADY_RPM
 
 
+@dataclass(frozen=True, eq=False)
+class _Alone:
+    """A recording of a fan while no other tone was close to its own."""
+
+    freq_hz: float
+    samples: Floats
+    rate: int
+    seconds: float
+    at: float
+
+
 @dataclass(frozen=True)
 class _Room:
     taken: _Taken
@@ -462,6 +483,8 @@ class SoundTest:
         self._room_db: float | None = None
         self._finished: list[FanResult] = []
         self._pairs: list[ListenedPair] = []
+        self._alone: dict[str | None, _Alone] = {}
+        """The latest of each fan."""
         self._listened_s = 0.0
         """How long the pairs have taken."""
         self._can_skip = False
@@ -1130,29 +1153,25 @@ class SoundTest:
                 _logger.info("%s: %s", message, why)
                 return None
             finally:
-                self._listened_s += self._clock() - began
+                took_s = self._clock() - began
+                self._listened_s += took_s
+                _logger.info("%s took %.0f s", message, took_s)
 
         return self._unless_guarded(fans, listen)
 
     def _hear_two(self, one: Fan, other: Fan, meeting: Meeting) -> ListenedPair:
         percents = [*meeting.percents]
         pair = one, other
-        for fan, percent in zip(pair, percents, strict=True):
-            if percent < _STARTS_BY_ITSELF and self._may_stand(fan):
-                self._push(fan)
-            self._set([fan], percent)
-        self._settle(pair)
-        others = [f for f in self._fans if f not in pair and self._asked_to_stop(f)]
-        self._wait_until_stopped(others)
+        mover = self._bring_together(pair, percents)
         freqs = self._tones_now(meeting, pair)
-        apart = freqs[0] - freqs[1]
+        apart = freqs[mover] - freqs[1 - mover]
         if None not in meeting.rpms and not _swells_well(apart):
-            wanted = freqs[0] - math.copysign(AIM_HZ, apart)
-            moved = percents[1] * (wanted / freqs[1] - 1)
+            wanted = freqs[1 - mover] + math.copysign(AIM_HZ, apart)
+            moved = percents[mover] * (wanted / freqs[mover] - 1)
             moved = min(max(moved, -_MOST_MOVED), _MOST_MOVED)
-            percents[1] = self._within(percents[1] + moved)
-            self._set([other], percents[1])
-            self._settle([other], near=True)
+            percents[mover] = self._within(percents[mover] + moved)
+            self._set([pair[mover]], percents[mover])
+            self._settle([pair[mover]], near=True)
         silent = 0
         for _ in range(_TAKES):
             before = self._read()
@@ -1167,19 +1186,42 @@ class SoundTest:
                 continue
             freqs = (freqs[0] + later[0]) / 2, (freqs[1] + later[1]) / 2
             found = self._swelling(pair, percents, freqs, meeting)
-            most_db = self._th.max_spread_db + (found.depth_db if found else 0.0)
-            if found and taken.recording.loudness.spread_db <= most_db:
-                self._check_that_it_ends(pair, percents, freqs, meeting, found)
-                return _listened(pair, percents, freqs[meeting.louder], found)
-            if found or not is_unspoiled(taken.recording, self._th):
+            if _is_clear(found) and found.audible:
+                most_db = self._th.max_spread_db + found.depth_db
+                plain = found.regular >= _PLAIN * _REGULAR
+                if plain or taken.recording.loudness.spread_db <= most_db:
+                    self._check_that_it_ends(
+                        pair, percents, freqs, meeting, found, mover
+                    )
+                    return _listened(pair, percents, freqs[meeting.louder], found)
+                continue
+            if not is_unspoiled(taken.recording, self._th):
                 continue
             if None in meeting.rpms or not _swells_well(freqs[0] - freqs[1]):
                 # One of them may run at another speed than in the sweep.
                 raise _UndecidedError("no swell, but the speeds may be wrong for one")
             silent += 1
-            if silent == _SILENT_TAKES:
+            if silent == _SILENT_TAKES or found.regular <= _NOTHING:
                 return _listened(pair, percents, freqs[meeting.louder], None)
         raise _UndecidedError("something else was heard as well")
+
+    def _bring_together(self, pair: tuple[Fan, Fan], percents: Sequence[float]) -> int:
+        """While the other fans stop. The one to move if their tones are not as far
+        apart as they should be: the first only if the second had this speed before."""
+        since, moving, near = self._clock(), list[Fan](), True
+        for fan, percent in zip(pair, percents, strict=True):
+            asked = self._asked.get(fan.identifier, 0.0)
+            if asked == percent:
+                continue
+            near &= asked > 0 and abs(asked - percent) <= _NEAR
+            if percent < _STARTS_BY_ITSELF and self._may_stand(fan):
+                self._push(fan)
+            self._set([fan], percent)
+            moving.append(fan)
+        self._settle(moving, near=near)
+        others = [f for f in self._fans if f not in pair and self._asked_to_stop(f)]
+        self._wait_until_stopped(others, since)
+        return 0 if moving == [pair[0]] else 1
 
     def _within(self, percent: float) -> float:
         """Not slower than in the sweeps, as a fan may stand still there."""
@@ -1208,9 +1250,9 @@ class SoundTest:
         percents: Sequence[float],
         freqs: tuple[float, float],
         meeting: Meeting,
-    ) -> Swelling | None:
+    ) -> Swelling:
         """freqs: of the two tones by now. With an RPM reading of both fans it is known
-        how often they swell. None: not heard."""
+        how often they swell."""
         middle, apart = sum(freqs) / 2, abs(freqs[0] - freqs[1])
         known = None not in meeting.rpms
         if known and apart > FASTEST_HZ:
@@ -1230,7 +1272,7 @@ class SoundTest:
             found.depth_db,
             found.regular,
         )
-        return found if _is_clear(found) and found.audible else None
+        return found
 
     def _swell_at(
         self, freq_hz: float, slowest_hz: float, fastest_hz: float
@@ -1246,35 +1288,103 @@ class SoundTest:
         freqs: tuple[float, float],
         meeting: Meeting,
         heard: Swelling,
+        mover: int,
     ) -> None:
         """When either of the two runs at another speed. Otherwise the swell is another
-        sound in the room, such as music, or one fan with a machine or a third fan."""
+        sound in the room, such as music, or one fan with a machine or a third fan.
+
+        mover: the one of the two to change first."""
         middle = sum(freqs) / 2
         off = _rate_off_hz(middle)
         rates = heard.rate_hz - off, heard.rate_hz + off
-        for number in (0, 1):
-            ways: list[tuple[float, float]] = []
-            for sign in (1, -1):
-                wanted = freqs[1 - number] + sign * _APART_HZ
-                percent = self._within(percents[number] * wanted / freqs[number])
-                there = freqs[number] * percent / percents[number]
-                ways.append((abs(there - freqs[1 - number]), percent))
-            apart, percent = max(ways, key=lambda way: round(way[0]))
-            self._set([pair[1 - number]], percents[1 - number])
-            self._set([pair[number]], percent)
-            self._settle(pair, near=True)
+        # As long as it takes for this swell to show plainly. Shorter for a strong one.
+        seconds = _PAIR_RECORD_S * _PLAIN * _REGULAR / heard.regular
+        seconds = min(max(seconds, _CONTROL_LEAST_S), _PAIR_RECORD_S)
+        stays = [1 - mover, mover]
+        known = [
+            n for n in stays if self._was_silent(pair[n], freqs[n], rates, seconds)
+        ]
+        # One at least is recorded right after the swell, as the room can change.
+        for number in [n for n in stays if n not in known] or stays[:1]:
+            moved = pair[1 - number]
+            percent, apart = self._further_apart(percents, freqs, 1 - number)
+            back = self._asked[pair[number].identifier] != percents[number]
+            self._set([pair[number]], percents[number])
+            self._set([moved], percent)
+            if back or None in meeting.rpms:
+                self._settle(pair if back else [moved], near=True)
+            else:
+                self._wait_until_apart(pair, meeting, apart)
+            now = freqs
             if None not in meeting.rpms:
                 now = self._tones_now(meeting, pair)
                 apart = abs(now[0] - now[1])
             if abs(apart - heard.rate_hz) <= 2 * off:
                 raise _UndecidedError("one of them cannot run at another speed")
-            self._check_silence(pair, middle, rates)
+            self._check_silence(pair, middle, rates, seconds)
+            assert self._samples is not None
+            self._alone[pair[number].identifier] = _Alone(
+                now[number], *self._samples, seconds, self._clock()
+            )
+
+    def _was_silent(
+        self, fan: Fan, freq_hz: float, rates: tuple[float, float], seconds: float
+    ) -> bool:
+        """Whether a recording for another pair tells that this fan at this speed does
+        not swell like that without the other one."""
+        alone = self._alone.get(fan.identifier)
+        if alone is None or alone.seconds < seconds:
+            return False
+        shifted = abs(alone.freq_hz - freq_hz)
+        if shifted > _RATE_OFF_HZ or self._clock() - alone.at > _ALONE_FOR_S:
+            return False
+        slowest, fastest = rates[0] - shifted, rates[1] + shifted
+        found = find_swelling(alone.samples, alone.rate, freq_hz, slowest, fastest)
+        return found is not None and not _is_clear(found)
+
+    def _further_apart(
+        self, percents: Sequence[float], freqs: tuple[float, float], number: int
+    ) -> tuple[float, float]:
+        """The percent for this one of the two, and how many Hz apart they are then."""
+        ways: list[tuple[float, float]] = []
+        for sign in (1, -1):
+            wanted = freqs[1 - number] + sign * _APART_HZ
+            percent = self._within(percents[number] * wanted / freqs[number])
+            there = freqs[number] * percent / percents[number]
+            ways.append((percent, abs(there - freqs[1 - number])))
+        return max(ways, key=lambda way: round(way[1]))
+
+    def _wait_until_apart(
+        self, pair: tuple[Fan, Fan], meeting: Meeting, apart_hz: float
+    ) -> None:
+        """Sooner than until it is steady, as its exact speed does not matter."""
+        start, before = self._clock(), [math.inf, math.inf]
+        while self._clock() - start < _SETTLE_MOST_S:
+            self._pause(_LOOK_EVERY_S)
+            readings = self._read()
+            rpms = [_rpm(fan, readings) or 0.0 for fan in pair]
+            one, other = (
+                freq * rpm / (known or 1)
+                for freq, rpm, known in zip(
+                    meeting.freqs_hz, rpms, meeting.rpms, strict=True
+                )
+            )
+            slow = all(
+                abs(a - b) < _STEADY_RPM for a, b in zip(rpms, before, strict=True)
+            )
+            if slow and abs(one - other) >= _MOST_OF_IT * apart_hz:
+                return
+            before = rpms
 
     def _check_silence(
-        self, pair: tuple[Fan, Fan], freq_hz: float, rates: tuple[float, float]
+        self,
+        pair: tuple[Fan, Fan],
+        freq_hz: float,
+        rates: tuple[float, float],
+        seconds: float,
     ) -> None:
         for _ in range(_TAKES - 1):
-            taken = self._record(pair, _PAIR_RECORD_S)
+            taken = self._record(pair, seconds)
             self._speeds += 1
             found = self._swell_at(freq_hz, *rates)
             if found is not None and _is_clear(found):
@@ -1775,8 +1885,11 @@ class SoundTest:
             return False  # it may only be about to start
         return seen.keeps(rpm, now, _STEADY_FOR_S if near else _FAR_STEADY_FOR_S)
 
-    def _wait_until_stopped(self, fans: Sequence[Fan]) -> None:
-        start = self._clock()
+    def _wait_until_stopped(
+        self, fans: Sequence[Fan], since: float | None = None
+    ) -> None:
+        """since: when they were set to stop, if not just now."""
+        start = self._clock() if since is None else since
         seen: list[tuple[float, float]] = []
         while (elapsed := self._clock() - start) < _STOP_MOST_S:
             readings = self._read()
