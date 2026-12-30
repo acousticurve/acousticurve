@@ -20,6 +20,7 @@ from ..measure.miccheck import (
     TOO_LOUD_0_0_1,
 )
 from ..measure.model import STOPPED, SoundTestPlan, SoundTestResult
+from ..pairs import Pulses
 from ..profile.store import Profile
 from .heat import heat_rows
 from .live import Outline, axis_range
@@ -286,6 +287,17 @@ def _pulsing_together(profile: Profile) -> list[Message]:
     )
     fact = f"{len(pairs)} pairs of fans pulse when they run together."
     return [Message("problem", fact, f"{which}. Each fan's page shows the speeds.")]
+
+
+def not_together(profile: Profile) -> list[str]:
+    """The pairs of fans that could pulse and were not listened to, or without a clear
+    answer, the likeliest first. It takes a moment to find them."""
+    names = {f.identifier: f.name for f in profile.fans if f.identifier is not None}
+    meetings = Pulses(profile).meetings(list(names))
+    return [
+        f"{names[one]} and {names[other]}"
+        for one, other in (meeting.fans for meeting in meetings)
+    ]
 
 
 def pulsing_pairs(profile: Profile, fan: str | None = None) -> list[tuple[str, str]]:

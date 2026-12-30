@@ -10,7 +10,7 @@ from test_soundtest import PC
 
 from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.arrays import Floats
-from acousticurve.measure.model import Progress, Wish
+from acousticurve.measure.model import Progress, SoundTestError, Wish
 from acousticurve.measure.soundtest import (
     estimate_range,
     pair_count,
@@ -197,3 +197,44 @@ def test_the_pairs_take_three_minutes_at_most() -> None:
     assert pair_count(many) == plan.most_pairs and pairs_seconds(many) <= 180
     assert estimate_range(many)[1] > pairs_seconds(many)
     assert pair_count(replace(plan, fans=("/front",))) == 0
+
+
+def test_a_finished_test_can_listen_to_the_pairs_alone() -> None:
+    before = three_fans()
+    before.plan = replace(before.plan, most_pairs=0)
+    earlier = before.run()
+    assert earlier.profile.pairs == []
+    after = three_fans()
+    after.plan = replace(after.plan, earlier=earlier)
+    assert not after.plan.still_to_test
+    shortest_s, longest_s = estimate_range(after.plan)
+    assert shortest_s < longest_s < 10 * 60
+    result = after.run()
+    (pair,) = result.profile.pairs
+    assert pair.rate_hz is not None
+    stages = [progress.stage for progress in after.progress]
+    assert "room" in stages and "step" not in stages and "background" not in stages
+    assert after.progress[-1].done == after.progress[-1].total
+    assert after.link.ended == 1
+    assert replace(result.profile, pairs=[], surroundings={}, temperatures=None) == (
+        replace(earlier.profile, surroundings={}, temperatures=None)
+    )
+
+
+def test_stopping_that_leaves_the_result_as_it_was() -> None:
+    before = three_fans()
+    before.plan = replace(before.plan, most_pairs=0)
+    earlier = before.run()
+    after = three_fans()
+    after.plan = replace(after.plan, earlier=earlier)
+
+    def stop(progress: Progress) -> None:
+        if progress.stage == "room":
+            after.cancelled.set()
+
+    with pytest.raises(SoundTestError) as error:
+        after.sound_test(None).run(stop, after.cancelled)
+    kept = error.value.result
+    assert kept is not None and kept.profile.ended is None
+    assert kept.profile.fans == earlier.profile.fans
+    assert not kept.profile.remaining and kept.profile.pairs == []

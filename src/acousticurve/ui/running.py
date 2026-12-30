@@ -80,6 +80,11 @@ class RunningTest:
         self._spoken: tuple[tuple[int, bool], str] | None = None
         """And the phase, counted, that it is about."""
 
+    @property
+    def has_fans(self) -> bool:
+        """Else it only listens to pairs of them."""
+        return bool(self._fans)
+
     def show_heat(self, history: HeatHistory) -> None:
         self._heat = history
 
@@ -234,9 +239,12 @@ class RunningTest:
     def _estimate(self) -> None:
         if self._done < 0:
             return
+        now = self._clock()
+        if not self._shares:
+            self._ends_at = now + self._pairs_left * self._pair_s
+            return
         if self._done == 0 and self._now is not None and self._now.fan is None:
             return
-        now = self._clock()
         if self._fans_since is None:
             self._fans_since = now
         recorded = self._done + sum(self._repeats.values()) - self._repeating()

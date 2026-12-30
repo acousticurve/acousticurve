@@ -390,6 +390,8 @@ class ResultsPage:
     """Which fan is the loudest, where one stands out."""
     onward: str = ""
     """The main button after a whole test. It leads to the cooling test."""
+    together: Next | None = None
+    """Listens to pairs of fans that could pulse and were not listened to yet."""
 
 
 @dataclass(frozen=True)
@@ -807,6 +809,10 @@ class Pages(Protocol):
     def check_place(self) -> None: ...
     def go_on_anyway(self) -> None:
         """Test although the microphone hears the fans only a little."""
+        ...
+
+    def check_together(self) -> None:
+        """Listen to the pairs that are left, without testing a fan again."""
         ...
 
     def skip_pairs(self) -> None:

@@ -258,8 +258,6 @@ def estimate_range(plan: SoundTestPlan) -> tuple[float, float]:
 
 def pair_count(plan: SoundTestPlan) -> int:
     """How many pairs of fans to listen to at the end, at most."""
-    if not plan.still_to_test:
-        return 0
     known = 0 if plan.earlier is None else len(plan.earlier.profile.pairs)
     return min(plan.most_pairs, max(math.comb(len(plan.fans), 2) - known, 0))
 
@@ -1858,19 +1856,25 @@ def _left_out_notes(fan: Fan, left_out: Sequence[_LeftOut]) -> list[str]:
 
 def _joined(earlier: Profile, later: Profile) -> Profile:
     """The room and the microphone check of the first part stand for the whole."""
+    # Then the later part was only for the pairs, and measured no loudness of a fan.
+    only_pairs = not (later.fans or later.remaining or later.unfinished)
     unfinished = later.unfinished
     if unfinished is None and earlier.unfinished is not None:
         to_test = {fan.identifier for fan in later.remaining}
-        if earlier.unfinished.identifier in to_test:
+        if only_pairs or earlier.unfinished.identifier in to_test:
             unfinished = earlier.unfinished
     seen = {fan.identifier for fan in [*later.fans, *later.remaining]}
     not_now = [fan for fan in earlier.remaining if fan.identifier not in seen]
-    compares = later.room_db is None or (
-        earlier.microphone == later.microphone
-        and earlier.mode == later.mode
-        and earlier.calibration == later.calibration
-        and _near(earlier.full_speed_db, later.full_speed_db)
-        and _near(earlier.room_db, later.room_db)
+    compares = (
+        only_pairs
+        or later.room_db is None
+        or (
+            earlier.microphone == later.microphone
+            and earlier.mode == later.mode
+            and earlier.calibration == later.calibration
+            and _near(earlier.full_speed_db, later.full_speed_db)
+            and _near(earlier.room_db, later.room_db)
+        )
     )
     return replace(
         earlier,
@@ -1878,10 +1882,10 @@ def _joined(earlier: Profile, later: Profile) -> Profile:
         remaining=[*later.remaining, *not_now],
         surroundings=_with_later(earlier.surroundings, later.surroundings),
         loudness_compares=earlier.loudness_compares and compares,
-        ended=later.ended,
-        ended_by=later.ended_by,
+        ended=earlier.ended if only_pairs else later.ended,
+        ended_by=earlier.ended_by if only_pairs else later.ended_by,
         unfinished=unfinished,
-        heat=later.heat,
+        heat=earlier.heat if only_pairs else later.heat,
         temperatures=joined(earlier.temperatures, later.temperatures),
         pairs=[*earlier.pairs, *later.pairs],
     )
