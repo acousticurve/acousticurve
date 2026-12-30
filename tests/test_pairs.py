@@ -110,6 +110,14 @@ def test_a_tone_that_was_not_heard_near_this_speed_does_not_count() -> None:
     assert not found(*fans, front=40, rear=40)
 
 
+def test_a_tone_that_was_missed_at_one_speed_counts_there() -> None:
+    gap = fan(FRONT, heard=(*PERCENTS[:11], *PERCENTS[14:]), excess_db=5)
+    assert found(gap, fan(REAR, excess_db=5), front=75, rear=75)
+    above = fan(FRONT, heard=PERCENTS[:11], level_db=-65, excess_db=20)
+    (pair,) = found(above, fan(REAR, excess_db=30), front=75, rear=75)
+    assert pair.depth_db < 20, "nobody heard it from there on"
+
+
 def test_a_loud_third_fan_hides_the_pulsing() -> None:
     fans = fan(FRONT), fan(REAR)
     loud = fan(FLOOR, heard=(), loud_db=-30, hidden=False)
