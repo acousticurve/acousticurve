@@ -41,8 +41,8 @@ a range for each test before you start, and the time left while it runs. For six
 Quick. Full takes most of a day.
 
 **Record normal use first** is optional. For 30 minutes you use your PC as usual, with your fans on your own settings.
-The app records how much the temperatures go up and down, so that the new curves can ignore short spikes. Press **Start
-the test now** to end this part early.
+The app records how much the temperatures go up and down, so that the new curves fit your normal use better. They ignore
+short spikes of the CPU and GPU without it too. Press **Start the test now** to end this part early.
 
 ## Set the temperature limits
 

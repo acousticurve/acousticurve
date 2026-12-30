@@ -357,15 +357,28 @@ From [the lessons](../research/fan-profiling-lessons-2026-12-28.md):
 **Averaging is measured, not assumed.** An averaged sensor stops fans from following every spike, but it lags. For each
 temperature that drives a curve, the app looks at two recordings: everyday use, and the rise when a load starts.
 
-- Spikes: count how often the temperature turns by 3 °C or more in everyday use. If that is rare, no averaged sensor is
-  made. Otherwise take the shortest window after which a longer one gains little.
-- Lag: a sudden load first heats the chip at once, which no fan can prevent, then the cooler slowly, which fans can. The
-  window's delay times that slow rate must stay under 2 °C, or the window is shortened.
+- Chips, such as the CPU and the GPU: averaged over the longest window that is safe, up to 60 s, and not at all if even
+  2 s is not. That they jump with their load shows in the recording of a starting load, so nobody has to record everyday
+  use (since 2026-12-31; before, there was no average at all without that recording, which is optional and off by
+  default).
+- Other parts: count how often the temperature turns by 3 °C or more in everyday use. If that is rare or not known, no
+  averaged sensor is made. Otherwise take the shortest window after which a longer one gains little.
+- Lag: a sudden load first heats the chip at once, which no fan can prevent, then the cooler slowly, which fans can. A
+  window is safe if its delay times that slow rate stays under 2 °C. A longer one is safe too if the part stays 5 °C
+  under its limit until the average has caught up, for a load that starts 10 °C warmer than in the test. A small
+  cooler is nearly warm by the time that the chip has settled, so its rate is worked out from what is left.
 - An averaged sensor that is already in the user's config and fits is used as it is.
 
 On the owner's logs (8 and 11 hours) the turns per hour fell from 138 and 268 without averaging to 61 and 110 at 10 s, 37
 and 66 at 20 s, 28 and 48 at 30 s and 19 and 32 at 60 s. After a sudden load a 20 s average ran up to 28 °C behind. So 20 s
 was a fair choice there, and says nothing about another PC.
+
+**What the longer average costs (calculated on 2026-12-31).** On the CPU power that the owner's PC logged in November,
+with its fans of today, a limit of 85 °C and no recording of everyday use, the fans were 0.6 dBA quieter and turned 11
+instead of 26 times per hour. The CPU was over its limit for longer, though: 171 instead of 122 seconds per hour, and its
+highest temperature in each half hour was 0.9 °C higher on average. A second curve on the plain temperature near the
+limit prevented most of that, but made the fans nearly as restless as before. Slower response times, more hysteresis and
+smaller steps in FanControl gained nothing on top of the average.
 
 **Sensors can be renumbered.** Going from FanControl 289 to 291 on the owner's PC, `/amdcpu/0/temperature/15` changed from
 "CCD1 (Tdie)" to "Core #5". Saved results keep each sensor's name, and nothing is exported for a sensor whose name no
@@ -572,7 +585,8 @@ much results differ by themselves. Not planned: uploads, accounts, rankings, com
 **Quick test, the default.** One load (CPU, GPU and RAM together) and one slower speed per fan, 40%. With the two steps at
 full speed that is fans + 2 steps of about 9 minutes, or about 80 minutes for four fans with the check run. The full test
 keeps its three loads and two slower speeds: about 6 hours with the check run. Recording everyday use is optional; without
-it, no averaged sensor is made. Since 2026-12-30 all fans are slowed together before each is slowed further, see 9.15.
+it, only the CPU and GPU are averaged, see 9.5. Since 2026-12-30 all fans are slowed together before each is slowed
+further, see 9.15.
 
 **Check run, after either test.** Both tests slow one fan at a time, but the new curves slow several at once, and fans
 that share an airflow do more together than the sum says. So the calculated speeds are tried together under load before
