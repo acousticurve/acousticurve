@@ -14,10 +14,10 @@ from typing import Literal, override
 
 from ..fancontrol.guards import (
     LONG_TEST_BAND_C,
+    cap_for,
     guard_percent,
     is_believable,
     is_memory,
-    protection_for,
 )
 from ..fancontrol.model import (
     FanControlError,
@@ -368,7 +368,10 @@ class CoolingTest:
         self._unmeasured: dict[str, tuple[str, float]] = {}
         """Names and limits of the guarded temperatures that show nothing."""
         self._guard_limits: dict[str, float] = {}
-        """Where the protection in the test's config has every fan at 100%."""
+        """The protection in the test's config has every fan at 100% at the limit, or
+        here if that is lower."""
+        self._maximums: dict[str, float] = {}
+        """Of the parts for which one is known."""
         self._heated_by: dict[str, HeatSource] = {}
         """The guarded temperatures of the processor and graphics cards."""
         self._gpus: set[str] = set()
@@ -786,6 +789,7 @@ class CoolingTest:
             ),
             has_gpu=self._has_gpu,
             gpu_sensor=self._gpu_sensor.identifier if self._gpu_sensor else "",
+            maximums=dict(self._maximums),
         )
         silent = [f"{name}{_UNMEASURED}" for name, _ in unmeasured.values()]
         return replace(result, notes=(*self._notes, *silent, *power_notes(result)))
@@ -810,6 +814,9 @@ class CoolingTest:
         self._fans = {fan: fans[fan] for fan in self._plan.fans}
 
         listed = self._link.temperatures()
+        self._maximums = {
+            t.identifier: t.maximum_c for t in listed if t.maximum_c is not None
+        }
         self._can = self._loads.available()
         self._look_for_gpu(listed)
         before = self._read().temperatures if self._needs_gpu else {}
@@ -839,7 +846,7 @@ class CoolingTest:
                 self._read_every_s[sensor] = temperature.read_every_s
                 if temperature.guarded or is_memory(sensor):
                     self._limits.setdefault(sensor, temperature.limit_c)
-                    self._guard_limits[sensor] = protection_for(
+                    self._guard_limits[sensor] = cap_for(
                         temperature, self._limits[sensor]
                     )
                     if source is not None:

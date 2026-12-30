@@ -124,6 +124,8 @@ class Temperature:
     knows."""
     maximum_entered: bool = False
     """People said it, as nothing else does."""
+    entered_for: str = ""
+    """What such a maximum is kept for, in Told.maximums."""
 
 
 @dataclass(frozen=True)
@@ -133,7 +135,7 @@ class Told:
     gpu_sensor: str = ""
     """The temperature that shows their separate GPU, by identifier."""
     maximums: Mapping[str, float] = field(default_factory=dict)
-    """How hot a CPU or GPU may get, by what FanControl calls it."""
+    """How hot a CPU or GPU may get, by Temperature.entered_for."""
 
 
 @dataclass(frozen=True)

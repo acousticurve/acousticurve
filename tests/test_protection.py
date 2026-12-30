@@ -10,8 +10,8 @@ from test_fancontrol_link import Setup
 from acousticurve.fancontrol.config import objects, section
 from acousticurve.fancontrol.guards import (
     LONG_TEST_BAND_C,
+    cap_for,
     highest_limit,
-    protection_for,
     with_limits,
 )
 from acousticurve.fancontrol.model import Temperature, TooWarmError
@@ -42,7 +42,7 @@ def test_a_limit_can_come_as_close_as_5_degrees_to_a_known_maximum(
     highest = highest_limit(part)
     assert highest == part.maximum_c - 5
     for degrees in range(40, int(highest) + 1):
-        protection = protection_for(part, degrees)
+        protection = cap_for(part, degrees)
         assert degrees < protection < part.maximum_c
         (guard,) = with_limits([part], {part.identifier: degrees})
         assert guard.limit_c == degrees
@@ -53,9 +53,9 @@ def test_the_protection_only_comes_closer_if_a_limit_asks_for_it(
     part: Temperature,
 ) -> None:
     assert part.maximum_c is not None
-    assert protection_for(part, part.limit_c - 5) == part.limit_c
-    assert protection_for(part, part.maximum_c - 10) == part.maximum_c - 5
-    assert protection_for(part, part.maximum_c - 9) == part.maximum_c - 2
+    assert cap_for(part, part.limit_c - 5) == part.limit_c
+    assert cap_for(part, part.maximum_c - 10) == part.maximum_c - 5
+    assert cap_for(part, part.maximum_c - 9) == part.maximum_c - 2
     # As in the sound test, which has no limits of people's own.
     assert with_limits([part], {}) == [part]
 
@@ -66,7 +66,7 @@ def test_without_a_known_maximum_nothing_comes_closer_than_before(
 ) -> None:
     assert highest_limit(part) == part.limit_c - 5
     for degrees in (part.limit_c - 5, part.limit_c, 95.0, 1000.0, math.inf):
-        assert protection_for(part, degrees) == part.limit_c
+        assert cap_for(part, degrees) == part.limit_c
         (guard,) = with_limits([part], {part.identifier: degrees})
         assert guard.limit_c <= part.limit_c
 

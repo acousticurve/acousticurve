@@ -1,24 +1,33 @@
-"""How warm an NVIDIA graphics card may get, by what its driver says."""
+"""How warm each NVIDIA graphics card may get, by what the driver says."""
 
 import re
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass
 
 _WAITS_S = 10.0
 _BELIEVABLE_C = (75.0, 105.0)
+_CARD = re.compile(r"^GPU [0-9A-F]+:.*$", re.MULTILINE | re.IGNORECASE)
+_NAME = re.compile(r"^\s*Product Name\s*:\s*(.*\S)\s*$", re.MULTILINE)
 _LINE = re.compile(r"^\s*(GPU [^:]*?)\s*:\s*(-?\d+(?:\.\d+)?) C\s*$", re.MULTILINE)
 
 
-def nvidia_limit() -> float | None:
-    """From this on, the driver slows the card down. None without an NVIDIA card, or if
-    it does not say."""
+@dataclass(frozen=True)
+class Card:
+    name: str
+    limit_c: float | None
+    """From this on, the driver slows the card down. None if it does not say."""
+
+
+def nvidia_cards() -> tuple[Card, ...]:
+    """All that the driver has. Empty without one."""
     program = shutil.which("nvidia-smi")
     if program is None:
-        return None
+        return ()
     try:
         said = subprocess.run(
-            [program, "--id=0", "-q", "-d", "TEMPERATURE"],
+            [program, "-q"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -28,8 +37,14 @@ def nvidia_limit() -> float | None:
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
     except OSError, subprocess.TimeoutExpired:
-        return None
-    return limit_in(said.stdout)
+        return ()
+    return cards_in(said.stdout)
+
+
+def cards_in(said: str) -> tuple[Card, ...]:
+    _, *each = _CARD.split(said)
+    named = [(_NAME.search(one), one) for one in each]
+    return tuple(Card(n[1] if n else "", limit_in(one)) for n, one in named)
 
 
 def limit_in(said: str) -> float | None:

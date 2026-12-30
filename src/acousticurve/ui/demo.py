@@ -322,7 +322,7 @@ class _DemoLink:
     def _as_told(self, one: Temperature) -> Temperature:
         if one.identifier == self._told.gpu_sensor:
             one = replace(one, guarded=True, shows_gpu=True)
-        entered = self._told.maximums.get(one.device)
+        entered = self._told.maximums.get(one.entered_for)
         if one.maximum_c is None and entered is not None:
             one = replace(one, maximum_c=entered, maximum_entered=True)
         return one
@@ -812,6 +812,7 @@ class DemoSession(Session):
                     device="AMD Radeon RX 7800 XT"
                     if ask
                     else "NVIDIA GeForce RTX 4080",
+                    entered_for="this card",
                     maximum_c=None if ask else 90,
                 ),
                 gpu_c,

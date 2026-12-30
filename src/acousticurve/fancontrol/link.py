@@ -11,7 +11,7 @@ from threading import Event, RLock
 from typing import Protocol
 
 from . import restart, stall, watchdog
-from .card_limit import nvidia_limit
+from .card_limit import Card, nvidia_cards
 from .checks import (
     CPU_COOLER,
     Check,
@@ -129,7 +129,7 @@ def connect(work_folder: Path, told: Told | None = None) -> FanControlLink:
         work_folder,
         RunKey(),
         told=told or Told(),
-        card_limit_c=nvidia_limit(),
+        cards=nvidia_cards(),
     )
 
 
@@ -159,11 +159,11 @@ class FanControlLink:
         startup: Startup,
         start_watchdog: Callable[[Path], _Watchdog] = watchdog.start,
         told: Told | None = None,
-        card_limit_c: float | None = None,
+        cards: Sequence[Card] = (),
     ) -> None:
         self._rpc = rpc
         self._told = told or Told()
-        self._card_limit_c = card_limit_c
+        self._cards = cards
         self._work_folder = work_folder.absolute()
         self._state_file = state_path(self._work_folder)
         self._startup = startup
@@ -381,7 +381,7 @@ class FanControlLink:
         if self._running is None or self._setup is None:
             config = read_config(self._user_config())
             sensors = self._rpc.sensors()
-            self._setup = _understand(config, sensors, self._told, self._card_limit_c)
+            self._setup = _understand(config, sensors, self._told, self._cards)
         return self._setup
 
     def _user_config(self) -> Path:
@@ -640,7 +640,7 @@ def _understand(
     config: dict[str, object],
     sensors: Sequence[Sensor],
     told: Told,
-    card_limit_c: float | None,
+    cards: Sequence[Card],
 ) -> _Setup:
     inner = section(config, "FanControl")
     hardware = {s.identifier: s for s in sensors if s.kind == "Control"}
@@ -681,7 +681,7 @@ def _understand(
         and not _in_use(identifier, entries.get(identifier, {}), speeds)
     ]
     temperatures = list_temperatures(
-        config, sensors, told.gpu_sensor, card_limit_c, told.maximums
+        config, sensors, told.gpu_sensor, cards, told.maximums
     )
     return _Setup(
         config,

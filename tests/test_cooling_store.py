@@ -219,6 +219,18 @@ def test_files_from_before_the_check_still_load(tmp_path: Path) -> None:
     assert loaded.has_gpu is None
 
 
+def test_what_was_known_of_the_maximums_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "cooling.json"
+    each: list[dict[str, float] | None] = [None, {}, {"/gpu/0": 93.0}]
+    for known in each:
+        save_cooling(replace(RESULT, maximums=known), path)
+        assert load_cooling(path).maximums == known
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["maximums"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert load_cooling(path).maximums is None, "a file from before this"
+
+
 @pytest.mark.parametrize("has_gpu", [True, False, None])
 def test_whether_there_is_a_gpu_is_kept(tmp_path: Path, has_gpu: bool | None) -> None:
     path = tmp_path / "result.json"

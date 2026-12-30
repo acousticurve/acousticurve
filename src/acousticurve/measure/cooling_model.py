@@ -237,6 +237,9 @@ class CoolingResult:
     results from before this was asked."""
     gpu_sensor: str = ""
     """The one that people said shows it. Empty where FanControl's own names tell."""
+    maximums: Mapping[str, float] | None = None
+    """How hot parts may get by what was known then, by temperature. None in results
+    from before this was saved."""
 
     def temperature(self, sensor: str, limit_c: float = 0.0) -> Temperature:
         """As FanControl's side describes one, to know which part it shows."""

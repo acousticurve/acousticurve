@@ -24,6 +24,14 @@ WHOLE_USAGE = {"CPU Total": "cpu", "GPU Core": "gpu", "D3D 3D": "gpu"}
 _PROCESSOR = re.compile(r"(amd|intel)cpu", re.IGNORECASE)
 _GRAPHICS = re.compile(r"gpu|nvapi|adlx", re.IGNORECASE)
 _NVIDIA = re.compile(r"nvapi|/gpu-nvidia/", re.IGNORECASE)
+_INTEGRATED = re.compile(
+    r"^/gpu-intel-integrated/"
+    r"|Radeon(\(TM\))? ((RX )?Vega \d+ |R\d )?Graphics\b"
+    r"|Radeon(\(TM\))? ([67]\d0M|8[4-9]0M|80[456]0S)\b",
+    re.IGNORECASE,
+)
+"""The GPU in a CPU, by its identifier or by AMD's names for it: "AMD Radeon(TM)
+Graphics" and "Radeon 780M" are one, "Radeon RX 7800 XT" is a card."""
 _NVAPI = re.compile(r"nvapi", re.IGNORECASE)
 DRIVE = re.compile(r"/(nvme|ata|ssd|hdd|scsi|sas|ahci|raid|usb|sd|mmc|disk)/")
 _TIME_SPAN = re.compile(r"(?:(\d+)\.)?(\d+):(\d+):(\d+(?:\.\d+)?)")
@@ -55,6 +63,11 @@ def is_graphics(identifier: str) -> bool:
 
 def is_nvidia(identifier: str) -> bool:
     return _NVIDIA.search(identifier) is not None
+
+
+def is_integrated(identifier: str, name: str) -> bool:
+    """name: of the GPU, not only of its temperature."""
+    return _INTEGRATED.search(f"{identifier} {name}") is not None
 
 
 def is_drive(identifier: str) -> bool:

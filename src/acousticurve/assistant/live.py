@@ -120,7 +120,7 @@ def temperatures(session: Session) -> Facts:
             "name": one.name,
             "part": part_of(one).name,
             "now_c": None if now is None else now.temperatures.get(one.identifier),
-            "overheat_protection_limit_c": one.limit_c,
+            "overheat_protection_limit_in_sound_test_c": one.limit_c,
         }
         for one in found.temperatures
     ]

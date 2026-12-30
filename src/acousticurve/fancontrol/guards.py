@@ -6,8 +6,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
 
+from .card_limit import Card
 from .config import objects, section, text
-from .maximum import find_maximums, name_of
+from .maximum import driver_limits, entered_for, find_maximums, name_of
 from .model import FanControlError, Temperature
 from .options import DRIVE, device_of, drives_read_every_s, is_drive, is_nvidia
 from .rpc import Sensor
@@ -45,10 +46,10 @@ the device heats up."""
 _DEVICE_LIMIT = re.compile(r"CPU Temperature Limit|Warning Temperature", re.IGNORECASE)
 _BELOW_DEVICE_LIMIT_C = 5.0
 _NEAREST_C = 2.0
-"""The same in a cooling test with a limit that needs it."""
+"""No limit of a cooling test counts any closer to the maximum than this."""
 LIMIT_BELOW_C = 5.0
-"""The highest limit is this far below a known maximum, or else below the overheat
-protection. Where that has the fans at full speed, a curve comes too late."""
+"""The highest limit is this far below a known maximum, or else below the limit of the
+overheat protection in the sound test."""
 _NOTHING: Mapping[str, float] = MappingProxyType({})
 
 
@@ -59,10 +60,13 @@ def highest_limit(temperature: Temperature) -> float:
     return float(math.floor(top - LIMIT_BELOW_C))
 
 
-def protection_for(temperature: Temperature, limit_c: float) -> float:
-    """Where the overheat protection of a cooling test acts if a part has this limit.
-    Above every limit that people can set, and only closer to the maximum than in the
-    sound test if the limit needs it. Never closer if nobody knows the maximum."""
+def cap_for(temperature: Temperature, limit_c: float) -> float:
+    """The highest temperature at which the overheat protection of a cooling test may
+    have every fan at 100%, for a part with this limit. It has them there at the limit
+    itself if that is lower, as every limit is that people can set.
+
+    Only higher than in the sound test if the limit is, and never if nobody knows the
+    maximum."""
     maximum = temperature.maximum_c
     if maximum is None or not limit_c > temperature.limit_c - LIMIT_BELOW_C:
         return temperature.limit_c
@@ -99,7 +103,7 @@ def list_temperatures(
     config: Mapping[str, object],
     sensors: Sequence[Sensor],
     gpu_sensor: str = "",
-    card_limit_c: float | None = None,
+    cards: Sequence[Card] = (),
     said: Mapping[str, float] = _NOTHING,
 ) -> list[Temperature]:
     """The guarded ones first: the whole processor's, the graphics card's, those under
@@ -110,8 +114,8 @@ def list_temperatures(
     names it: that is often hardware long gone.
 
     gpu_sensor: the one that people say shows their separate GPU.
-    card_limit_c: how warm an NVIDIA card may get by its driver.
-    said: the maximum that people have entered, by the name of the CPU or GPU.
+    cards: how warm each NVIDIA card may get by its driver.
+    said: the maximums that people have entered, as in Told.
     """
     inner = section(config, "FanControl")
     curves = objects(inner.get("FanCurves"))
@@ -145,16 +149,17 @@ def list_temperatures(
     }
 
     drives_s = drives_read_every_s(config)
-    maximums = find_maximums(temperatures, gpu_sensor, card_limit_c, said)
-    without = find_maximums(temperatures, gpu_sensor, card_limit_c)
-    card_c = (
-        _GPU_LIMIT_C if card_limit_c is None else card_limit_c - _BELOW_DEVICE_LIMIT_C
-    )
+    maximums = find_maximums(temperatures, gpu_sensor, cards, said)
+    without = find_maximums(temperatures, gpu_sensor, cards)
+    driver = driver_limits(temperatures, gpu_sensor, cards)
 
     def usual_limit(identifier: str, name: str) -> float:
         limit = limit_for(identifier, name)
         is_card = is_nvidia(identifier) and limit == _GPU_LIMIT_C
-        return card_c if is_card or identifier == gpu_sensor else limit
+        if not is_card and identifier != gpu_sensor:
+            return limit
+        card = driver.get(identifier)
+        return _GPU_LIMIT_C if card is None else card - _BELOW_DEVICE_LIMIT_C
 
     def describe(identifier: str) -> Temperature:
         sensor = known.get(identifier)
@@ -176,6 +181,7 @@ def list_temperatures(
             is_said,
             maximum,
             maximum is not None and identifier not in without,
+            entered_for(sensor, temperatures, cards) if sensor else "",
         )
 
     return [describe(i) for i in dict.fromkeys([*guarded, *measured])]
@@ -184,8 +190,9 @@ def list_temperatures(
 def with_limits(
     temperatures: Sequence[Temperature], limits: Mapping[str, float]
 ) -> list[Temperature]:
-    """The guards of a test, with the user's own limits. One that is higher than the
-    guard's counts as far as the maximum of the part allows it.
+    """The guards of a test, which have every fan at 100% at the user's own limits. One
+    that is higher than the guard's counts as far as the maximum of the part allows
+    it.
 
     A lower limit also adds a guard. One that is not lower adds none, as the cooling
     test can pass one for every temperature. But it heats the memory, so that gets one.
@@ -198,7 +205,7 @@ def with_limits(
     lowered = [
         t
         if (limit := limits.get(t.identifier)) is None
-        else replace(t, limit_c=min(protection_for(t, limit), limit))
+        else replace(t, limit_c=min(cap_for(t, limit), limit))
         for t in temperatures
     ]
     return [

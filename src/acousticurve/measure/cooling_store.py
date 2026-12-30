@@ -50,6 +50,9 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         "load_shares": _pairs(result.load_shares),
         "has_gpu": result.has_gpu,
         "gpu_sensor": result.gpu_sensor,
+        "maximums": None
+        if result.maximums is None
+        else {"known": _pairs(result.maximums)},
     }
     partial = path.with_name(path.name + ".tmp")
     with partial.open("w", encoding="utf-8") as file:
@@ -68,6 +71,7 @@ def load_cooling(path: Path) -> CoolingResult:
                 "load_shares": [],
                 "has_gpu": None,
                 "gpu_sensor": "",
+                "maximums": None,
             }
         )
         version = data.integer("format_version")
@@ -109,6 +113,7 @@ def load_cooling(path: Path) -> CoolingResult:
             _read_shares(data, "load_shares"),
             data.optional_flag("has_gpu"),
             data.text("gpu_sensor"),
+            data.optional("maximums", lambda known: _read_pairs(known, "known")),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error

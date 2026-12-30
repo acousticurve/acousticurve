@@ -4,14 +4,16 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
+from typing import NamedTuple
 
 from ..fancontrol import guards
-from ..fancontrol.guards import protection_for
+from ..fancontrol.guards import cap_for
 from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import Part, by_part, part_of, separate_gpus
 from ..units import format_temperature
 from .cooling_results import difference_text
 from .pages import Level, LimitRow, Option
+from .state import listed
 
 _BELOW_MAXIMUM_C: Mapping[Level, int] = {"low": 15, "medium": 10, "high": 5}
 _LEVELS: tuple[tuple[Level, str, str, str], ...] = (
@@ -81,7 +83,6 @@ class PartLimits:
         parts = [(p, found) for p, found in _parts(temperatures) if p.source]
         if not parts:
             return ()
-        known = any(_lead(found).maximum_c is not None for _, found in parts)
 
         def shown(limits: Mapping[str, int]) -> str:
             return ", ".join(
@@ -98,10 +99,26 @@ class PartLimits:
             changed = {p: limit for p, limit in now.items() if limit != usual[p]}
             if chosen and changed:
                 facts.append(f"Changed: {shown(changed)}")
-            text = _SAME if level == "high" else trade
-            if known:
-                below = difference_text(_BELOW_MAXIMUM_C[level], fahrenheit=fahrenheit)
-                text = f"{below} below the maximum. {trade}"
+            leads = {p.name: _lead(found).maximum_c for p, found in parts}
+            unknown = [p for p, maximum in leads.items() if maximum is None]
+            below = _BELOW_MAXIMUM_C[level]
+            # Not where that would be lower than any limit can be.
+            exact = [
+                p
+                for p, maximum in leads.items()
+                if maximum is not None and usual[p] == math.floor(maximum - below)
+            ]
+            text = trade
+            if len(unknown) == len(parts):
+                text = _SAME if level == "high" else trade
+            elif exact:
+                shown_below = difference_text(below, fahrenheit=fahrenheit)
+                text = f"{shown_below} below the maximum"
+                if len(exact) < len(parts):
+                    text += f" of the {listed(exact)}"
+                if unknown:
+                    text += f". That of the {listed(unknown)} is not known"
+                text += f". {trade}"
             options.append(Option(level, name, text, tuple(facts), chosen, tag))
         return tuple(options)
 
@@ -183,7 +200,8 @@ class PartLimits:
             return usual
         below = _BELOW_MAXIMUM_C[level]
         if lead.maximum_c is not None:
-            return math.floor(lead.maximum_c - below)
+            limit = math.floor(lead.maximum_c - below)
+            return max(limit, min(_LOWEST_C, _highest(sensors)))
         return usual - max(0, below - _BELOW_MAXIMUM_C["medium"])
 
 
@@ -194,19 +212,39 @@ def highest_limit(temperature: Temperature) -> float | None:
     return guards.highest_limit(temperature)
 
 
+class TooHigh(NamedTuple):
+    """Parts of the PC whose limit in a saved test gives no curves any more."""
+
+    maximum_is_lower: tuple[str, ...]
+    """There is no room between the limit and the maximum that is known now."""
+    maximum_is_unknown: tuple[str, ...]
+    """Only a known maximum allows such a limit."""
+
+
 def too_high(
-    limits: Mapping[str, float], temperatures: Sequence[Temperature]
-) -> tuple[str, ...]:
-    """The parts for which a saved test had a limit that leaves no room for the
-    protection below the maximum that is known now."""
-    found = [
-        part_of(one).name
-        for one in temperatures
-        if (limit := limits.get(one.identifier)) is not None
-        and one.maximum_c is not None
-        and limit >= protection_for(one, limit)
-    ]
-    return tuple(dict.fromkeys(found))
+    limits: Mapping[str, float],
+    temperatures: Sequence[Temperature],
+    known_then: Mapping[str, float] | None = None,
+) -> TooHigh:
+    """known_then: the maximums at the time of the test, or None if it did not save
+    them. Older versions had higher limits only for NVIDIA cards, up to 85 °C for one
+    with 95 °C. So these still count, although the driver may not tell now."""
+    lower: list[str] = []
+    unknown: list[str] = []
+    for one in temperatures:
+        part, limit = part_of(one), limits.get(one.identifier)
+        if limit is None or not part.known:
+            continue
+        if one.maximum_c is not None:
+            if limit >= cap_for(one, limit):
+                lower.append(part.name)
+        elif part.source is not None:
+            highest = guards.highest_limit(one)
+            if known_then is None:
+                highest = max(highest, _USUAL_C[part.name])
+            if limit > highest:
+                unknown.append(part.name)
+    return TooHigh(tuple(dict.fromkeys(lower)), tuple(dict.fromkeys(unknown)))
 
 
 def lead_of(temperatures: Sequence[Temperature], part: str) -> Temperature | None:

@@ -56,8 +56,8 @@ class SavedResult:
 class CoolingSetup:
     plan: CoolingTestPlan
     limits: Mapping[str, float]
-    """By temperature, each below the overheat protection, which is below the maximum of
-    the part."""
+    """By temperature, each at least 5 degrees below the maximum of the part if that is
+    known. The test's config has every fan at 100% there."""
     sound: Profile
     """Which speeds are quiet, for the speeds that the test tries together at the
     end."""

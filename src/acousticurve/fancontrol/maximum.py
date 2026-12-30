@@ -13,13 +13,14 @@ from pathlib import Path
 from types import MappingProxyType
 
 from ..profile.json_object import JsonObject
-from .options import device_of, is_graphics, is_nvidia, is_processor
+from .card_limit import Card
+from .options import device_of, is_graphics, is_integrated, is_nvidia, is_processor
 from .rpc import Sensor
 
 HOTTEST_C = 105.0
 """A higher one counts as this: the limits stay below it, and the curves of FanControl
 end at 100 degrees."""
-CPU_TYPED_C = 70.0, 100.0
+CPU_TYPED_C = 50.0, 100.0
 GPU_TYPED_C = 70.0, 95.0
 """What people may enter. AMD's 110 °C are for the hot spot of a Radeon, while this is
 for its cooler main sensor."""
@@ -39,12 +40,11 @@ nothing about the PC."""
 
 _TABLE = Path(__file__).with_name("maximums.json")
 _NOTHING: Mapping[str, float] = MappingProxyType({})
-_CPU_SAYS_C = 60.0, 115.0
-_INTEL_C = 70.0, 115.0
+_CPU_SAYS_C = 50.0, 115.0
 _SAYS = re.compile(r"CPU Temperature Limit", re.IGNORECASE)
 _TO_INTELS_MAXIMUM = " Distance to TjMax"
 _OF_CORES = re.compile(
-    r"CPU Package|CPU Core|Core Max|Core \((Tctl|Tdie|Tctl/Tdie)\)"
+    r"CPU Package|CPU Cores?|Core Max|Core \((Tctl|Tdie|Tctl/Tdie)\)"
     r"|CCD\d+ \(Tdie\)|CCDs Max \(Tdie\)|(CPU |[PE]-)?Core #\d+"
 )
 """Other sensors in a processor are of parts whose maximum nobody tells."""
@@ -63,42 +63,89 @@ _NOT_THE_MODEL = re.compile(
 
 
 def find_maximums(
-    sensors: Iterable[Sensor],
+    sensors: Sequence[Sensor],
     gpu_sensor: str = "",
-    card_limit_c: float | None = None,
+    cards: Sequence[Card] = (),
     said: Mapping[str, float] = _NOTHING,
 ) -> dict[str, float]:
     """In Celsius, by the identifier of the temperature. Without those that nobody
     knows.
 
     gpu_sensor: the one that people say shows their separate GPU.
-    card_limit_c: by the driver of an NVIDIA card.
-    said: by people, for the names that FanControl has for the hardware.
+    cards: every NVIDIA card, as the driver tells.
+    said: by people, for what entered_for gives.
     """
+    sensors = [s for s in sensors if s.kind == "Temperature"]
     devices: dict[tuple[str, str], list[Sensor]] = {}
     found: dict[str, float] = {}
+    driver = driver_limits(sensors, gpu_sensor, cards)
     for sensor in sensors:
-        if sensor.kind != "Temperature":
-            continue
         identifier = sensor.identifier
         if is_processor(identifier):
-            devices.setdefault((device_of(identifier), sensor.origin), []).append(
-                sensor
-            )
+            device = device_of(identifier), sensor.origin
+            devices.setdefault(device, []).append(sensor)
         elif identifier == gpu_sensor or (
             is_graphics(identifier) and _WHOLE_CARD.fullmatch(sensor.name)
         ):
-            own = is_nvidia(identifier) or identifier == gpu_sensor
-            maximum = card_limit_c if own else None
-            if maximum is None:
-                maximum = listed_maximum(sensor.origin)
-            if maximum is None:
-                maximum = _believable(said.get(name_of(sensor)), GPU_TYPED_C)
+            names = [c.name for c in _cards_of(sensor, sensors, gpu_sensor, cards)]
+            listed = [listed_maximum(name) for name in (sensor.origin, *names)]
+            known = [m for m in (driver.get(identifier), *listed) if m is not None]
+            entered = said.get(entered_for(sensor, sensors, cards))
+            maximum = min(known, default=_believable(entered, GPU_TYPED_C))
             if maximum is not None:
                 found[identifier] = maximum
     for own_sensors in devices.values():
-        found |= _of_processor(own_sensors, said)
+        entered = said.get(entered_for(own_sensors[0], sensors, cards))
+        found |= _of_processor(own_sensors, entered)
     return {sensor: min(maximum, HOTTEST_C) for sensor, maximum in found.items()}
+
+
+def driver_limits(
+    sensors: Sequence[Sensor], gpu_sensor: str, cards: Sequence[Card]
+) -> dict[str, float]:
+    """What the driver says of the NVIDIA card with each temperature. Without those
+    whose card is not certain."""
+    found: dict[str, float] = {}
+    for sensor in sensors:
+        own = _cards_of(sensor, sensors, gpu_sensor, cards)
+        limits = [card.limit_c for card in own if card.limit_c is not None]
+        if limits and len(limits) == len(own):
+            found[sensor.identifier] = min(limits)
+    return found
+
+
+def _cards_of(
+    sensor: Sensor, sensors: Sequence[Sensor], gpu_sensor: str, cards: Sequence[Card]
+) -> Sequence[Card]:
+    """Several if they have the same name. Empty if nobody can tell."""
+    graphics = [s for s in sensors if is_graphics(s.identifier)]
+    if is_nvidia(sensor.identifier):
+        model = _model(sensor.origin)
+        if same := [card for card in cards if _model(card.name) == model]:
+            return same
+        shown = {_model(s.origin) for s in graphics if is_nvidia(s.identifier)}
+        return cards if len(cards) == len(shown) == 1 else ()
+    if sensor.identifier != gpu_sensor or is_graphics(sensor.identifier):
+        return ()
+    another = any(
+        not is_nvidia(s.identifier) and not is_integrated(s.identifier, s.origin)
+        for s in graphics
+    )
+    return cards if len(cards) == 1 and not another else ()
+
+
+def entered_for(
+    sensor: Sensor, sensors: Iterable[Sensor], cards: Iterable[Card] = ()
+) -> str:
+    """What a maximum that people enter is kept for: the CPU or GPU with its place, so
+    that another one does not get it. The sensor of another program does not tell which
+    GPU it shows. For that, all GPUs that can be seen have to stay the same."""
+    identifier = sensor.identifier
+    kept = f"{device_of(identifier) or identifier} {name_of(sensor)}"
+    if is_processor(identifier) or is_graphics(identifier):
+        return kept
+    gpus = {s.origin for s in sensors if is_graphics(s.identifier)}
+    return " | ".join([kept, *sorted(gpus | {card.name for card in cards})])
 
 
 def name_of(sensor: Sensor) -> str:
@@ -109,10 +156,14 @@ def name_of(sensor: Sensor) -> str:
 def listed_maximum(name: str) -> float | None:
     """By the table. Only for the whole name of a model: a longer one can be another
     model, such as that of a laptop."""
+    return _table().get(_model(name))
+
+
+def _model(name: str) -> str:
     model = " ".join(name.split())
     while (shorter := _NOT_THE_MODEL.sub("", model)) != model:
         model = shorter
-    return _table().get(model.casefold())
+    return model.casefold()
 
 
 def count_listed() -> int:
@@ -148,30 +199,34 @@ def _table() -> Mapping[str, float]:
     return dict(entries)
 
 
-def _of_processor(
-    sensors: Sequence[Sensor], said: Mapping[str, float]
-) -> dict[str, float]:
+def _of_processor(sensors: Sequence[Sensor], entered: float | None) -> dict[str, float]:
     values = {s.name: s.value for s in sensors}
-    cores = [s for s in sensors if _OF_CORES.fullmatch(s.name)]
     limit = next((s.value for s in sensors if _SAYS.fullmatch(s.name)), None)
-    maximum = _believable(limit, _CPU_SAYS_C)
-    if maximum is None:
-        maximum = _of_intel(values)
-    if maximum is not None:
-        return {core.identifier: maximum for core in cores}
-    name = name_of(sensors[0])
-    maximum = listed_maximum(name)
-    if maximum is None:
-        maximum = _believable(said.get(name), CPU_TYPED_C)
-    if maximum is None:
-        return {}
+    says = _believable(limit, _CPU_SAYS_C)
+    if says is None:
+        says = _of_intel(values)
+    listed = listed_maximum(name_of(sensors[0]))
+    if says is None and listed is None:
+        listed = _believable(entered, CPU_TYPED_C)
+    cores = [s for s in sensors if _OF_CORES.fullmatch(s.name)]
+    found: dict[str, float] = {}
+    if listed is not None:
+        found = _of_cores(cores, values, listed)
+    if says is None:
+        return found
+    return {c.identifier: min(says, found.get(c.identifier, says)) for c in cores}
+
+
+def _of_cores(
+    cores: Sequence[Sensor], values: Mapping[str, float | None], maximum: float
+) -> dict[str, float]:
     if _TCTL not in values:
         return {core.identifier: maximum for core in cores}
     tctl, tdie = values[_TCTL], values.get(_TDIE)
     if (
         tctl is None
         or tdie is None
-        or (offset := round(tctl - tdie)) not in (_TCTL_OFFSETS)
+        or (offset := round(tctl - tdie)) not in _TCTL_OFFSETS
     ):
         return {}
     highest = min(maximum + offset, _HIGHEST_TCTL_C)
@@ -194,7 +249,7 @@ def _of_intel(values: Mapping[str, float | None]) -> float | None:
             return None
         sums.add(round(core + distance))
     # Else they are not from the same moment.
-    return _believable(sums.pop(), _INTEL_C) if len(sums) == 1 else None
+    return _believable(sums.pop(), _CPU_SAYS_C) if len(sums) == 1 else None
 
 
 def _believable(celsius: float | None, bounds: tuple[float, float]) -> float | None:

@@ -149,7 +149,7 @@ def test_a_person_starts_exactly_the_cooling_test_that_was_shown(reach: Reach) -
     until(session, lambda: not session.testing)
     session.begin_cooling_afresh()
     limits = {row.part: row.degrees for row in session.cooling_page().limits}
-    assert limits["CPU"] == 80, "later steps do not go back to a higher limit"
+    assert limits["CPU"] == 85, "only the person changes the limits of other tests"
 
 
 def test_a_person_saves_and_switches(reach: Reach) -> None:

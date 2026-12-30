@@ -7,7 +7,7 @@ from typing import Literal
 
 from .guards import GUARD_BAND_C, is_believable
 from .model import Temperature
-from .options import DRIVE, device_of
+from .options import DRIVE, device_of, is_integrated
 
 NO_CPU_HELP = (
     "The test slows your fans down, so it needs to monitor the "
@@ -35,14 +35,6 @@ _PARTS = (
     (r"memory|dimm", Part("RAM", "RAM", "the RAM")),
     (f"^{DRIVE.pattern}", Part("Drive", "Drive", "the drive")),
 )
-_INTEGRATED = re.compile(
-    r"^/gpu-intel-integrated/"
-    r"|Radeon(\(TM\))? ((RX )?Vega \d+ |R\d )?Graphics\b"
-    r"|Radeon(\(TM\))? ([67]\d0M|8[4-9]0M|80[456]0S)\b",
-    re.IGNORECASE,
-)
-"""The GPU in a CPU, by its identifier or by AMD's names for it: "AMD Radeon(TM)
-Graphics" and "Radeon 780M" are one, "Radeon RX 7800 XT" is a card."""
 _ORDER = ("CPU", "GPU", "RAM", "Drive")
 
 
@@ -93,7 +85,7 @@ def separate_gpus(temperatures: Sequence[Temperature]) -> list[Temperature]:
         if t.shows_gpu
         or (
             part_of(t).source == "gpu"
-            and not _INTEGRATED.search(f"{t.identifier} {t.device or t.name}")
+            and not is_integrated(t.identifier, t.device or t.name)
         )
     ]
 

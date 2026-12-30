@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from acousticurve.fancontrol.guards import protection_for
+from acousticurve.fancontrol.guards import cap_for
 from acousticurve.fancontrol.model import Readings, Temperature
 from acousticurve.ui.cooling_limits import Level, PartLimits, too_high
 
@@ -124,7 +124,7 @@ def test_the_protection_is_always_above_a_limit_and_below_the_maximum(
         if one is WATER:
             continue
         limit = found[one.identifier]
-        protection = protection_for(one, limit)
+        protection = cap_for(one, limit)
         assert limit < protection
         assert protection <= one.limit_c or protection < (one.maximum_c or 0)
 
@@ -161,6 +161,41 @@ def test_the_options_show_the_temperatures_of_this_pc() -> None:
     assert in_fahrenheit[2].text.startswith("9 °F below the maximum.")
     assert in_fahrenheit[2].facts == ("CPU 194 °F, GPU 190 °F",)
     assert PartLimits().options([RAM, DRIVE], fahrenheit=False) == ()
+
+
+def test_the_options_say_of_which_part_no_maximum_is_known() -> None:
+    of_cpu = PartLimits().options([CPU_95, GPU], fahrenheit=False)
+    others = "below the maximum of the CPU. That of the GPU is not known."
+    assert [o.text for o in of_cpu] == [
+        f"15 °C {others} Cooler parts, faster fans.",
+        f"10 °C {others} Moderate temperatures and fan speeds.",
+        f"5 °C {others} Warmer parts allow slower, quieter fans.",
+    ]
+    assert of_cpu[2].facts == ("CPU 90 °C, GPU 80 °C",)
+    of_gpu = PartLimits().options([CPU, CARD_93], fahrenheit=False)
+    assert "below the maximum of the GPU. That of the CPU is not" in of_gpu[2].text
+    alone = PartLimits().options([CPU_95], fahrenheit=False)
+    assert alone[0].text == "15 °C below the maximum. Cooler parts, faster fans."
+
+
+@pytest.mark.parametrize(
+    ("maximum", "expected"), [(61, [46, 51, 56]), (50, [40, 40, 45])]
+)
+def test_a_cpu_that_may_not_get_hot_has_sensible_limits(
+    maximum: float, expected: list[int]
+) -> None:
+    old = replace(CPU, limit_c=maximum - 5, maximum_c=maximum)
+    for level, degrees_c in zip(LEVELS, expected, strict=True):
+        limits = PartLimits(level)
+        (row,) = limits.rows([old], NOW, fahrenheit=False)
+        assert (row.degrees, row.lowest, row.highest) == (degrees_c, 40, maximum - 5)
+        chosen = next(o for o in limits.options([old], fahrenheit=False) if o.chosen)
+        assert chosen.facts == (f"CPU {degrees_c} °C",), "nothing was changed"
+        says = "below the maximum" in chosen.text
+        assert says == (
+            degrees_c == maximum - {"low": 15, "medium": 10, "high": 5}[level]
+        )
+        assert degrees_c < cap_for(old, degrees_c) <= maximum - 2
 
 
 def test_the_options_do_not_promise_more_where_no_maximum_is_known() -> None:
@@ -219,7 +254,8 @@ def test_a_copy_for_somebody_else_can_only_be_lower() -> None:
 
 
 def test_a_saved_limit_may_be_too_high_for_a_maximum_that_is_known_now() -> None:
-    # From before the maximum was known. The protection still fits in between.
-    assert too_high({CPU.identifier: 85.0}, [replace(CPU, maximum_c=89)]) == ()
-    assert too_high({CPU.identifier: 87.0}, [replace(CPU, maximum_c=89)]) == ("CPU",)
-    assert too_high({CPU.identifier: 87.0, "gone": 99.0}, [CPU]) == ()
+    # From before the maximum was known. There is still some room in between.
+    now = [replace(CPU, maximum_c=89)]
+    assert too_high({CPU.identifier: 85.0}, now).maximum_is_lower == ()
+    assert too_high({CPU.identifier: 87.0}, now).maximum_is_lower == ("CPU",)
+    assert too_high({"gone": 99.0}, [CPU]) == ((), ())

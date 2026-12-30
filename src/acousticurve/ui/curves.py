@@ -81,11 +81,11 @@ class Curves:
         cooling: Callable[[], CoolingResult | None],
         way_to_check: Callable[[CoolingResult], Way],
         gpu: Gpu,
-        too_high: Callable[[CoolingResult], Message | None],
+        too_high: Callable[[CoolingResult], Sequence[Message]],
     ) -> None:
         """worker: the thread that FanControl has. sound, cooling: the latest tests.
         way_to_check: what the cooling page offers for trying the speeds together.
-        too_high: that a limit of the test is too close to the maximum of the part."""
+        too_high: why a limit of the test gives no curves, if one is too high."""
         self._too_high = too_high
         self._way_to_check = way_to_check
         self._gpu = gpu
@@ -109,9 +109,10 @@ class Curves:
         """FanControl has the user's own config again, by a request from here."""
 
     def look(self) -> None:
-        """While the page is open: calculate what is missing."""
-        sound, cooling = self._sound(), self._cooling()
-        if sound is None or cooling is None or self._whole() is None:
+        """While the page is open: calculate what is missing. If a limit was too high,
+        only to learn from it which config FanControl uses."""
+        sound, cooling = self._sound(), self._measured()
+        if sound is None or cooling is None:
             return
         found = self._fans.found
         made_from = self._made_from
@@ -180,13 +181,16 @@ class Curves:
                 self._proposed = dict[Choice, ProposedCurves | str]()
             self._state, self._saved, self._failed = "", None, ""
 
-    def _whole(self) -> CoolingResult | None:
+    def _measured(self) -> CoolingResult | None:
         cooling = self._cooling()
         if cooling is None or self._sound() is None or not is_whole(cooling):
             return None
-        if self._too_high(cooling) is not None:
-            return None
         return cooling if self._gpu.gives_curves(cooling) else None
+
+    def _whole(self) -> CoolingResult | None:
+        """One that gives curves."""
+        cooling = self._measured()
+        return None if cooling is None or self._too_high(cooling) else cooling
 
     def press(self) -> Literal["cooling", "check", "fans", "limits", "start", ""]:
         """The main button. Returns what else has to follow."""
@@ -215,7 +219,7 @@ class Curves:
 
     def proposed(self) -> Mapping[Choice, ProposedCurves | str]:
         """For each choice, or why there are none. Empty before look()."""
-        return self._proposed
+        return {} if self._whole() is None else self._proposed
 
     def saved(self) -> SavedCurves | None:
         return self._saved
@@ -380,13 +384,13 @@ class Curves:
                 "The cooling test is not finished.",
                 Next("Go to the cooling test"),
             )
-        if (lower := self._too_high(cooling)) is not None:
+        if why_not := self._too_high(cooling):
             return CurvesPage(
                 "none",
                 "The new speeds have to be checked again",
                 "",
                 Next("Go to the cooling test"),
-                (lower,),
+                (*why_not, *self._too_high_in_use()),
             )
         # Kept if FanControl is lost meanwhile.
         proposed = self._proposed.get(self._chosen)
@@ -422,6 +426,27 @@ class Curves:
                 (Message("problem", "", text),),
             )
         return self._ready(cooling, proposed)
+
+    def _too_high_in_use(self) -> Sequence[Message]:
+        """Curves with such a limit do not go away by themselves."""
+        if self._state == "in-use" and self._saved is not None:
+            fact = (
+                f'FanControl is using "{self._saved.name}", which was made with this '
+                "limit."
+            )
+            return (Message("problem", fact, _to_go_back(self._saved.before)),)
+        made = [p for p in self._proposed.values() if isinstance(p, ProposedCurves)]
+        ours = next((p.ours for p in made if p.ours), "")
+        if not ours:
+            return ()
+        return (
+            Message(
+                "problem",
+                f'FanControl is using "{ours}" from AcoustiCurve.',
+                "If it was made from this test, its limit is too high. "
+                f"{_to_go_back(self.own_config)}",
+            ),
+        )
 
     def _ready(
         self, cooling: CoolingResult, proposed: ProposedCurves | str

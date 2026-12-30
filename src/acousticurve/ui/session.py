@@ -1258,7 +1258,6 @@ class Session:
         if self.testing or setup is None or self._cooling.why_not_start(setup):
             return
         self._cooling.take_over(limits_c, full=full)
-        self._remember_limits()
         self._begin_cooling(setup)
 
     def calculate_curves(self) -> None:

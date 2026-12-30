@@ -29,8 +29,9 @@ def ask_for_maximums(
         message = Message(
             "unknown",
             f"The maximum temperature of your {part} is not known.",
-            f"{device_name(lead)} does not report it, and it is not in AcoustiCurve's "
-            f"list. Until you enter it, you can set its limit to at most {most}."
+            f"{lead.device or lead.name} does not report it, and it is not in "
+            "AcoustiCurve's list. Until you enter it, you can set its limit to at most "
+            f"{most}."
             + (
                 " Do not enter the maximum of the hot spot or junction, which is a "
                 "hotter sensor."
@@ -48,8 +49,3 @@ def ask_for_maximums(
             )
         )
     return tuple(questions)
-
-
-def device_name(temperature: Temperature) -> str:
-    """What its maximum is saved for."""
-    return temperature.device or temperature.name

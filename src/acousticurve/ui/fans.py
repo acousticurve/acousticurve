@@ -77,7 +77,7 @@ class Fans:
         self.gpu_sensor = ""
         """The one that people named for their separate GPU, for the next connection."""
         self.maximums: Mapping[str, float] = {}
-        """What people entered for a CPU or GPU, by its name. The same."""
+        """What people entered, as in Told. The same."""
         self.found: Found | None = None
         self.readings: Readings | None = None
         self._state: FanControlState = "connecting"
@@ -234,7 +234,7 @@ class Fans:
     def obstacle(self, limits: Mapping[str, float] | None = None) -> Obstacle | None:
         """What about the temperatures keeps a test from starting.
 
-        limits: lower ones than those of the overheat protection, by temperature.
+        limits: those of a cooling test, by temperature.
         """
         if self.found is None:
             return None

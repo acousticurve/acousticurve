@@ -50,7 +50,7 @@ from .cooling_running import CoolingHeat, RunningCooling
 from .fans import Fans, Found
 from .gpu import Gpu
 from .gpu_help import NOT_SEEN, GpuHelp
-from .maximums import ask_for_maximums, device_name
+from .maximums import ask_for_maximums
 from .pages import (
     CoolingPage,
     HeatChart,
@@ -152,6 +152,8 @@ class Cooling:
         self._today = today
         self._sound = sound
         self._limits = PartLimits()
+        self._lent: PartLimits | None = None
+        """Lower ones, of a test that somebody outside asked for."""
         self._full = False
         self._everyday = False
         self._on_battery = False
@@ -212,10 +214,13 @@ class Cooling:
         level = next((level for level in LEVELS if level == key), None)
         if level is not None:
             self._limits.choose_level(level, self._shown)
+            self._lent = None
 
     def set_limit(self, part: str, degrees: int) -> None:
         self._limits.choose(part, degrees)
         self._limits.settle(self._shown)
+        if self._lent is not None:
+            self._lent.choose(part, degrees)
 
     def enter_maximum(self, part: str, degrees: int) -> bool:
         """0 to forget it. False if there is nothing to change."""
@@ -224,11 +229,11 @@ class Cooling:
         if asked is None or lead is None:
             return False
         maximums = dict(self._fans.maximums)
-        maximums.pop(device_name(lead), None)
+        maximums.pop(lead.entered_for, None)
         if degrees:
             if not asked.lowest <= degrees <= asked.highest:
                 return False
-            maximums[device_name(lead)] = degrees
+            maximums[lead.entered_for] = degrees
         if maximums == self._fans.maximums:
             return False
         self._fans.maximums = maximums
@@ -258,7 +263,7 @@ class Cooling:
         result = self.result
         if self.running is not None or result is None:
             return False
-        if self.too_high(result) is not None:
+        if self.too_high(result):
             return False
         return bool(result.checked) and self._gpu.gives_curves(result)
 
@@ -281,7 +286,13 @@ class Cooling:
 
     def _limits_now(self) -> dict[str, float]:
         found = self._fans.found
-        return {} if found is None else self._limits.by_sensor(found.temperatures)
+        return {} if found is None else self._limits_here.by_sensor(found.temperatures)
+
+    @property
+    def _limits_here(self) -> PartLimits:
+        """Those of the test that runs or that the page would go on with."""
+        lent = self._lent if self.running is not None or self._goes_on else None
+        return lent or self._limits
 
     def _plan(self, *, full: bool) -> CoolingTestPlan:
         fans = tuple(f.identifier for f in self._chosen())
@@ -320,9 +331,8 @@ class Cooling:
         return CoolingPage(
             state="before",
             title="Change your temperature limits",
-            text=f"What was measured of each fan stays. {then} The highest limit of a "
-            f"part is {space} below the maximum of the part, or below the overheat "
-            "protection if the maximum is not known.",
+            text=f"What was measured of each fan stays. {then} If the maximum of the "
+            f"CPU or GPU is known, the highest limit is {space} below the maximum.",
             next=self._way_with_limits(result).next,
             messages=(_SAVE_FIRST,) if warning is None else (warning, _SAVE_FIRST),
             levels=self._levels(),
@@ -333,13 +343,15 @@ class Cooling:
         )
 
     def _levels(self) -> tuple[Option, ...]:
-        return self._limits.options(self._shown, fahrenheit=self._fans.fahrenheit)
+        limits = self._limits_here
+        return limits.options(self._shown, fahrenheit=self._fans.fahrenheit)
 
-    def _limit_rows(self) -> tuple[LimitRow, ...]:
+    def _limit_rows(self, limits: PartLimits | None = None) -> tuple[LimitRow, ...]:
+        """limits: if not the page's."""
         found = self._fans.found
         if found is None:
             return ()
-        return self._limits.rows(
+        return (limits or self._limits_here).rows(
             found.temperatures, self._fans.readings, fahrenheit=self._fans.fahrenheit
         )
 
@@ -588,14 +600,14 @@ class Cooling:
         return tuple(f.identifier for f in self._chosen())
 
     def limit_rows(self) -> tuple[LimitRow, ...]:
-        return self._limit_rows()
+        """For a new test, or those of the one that runs."""
+        return self._limit_rows(None if self.running is not None else self._limits)
 
     def take_over(self, limits_c: Mapping[str, int], *, full: bool) -> None:
-        """People have accepted a test like this, so the page goes on with it."""
+        """People have accepted a test like this. Its limits count until it is done,
+        and are not what people chose."""
         if self._fans.found is not None:
-            temperatures = self._fans.found.temperatures
-            self._limits = self._limits.lowered(limits_c, temperatures)
-            self._limits.settle(temperatures)
+            self._lent = self._limits.lowered(limits_c, self._fans.found.temperatures)
         self._full = full
 
     @property
@@ -617,6 +629,8 @@ class Cooling:
             names = {**setup.earlier.fans, **names}
         else:
             self._path = None
+            if setup.limits == self._limits.by_sensor(found.temperatures):
+                self._lent = None
         self._why = self._save_error = self._measured = ""
         self._nothing = self._choosing = self._limits_only = False
         self._trouble = ""
@@ -730,6 +744,7 @@ class Cooling:
             self.result = running.result
         else:
             self._nothing = True
+            self._lent = None
             self._path = self._path_before
 
     # The page
@@ -798,8 +813,7 @@ class Cooling:
         if not self._gpu.gives_curves(result):
             messages.insert(0, _NO_CURVES)
             again = ""  # that is what the main button does
-        if (lower := self.too_high(result)) is not None:
-            messages.insert(0, lower)
+        messages[:0] = self.too_high(result)
         heat_title, heat = under_load(result, fahrenheit=fahrenheit)
         way = self._way_after(result)
         return CoolingPage(
@@ -822,18 +836,32 @@ class Cooling:
         found = self._fans.found is not None
         return found and way.leads_to != "limits" and self._gpu.gives_curves(result)
 
-    def too_high(self, result: CoolingResult) -> Message | None:
+    def too_high(self, result: CoolingResult) -> tuple[Message, ...]:
         """No curves come from a limit that is too close to the maximum. It can be known
-        only since that test, or people have corrected it."""
-        parts = too_high(result.limits, self._shown)
-        if not parts:
-            return None
-        return Message(
-            "problem",
-            f"The limit of your {listed(parts)} was too high in this test.",
-            "The maximum temperature is lower than AcoustiCurve knew then. The new "
-            "speeds have to be checked again with a lower limit.",
-        )
+        only since that test, or people have corrected or removed it."""
+        found = too_high(result.limits, self._shown, result.maximums)
+        messages: list[Message] = []
+        if parts := found.maximum_is_lower:
+            messages.append(
+                Message(
+                    "problem",
+                    f"The limit of your {listed(parts)} was too high in this test.",
+                    "The maximum temperature is lower than AcoustiCurve knew then. The "
+                    "new speeds have to be checked again with a lower limit.",
+                )
+            )
+        if parts := found.maximum_is_unknown:
+            messages.append(
+                Message(
+                    "problem",
+                    f"The limit of your {listed(parts)} is too high as long as its "
+                    "maximum is not known.",
+                    "The maximum was known in this test, but it is not now. If you "
+                    "can, enter it under Change the limits. Otherwise the new speeds "
+                    "have to be checked again with a lower limit.",
+                )
+            )
+        return tuple(messages)
 
     @property
     def _shown(self) -> Sequence[Temperature]:
@@ -879,7 +907,7 @@ class Cooling:
         if not self._gpu.gives_curves(result):
             return Way(Next("Start a new test"), "choose")
         whole = is_whole(result)
-        if self.too_high(result) is not None:
+        if self.too_high(result):
             return self._way_to_go_on(result)
         if whole and result.checked:
             return Way(Next("Create curves"), "curves")
