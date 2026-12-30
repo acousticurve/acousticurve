@@ -9,7 +9,7 @@ from scipy.optimize import lsq_linear
 
 from ..dsp.arrays import Floats
 from ..measure.cooling_model import MATTERS_C, CoolingStep, LeftOutStep, Load
-from ..measure.cooling_together import is_shared
+from ..measure.cooling_together import compared_with, is_shared, still_known
 from .speeds import FULL
 
 _UNSETTLED_WEIGHT = 0.25
@@ -128,8 +128,18 @@ class CoolingModel:
         return model
 
     def slowest(self, fan: str) -> float:
-        """The slowest speed in the cooling test."""
-        return min(step.percents[fan] for step in self._steps)
+        """The slowest speed about which the cooling test tells enough."""
+        return min(self._tells_from(step, fan) for step in self._steps)
+
+    def _tells_from(self, step: CoolingStep, fan: str) -> float:
+        percent = step.percents[fan]
+        before = compared_with(self._steps, step) if step.fan == fan else None
+        if before is None or not is_shared(before):
+            return percent
+        if percent < (before.percents[fan] + FULL) / 2:
+            return percent
+        # It ran at 100% in place of a speed that hardly differs from the others'.
+        return still_known(before.asked)
 
     def knows(self, fan: str, loads: tuple[Load, ...]) -> bool:
         """Whether enough of its speeds were measured under these loads."""

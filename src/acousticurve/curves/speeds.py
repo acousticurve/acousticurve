@@ -39,7 +39,7 @@ def usable_speeds(
     starts_at: float = 0.0,
     unwanted: Sequence[Range] = (),
 ) -> Speeds:
-    """slowest_cooled: its slowest speed in the cooling test.
+    """slowest_cooled: the slowest speed about which the cooling test tells enough.
 
     starts_at: FanControl's Start %. A fan that is stopped, as after Windows starts, may
     not start at a slower speed.

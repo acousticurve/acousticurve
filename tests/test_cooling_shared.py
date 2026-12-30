@@ -7,7 +7,9 @@ from itertools import groupby, pairwise
 import pytest
 from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
 
+from acousticurve.analysis import FanResult, StepResult
 from acousticurve.curves.effects import CoolingModel
+from acousticurve.curves.speeds import usable_speeds
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingTest,
@@ -146,8 +148,26 @@ def test_a_fan_that_cannot_run_slower_than_the_others_is_measured_faster() -> No
     assert own["rear"] == {"front": 60, "rear": 100, "floor": 60}
     assert own["floor"] == {"front": 60, "rear": 60, "floor": 45}
     model = CoolingModel(result.steps, result.left_out)
-    assert model.slowest("rear") == 60
+    assert model.slowest("rear") == pytest.approx(50)
     assert model.effect("rear", "cpu", 60).degrees == pytest.approx(4, abs=0.7)
+
+
+@pytest.mark.parametrize("percent", [50.0, 55.0])
+def test_a_fan_without_an_rpm_keeps_the_speeds_at_which_it_was_heard(
+    percent: float,
+) -> None:
+    """The shared 60% does not limit its curve."""
+    pc = SimulatedPC(no_rpm={"rear"})
+    result = run(pc, spins_from={"rear": percent})
+    ran = {step.percents["rear"] for step in result.steps if step.fan == "rear"}
+    assert ran == {50.0 if percent == 50 else 100.0}
+    heard = [
+        StepResult(float(p), None, -60 + p / 3, 1, p < percent, True, [], [])
+        for p in range(20, 101, 5)
+    ]
+    fan = FanResult("Rear", "rear", heard, [], [], [], [], [])
+    slowest = CoolingModel(result.steps, result.left_out).slowest("rear")
+    assert usable_speeds(fan, slowest).quiet == percent
 
 
 def test_no_fan_runs_slower_than_it_spins() -> None:
