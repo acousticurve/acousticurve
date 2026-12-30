@@ -354,15 +354,16 @@ From [the lessons](../research/fan-profiling-lessons-2026-12-28.md):
   affects nothing. Max only: if every helper skips a humming range, their Max does too, but an average may not.
 - **Already in the first version:** the test stops when FanControl's readings freeze, since its guard is then frozen too.
 
-**Averaging is measured, not assumed.** An averaged sensor stops fans from following every spike, but it lags. For each
-temperature that drives a curve, the app looks at two recordings: everyday use, and the rise when a load starts.
+**Averaging is measured, not assumed.** An averaged sensor stops fans from following every spike, but it lags. For the CPU
+and the GPU, the app looks at the rise when a load starts. RAM and drives are never averaged.
 
-- Chips, such as the CPU and the GPU: averaged over the longest window that is safe, up to 60 s, and not at all if even
+- The CPU and the GPU are averaged over the longest window that is safe, up to 60 s, and not at all if even
   2 s is not. That they jump with their load shows in the recording of a starting load, so nobody has to record everyday
   use (since 2026-12-31; before, there was no average at all without that recording, which is optional and off by
   default).
-- Other parts: count how often the temperature turns by 3 °C or more in everyday use. If that is rare or not known, no
-  averaged sensor is made. Otherwise take the shortest window after which a longer one gains little.
+- No average for a part whose own load the test had to lower: under a full one it has less room than the test shows.
+- No average for a CPU whose temperature falls by 2 °C or more soon after the load started. It draws more power for a
+  while then, as many do, and warms its cooler faster than what comes after shows.
 - Lag: a sudden load first heats the chip at once, which no fan can prevent, then the cooler slowly, which fans can. A
   window is safe if its delay times that slow rate stays under 2 °C. A longer one is safe too if the part stays 5 °C
   under its limit until the average has caught up, for a load that starts 10 °C warmer than in the test. A small
@@ -371,6 +372,9 @@ temperature that drives a curve, the app looks at two recordings: everyday use, 
   that is 5 °C warmer than in the test. A part with less room than that gets no average. The more the fans help, the
   faster it is taken to warm while they are still quiet.
 - An averaged sensor that is already in the user's config and fits is used as it is.
+- FanControl averages the last readings, about one a second, and starts again with the current one after loading a config
+  or waking up. Without readings it keeps the old average until as many are missing as it covers, and then gives the fan
+  back to the board. So a lost sensor is noticed as late as the average is long. (Measured on FanControl 291.)
 
 On the owner's logs (8 and 11 hours) the turns per hour fell from 138 and 268 without averaging to 61 and 110 at 10 s, 37
 and 66 at 20 s, 28 and 48 at 30 s and 19 and 32 at 60 s. After a sudden load a 20 s average ran up to 28 °C behind. So 20 s
@@ -384,9 +388,20 @@ and 171 seconds. With an average of 60 s, a second curve on the plain temperatur
 extra time, but made the fans nearly as restless as before. Slower response times, more hysteresis and smaller steps in
 FanControl gained nothing on top of the average.
 
-On 2000 simulated PCs that the rule was not made with, half of them with a small cooler, sudden loads in a room 5 °C
-warmer than in the test took one more PC of each half over a limit that full speed keeps: 128 instead of 127, and 112
-instead of 111. Both times it was memory, by less than 0.3 °C.
+Simulated PCs that the rules were not made with, 1000 in each row. The numbers are the PCs in which a part passed a limit
+that full speed keeps, without and with the average. Sudden loads ran in a room 5 °C warmer than in the test; repeated
+ones were 40 s of full load and 20 s of rest, in the same room and in the warmer one:
+
+| PCs | Sudden | Repeated | Repeated, warmer room | Turns per hour in everyday use |
+| --- | --- | --- | --- | --- |
+| Normal cooler, full load in the test | 89, 89 | 0, 0 | 0, 0 | 9.2, 7.4 |
+| Normal cooler, load lowered in the test | 996, 996 | 61, 61 | 481, 482 | 15.5, 14.3 |
+| Small cooler, full load in the test | 111, 110 | 9, 9 | 74, 73 | 17.0, 16.3 |
+| Small cooler, load lowered in the test | 998, 998 | 758, 758 | 997, 997 | 33.6, 33.0 |
+| CPU with 1.15 to 2 times the power at first | 253, 250 | 204, 202 | 359, 358 | 7.7, 7.6 |
+
+With 1000 PCs, no difference can still mean up to 0.4% of them, and one PC up to 0.6%. Turns were counted on about 250
+PCs of each row.
 
 **Sensors can be renumbered.** Going from FanControl 289 to 291 on the owner's PC, `/amdcpu/0/temperature/15` changed from
 "CCD1 (Tdie)" to "Core #5". Saved results keep each sensor's name, and nothing is exported for a sensor whose name no

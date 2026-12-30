@@ -41,8 +41,8 @@ a range for each test before you start, and the time left while it runs. For six
 Quick. Full takes most of a day.
 
 **Record normal use first** is optional. For 30 minutes you use your PC as usual, with your fans on your own settings.
-The app records how much the temperatures go up and down, so that the new curves fit your normal use better. They ignore
-short spikes of the CPU and GPU without it too. Press **Start the test now** to end this part early.
+The app records how much the temperatures go up and down, so that the new curves fit your normal use better. They can
+ignore short spikes of the CPU and GPU without it too. Press **Start the test now** to end this part early.
 
 ## Set the temperature limits
 
@@ -173,8 +173,14 @@ Each option shows how much quieter all fans together are than at full speed, and
 that gets closest to its limit. The loudness is calculated from the sound test.
 
 Each fan has a chart with its new curve, your current curve in grey, and the speeds that the new one skips. The sentence
-above it says which parts the fan follows. Every new curve reaches 100% at the limit of each part, even for a fan that
-hardly cooled anything in the test.
+above it says which parts the fan follows, and over how many seconds the curve averages the temperature of the CPU or
+GPU. Every new curve reaches 100% at the limit of each part, even for a fan that hardly cooled anything in the test.
+
+**An average keeps your fans calm**, but they also react a little later. When a heavy load comes in repeated bursts, the
+CPU can be slightly above its limit for a little longer than without it. If FanControl loses the sensor, your fans keep
+their speed for as many seconds as the average covers before FanControl notices. There is no average for a part that the
+test could only heat with less than a full load, that gets close to its limit even with all fans at 100%, or that draws
+more power for a while when a load starts.
 
 **What to expect under load** lists every part with a limit. "Not known" means that the test didn't heat or measure the
 part, so there is nothing to calculate from. The fans still speed up when it gets close to its limit. If FanControl
