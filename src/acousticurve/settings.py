@@ -34,13 +34,14 @@ class Settings:
     part_limits: Mapping[str, int] = field(default_factory=dict)
     """The limits in Celsius that they changed besides, by part."""
     maximums: Mapping[str, float] = field(default_factory=dict)
-    """How hot a CPU or GPU may get, as they entered it, by its name."""
+    """How hot a CPU or GPU may get, as they entered it, by Temperature.entered_for."""
 
 
 def load_settings(path: Path) -> Settings:
     """A missing or damaged file, or value in it, gives the default."""
     try:
-        data: object = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        data: object = json.loads(text, parse_int=_integer)
     except OSError, ValueError:
         return Settings()
     if not isinstance(data, dict):
@@ -74,6 +75,11 @@ def save_settings(settings: Settings, path: Path) -> None:
     partial = path.with_name(path.name + ".tmp")
     partial.write_text(json.dumps(asdict(settings), indent=2) + "\n", encoding="utf-8")
     os.replace(partial, path)
+
+
+def _integer(digits: str) -> int | float:
+    """Python refuses to read or to convert one that is absurdly long."""
+    return int(digits) if len(digits) < 20 else math.inf
 
 
 def _colours(value: object) -> Colours:

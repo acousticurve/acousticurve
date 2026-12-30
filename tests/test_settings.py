@@ -61,6 +61,15 @@ def test_one_damaged_value_leaves_the_others(tmp_path: Path) -> None:
     assert load_settings(path) == Settings(
         calibration_file="mic.txt", part_limits={"GPU": 80}, maximums={"B": 95}
     )
+    long = "1" + "0" * 400, "1" + "0" * 5000, "1e999"
+    for number in long:
+        path.write_text(
+            f'{{"calibration_file": "mic.txt", "part_limits": {{"CPU": {number}, '
+            f'"GPU": 80}}, "maximums": {{"A": {number}}}}}'
+        )
+        assert load_settings(path) == Settings(
+            calibration_file="mic.txt", part_limits={"GPU": 80}
+        )
     path.write_text('{"calibration_file": "mic.txt", "part_limits": 7, "maximums": []}')
     assert load_settings(path) == Settings(calibration_file="mic.txt")
     path.write_text('{"temperature_unit": "celsius", "calibration_file": 7}')
