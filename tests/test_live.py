@@ -5,14 +5,18 @@ import pytest
 from synth import RATE, fan_audio
 
 from acousticurve.dsp.arrays import Floats
+from acousticurve.dsp.loudness import measure_loudness
+from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
+from acousticurve.dsp.tones import Tone
+from acousticurve.ui import live
 from acousticurve.ui.live import (
     LevelMeter,
     LiveSnapshot,
     LiveView,
+    Outline,
     axis_range,
     level_fraction,
     make_frame,
-    outline,
     pause_after,
 )
 
@@ -146,13 +150,71 @@ def test_adding_from_another_thread() -> None:
 
 def test_outline_keeps_every_peak_in_few_points() -> None:
     snapshot = heard(noise(2) + tone(5000, 2))
-    freqs, levels = outline(snapshot.spectrum.freqs, snapshot.spectrum.level_db)
+    outline = Outline(snapshot.spectrum.freqs)
+    freqs, levels = outline.freqs, outline.tops(snapshot.spectrum.level_db)
     assert len(freqs) == len(levels) <= 500
     assert freqs[0] >= 20
     assert freqs[-1] <= 20000
     assert np.all(np.diff(freqs) > 0)
     assert np.max(levels) == np.max(snapshot.spectrum.level_db)
-    assert freqs[np.argmax(levels)] == pytest.approx(5000, abs=2)
+    # A point is a 500th of the chart wide, which is 1.4% of the frequency.
+    assert freqs[np.argmax(levels)] == pytest.approx(5000, rel=0.007)
+    assert outline.across == pytest.approx(np.log(freqs / 20) / np.log(1000))
+
+
+@pytest.mark.parametrize("rate", [44100, 48000, 96000])
+def test_the_quick_way_hears_the_same_as_the_sound_test(rate: int) -> None:
+    def correction(freqs: Floats) -> Floats:
+        return np.log10(freqs + 10)
+
+    t = np.arange(2 * rate) / rate
+    random = np.random.default_rng(4).normal(size=2 * rate)
+    samples = 0.2 + 1e-3 * random + 0.1 * np.sin(2 * np.pi * 31 * t)
+    view = LiveView(rate, correction)
+    view.add(samples, False)
+    quick, exact = snapshot_of(view), compute_spectrum(samples, rate, correction)
+    assert quick.spectrum.freqs == pytest.approx(exact.freqs)
+    hears = slice(int(np.searchsorted(exact.freqs, 20)), None)
+    assert quick.spectrum.level_db[hears] == pytest.approx(
+        exact.level_db[hears], abs=0.01
+    )
+    size = rate // 10
+    loudest = max(
+        measure_loudness(samples[-n * size :][:size], rate, correction).level_db
+        for n in (3, 2, 1)
+    )
+    assert quick.level_db == pytest.approx(loudest, abs=0.01)
+
+
+def test_tones_are_only_looked_for_when_their_names_may_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It takes longer than all the rest together."""
+    looked: list[float] = []
+    find = live.find_tones
+
+    def look(spectrum: Spectrum, min_excess_db: float) -> list[Tone]:
+        looked.append(min_excess_db)
+        return find(spectrum, min_excess_db)
+
+    monkeypatch.setattr(live, "find_tones", look)
+    frame = None
+    for i in range(30):
+        frame = make_frame(heard(noise(2)), frame, i / 30)
+    assert 3 <= len(looked) <= 4
+
+
+def test_a_curve_goes_down_from_the_top_of_its_chart() -> None:
+    frame = make_frame(heard(noise(2) + tone(1000, 2)), None, 0)
+    low, high = frame.limits
+    assert np.all((frame.now.down >= 0) & (frame.now.down <= 1))
+    top = np.max(frame.snapshot.spectrum.level_db)
+    assert np.min(frame.now.down) == pytest.approx((high - top) / (high - low))
+    peak = frame.now.across[np.argmin(frame.now.down)]
+    assert peak == pytest.approx(np.log(1000 / 20) / np.log(1000), abs=0.002)
+    (mark,) = frame.marks()
+    assert mark.down == np.min(frame.now.down)
+    assert mark.text == "Tone at 1,000 Hz"
 
 
 def test_axis_holds_the_curve_in_round_numbers() -> None:
@@ -176,7 +238,7 @@ def test_the_names_of_tones_do_not_flicker() -> None:
     other = heard(noise(2) + tone(600, 2))
     soon = make_frame(other, first, 10.2)
     assert soon.tones == first.tones
-    assert soon.live_db != first.live_db
+    assert soon.now != first.now
     later = make_frame(other, soon, 10.35)
     assert later.tones == other.tones != first.tones
 

@@ -3,13 +3,15 @@
 import threading
 from collections import deque
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
 from ..dsp.arrays import Bools, Floats
-from ..dsp.loudness import measure_loudness
-from ..dsp.spectrum import Correction, Spectrum, compute_spectrum
+from ..dsp.loudness import BlockLevels
+from ..dsp.spectrum import Correction, QuickSpectrum, Spectrum
 from ..dsp.tones import Tone, find_tones
+from .pages import Curve, ToneMark
 
 LOWEST_HZ = 20.0
 HIGHEST_HZ = 20000.0
@@ -25,7 +27,6 @@ _BOTTOM_DB = -170.0
 _QUIETEST_DB = -100.0
 """The empty end of the level bar; the other end is full scale."""
 _RECENT_BLOCKS = 3
-_BLOCKS_PER_S = 10
 _TAP_DB = 10.0
 _TAP_WITHIN_S = 2.0
 """What rises more slowly than this is no tap."""
@@ -37,19 +38,53 @@ _REST = 2
 """Times what a spectrum took: on a slow PC they take a third of a core at most."""
 _TONES_EVERY_S = 0.3
 """The curve moves all the time, but names have to stay long enough to be read."""
+_BESIDE = 0.003
+"""So far from a tone, as a part of the chart, the curve still has its peak."""
+
+
+class Outline:
+    """A spectrum in few enough points to draw: the highest of each narrow band."""
+
+    def __init__(self, freqs: Floats) -> None:
+        first = int(np.searchsorted(freqs, LOWEST_HZ))
+        self._heard = slice(first, int(np.searchsorted(freqs, HIGHEST_HZ, "right")))
+        heard = freqs[self._heard]
+        column = np.minimum((_across(heard) * _COLUMNS).astype(np.int64), _COLUMNS - 1)
+        self._starts = np.flatnonzero(np.diff(column, prepend=-1))
+        sizes = np.diff(self._starts, append=len(heard))
+        self.freqs: Floats = np.add.reduceat(heard, self._starts) / sizes
+        self.across: Floats = _across(self.freqs)
+
+    def tops(self, level_db: Floats) -> Floats:
+        return np.maximum.reduceat(level_db[self._heard], self._starts)
+
+    def curve(self, tops_db: Floats, limits: tuple[float, float]) -> Curve:
+        low, high = limits
+        return Curve(self.across, np.clip((high - tops_db) / (high - low), 0, 1))
+
+
+def _across(freqs: Floats) -> Floats:
+    across: Floats = np.log(freqs / LOWEST_HZ) / np.log(HIGHEST_HZ / LOWEST_HZ)
+    return across
 
 
 @dataclass(frozen=True, eq=False)
 class LiveSnapshot:
     spectrum: Spectrum
+    outline: Outline
     peak_hold_db: Floats
     level_db: float
     """The loudest tenth of the last 0.3 s, so that a tap on the desk shows."""
     silent: bool
     """No signal at all: muted, not quiet."""
     clipped: bool
-    tones: tuple[Tone, ...]
-    """The strongest, loudest first. One moment cannot tell a fan's from others."""
+
+    @cached_property
+    def tones(self) -> tuple[Tone, ...]:
+        """The strongest, loudest first. One moment cannot tell a fan's from others."""
+        tones = find_tones(self.spectrum, _TONE_EXCESS_DB)
+        tones.sort(key=lambda t: t.level_db, reverse=True)
+        return tuple(tones[:_MOST_TONES])
 
 
 class LiveView:
@@ -57,7 +92,9 @@ class LiveView:
 
     def __init__(self, rate: int, correction_db: Correction | None = None) -> None:
         self._rate = rate
-        self._correction_db = correction_db
+        self._spectrum = QuickSpectrum(rate, correction_db)
+        self._outline: Outline | None = None
+        self._levels = BlockLevels(rate, correction_db)
         self._lock = threading.Lock()
         self._buffer: Floats = np.zeros(_WINDOW_S * rate)
         self._next = 0
@@ -85,12 +122,11 @@ class LiveView:
                 return None
             samples = np.roll(self._buffer, -self._next)
             clipped = self._received < self._clipped_until
-        spectrum = compute_spectrum(samples, self._rate, self._correction_db)
-        size = self._rate // _BLOCKS_PER_S
-        level = max(
-            measure_loudness(block, self._rate, self._correction_db).level_db
-            for block in samples[-_RECENT_BLOCKS * size :].reshape(-1, size)
-        )
+        spectrum = self._spectrum.compute(samples)
+        if self._outline is None:
+            self._outline = Outline(spectrum.freqs)
+        recent = samples[-_RECENT_BLOCKS * self._levels.size :]
+        level = float(np.max(self._levels.measure(recent)))
         with self._lock:
             held = self._peaks
             peaks = (
@@ -99,15 +135,8 @@ class LiveView:
                 else np.maximum(held, spectrum.level_db)
             )
             self._peaks = peaks
-        tones = find_tones(spectrum, _TONE_EXCESS_DB)
-        tones.sort(key=lambda t: t.level_db, reverse=True)
         return LiveSnapshot(
-            spectrum,
-            peaks,
-            level,
-            not np.any(samples),
-            clipped,
-            tuple(tones[:_MOST_TONES]),
+            spectrum, self._outline, peaks, level, not np.any(samples), clipped
         )
 
     def reset_peaks(self) -> None:
@@ -139,15 +168,25 @@ class LiveFrame:
     """A snapshot, and its curves ready to draw."""
 
     snapshot: LiveSnapshot
-    freqs: tuple[float, ...]
-    live_db: tuple[float, ...]
-    peak_freqs: tuple[float, ...]
-    peak_db: tuple[float, ...]
+    now: Curve
+    peaks: Curve
     limits: tuple[float, float]
     tones: tuple[Tone, ...]
     """Those of the snapshot, or for a moment still those before."""
     at: float
     tones_at: float
+
+    def marks(self) -> tuple[ToneMark, ...]:
+        return tuple(
+            self._mark(tone, f"{'' if i else 'Tone at '}{tone.freq_hz:,.0f} Hz")
+            for i, tone in enumerate(self.tones)
+        )
+
+    def _mark(self, tone: Tone, text: str) -> ToneMark:
+        across = float(_across(np.array(tone.freq_hz)))
+        beside = abs(self.now.across - across) < _BESIDE
+        down = np.min(self.now.down, where=beside, initial=1.0)
+        return ToneMark(across, float(down), text)
 
 
 def pause_after(took_s: float, *, watched: bool) -> float:
@@ -163,41 +202,27 @@ def make_frame(
 
     at: in seconds, of any clock.
     """
-    tones, tones_at = snapshot.tones, at
     if earlier is not None and at - earlier.tones_at < _TONES_EVERY_S:
         tones, tones_at = earlier.tones, earlier.tones_at
-    freqs, live = outline(snapshot.spectrum.freqs, snapshot.spectrum.level_db)
-    peak_freqs, peaks = outline(snapshot.spectrum.freqs, snapshot.peak_hold_db)
-    low, high = axis_range(freqs, np.maximum(live, _BOTTOM_DB))
-    high = max(high, axis_range(peak_freqs, np.maximum(peaks, _BOTTOM_DB))[1])
+    else:
+        tones, tones_at = snapshot.tones, at
+    outline = snapshot.outline
+    now = outline.tops(snapshot.spectrum.level_db)
+    peaks = outline.tops(snapshot.peak_hold_db)
+    low, high = axis_range(outline.freqs, np.maximum(now, _BOTTOM_DB))
+    high = max(high, axis_range(outline.freqs, np.maximum(peaks, _BOTTOM_DB))[1])
     if earlier is not None:
         low = min(low, earlier.limits[0])
         high = max(high, earlier.limits[1])
     return LiveFrame(
         snapshot,
-        tuple(freqs.tolist()),
-        tuple(live.tolist()),
-        tuple(peak_freqs.tolist()),
-        tuple(peaks.tolist()),
+        outline.curve(now, (low, high)),
+        outline.curve(peaks, (low, high)),
         (low, high),
         tones,
         at,
         tones_at,
     )
-
-
-def outline(freqs: Floats, level_db: Floats) -> tuple[Floats, Floats]:
-    """The curve in few enough points to draw: the highest of each narrow band."""
-    shown = np.flatnonzero((freqs >= LOWEST_HZ) & (freqs <= HIGHEST_HZ))
-    position = np.log(freqs[shown] / LOWEST_HZ) / np.log(HIGHEST_HZ / LOWEST_HZ)
-    column = np.minimum((position * _COLUMNS).astype(np.int64), _COLUMNS - 1)
-    starts = np.flatnonzero(np.diff(column, prepend=-1))
-    ends = np.append(starts[1:], len(shown))
-    tops = [
-        int(shown[start + np.argmax(level_db[shown[start:end]])])
-        for start, end in zip(starts.tolist(), ends.tolist(), strict=True)
-    ]
-    return freqs[tops], level_db[tops]
 
 
 def axis_range(freqs: Floats, level_db: Floats) -> tuple[float, float]:

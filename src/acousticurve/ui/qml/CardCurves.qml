@@ -10,19 +10,9 @@ Item {
     required property var sound
     required property CardColours colours
     property int plotHeight: 300
-    readonly property var loud: line(sound.freqs, sound.now_db)
-    readonly property var room: line(sound.peak_freqs, sound.peak_db)
 
     function across(hz: real): real {
         return Math.log(hz / 20) / Math.log(1000) * width;
-    }
-
-    function line(freqs: var, levels: var): var {
-        const [low, high] = sound.limits;
-        const points = [];
-        for (let i = 0; i < freqs.length; i++)
-            points.push(Qt.point(across(freqs[i]), (1 - Math.max(0, Math.min(1, (levels[i] - low) / (high - low)))) * plotHeight));
-        return points;
     }
 
     component Line: Shape {
@@ -40,6 +30,7 @@ Item {
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
             joinStyle: ShapePath.RoundJoin
+            scale: Qt.size(one.width, one.height)
             strokeColor: one.ink
             strokeWidth: one.pen
 
@@ -114,13 +105,13 @@ Item {
 
         Line {
             ink: curves.colours.data
-            points: curves.loud
+            points: curves.sound.now.line
         }
 
         Line {
             ink: curves.colours.ink2
             pen: 2.5
-            points: curves.room
+            points: curves.sound.peaks.line
         }
 
         Rectangle {

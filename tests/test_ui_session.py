@@ -849,9 +849,8 @@ def test_live_sound(rig: Rig) -> None:
     rig.opened[0].on_block(both + noise, False)
     rig.until(lambda: len(rig.session.live_page().tones) == 2)
     page = rig.session.live_page()
-    assert [label for _, label in page.tones] == ["Tone at 1,000 Hz", "243 Hz"]
-    assert len(page.freqs) == len(page.now_db) > 100
-    assert page.limits[0] < page.limits[1]
+    assert [tone.text for tone in page.tones] == ["Tone at 1,000 Hz", "243 Hz"]
+    assert len(page.now.across) == len(page.now.down) > 100
 
 
 # Fans

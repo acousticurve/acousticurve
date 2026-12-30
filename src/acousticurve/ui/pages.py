@@ -6,8 +6,11 @@ are in docs/superpowers/specs/2026-12-28-ui-design.md.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, override, runtime_checkable
 
+import numpy as np
+
+from ..dsp.arrays import Floats
 from ..measure.model import MicrophoneKind
 from ..units import TemperatureUnit
 
@@ -309,19 +312,50 @@ class ResultRow:
     """How loud the fan is. Empty for one without all speeds."""
 
 
+@dataclass(frozen=True, eq=False)
+class Curve:
+    """The points of a line, as parts of its chart's width and height."""
+
+    across: Floats
+    down: Floats
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        if self is other:
+            return True
+        return (
+            isinstance(other, Curve)
+            and np.array_equal(self.across, other.across)
+            and np.array_equal(self.down, other.down)
+        )
+
+    @override
+    def __hash__(self) -> int:
+        return hash((len(self.across), len(self.down)))
+
+
+NO_CURVE = Curve(np.zeros(0), np.zeros(0))
+
+
+@dataclass(frozen=True)
+class ToneMark:
+    """Where the peak of a tone is in the chart, and its name."""
+
+    across: float
+    down: float
+    text: str
+
+
 @dataclass(frozen=True)
 class SoundCurves:
     """By pitch, the ticked fans at full speed and the room with them off. The fields
     are those of LivePage, for the same chart."""
 
-    freqs: tuple[float, ...]
-    now_db: tuple[float, ...]
+    now: Curve
     """At full speed."""
-    peak_freqs: tuple[float, ...]
-    peak_db: tuple[float, ...]
+    peaks: Curve
     """The room."""
-    limits: tuple[float, float]
-    tones: tuple[tuple[float, str], ...]
+    tones: tuple[ToneMark, ...]
     text: str
     """Both levels, and what the test needs."""
 
@@ -438,13 +472,10 @@ class FanPage:
 class LivePage:
     state: Literal["off", "busy", "on"]
     message: Message | None
-    freqs: tuple[float, ...]
-    now_db: tuple[float, ...]
-    peak_freqs: tuple[float, ...]
-    peak_db: tuple[float, ...]
-    limits: tuple[float, float]
-    tones: tuple[tuple[float, str], ...]
-    """Hz and label, loudest first."""
+    now: Curve
+    peaks: Curve
+    tones: tuple[ToneMark, ...]
+    """Loudest first."""
 
 
 @dataclass(frozen=True)

@@ -174,11 +174,12 @@ Rectangle {
             colours: shades
             plotHeight: Math.max(160, Math.min(330, spare))
             sound: card.value.sound ?? ({
-                    "freqs": [],
-                    "now_db": [],
-                    "peak_freqs": [],
-                    "peak_db": [],
-                    "limits": [-100, 0]
+                    "now": {
+                        "line": []
+                    },
+                    "peaks": {
+                        "line": []
+                    }
                 })
             visible: card.value.sound ? true : false
             width: parent.width

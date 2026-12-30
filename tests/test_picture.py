@@ -48,7 +48,11 @@ def texts(item: QQuickItem) -> Iterator[tuple[str, QRectF]]:
 
 def strips(item: QQuickItem) -> Iterator[QQuickItem]:
     for child in item.childItems():
-        if child.isVisible() and child.property("barsHeight") and child.property("bars"):
+        if (
+            child.isVisible()
+            and child.property("barsHeight")
+            and child.property("bars")
+        ):
             yield child
         yield from strips(child)
 
@@ -71,8 +75,8 @@ def test_nothing_runs_out_of_the_picture_or_over_something_else(
 
 
 def amber(image: QImage, x: int, y: int) -> bool:
-    red, _, blue, _ = image.pixelColor(x, y).getRgb()
-    return red > blue + 25
+    colour = image.pixelColor(x, y)
+    return colour.red() > colour.blue() + 25
 
 
 @pytest.mark.parametrize("dark", [True, False])

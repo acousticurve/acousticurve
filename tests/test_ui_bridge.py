@@ -2,13 +2,16 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import override
 
+import numpy as np
 import pytest
 from assistants import ask, let_in
 from demo_states import session_in, until
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QPolygonF
 
-from acousticurve.ui.bridge import Bridge
+from acousticurve.ui.bridge import Bridge, plain_value
 from acousticurve.ui.demo import DemoSession
+from acousticurve.ui.pages import NO_CURVE, Curve
 from acousticurve.ui.session import Session
 
 pytestmark = pytest.mark.usefixtures("application")
@@ -299,3 +302,22 @@ def test_tells_of_a_request_at_most_once_a_minute(tmp_path: Path) -> None:
     session.close()
     assert told == [1, 1, 1, 2]
     assert calls[0][1].startswith('The assistant "Some client" asks')
+
+
+def test_a_curve_arrives_as_one_line_and_what_is_below_it() -> None:
+    curve = Curve(np.array([0.1, 0.5, 0.9]), np.array([0.7, 0.2, 0.6]))
+    drawn = plain_value(curve)
+    assert isinstance(drawn, dict)
+    line, area = drawn["line"], drawn["area"]
+    assert isinstance(line, QPolygonF) and isinstance(area, QPolygonF)
+    points = [(p.x(), p.y()) for p in line.toList()]
+    assert points == [(0.1, 0.7), (0.5, 0.2), (0.9, 0.6)]
+    below = [(p.x(), p.y()) for p in area.toList()]
+    assert below == [(0, 1), *points, (1, 1)]
+    assert plain_value(NO_CURVE) == {"line": QPolygonF(), "area": QPolygonF()}
+
+
+def test_the_same_curve_is_not_drawn_again() -> None:
+    one, same = (Curve(np.array([0.1, 0.5]), np.array([0.7, 0.2])) for _ in range(2))
+    assert one == same
+    assert one != Curve(one.across, np.array([0.7, 0.3]))

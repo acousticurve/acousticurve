@@ -27,22 +27,33 @@ def measure_loudness(
 ) -> Loudness:
     if not np.any(samples):
         return Loudness(_SILENT_DB, 0.0, silent=True)
-    size = rate // 10
-    window = np.hanning(size)
-    freqs = np.fft.rfftfreq(size, 1 / rate)
-    gain_db = a_weighting_db(freqs)
-    if correction_db is not None:
-        gain_db = gain_db - correction_db(freqs)
-    gain = 10 ** (gain_db / 10) * ((freqs >= 20) & (freqs <= 20000))
-    blocks = samples[: len(samples) // size * size].reshape(-1, size) * window
-    power = (
-        (np.abs(np.fft.rfft(blocks, axis=1)) ** 2 * gain).sum(axis=1)
-        * 2
-        / (np.sum(window**2) * size)
-    )
-    levels = 10 * np.log10(np.maximum(power, 10 ** (_SILENT_DB / 10)))
+    levels = BlockLevels(rate, correction_db).measure(samples)
     low, high = np.percentile(levels, [10, 90])
     return Loudness(float(np.median(levels)), float(high - low))
+
+
+class BlockLevels:
+    """The A-weighted level of each tenth of a second."""
+
+    def __init__(self, rate: int, correction_db: Correction | None = None) -> None:
+        self.size = rate // 10
+        self._window = np.hanning(self.size)
+        freqs = np.fft.rfftfreq(self.size, 1 / rate)
+        gain_db = a_weighting_db(freqs)
+        if correction_db is not None:
+            gain_db = gain_db - correction_db(freqs)
+        self._gain = 10 ** (gain_db / 10) * ((freqs >= 20) & (freqs <= 20000))
+
+    def measure(self, samples: Floats) -> Floats:
+        size, window = self.size, self._window
+        blocks = samples[: len(samples) // size * size].reshape(-1, size) * window
+        power = (
+            (np.abs(np.fft.rfft(blocks, axis=1)) ** 2 * self._gain).sum(axis=1)
+            * 2
+            / (np.sum(window**2) * size)
+        )
+        levels: Floats = 10 * np.log10(np.maximum(power, 10 ** (_SILENT_DB / 10)))
+        return levels
 
 
 def is_steady(loudness: Loudness, th: Thresholds) -> bool:

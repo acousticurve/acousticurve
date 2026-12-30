@@ -3,16 +3,20 @@
 import logging
 import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Buffer, Callable, Iterator
 from dataclasses import fields, is_dataclass
 from pathlib import Path
+from typing import cast
 
+import numpy as np
+import shiboken6
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QPolygonF
 from PySide6.QtQml import QQmlPropertyMap
 
 from ..measure.model import MicrophoneKind
 from ..units import TemperatureUnit
-from .pages import Colours, GpuAnswer, Message, Page, Pages, Water
+from .pages import Colours, Curve, GpuAnswer, Message, Page, Pages, Water
 from .state import KINDS
 
 _EVERY_MS = 33
@@ -35,6 +39,10 @@ _UNITS: tuple[TemperatureUnit, ...] = ("same", "celsius", "fahrenheit")
 _COLOURS: tuple[Colours, ...] = ("windows", "light", "dark")
 _WATER: tuple[Water, ...] = ("ask", "yes", "no")
 _GPU: tuple[GpuAnswer, ...] = ("ask", "yes", "no")
+
+# Its type hints know only one of its arguments.
+_MEMORY = cast("Callable[[object, int, bool], Buffer]", shiboken6.VoidPtr)
+"""Of where, how many bytes, and whether to write there."""
 
 _logger = logging.getLogger(__name__)
 
@@ -408,8 +416,33 @@ def _faults(value: object) -> Iterator[str]:
 
 def plain_value(value: object) -> object:
     """Dataclasses as the maps and lists that QML knows."""
+    if isinstance(value, Curve):
+        return {"line": _polygon(value), "area": _polygon(_closed(value))}
     if is_dataclass(value):
         return {f.name: plain_value(getattr(value, f.name)) for f in fields(value)}
     if isinstance(value, tuple):
         return [plain_value(item) for item in value]
     return value
+
+
+def _closed(curve: Curve) -> Curve:
+    """Down to the bottom at both ends, to fill what is below it."""
+    if not len(curve.across):
+        return curve
+    return Curve(
+        np.concatenate(([0.0], curve.across, [1.0])),
+        np.concatenate(([1.0], curve.down, [1.0])),
+    )
+
+
+def _polygon(curve: Curve) -> QPolygonF:
+    """Written in one piece: one QPointF at a time takes 50 times as long."""
+    count = len(curve.across)
+    polygon = QPolygonF()
+    if count:
+        polygon.resize(count)
+        bytes_long = count * 2 * np.dtype(np.float64).itemsize
+        memory = _MEMORY(polygon.data(), bytes_long, True)
+        points = np.frombuffer(memory, np.float64).reshape(count, 2)
+        points[:, 0], points[:, 1] = curve.across, curve.down
+    return polygon

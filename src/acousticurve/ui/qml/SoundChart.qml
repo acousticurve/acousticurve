@@ -13,8 +13,6 @@ Panel {
     property string second: "Highest so far"
     property bool canClear: true
     readonly property real windowHeight: Window.height
-    readonly property var now: curve(live.freqs, live.now_db)
-    readonly property var peaks: curve(live.peak_freqs, live.peak_db)
     readonly property var labels: placed()
 
     signal cleared
@@ -23,27 +21,14 @@ Panel {
         return Math.log(hz / 20) / Math.log(1000) * plot.width;
     }
 
-    function up(db: real): real {
-        const [low, high] = live.limits;
-        return (1 - Math.max(0, Math.min(1, (db - low) / (high - low)))) * plot.height;
-    }
-
-    function curve(freqs: var, levels: var): var {
-        const points = [];
-        for (let i = 0; i < freqs.length; i++)
-            points.push(Qt.point(across(freqs[i]), up(levels[i])));
-        return points;
-    }
-
     // Each tone's name beside its peak, or lower where a louder one's name already is.
     function placed(): var {
         const found = [];
         const width = Theme.type(110);
         const height = Theme.type(19);
-        for (const [hz, text] of live.tones) {
-            const x = across(hz) + Theme.px(8);
-            const peak = now.reduce((best, p) => Math.abs(p.x - across(hz)) < Theme.px(3) ? Math.min(best, p.y) : best, plot.height);
-            let y = Math.max(0, peak);
+        for (const tone of live.tones) {
+            const x = tone.across * plot.width + Theme.px(8);
+            let y = tone.down * plot.height;
             for (let tries = 0; tries < found.length; tries++) {
                 for (const other of found) {
                     if (Math.abs(other.x - x) < width && Math.abs(other.y - y) < height)
@@ -53,13 +38,13 @@ Panel {
             found.push({
                 "x": Math.min(x, plot.width - width),
                 "y": Math.min(y, plot.height - height),
-                "text": text
+                "text": tone.text
             });
         }
         return found;
     }
 
-    Accessible.name: [name, live.tones.length ? `Steady tones: ${live.tones.map(t => t[1]).join(", ")}.` : canClear ? "No steady tone." : ""].join(" ").trim()
+    Accessible.name: [name, live.tones.length ? `Steady tones: ${live.tones.map(t => t.text).join(", ")}.` : canClear ? "No steady tone." : ""].join(" ").trim()
     Accessible.role: Accessible.Chart
     implicitHeight: head.height + area.height + 2 * Theme.px(16) + Theme.px(12)
 
@@ -123,6 +108,9 @@ Panel {
         Item {
             id: plot
 
+            // Curves come as parts of the chart, and Qt makes them this large.
+            readonly property size whole: Qt.size(width, height)
+
             height: parent.height - Theme.px(26) - Theme.px(42)
             width: parent.width - 2 * Theme.px(8)
             x: Theme.px(8)
@@ -156,10 +144,11 @@ Panel {
 
                 ShapePath {
                     fillColor: Theme.data
+                    scale: plot.whole
                     strokeWidth: -1
 
                     PathPolyline {
-                        path: chart.now.length ? [Qt.point(0, plot.height), ...chart.now, Qt.point(plot.width, plot.height), Qt.point(0, plot.height)] : []
+                        path: chart.live.now.area
                     }
                 }
             }
@@ -169,22 +158,24 @@ Panel {
 
                 ShapePath {
                     fillColor: "transparent"
+                    scale: plot.whole
                     strokeColor: Theme.ink3
                     strokeWidth: 1
 
                     PathPolyline {
-                        path: chart.peaks
+                        path: chart.live.peaks.line
                     }
                 }
 
                 ShapePath {
                     fillColor: "transparent"
                     joinStyle: ShapePath.RoundJoin
+                    scale: plot.whole
                     strokeColor: Theme.data
                     strokeWidth: 1.5
 
                     PathPolyline {
-                        path: chart.now
+                        path: chart.live.now.line
                     }
                 }
             }

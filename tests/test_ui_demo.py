@@ -326,7 +326,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         "Front intake pulses at 40% and above",
     ),
     "fan-fine": (lambda s: s.fan_page().title, "CPU cooler does not hum"),
-    "live": (lambda s: len(s.live_page().freqs) > 100, True),
+    "live": (lambda s: len(s.live_page().now.across) > 100, True),
     "live-off": (lambda s: s.live_page().state, "off"),
     "settings": (lambda s: s.page, "settings"),
     "share": (lambda s: shared(s)[1], ["pulses", "fine"]),

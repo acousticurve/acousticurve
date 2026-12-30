@@ -30,11 +30,14 @@ Column {
         canClear: false
         first: "Selected fans at full speed"
         live: heard.sound ?? ({
-                "freqs": [],
-                "now_db": [],
-                "peak_freqs": [],
-                "peak_db": [],
-                "limits": [-100, 0],
+                "now": {
+                    "line": [],
+                    "area": []
+                },
+                "peaks": {
+                    "line": [],
+                    "area": []
+                },
                 "tones": []
             })
         name: `Background noise and the fans at full speed, by frequency. ${heard.sound?.text ?? ""}`

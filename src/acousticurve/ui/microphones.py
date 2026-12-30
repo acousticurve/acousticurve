@@ -19,7 +19,15 @@ from .live import (
     make_frame,
     pause_after,
 )
-from .pages import LivePage, Message, MicrophonePage, MicrophoneRow, Need, Next
+from .pages import (
+    NO_CURVE,
+    LivePage,
+    Message,
+    MicrophonePage,
+    MicrophoneRow,
+    Need,
+    Next,
+)
 from .services import LiveMicrophone, Services
 from .state import advice, device_labels, guess_kind, is_virtual, listed, short_name
 from .worker import Action, Worker
@@ -282,22 +290,10 @@ class Microphones:
             message = Message("problem", "", self._error)
         frame = self._live
         if frame is None:
-            return LivePage(self.state, message, (), (), (), (), (-120.0, 0.0), ())
+            return LivePage(self.state, message, NO_CURVE, NO_CURVE, ())
         if message is None and frame.snapshot.silent:
             message = Message("problem", "", _SILENT)
-        return LivePage(
-            self.state,
-            message,
-            frame.freqs,
-            frame.live_db,
-            frame.peak_freqs,
-            frame.peak_db,
-            frame.limits,
-            tuple(
-                (t.freq_hz, f"{'' if i else 'Tone at '}{t.freq_hz:,.0f} Hz")
-                for i, t in enumerate(frame.tones)
-            ),
-        )
+        return LivePage(self.state, message, frame.now, frame.peaks, frame.marks())
 
     def _message(self) -> Message:
         if self._error is not None:

@@ -22,7 +22,7 @@ from ..measure.miccheck import (
 from ..measure.model import STOPPED, SoundTestPlan, SoundTestResult
 from ..profile.store import Profile
 from .heat import heat_rows
-from .live import axis_range, outline
+from .live import Outline, axis_range
 from .loudness import (
     NO_SIGNAL_DB,
     Ranges,
@@ -348,9 +348,11 @@ def sound_curves(result: SoundTestResult) -> SoundCurves | None:
         return None
     if max(quiet, loud) <= NO_SIGNAL_DB:
         return None
-    freqs, now = outline(full.freqs, np.maximum(full.level_db, NO_SIGNAL_DB))
-    room_freqs, below = outline(room.freqs, np.maximum(room.level_db, NO_SIGNAL_DB))
-    ends = [axis_range(freqs, now), axis_range(room_freqs, below)]
+    fans, still = Outline(full.freqs), Outline(room.freqs)
+    now = fans.tops(np.maximum(full.level_db, NO_SIGNAL_DB))
+    below = still.tops(np.maximum(room.level_db, NO_SIGNAL_DB))
+    ends = [axis_range(fans.freqs, now), axis_range(still.freqs, below)]
+    limits = min(low for low, _ in ends), max(high for _, high in ends)
     # Of the figures shown, so that people can check it.
     difference = round(round(loud, 1) - round(quiet, 1), 1) + 0.0
     text = (
@@ -360,11 +362,8 @@ def sound_curves(result: SoundTestResult) -> SoundCurves | None:
     if loud - quiet < LEAST_RISE_DB:
         text += f" The test needs a difference of at least {LEAST_RISE_DB:g} dB."
     return SoundCurves(
-        tuple(freqs.tolist()),
-        tuple(now.tolist()),
-        tuple(room_freqs.tolist()),
-        tuple(below.tolist()),
-        (min(low for low, _ in ends), max(high for _, high in ends)),
+        fans.curve(now, limits),
+        still.curve(below, limits),
         (),
         text,
     )

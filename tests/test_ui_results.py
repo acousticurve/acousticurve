@@ -594,8 +594,8 @@ def test_what_the_microphone_heard() -> None:
     )
     curves = sound_curves(result)
     assert curves is not None
-    assert set(curves.now_db) == {-88} and set(curves.peak_db) == {-90}
-    assert curves.limits[0] <= -90 and curves.limits[1] >= -88
+    assert np.ptp(curves.now.down) == np.ptp(curves.peaks.down) == 0
+    assert 0 < curves.now.down[0] < curves.peaks.down[0] <= 1
     assert curves.text == (
         "Fans stopped: -52.1 dB. Fans at full speed: -51.0 dB. Difference: "
         "1.1 dB. The test needs a difference of at least 3 dB."
