@@ -805,13 +805,30 @@ more, 1.4 to 1.8 times the sum of the single steps.
 4. All fans at the shared speed again, to see the drift.
 
 - *Room* means: if one fan does 30% of what all do together, every part still stays 2 °C below its limit with that fan
-  at its slow speed. In the full test the faster of the two speeds counts. Without room at 80% the others stay at 100%,
-  and the test is the one from before. 15 or 0% in place of 30 made no clear difference.
+  at its slow speed. In the full test the faster of the two speeds counts. 15 or 0% in place of 30 made no clear
+  difference. Without room at 80% the others stay at 100%, and each fan is slowed as before. It is still not quite the
+  test from before: the try at 80% takes some minutes, and if all fans were measured at 80%, the model below uses that
+  step too.
+- *With a part less than 4 °C below its limit at 100%*, 80% is not tried. This is mostly a graphics card, as the load on
+  other parts is lowered until they have more room. On 334 simulated PCs with a card 2.5 to 4 °C below its limit,
+  slowing all fans gained 0.5 dB, and 6 more tests ended for heat. With this rule none more did. From 4 °C on, it gained
+  about 1 dB and ended no more tests.
+- *Heat while all fans are slowed together* does not end the test at once. They go back to 100%, get as long again if a
+  part does not cool down in time, and the others stay there. Only if that does not help either does the test stop.
 - *The rules for heat are the old ones.* A step ends 2 °C below a limit, all fans then go to 100%, and no fan runs below
   25% or slower than it was found spinning. A speed that got a part too warm is tried again halfway to the shared speed.
+  If the test goes on later and the others then run faster, the speed itself is tried again first.
+- *A sensor that is read once a minute*, such as that of a drive, counts from its first high reading while a fan is
+  slower. Others need two in a row. A jump by 10 °C or more needs a second one here too.
 - *A part that is always close to its limit*, such as a GPU with its own fans, would need all fans at 100% before each
   step. It is now cool enough within 1 °C of what it had at the shared speed.
 - *A fan that cannot run much slower than the shared speed* is measured at 100% instead, beside the others at theirs.
+  That step tells enough for speeds down to 50% beside 60%, and down to 73% beside 80%, so the shared speed does not
+  limit the curve of a fan without an RPM. On 80 simulated PCs with such a fan that spins from 55%, this made the curves
+  1.3 ± 0.1 dB quieter. One more step at its own slowest speed gave the same and took 4 minutes more.
+- *If the power changed between the first step and the shared speed*, only 100% once more tells why. So that is measured
+  at the end. If the first step was disturbed by another program, it no longer counts. Before, a program with 25 to 60 W
+  that ran only during that step made the rise from 100% to slow fans 3 to 11 °C too small.
 - *A test that goes on another day* looks for the shared speed again. Each part of the test has its own room
   temperature.
 
@@ -828,27 +845,29 @@ estimated temperatures at random quiet speeds.
 
 | Test | | Others at 100% | Together first |
 | --- | --- | --- | --- |
-| Quick, 600 PCs | Error: median, worst 1% | 1.5 °C, -6.6 °C | 0.9 °C, -4.2 °C |
+| Quick, 600 PCs | Error: median, worst 1% | 1.5 °C, -6.6 °C | 0.9 °C, -4.3 °C |
 | | First round of the check confirmed | 77% | 80% |
-| | Rounds, of which too hot | 1.24, 0.06 | 1.22, 0.04 |
+| | Rounds, of which too hot | 1.24, 0.06 | 1.21, 0.04 |
 | | Quieter than 100% at full load, at 60% load | 14.0 dB, 20.6 dB | 14.8 dB, 20.8 dB |
-| | Minutes, 95% of PCs | 82, 134 | 93, 148 |
-| | Closest to a limit | 1.7 °C below | 1.8 °C below |
-| Full, 300 PCs | Error: median, worst 1% | 1.7 °C, -5.7 °C | 1.0 °C, -4.2 °C |
-| | First round of the check confirmed | 77% | 73% |
-| | Rounds, of which too hot | 1.24, 0.04 | 1.29, 0.06 |
+| | Minutes, 95% of PCs | 82, 134 | 92, 147 |
+| | Closest to a limit | 1.8 °C below | 1.8 °C below |
+| | Tests ended for heat | 14 | 15 |
+| Full, 300 PCs | Error: median, worst 1% | 1.7 °C, -5.8 °C | 1.0 °C, -4.4 °C |
+| | First round of the check confirmed | 77% | 74% |
+| | Rounds, of which too hot | 1.23, 0.05 | 1.28, 0.05 |
 | | Quieter than 100% at full load, at 60% load | 13.6 dB, 20.4 dB | 14.5 dB, 20.8 dB |
-| | Minutes, 95% of PCs | 301, 520 | 319, 568 |
-| | Closest to a limit | 1.6 °C below | 1.1 °C below |
+| | Minutes, 95% of PCs | 301, 520 | 320, 585 |
+| | Closest to a limit | 1.6 °C below | 1.5 °C below |
+| | Tests ended for heat | 7 | 6 |
 
-On the same PC, the curves of the quick test got 0.77 ± 0.11 dB quieter under full load and 0.24 ± 0.07 dB at 60%, and
-those of the full test 0.89 ± 0.15 and 0.41 ± 0.12 dB. What the numbers also say:
+On the same PC, the curves of the quick test got 0.78 ± 0.10 dB quieter under full load and 0.26 ± 0.07 dB at 60%, and
+those of the full test 0.90 ± 0.15 and 0.44 ± 0.12 dB. What the numbers also say:
 
-- The others ran at 60% on half of the PCs in the quick test, at 80% on 14%, and stayed at 100% on 35%.
-- With less than 8 °C of room, almost four of five PCs had no room to slow all fans down. The curves still got 0.62 ±
-  0.17 dB quieter, but the test took 15 minutes longer and the first round confirmed less often (72 instead of 75%; full
-  test 65 instead of 85%).
-- If the airflows simply add up, nothing got quieter (-0.02 ± 0.13 dB). In the other three kinds it was about 1 dB.
+- The others ran at 60% on half of the PCs in the quick test, at 80% on 14%, and stayed at 100% on 36%.
+- With less than 8 °C of room, almost four of five PCs had no room to slow all fans down. The curves still got 0.65 ±
+  0.16 dB quieter, but the test took 13 minutes longer and the first round confirmed less often (72 instead of 75%; full
+  test 66 instead of 85%).
+- If the airflows simply add up, nothing got quieter (0.00 ± 0.13 dB). In the other three kinds it was about 1 dB.
 - In a comparison during the design, one step with all fans slow at the end of the old test gained less (0.81 instead of
   1.00 dB) and took 3 minutes more.
 

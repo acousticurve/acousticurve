@@ -69,9 +69,11 @@ either. If only the source for your RAM or drives is turned off in FanControl, t
 1. The PC cools down with all fans in the test at 100%. Then the load starts, and the app waits until the temperatures
    settle.
 2. All fans run slower together: at 80%, then at 60%. Fans at 100% can make up for one that runs slower, so its step
-   would show little. If a part gets too close to its limit for the next steps, the fans go back to 80% or 100%.
+   would show little. If a part gets too close to its limit for the next steps, the fans go back to 80% or 100%. If a
+   part is less than 4 °C below its limit even with all fans at 100%, they stay there.
 3. One fan at a time runs slower than the others, which stay at that speed. What gets warmer is what this fan cools.
-4. All fans run at the speed of step 2 once more, to see whether anything else has changed.
+4. All fans run at the speed of step 2 once more, to see whether anything else has changed. If the power draw did, all
+   fans also run at 100% once more.
 5. The app calculates new speeds and **tries them together** under the same load. If a part gets too close to its limit,
    it calculates faster speeds and tries again.
 6. Your fan settings are restored.
