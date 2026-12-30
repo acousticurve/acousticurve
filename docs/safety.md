@@ -186,8 +186,8 @@ If the app can't end a load, the page tells you to restart the PC.
   applies. The sound test still works in all these cases, because it doesn't heat the GPU.
 - if you [selected a sensor for your GPU temperature](fancontrol-settings.md#if-another-program-reads-your-gpu) and it
   doesn't get at least 3 °C warmer during that short load.
-- if a part gets this close to its limit even at 35% load with all fans at 100%, and the test then has no load left that
-  heats a separate GPU.
+- if a part gets this close to its limit even with the lowest load that the test tries and all fans at 100%, and the
+  test then has no load left that heats a separate GPU.
 - if Windows can't be set to [restore your settings after a restart](#after-a-restart-or-if-fancontrol-was-closed). The
   sound test starts anyway and tells you, but this test takes much longer.
 - if a laptop runs on battery when you want to start.

@@ -112,6 +112,10 @@ class Recording:
         old, new = (sum(part) / len(part) if part else None for part in known)
         return old, new
 
+    def moved(self, sensor: str) -> bool:
+        """Whether it has shown more than one value in this step."""
+        return len({*self._values[sensor][self._step_start :]}) > 1
+
     def averages(self) -> dict[str, float]:
         means = self._latest().mean(axis=1)
         return {

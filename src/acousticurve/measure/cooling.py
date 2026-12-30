@@ -1316,7 +1316,6 @@ class CoolingTest:
         except _LoadTooHotError as too_hot:
             del self._rises[rises:]
             too_hot.ends_c = rise.about_ends_at(too_hot.sensor)
-            self._warmed |= {s for s in self._sources(loads) if self._warms(rise, s)}
             raise
         finally:
             self._warm_to = {}
@@ -1744,13 +1743,15 @@ class CoolingTest:
         self, loads: tuple[Load, ...], recording: Recording
     ) -> None:
         for source in self._sources(loads):
-            if self._warms(recording, source):
+            if warmed(recording, source, self._warmed_by(source)):
                 self._warmed.add(source)
                 continue
-            if source in self._warmed and not self._shares.get(source, 1.0):
-                # The RAM load hardly warms a processor that cools down from its own.
-                continue
             sensors = self._warmed_by(source)
+            if not self._shares.get(source, 1.0) and any(
+                recording.moved(sensor) for sensor in sensors
+            ):
+                # The RAM load can warm a processor by hardly a degree.
+                continue
             if source == "gpu" and self._needs_gpu and stayed_idle(recording, source):
                 raise _idle_gpu()
             names = " and ".join(self._names[sensor] for sensor in sensors)
@@ -1760,9 +1761,6 @@ class CoolingTest:
                 "cannot protect your PC, so the test stopped. Compare it "
                 "with another program, or restart FanControl, then try again."
             )
-
-    def _warms(self, recording: Recording, source: HeatSource) -> bool:
-        return warmed(recording, source, self._warmed_by(source))
 
     def _warmed_by(self, source: HeatSource) -> list[str]:
         return [

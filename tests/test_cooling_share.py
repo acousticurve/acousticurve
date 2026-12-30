@@ -8,6 +8,7 @@ from typing import override
 
 import pytest
 from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
+from test_cooling_checked import Script
 
 from acousticurve.curves.sensors import was_heated
 from acousticurve.measure.cooling import (
@@ -267,6 +268,50 @@ def test_a_processor_that_still_cools_down_without_a_load_is_not_broken(
         pc, pc, AT_ONCE, limits, pc.clock, pc.sleep, FakeMeter(), has_gpu=True
     )
     assert test.run(lambda now: None, lambda: False).load_shares["cpu"] == 0
+
+
+@pytest.mark.parametrize("warmer", [0, 1])
+@pytest.mark.parametrize("steps", [3, None])
+def test_a_processor_without_a_load_need_not_warm_on_another_day(
+    warmer: float, steps: int | None
+) -> None:
+    """The RAM load can warm it by hardly a degree. steps: None if only the new speeds
+    are left to check."""
+    cooler: Shares = {"cpu": 25, "gpu": 1}
+    cpu = Part("CPU", {"cpu": 20, "ram": warmer}, cooler, {"front": 0.2, "rear": 0.4})
+    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 70.0}
+
+    def another_day() -> SimulatedPC:
+        pc = pc_with_drive(60, cooler_s=200)
+        pc.parts = {**pc.parts, "cpu": cpu}
+        return pc
+
+    earlier = build(another_day(), AT_ONCE, limits=limits).run(
+        lambda now: None, lambda: False
+    )
+    assert earlier.load_shares["cpu"] == 0
+    if steps is not None:
+        earlier = replace(earlier, steps=earlier.steps[:steps])
+    check = Script(dict.fromkeys(FANS, 60.0), limits=limits)
+    result = build(another_day(), earlier.plan, earlier, limits).run(
+        lambda now: None, lambda: False, None, check.make
+    )
+    assert result.checked
+
+
+def test_a_processor_whose_reading_stands_still_ends_the_test() -> None:
+    """Also without a load of its own: nothing would protect it."""
+    pc = pc_with_drive(60, cooler_s=200)
+    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 70.0}
+    earlier = build(pc, AT_ONCE, limits=limits).run(lambda now: None, lambda: False)
+    assert earlier.load_shares["cpu"] == 0
+    pc = pc_with_drive(60, cooler_s=200)
+    pc.stuck["cpu"] = 40.0
+    check = Script(dict.fromkeys(FANS, 60.0), limits=limits)
+    with pytest.raises(CoolingTestError, match="CPU did not heat up"):
+        build(pc, earlier.plan, earlier, limits).run(
+            lambda now: None, lambda: False, None, check.make
+        )
 
 
 def test_the_gpu_in_the_cpu_is_not_the_cards_doing() -> None:
