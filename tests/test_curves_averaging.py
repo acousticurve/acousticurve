@@ -3,6 +3,7 @@ import pytest
 
 from acousticurve.curves.averaging import (
     LONGEST_S,
+    FullLoad,
     choose_averaging,
     count_turns,
     find_averaged_sensor,
@@ -170,6 +171,27 @@ def test_everyday_use_that_is_warm_leaves_less_room() -> None:
     warm = choose_averaging(CPU, log(np.full(3600, 65.0)), warms, 105).seconds
     assert cool is not None and warm is not None
     assert warm < cool
+
+
+def test_no_average_where_a_hot_room_takes_all_the_room_below_the_limit() -> None:
+    def seconds(fast_c: float) -> int | None:
+        full = FullLoad(fast_c, fast_c)
+        return choose_averaging(CPU, NOTHING, [rise(slow_c=5)], 85, full).seconds
+
+    assert seconds(82) is None
+    near = seconds(79.5)
+    assert near is not None and near < LONGEST_S
+    assert seconds(70) == LONGEST_S
+
+
+def test_the_more_the_fans_help_the_shorter_the_average() -> None:
+    warms = [rise(slow_c=15)]
+    seconds = [
+        choose_averaging(CPU, NOTHING, warms, 85, FullLoad(70, 70 + more)).seconds or 0
+        for more in (0, 10, 30)
+    ]
+    assert seconds[0] == choose_averaging(CPU, NOTHING, warms, 85).seconds
+    assert seconds[0] > seconds[1] > seconds[2] > 0
 
 
 def test_a_small_cooler_gets_a_short_average() -> None:

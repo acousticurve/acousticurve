@@ -265,6 +265,15 @@ def test_a_chip_that_warms_too_quickly_to_average_gets_a_short_delay() -> None:
     assert (chip.response_up_s, chip.response_down_s) == (2, 10)
 
 
+def test_a_chip_near_its_limit_at_full_speed_is_not_averaged() -> None:
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    full = with_floor(dict.fromkeys(ALL, 100.0))[CPU]
+    for room, averaged in ((3, False), (25, True)):
+        made = build_plan(fans, cooling(STEPS, {**LIMITS, CPU: full + room}), {})
+        (cpu,) = [t for t in made.temperatures if t.sensors == (CPU,)]
+        assert (cpu.averaging.seconds is not None) == averaged
+
+
 def test_spiky_temperatures_are_averaged_instead_of_delayed() -> None:
     fans = profile(sound(FRONT), sound(REAR))
     result = cooling(one_at_a_time(heat, (FRONT, REAR)), LIMITS, {CPU: spiky(45)})

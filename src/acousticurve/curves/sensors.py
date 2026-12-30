@@ -14,6 +14,7 @@ from ..measure.cooling_model import CoolingResult, Load, TemperatureLog
 from ..measure.cooling_step import loads_that_ran
 from .averaging import (
     Averaging,
+    FullLoad,
     choose_averaging,
     find_averaged_sensor,
     heats_suddenly,
@@ -116,12 +117,14 @@ def follow(
     result: CoolingResult,
     config: Mapping[str, object],
     taken: set[str],
+    full_load: FullLoad | None = None,
 ) -> Followed:
-    """taken: names of new sensors so far, in lower case. The new names are added."""
+    """taken: names of new sensors so far, in lower case. The new names are added.
+    full_load: of the warmest in the group, None if the test did not heat it."""
     key = group[0]
     everyday = _hottest(result.everyday, group)
     rises = [_hottest(rise, group) for rise in result.load_rises]
-    averaging = choose_averaging(key, everyday, rises, result.limits[key])
+    averaging = choose_averaging(key, everyday, rises, result.limits[key], full_load)
     new: list[Sensor] = []
     sources: list[str] = []
     for sensor in group:

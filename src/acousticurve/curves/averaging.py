@@ -33,6 +33,8 @@ _ROOM_C = 5.0
 """So far below the limit a part has to stay while the fans do not react yet."""
 _WARMER_START_C = 10.0
 """Everyday use may be this much warmer than the test was before the load started."""
+_HOT_ROOM_C = 5.0
+"""The room may be this much warmer than during the test."""
 _CATCHES_UP = 1.5
 """The average has all of a jump after its own length. It then still lags behind the
 cooler by half of it."""
@@ -40,8 +42,9 @@ cooler by half of it."""
 type Why = Literal["jumps", "spikes", "calm", "no gain", "too quick", "not measured"]
 """Averaged because it is a chip, which jumps with its load, or because of spikes in
 everyday use. Or not averaged because: it is calm enough; averaging removes too few
-turns; it warms so quickly that any delay costs too much; there is no recording of a
-starting load, or of everyday use for a part that does not jump."""
+turns; it warms so quickly, or has so little room below its limit, that any delay
+costs too much; there is no recording of a starting load, or of everyday use for a part
+that does not jump."""
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,16 @@ class Averaging:
 
 
 @dataclass(frozen=True)
+class FullLoad:
+    """How warm a part gets in the end under the load that warms it most."""
+
+    fast_c: float
+    """With every fan at full speed."""
+    quiet_c: float
+    """With every fan at its quiet speed."""
+
+
+@dataclass(frozen=True)
 class ExistingSensor:
     identifier: str
     seconds: float
@@ -72,6 +85,7 @@ def choose_averaging(
     everyday: TemperatureLog,
     load_rises: Sequence[TemperatureLog],
     limit_c: float | None = None,
+    full_load: FullLoad | None = None,
 ) -> Averaging:
     """A chip gets the longest average that is safe: the longer, the calmer the fans.
     Other parts get one only if everyday use showed that they need it."""
@@ -81,7 +95,7 @@ def choose_averaging(
         return Averaging(None, "not measured")
     longest = LONGEST_S
     while longest >= SHORTEST_S and not _is_safe(
-        longest, sensor, values, load_rises, warming, limit_c
+        longest, sensor, values, load_rises, warming, limit_c, full_load
     ):
         longest -= 1
     jumps = heats_suddenly(sensor, load_rises)
@@ -137,24 +151,51 @@ def _is_safe(
     load_rises: Sequence[TemperatureLog],
     warming: float,
     limit_c: float | None,
+    full_load: FullLoad | None,
 ) -> bool:
     """Whether fans that react so late cost little, or the part stays cool meanwhile."""
-    if warming * seconds / 2 < _MOST_DELAY_C:
+    faster = 1.0
+    if limit_c is not None and full_load is not None:
+        faster = _faster_with_quiet_fans(sensor, load_rises, full_load)
+        left = limit_c - _HOT_ROOM_C - full_load.fast_c
+        if warming * faster * seconds / 2 > left:
+            return False
+    if warming * faster * seconds / 2 < _MOST_DELAY_C:
         return True
     if limit_c is None:
         return False
     return all(
-        _warmest(seconds, _readings(rise, sensor), rise.interval_s, everyday)
+        _warmest(seconds, _readings(rise, sensor), rise.interval_s, everyday, faster)
         <= limit_c - _ROOM_C
         for rise in load_rises
         if len(_readings(rise, sensor))
     )
 
 
-def _warmest(seconds: int, rise: Floats, interval_s: float, everyday: Floats) -> float:
+def _faster_with_quiet_fans(
+    sensor: str, load_rises: Sequence[TemperatureLog], full_load: FullLoad
+) -> float:
+    """The cooler has further to go with quiet fans than in the test, and gets there
+    about as soon, so it warms so many times faster."""
+    more = max(full_load.quiet_c - full_load.fast_c, 0.0)
+    shares = [1.0]
+    for rise in load_rises:
+        values = _readings(rise, sensor)
+        jump = _jump(values, rise.interval_s)
+        if jump is None:
+            continue
+        followed = jump[0] + round((_SUDDEN_S + _CHIP_S) / rise.interval_s)
+        cooler = float(np.max(values)) - float(values[min(followed, len(values) - 1)])
+        shares.append(1 + more / max(cooler, _LEFT_C))
+    return max(shares)
+
+
+def _warmest(
+    seconds: int, rise: Floats, interval_s: float, everyday: Floats, faster: float = 1.0
+) -> float:
     """What the part reaches before the fans react, if its load starts in everyday use.
 
-    How quickly it warms at first does not depend on the fans, so the test can tell.
+    faster: how many times faster than in the test its cooler warms.
     """
     jump = _jump(rise, interval_s)
     rate = _slow_rate(rise, interval_s)
@@ -170,7 +211,7 @@ def _warmest(seconds: int, rise: Floats, interval_s: float, everyday: Floats) ->
     if len(everyday):
         before = float(np.median(rise[: at + 1]))
         warmer = max(warmer, float(np.median(everyday)) - before)
-    return float(rise[followed]) + warmer + rate * seconds * _CATCHES_UP
+    return float(rise[followed]) + warmer + rate * faster * seconds * _CATCHES_UP
 
 
 def find_averaged_sensor(
