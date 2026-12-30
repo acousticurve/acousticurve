@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from .cooling_model import CoolingResult, CoolingTestPlan
 from .cooling_resume import OpenSteps, open_steps
+from .few_cores import REST_S, TRY_S, in_which
 
 COOL_DOWN_S = 300
 """At most this long before each set of loads."""
@@ -23,6 +24,12 @@ and a big water loop takes that long to get warm."""
 _SEARCH_S = 900.0
 """For a load that the PC can cool, and the cooldown after it. The first real PC needed
 that long."""
+_FEW_CORES_S = REST_S + TRY_S
+"""For each time that the CPU load runs on a few cores."""
+_TRIES = 2
+"""On half and on a quarter of the cores, to see whether that is hotter."""
+_MORE_TIMES = 2
+"""If it is: at a slower speed of all fans, and in the check."""
 _CATCH_UP_S = 300.0
 _FASTEST = 4.0
 _TOO_FEW = 0.75
@@ -44,7 +51,7 @@ def estimate_seconds(
     if check and (missing or earlier is None or not earlier.checked):
         steps = CHECK_ROUNDS * len(plan.loads)
         seconds += steps * (_usual_step_s(plan) + FULL_SPEED_S)
-    return seconds
+    return seconds + few_cores_seconds(plan, missing, earlier)
 
 
 def estimate_range(
@@ -62,8 +69,27 @@ def estimate_range(
     if missing or earlier is None or not earlier.checked:
         steps = CHECK_ROUNDS * len(plan.loads)
         longest_s += steps * (CHECK_LASTS_S + FULL_SPEED_S)
+    longest_s += few_cores_seconds(plan, missing, earlier, hotter=True)
     shortest_s = estimate_seconds(plan, earlier)
     return shortest_s, max(shortest_s, longest_s)
+
+
+def few_cores_seconds(
+    plan: CoolingTestPlan,
+    missing: OpenSteps,
+    earlier: CoolingResult | None = None,
+    *,
+    hotter: bool = False,
+) -> float:
+    """For the CPU load on a few cores. hotter: if that turns out to heat the CPU more,
+    which nobody knows before."""
+    if earlier is not None and earlier.few_cores is not None:
+        if not earlier.few_cores.steps or (earlier.checked and not missing):
+            return 0.0
+        return _FEW_CORES_S * (_MORE_TIMES if missing else 1)
+    if in_which(plan.loads) not in missing:
+        return 0.0
+    return _FEW_CORES_S * (_TRIES + (_MORE_TIMES if hotter else 0))
 
 
 def count_steps(plan: CoolingTestPlan, missing: OpenSteps) -> int:
@@ -92,6 +118,7 @@ class TimeLeft:
         everyday_s: float,
         *,
         check: bool = False,
+        earlier: CoolingResult | None = None,
     ) -> None:
         self.everyday_s = everyday_s
         self.steps = count_steps(plan, missing)
@@ -106,6 +133,8 @@ class TimeLeft:
         self._measured: list[float] = []
         """With the time to cool down before the step, or for one that was left out."""
         self._checked: list[float] = []
+        self._few_cores_s = few_cores_seconds(plan, missing, earlier)
+        self._on_few_cores = False
         self._in_step = 0.0
         self._lost = 0.0
         self._shown = self._expected()
@@ -138,6 +167,15 @@ class TimeLeft:
             self._checks -= CHECK_ROUNDS
             self._round -= 1
 
+    def few_cores_started(self) -> None:
+        """What runs now is none of the steps."""
+        self._on_few_cores = True
+
+    def few_cores_finished(self, more: int) -> None:
+        """more: how often they will still run."""
+        self._on_few_cores = False
+        self._few_cores_s = more * _FEW_CORES_S
+
     def check_step_finished(self) -> None:
         self._checked.append(self._in_step)
         self._in_step = 0
@@ -159,7 +197,9 @@ class TimeLeft:
         self.steps -= 1
 
     def tick(self, seconds: float, *, loaded: bool) -> None:
-        if loaded:
+        if self._on_few_cores:
+            self._few_cores_s = max(0, self._few_cores_s - seconds)
+        elif loaded:
             self._in_step += seconds
         elif self.everyday_s > 0:
             self.everyday_s = max(0, self.everyday_s - seconds)
@@ -177,7 +217,7 @@ class TimeLeft:
         check = _average(step + FULL_SPEED_S, 1, self._checked)
         left = self.steps * step + self._checks * check
         left -= min(self._in_step, step if self.steps else check)
-        return self.everyday_s + self._warm_ups_s + max(0, left)
+        return self.everyday_s + self._warm_ups_s + self._few_cores_s + max(0, left)
 
 
 def _average(usual_s: float, trust: int, measured: Sequence[float]) -> float:

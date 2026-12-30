@@ -140,7 +140,7 @@ def test_the_try_does_not_keep_a_warm_pc_from_starting() -> None:
 def test_a_gpu_load_that_cannot_start() -> None:
     class Unable(SimulatedPC):
         @override
-        def start(self, shares: object, seconds: float) -> None:
+        def start(self, shares: object, seconds: float, cores: int = 0) -> None:
             raise OSError("no more processes")
 
     assert "driver" in refused(Unable(), "no-load")

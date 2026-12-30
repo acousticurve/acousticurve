@@ -15,6 +15,8 @@ from .speeds import FULL
 _UNSETTLED_WEIGHT = 0.25
 _SLOW_ENOUGH = 60.0
 """Percent. Faster steps alone do not tell what a fan does at a quiet speed."""
+FEW_CORES: tuple[Load, ...] = ()
+"""In place of a set of loads of the test: the CPU load on only a few cores."""
 _STOPPED = 10.0
 """Percent that a fan which stood still counts as: some air passes it all the same."""
 
@@ -66,9 +68,20 @@ class _PerSpeed:
 
 
 @dataclass(frozen=True, eq=False)
+class _Part:
+    """Only a share of what a fan does under another load."""
+
+    whole: _Response | _PerSpeed | _Part
+    share: float
+
+    def at(self, percent: float) -> float:
+        return self.share * (self.whole.at(percent) - self.whole.at(FULL))
+
+
+@dataclass(frozen=True, eq=False)
 class _Fit:
     base: float
-    responses: Mapping[str, _Response | _PerSpeed]
+    responses: Mapping[str, _Response | _PerSpeed | _Part]
     cooler: Mapping[int, float]
     """By part of the test, how much cooler the room was than in the warmest part."""
 
@@ -125,6 +138,30 @@ class CoolingModel:
             for sensor in self.sensors
             if (measured := max(_values(last, sensor), default=None)) is not None
         }
+        return model
+
+    def with_few_cores(
+        self,
+        loads: tuple[Load, ...],
+        hotter_c: Mapping[str, float],
+        share: float,
+        closer_c: float,
+    ) -> CoolingModel:
+        """Also with the CPU load on a few cores, for a search of speeds.
+
+        loads: those with which that is compared. hotter_c: by how much each of these
+        gets hotter then, with all fans at 100%. share: of what fans do. closer_c: to
+        the limit that it may get, compared with the other loads."""
+        model = copy.copy(self)
+        model._fits = dict(self._fits)
+        model.loads = (*self.loads, FEW_CORES)
+        for sensor, hotter in hotter_c.items():
+            whole = self._fits[loads, sensor]
+            fastest = whole.base + sum(r.at(FULL) for r in whole.responses.values())
+            parts = {fan: _Part(r, share) for fan, r in whole.responses.items()}
+            model._fits[FEW_CORES, sensor] = _Fit(
+                fastest + hotter - closer_c, parts, {}
+            )
         return model
 
     def slowest(self, fan: str) -> float:

@@ -84,14 +84,33 @@ class SpeedCheck(Protocol):
         """This came too close to its limit, and the round was ended for that."""
         ...
 
+    @property
+    def tries_few_cores(self) -> bool:
+        """Whether the confirmed speeds have to be tried with the CPU load on a few
+        cores as well."""
+        ...
+
+    def on_few_cores(self, temperatures: Mapping[str, float] | None) -> bool:
+        """What came of that; None if something came too close to its limit. Whether it
+        is over. Else there are faster speeds, to be tried only like this."""
+        ...
+
 
 class LoadRunner(Protocol):
     """Keeps parts of the PC busy, at low priority so that Windows stays usable."""
 
     def available(self) -> list[Load]: ...
 
-    def start(self, shares: Shares, seconds: float) -> None:
-        """They end by themselves after this time, even if the app is gone."""
+    def few_cores(self) -> Sequence[int]:
+        """On how many cores the CPU load can run beside running on all of them. Empty
+        if this CPU has too few for a difference."""
+        ...
+
+    def start(self, shares: Shares, seconds: float, cores: int = 0) -> None:
+        """They end by themselves after this time, even if the app is gone.
+
+        cores: the CPU load keeps only so many of them busy, but those all the time.
+        0: all of them."""
         ...
 
     def running(self) -> bool:
@@ -230,6 +249,32 @@ class LeftOutStep:
 
 
 @dataclass(frozen=True)
+class FewCores:
+    """What the CPU load did on only a few cores, as many games keep them busy.
+
+    A core that works while others rest draws more power than one of many. Where it gets
+    hot is a small spot, and no fan reaches that.
+    """
+
+    loads: tuple[Load, ...]
+    """The set of loads of the test in which the CPU load was on a few cores."""
+    cores: int = 0
+    """On which the CPU got hottest. 0: on none of those tried was it clearly hotter
+    than on all."""
+    sensors: tuple[str, ...] = ()
+    """The temperatures of the CPU that have a limit."""
+    steps: tuple[CoolingStep, ...] = ()
+    """With all fans at 100%, and then at the slower speed that they share. None if that
+    got too hot."""
+    too_hot: str = ""
+    """The temperature that came close to its limit even with all fans at 100%."""
+    reached_c: float = 0.0
+    """What it showed then. It could have got warmer still."""
+    check: CoolingStep | None = None
+    """At the new speeds."""
+
+
+@dataclass(frozen=True)
 class CoolingResult:
     plan: CoolingTestPlan
     """With the loads that this PC can run. A stopped test has not all its steps."""
@@ -262,6 +307,8 @@ class CoolingResult:
     maximums: Mapping[str, float] | None = None
     """How hot parts may get by what was known then, by temperature. None in results
     from before this was saved."""
+    few_cores: FewCores | None = None
+    """None if that was not tried, as in results from before this."""
 
     def temperature(self, sensor: str, limit_c: float = 0.0) -> Temperature:
         """As FanControl's side describes one, to know which part it shows."""

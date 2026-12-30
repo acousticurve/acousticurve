@@ -53,6 +53,8 @@ class Script:
         self.seen: list[Mapping[str, float] | str] = []
         self.at_full = 0
         self.ran: list[Mapping[str, float]] = []
+        self.tries_few_cores = False
+        self.on_few: list[Mapping[str, float] | None] = []
         self.made_from: list[CoolingResult] = []
 
     def make(self, result: CoolingResult) -> SpeedCheck:
@@ -73,6 +75,10 @@ class Script:
     def too_hot(self, sensor: str) -> None:
         self.seen.append(sensor)
         self._next()
+
+    def on_few_cores(self, temperatures: Mapping[str, float] | None) -> bool:
+        self.on_few.append(temperatures)
+        return temperatures is not None
 
     def _next(self) -> None:
         if self._rounds:
@@ -493,7 +499,7 @@ def test_the_longest_time_covers_what_the_first_real_pc_needed() -> None:
     shortest, longest = estimate_range(CoolingTestPlan.quick(list("abcdef")))
     assert shortest == estimate_seconds(CoolingTestPlan.quick(list("abcdef")))
     assert longest / 60 >= 21 + 10 * 10 + 31
-    assert longest / 60 == pytest.approx(182, abs=2)
+    assert longest / 60 == pytest.approx(188, abs=2)
 
 
 def test_a_finished_test_takes_no_more_time() -> None:
@@ -503,8 +509,8 @@ def test_a_finished_test_takes_no_more_time() -> None:
 
 def test_quick_takes_over_an_hour_and_a_half_with_its_check() -> None:
     plan = CoolingTestPlan.quick(["a", "b", "c", "d"])
-    assert estimate_seconds(plan, check=False) / 60 == pytest.approx(71, abs=2)
-    assert estimate_seconds(plan) / 60 == pytest.approx(92, abs=2)
+    assert estimate_seconds(plan, check=False) / 60 == pytest.approx(74, abs=2)
+    assert estimate_seconds(plan) / 60 == pytest.approx(95, abs=2)
 
 
 SOUNDS = profile(

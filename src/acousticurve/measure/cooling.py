@@ -12,6 +12,8 @@ from threading import Event
 from types import MappingProxyType
 from typing import Literal, override
 
+import numpy as np
+
 from ..fancontrol.guards import (
     LONG_TEST_BAND_C,
     cap_for,
@@ -50,6 +52,7 @@ from .cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    FewCores,
     HeatSource,
     LeftOutStep,
     Load,
@@ -83,6 +86,16 @@ from .cooling_together import (
     own_speed,
     tells_enough,
 )
+from .few_cores import (
+    HOTTER_C,
+    JUMPS_IN_S,
+    REST_S,
+    TRY_S,
+    ends_at,
+    hotter_c,
+    in_which,
+    slowness_s,
+)
 from .gpu_sensor import TRIED_C, GpuSensor
 from .load_check import AFTER, stayed_idle, warmed
 from .model import STOPPED
@@ -95,6 +108,7 @@ type CoolingStage = Literal[
     "cool-down",
     "find-load",
     "load-rise",
+    "few-cores",
     "shared",
     "step",
     "repeat",
@@ -275,6 +289,8 @@ class CoolingProgress:
     """FanControl does not take the fans back, so they may be stopped."""
     others: float = FULL
     """Percent of the tested fans that this step is not about."""
+    cores: int = 0
+    """On how many cores the CPU load runs, if not on all."""
 
 
 class _StoppedError(Exception):
@@ -303,6 +319,20 @@ class _TooWarmError(Exception):
     def __init__(self, sensor: str) -> None:
         super().__init__(sensor)
         self.sensor = sensor
+
+
+@dataclass(frozen=True)
+class _TooHot:
+    """What ended the load on a few cores."""
+
+    sensor: str
+    reached_c: float
+    at_once: bool
+    """In its first seconds, so by the core itself and not by a cooler that was warm."""
+
+
+class _JumpedError(_TooWarmError):
+    """A busy core got too hot within seconds."""
 
 
 class _LoadTooHotError(_TooWarmError):
@@ -454,6 +484,8 @@ class CoolingTest:
         """Of the GPUs, those that a load has warmed."""
         self._waking = False
         self._shares: Shares = {}
+        self._tries = 0
+        """The most steps that the load of now can take."""
         self._warm_to: dict[str, float] = {}
         """In a load's first step: what each part must stay below, or it is too much."""
         self._room: dict[str, float] = {}
@@ -469,6 +501,7 @@ class CoolingTest:
         self._notes: list[str] = []
         self._checks: list[CoolingStep] = []
         self._checked: dict[str, float] = {}
+        self._few: FewCores | None = None
 
     def skip_everyday(self) -> None:
         """Go on with what was recorded so far. Any thread may call this."""
@@ -587,6 +620,7 @@ class CoolingTest:
             open_steps(self._plan, self._earlier),
             self._plan.everyday_s if self._earlier is None else 0.0,
             check=make_check is not None,
+            earlier=self._earlier,
         )
         self._prepare()
         missing = open_steps(self._plan, self._earlier)
@@ -599,8 +633,14 @@ class CoolingTest:
             self._checked.clear()
             everyday_s = 0.0 if self._has_everyday() else self._plan.everyday_s
         self._time = TimeLeft(
-            self._plan, missing, everyday_s, check=make_check is not None
+            self._plan,
+            missing,
+            everyday_s,
+            check=make_check is not None,
+            earlier=self._earlier,
         )
+        if not self._loads.few_cores():
+            self._time.few_cores_finished(0)
         check: SpeedCheck | None = None
         if not missing:
             # The fans need not be touched if there is nothing to try.
@@ -837,6 +877,7 @@ class CoolingTest:
             has_gpu=self._has_gpu,
             gpu_sensor=self._gpu_sensor.identifier if self._gpu_sensor else "",
             maximums=dict(self._maximums),
+            few_cores=self._few,
         )
         silent = [f"{name}{_UNMEASURED}" for name, _ in unmeasured.values()]
         return replace(result, notes=(*self._notes, *silent, *power_notes(result)))
@@ -981,6 +1022,7 @@ class CoolingTest:
         self._left_out = [*earlier.left_out]
         self._checks = [*earlier.checks]
         self._checked = dict(earlier.checked)
+        self._few = earlier.few_cores
         # These are made anew from the steps, and by the next check.
         old = power_notes(earlier)
         over = (
@@ -1053,6 +1095,7 @@ class CoolingTest:
                 note += _NO_RAM_LOAD
             self._note(note)
         self._keep()
+        self._find_few_cores(name, loads, first)
         compared = self._slow_together(name, loads, first)
 
         for fan, percents in missing.items():
@@ -1091,10 +1134,166 @@ class CoolingTest:
         elif last.power_change == "none":
             self._note_drift(name, compared, last)
         self._keep()
+        if compared is not first:
+            self._slow_few_cores(name, loads)
         self._slow_no_more()
         if compared is not first:
             self._check_first(name, loads, first)
         self._stop_load()
+
+    # The CPU load on a few cores
+
+    def _find_few_cores(
+        self, name: str, loads: tuple[Load, ...], first: CoolingStep
+    ) -> None:
+        """Whether that heats the CPU more than the load on all cores, which first shows
+        with all fans at 100%."""
+        if self._few is not None or loads != in_which(self._plan.loads):
+            return
+        shares, tries = self._shares, self._tries
+        found = FewCores(loads)
+        hottest, cpus = HOTTER_C, tuple(self._cpus())
+        # Without any CPU load in the test, there is nothing to compare with.
+        some = self._loads.few_cores() if shares.get("cpu", 1.0) else []
+        for cores in some:
+            tried = self._on_few_cores("few-cores", name, loads, shares, cores)
+            if isinstance(tried, _TooHot):
+                found = FewCores(
+                    loads,
+                    cores,
+                    cpus,
+                    too_hot=tried.sensor,
+                    reached_c=tried.reached_c,
+                )
+                break
+            if (hotter := hotter_c(first, tried, cpus)) >= hottest:
+                found, hottest = FewCores(loads, cores, cpus, (tried,)), hotter
+        if some:
+            self._start(loads, shares, tries)
+        self._few = found
+        self._time.few_cores_finished(2 if found.steps else 0)
+        if some:
+            self._keep()
+
+    def _slow_few_cores(self, name: str, loads: tuple[Load, ...]) -> None:
+        """The same at the speed that all fans share, to see how much of what they do
+        reaches the hottest core."""
+        few = self._few
+        if few is None or few.loads != loads or len(few.steps) != 1:
+            return
+        shares, tries = self._shares, self._tries
+        tried = self._on_few_cores("few-cores", name, loads, shares, few.cores)
+        if isinstance(tried, CoolingStep) and tried.percents == self._percents:
+            self._few = replace(few, steps=(*few.steps, tried))
+        self._start(loads, shares, tries)
+        self._time.few_cores_finished(1)
+        self._keep()
+
+    def _on_few_cores(
+        self,
+        stage: CoolingStage,
+        name: str,
+        loads: tuple[Load, ...],
+        shares: Shares,
+        cores: int,
+        which: int = 0,
+    ) -> CoolingStep | _TooHot:
+        """With the fans as they are. The caller starts the next load. which: round of
+        the check.
+
+        If something slowly comes close to its limit, that can be the heat that the load
+        on all cores has left in the cooler. So it runs once more after a cooldown. A
+        core that gets there within seconds would do so again."""
+        speeds = dict(self._percents)
+        tried = self._once_on_few_cores(stage, name, loads, shares, cores, which)
+        if isinstance(tried, _TooHot) and not tried.at_once:
+            self._set_fans(speeds)
+            tried = self._once_on_few_cores(stage, name, loads, shares, cores, which)
+        return tried
+
+    def _once_on_few_cores(
+        self,
+        stage: CoolingStage,
+        name: str,
+        loads: tuple[Load, ...],
+        shares: Shares,
+        cores: int,
+        which: int,
+    ) -> CoolingStep | _TooHot:
+        """It stops as soon as something comes close to its limit. The RAM load does not
+        run meanwhile, as it keeps a third of the threads busy."""
+        rest: Shares = {k: v for k, v in shares.items() if k not in ("cpu", "ram")}
+        few: Shares = {
+            k: 1.0 if k == "cpu" else v for k, v in shares.items() if k != "ram"
+        }
+        some = "1 core" if cores == 1 else f"{cores} cores"
+        where = "" if which else f", all fans at {self._shared:.0f}%"
+        self._tell(
+            stage,
+            f"{name}, CPU load on {some}{where}",
+            loads,
+            percent=self._shared if self._others else None,
+            which=which,
+            cores=cores,
+        )
+        self._time.few_cores_started()
+        recording, speeds = self._new_recording(), SpeedRecord()
+        try:
+            if any(rest.values()):
+                self._start(loads, rest, 1)
+            else:
+                self._stop_load()
+            while recording.step_length < REST_S / INTERVAL_S:
+                self._read_into(recording)
+                self._check_limits()
+            self._start(loads, few, 1, cores)
+            recording.start_step()
+            while recording.step_length < TRY_S / INTERVAL_S:
+                speeds.add(self._read_into(recording))
+                self._check_the_jump(recording)
+                self._check_limits()
+        except (_TooWarmError, _HotError) as hot:
+            reached_c = self._latest[hot.sensor]
+            self._stop_load()
+            if isinstance(hot, _HotError) and hot.sensor not in self._cpus():
+                raise
+            self._recover(hot.sensor)
+            return _TooHot(hot.sensor, reached_c, isinstance(hot, _JumpedError))
+        step = CoolingStep(
+            loads,
+            speeds.percents(self._percents, self._spun),
+            recording.averages() | self._ends_on_few(recording),
+            recording.settled(),
+            recording.power(),
+            asked=self._shared,
+            part=self._part,
+        )
+        self._log_step(self._now.message, step)
+        return step
+
+    def _ends_on_few(self, recording: Recording) -> dict[str, float]:
+        """Where the temperatures of the CPU end up, by how slow its cooler was in the
+        last step that began with a cool PC."""
+        found: dict[str, float] = {}
+        for sensor in self._cpus():
+            rise = self._rises[-1].values.get(sensor, np.empty(0))
+            _, seen = recording.around_start(sensor, 0, recording.step_length)
+            slowness = slowness_s(rise[round(BEFORE_LOAD_S / INTERVAL_S) :])
+            found[sensor] = ends_at(np.array(seen, float), slowness)
+        return found
+
+    def _check_the_jump(self, recording: Recording) -> None:
+        """A core is as hot as it gets within seconds, too soon for a second reading."""
+        if recording.step_length > JUMPS_IN_S / INTERVAL_S:
+            return
+        for sensor in self._cpus():
+            latest = self._latest[sensor]
+            if latest >= self._limits[sensor] - _MARGIN_C > self._before[sensor]:
+                raise _JumpedError(sensor)
+
+    def _cpus(self) -> list[str]:
+        """The temperatures of the CPU that have a limit."""
+        return [s for s in self._limits if self._heated_by.get(s) == "cpu"]
 
     def _check_first(
         self, name: str, loads: tuple[Load, ...], first: CoolingStep
@@ -1450,6 +1649,8 @@ class CoolingTest:
         )
         self._steps = [step for step in self._steps if step.loads != loads]
         self._left_out = [left for left in self._left_out if left.loads != loads]
+        if self._few is not None and self._few.loads == loads:
+            self._few = None
         percents = slower_percents(self._plan)
         known = sum(map(len, missing.values()))
         self._time.steps += len(self._fans) * len(percents) - known
@@ -1708,15 +1909,22 @@ class CoolingTest:
                 "started, so the results are less reliable."
             )
 
-    def _start(self, loads: Sequence[Load], shares: Shares, tries: int) -> None:
-        """tries: the most steps that this load can take."""
+    def _start(
+        self, loads: Sequence[Load], shares: Shares, tries: int, cores: int = 0
+    ) -> None:
+        """tries: the most steps that this load can take. cores: the CPU load runs on
+        only so many of them."""
         longest = max(CHECK_LASTS_S, self._plan.longest_step_s, self._recovery_s())
         try:
-            self._loads.start(shares, (longest + 2 * FULL_SPEED_S) * tries)
+            longest = (longest + 2 * FULL_SPEED_S) * tries
+            if cores:
+                self._loads.start(shares, longest, cores)
+            else:
+                self._loads.start(shares, longest)
         except OSError as error:
             raise _StoppedError("The heat load could not start.") from error
         self._active = tuple(loads)
-        self._shares = shares
+        self._shares, self._tries = shares, tries
         for sensor, source in self._heated_by.items():
             if source == "gpu":
                 self._started_at[sensor] = self._lately(sensor)
@@ -1912,14 +2120,12 @@ class CoolingTest:
         """Until the check has confirmed some speeds, or gives up."""
         self._checks.clear()
         self._checked.clear()
+        if self._few is not None:
+            self._few = replace(self._few, check=None)
         which, nearest = 0, ""
         while not check.over:
             which += 1
-            speeds = {
-                fan: max(self._no_slower(fan, percent), _SLOWEST_TRIED)
-                for fan, percent in check.speeds.items()
-            }
-            found = self._round(which, speeds)
+            found = self._round(which, self._tried_speeds(check))
             if found is None:
                 return
             try:
@@ -1939,6 +2145,7 @@ class CoolingTest:
                 self._start_clock()
             self._time.round_over(again=not check.over)
             if check.confirmed:
+                self._try_on_few_cores(check, which)
                 self._checked = {fan: check.speeds[fan] for fan in self._fans}
             self._keep()
         if not self._checked and nearest:
@@ -1946,6 +2153,37 @@ class CoolingTest:
                 f"{_NOT_CONFIRMED}: with them, {self._names[nearest]} still came too "
                 f"{NEAR_LIMIT} under load."
             )
+
+    def _try_on_few_cores(self, check: SpeedCheck, which: int) -> None:
+        """The speeds that were just confirmed, with the CPU load on a few cores."""
+        few = self._few
+        if few is None or not few.steps or not check.tries_few_cores:
+            return
+        shares = shares_of(self._steps, few.loads) or full_load(few.loads)
+        speeds = self._tried_speeds(check)
+        self._set_fans(speeds)
+        tried = self._check_on_few(few, shares, which)
+        while not check.on_few_cores(_temperatures(tried)):
+            speeds = self._tried_speeds(check)
+            self._set_fans(speeds)
+            tried = self._check_on_few(few, shares, which)
+        self._stop_load()
+        if isinstance(tried, CoolingStep) and speeds == self._tried_speeds(check):
+            self._few = replace(few, check=tried)
+        self._time.few_cores_finished(0)
+
+    def _check_on_few(
+        self, few: FewCores, shares: Shares, which: int
+    ) -> CoolingStep | _TooHot:
+        return self._on_few_cores(
+            "check", _CHECKING, few.loads, shares, few.cores, which
+        )
+
+    def _tried_speeds(self, check: SpeedCheck) -> dict[str, float]:
+        return {
+            fan: max(self._no_slower(fan, percent), _SLOWEST_TRIED)
+            for fan, percent in check.speeds.items()
+        }
 
     def _round(
         self, which: int, speeds: Mapping[str, float]
@@ -2364,6 +2602,7 @@ class CoolingTest:
         *,
         which: int = 0,
         lost: bool = False,
+        cores: int = 0,
     ) -> None:
         """which: of the round."""
         self._now = CoolingProgress(
@@ -2377,6 +2616,7 @@ class CoolingTest:
             round=which,
             lost=lost,
             others=self._shared,
+            cores=cores,
         )
         self._report()
 
@@ -2399,6 +2639,10 @@ class CoolingTest:
                 everyday_left_s=self._time.everyday_s,
             )
         )
+
+
+def _temperatures(tried: CoolingStep | _TooHot) -> Mapping[str, float] | None:
+    return tried.temperatures if isinstance(tried, CoolingStep) else None
 
 
 def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:

@@ -14,6 +14,7 @@ from acousticurve.dsp.arrays import Floats
 from acousticurve.fancontrol.link import FanControlLink
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.measure.cooling_model import Load, Shares
+from acousticurve.measure.loads import few_of
 
 _WATTS: dict[Load, float] = {"cpu": 110.0, "gpu": 180.0, "ram": 5.0}
 _CHIP_C: dict[Load, float] = {"cpu": 18.0, "gpu": 10.0, "ram": 2.0}
@@ -176,8 +177,12 @@ class RunningPC:
     def available(self) -> list[Load]:
         return [*self.pc.heats]
 
-    def start(self, shares: Shares, seconds: float) -> None:
+    def few_cores(self) -> list[int]:
+        return few_of(8, 14)
+
+    def start(self, shares: Shares, seconds: float, cores: int = 0) -> None:
         self._loads = shares
+        self._busy = cores
 
     def running(self) -> bool:
         return bool(self._loads)
