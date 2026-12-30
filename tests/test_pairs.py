@@ -164,6 +164,34 @@ def test_once_heard_such_a_pair_is_reported_there() -> None:
     assert there.heard and there.rate_hz < 5
 
 
+def test_silence_only_tells_about_the_speeds_and_the_tone_listened_to() -> None:
+    fans = fan(FRONT), fan(REAR)
+    silent = ListenedPair((FRONT, REAR), (90.0, 87.0), 200.0, None, None)
+    listened = replace(profile(*fans), pairs=[silent])
+    alone = profile(*fans)
+    assert pulsing(alone, {FRONT: 90.0, REAR: 87.0})
+    assert not pulsing(listened, {FRONT: 90.0, REAR: 87.0})
+    far = {FRONT: 60.0, REAR: 58.0}
+    assert pulsing(alone, far) and pulsing(listened, far) == pulsing(alone, far)
+    other = replace(alone, pairs=[replace(silent, freq_hz=600.0)])
+    assert pulsing(other, {FRONT: 90.0, REAR: 87.0})
+
+
+def test_nobody_listens_at_a_slower_speed_than_was_measured() -> None:
+    """The fan may stand still there."""
+    slow, fast = fan(FRONT, top_rpm=560), fan(REAR, top_rpm=1500)
+    for meeting in Pulses(profile(slow, fast)).meetings([FRONT, REAR]):
+        assert min(meeting.percents) >= PERCENTS[0]
+
+
+def test_a_step_at_no_speed_does_no_harm() -> None:
+    still = replace(fan(FRONT).steps[0], percent=0.0, rpm=None)
+    steps = [still, *(replace(s, rpm=None) for s in fan(FRONT).steps)]
+    odd = replace(fan(FRONT), steps=steps)
+    Pulses(profile(odd, fan(REAR))).meetings([FRONT, REAR])
+    Pulses(profile(replace(odd, series=[]), fan(REAR))).meetings([FRONT, REAR])
+
+
 def test_faint_pairs_come_last_but_are_not_left_out() -> None:
     fans = fan(FRONT), fan(REAR), fan(FLOOR, excess_db=4)
     meetings = Pulses(profile(*fans)).meetings([FLOOR, FRONT, REAR])
@@ -254,7 +282,7 @@ def test_a_fan_that_stands_still_does_not_pulse() -> None:
 def test_a_pair_that_nobody_heard_pulse_does_not() -> None:
     fans = fan(FRONT), fan(REAR)
     silent = ListenedPair((REAR, FRONT), (90.0, 90.0), 200.0, None, None)
-    assert not found(*fans, listened=[silent], front=60, rear=60)
+    assert not found(*fans, listened=[silent], front=88, rear=88)
     loud = replace(silent, rate_hz=2.0, depth_db=12.0)
     (pair,) = found(*fans, listened=[loud], front=90, rear=90)
     assert pair.heard
