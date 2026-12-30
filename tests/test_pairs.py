@@ -8,8 +8,14 @@ import pytest
 from test_curves_samples import FLOOR, FRONT, REAR, profile
 
 from acousticurve.analysis import FanResult, StepResult
+from acousticurve.dsp.audible import (
+    LINE_HZ,
+    critical_band_hz,
+    is_audible,
+    swell_db,
+)
 from acousticurve.dsp.tones import Series, Tone
-from acousticurve.pairs import ListenedPair, Pulses, Pulsing, depth_of, pulsing
+from acousticurve.pairs import ListenedPair, Pulses, Pulsing, pulsing
 
 PERCENTS = tuple(float(p) for p in range(20, 101, 5))
 
@@ -25,7 +31,7 @@ def fan(
     signal: bool = True,
     loud_db: float = -50,
     hidden: bool = True,
-    excess_db: float = 15.0,
+    excess_db: float = 25.0,
 ) -> FanResult:
     """level_db: of its tone at 100%. multiples: {multiple: dB louder than that}.
     heard: where its tones were found."""
@@ -59,7 +65,41 @@ def found(
 def test_equal_tones_fade_out_and_others_hardly(
     apart_db: float, depth_db: float
 ) -> None:
-    assert depth_of(apart_db) == pytest.approx(depth_db, abs=0.1)
+    weaker = 10 ** (-apart_db / 10)
+    assert swell_db(1, weaker, 0) == pytest.approx(depth_db, abs=0.1)
+    assert swell_db(1, weaker, 1) < 7, "noise fills the gaps"
+
+
+@pytest.mark.parametrize(
+    ("freq_hz", "least_db"), [(186, 14.7), (400, 14.5), (1000, 16.9), (3000, 20.6)]
+)
+def test_a_tone_has_to_stand_out_of_its_critical_band(
+    freq_hz: float, least_db: float
+) -> None:
+    """Above the noise for one Hz in the app's spectrum."""
+
+    def heard(above_db: float) -> bool:
+        tone = LINE_HZ * 10 ** (above_db / 10)
+        return is_audible(tone, critical_band_hz(freq_hz), freq_hz)
+
+    assert heard(least_db + 0.3) and not heard(least_db - 0.3)
+
+
+def test_faint_tones_that_nobody_hears_do_not_pulse() -> None:
+    assert found(fan(FRONT, excess_db=17), fan(REAR, excess_db=17), front=80, rear=80)
+    faint = fan(FRONT, excess_db=13), fan(REAR, excess_db=13)
+    assert not found(*faint, front=80, rear=80)
+
+
+def test_a_fan_close_to_another_can_be_louder_than_alone() -> None:
+    """So a pair of faint ones is listened to, and once heard, it counts."""
+    faint = fan(FRONT, excess_db=13), fan(REAR, excess_db=13)
+    (meeting,) = Pulses(profile(*faint)).meetings([FRONT, REAR])
+    assert 1 < abs(meeting.freqs_hz[0] - meeting.freqs_hz[1]) < 4
+    heard = ListenedPair((FRONT, REAR), (90.0, 88.0), 200.0, 2.4, 9.0)
+    assert found(*faint, listened=[heard], front=80, rear=80)
+    lost = fan(FRONT, excess_db=3), fan(REAR, excess_db=3)
+    assert not Pulses(profile(*lost)).meetings([FRONT, REAR])
 
 
 @pytest.mark.parametrize("signal", [True, False])
@@ -70,7 +110,7 @@ def test_two_tones_a_few_hz_apart_pulse(*, signal: bool) -> None:
     assert pair.fans == (FRONT, REAR) and pair.percents == (80, 80)
     assert pair.rate_hz == pytest.approx(7.2, abs=0.3)
     assert pair.freq_hz == pytest.approx(180, abs=8)
-    assert pair.depth_db > 20 and not pair.heard
+    assert pair.depth_db > 10 and not pair.heard
     assert not found(*fans, front=100, rear=70)
 
 
@@ -106,16 +146,14 @@ def test_a_far_weaker_tone_changes_nothing() -> None:
 def test_a_tone_that_was_not_heard_near_this_speed_does_not_count() -> None:
     fans = fan(FRONT, heard=PERCENTS[9:]), fan(REAR)
     assert found(*fans, front=80, rear=80)
-    assert found(*fans, front=57, rear=57), "it is there, but hardly"
-    assert not found(*fans, front=40, rear=40)
+    assert not found(*fans, front=57, rear=57)
 
 
 def test_a_tone_that_was_missed_at_one_speed_counts_there() -> None:
-    gap = fan(FRONT, heard=(*PERCENTS[:11], *PERCENTS[14:]), excess_db=5)
-    assert found(gap, fan(REAR, excess_db=5), front=75, rear=75)
-    above = fan(FRONT, heard=PERCENTS[:11], level_db=-65, excess_db=20)
-    (pair,) = found(above, fan(REAR, excess_db=30), front=75, rear=75)
-    assert pair.depth_db < 20, "nobody heard it from there on"
+    gap = fan(FRONT, heard=(*PERCENTS[:11], *PERCENTS[12:]))
+    assert found(gap, fan(REAR), front=75, rear=75)
+    slower = fan(FRONT, heard=PERCENTS[:11])
+    assert not found(slower, fan(REAR), front=75, rear=75)
 
 
 def test_a_loud_third_fan_hides_the_pulsing() -> None:

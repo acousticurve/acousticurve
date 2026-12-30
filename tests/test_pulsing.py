@@ -3,6 +3,7 @@ import pytest
 from synth import RATE, fan_audio
 
 from acousticurve.dsp.arrays import Floats
+from acousticurve.dsp.audible import critical_band_hz, swell_db
 from acousticurve.dsp.pulsing import find_pulse, find_swelling
 from acousticurve.dsp.thresholds import Thresholds
 
@@ -57,17 +58,19 @@ def two_tones(
 
 
 @pytest.mark.parametrize("apart_hz", [0.8, 2.5, 7.0])
-@pytest.mark.parametrize(("weaker_db", "depth_db"), [(6, 9.5), (12, 4.5)])
+@pytest.mark.parametrize("weaker_db", [6, 12])
 def test_a_swelling_that_is_looked_for_is_found(
-    apart_hz: float, weaker_db: float, depth_db: float
+    apart_hz: float, weaker_db: float
 ) -> None:
     sound = two_tones(apart_hz, weaker_db)
     middle = 180 + apart_hz / 2
     found = find_swelling(sound, RATE, middle, apart_hz - 1, apart_hz + 1)
     assert found is not None
     assert found.rate_hz == pytest.approx(apart_hz, abs=0.1)
+    tone, noise = 2e-3**2 / 2, 2e-2**2 / (RATE / 2) * critical_band_hz(180)
+    depth_db = swell_db(tone, tone * 10 ** (-weaker_db / 10), noise)
     assert found.depth_db == pytest.approx(depth_db, rel=0.25)
-    assert found.regular > 12
+    assert found.regular > 12 and found.audible
 
 
 def test_one_tone_in_noise_does_not_swell_regularly() -> None:
@@ -83,6 +86,12 @@ def test_one_tone_in_noise_does_not_swell_regularly() -> None:
     ]
     assert len(regular) == 120
     assert sum(value > 6 for value in regular) <= 0.05 * 120
+
+
+def test_tones_that_the_noise_hides_are_not_audible() -> None:
+    for noise, audible in ((2e-2, True), (4e-2, False)):
+        found = find_swelling(two_tones(2.5, 0, noise=noise), RATE, 181, 1.5, 3.5)
+        assert found is not None and found.audible is audible
 
 
 def test_silence_has_no_swelling() -> None:

@@ -194,9 +194,10 @@ of the pitch."""
 _SILENT_TAKES = 2
 """Without a swell in either of them, two fans do not pulse."""
 _REGULAR = 6.0
-_DEEP_DB = 2.0
-"""With the noise at that pitch. On a real PC, regular swells of two fans had at least
-2.3 dB and stood 6.7 times above the noise."""
+_DEEP_DB = 1.5
+"""Less than for a prediction, as fans that stray from their speed smear the swells. In
+recordings on a real PC those of two fans had at least 1.7 dB, and stood 6.7 times above
+the noise. The louder tone must be audible as well."""
 
 _logger = logging.getLogger(__name__)
 
@@ -1192,6 +1193,7 @@ class SoundTest:
             found.regular,
         )
         heard = found.regular >= _REGULAR and found.depth_db >= _DEEP_DB
+        heard &= found.audible
         return ListenedPair(
             (pair[0].identifier, pair[1].identifier),
             (percents[0], percents[1]),

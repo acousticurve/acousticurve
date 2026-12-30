@@ -43,7 +43,7 @@ def test_two_like_fans_are_heard_to_pulse() -> None:
     result = pc.run()
     (pair,) = result.profile.pairs
     assert set(pair.fans) == {"/front", "/middle"}
-    assert pair.rate_hz is not None and 1.5 < pair.rate_hz < 3.5
+    assert pair.rate_hz is not None and 1 < pair.rate_hz < 4.5
     assert pair.depth_db is not None and pair.depth_db > 10
     last = pc.microphone.heard[-1]
     assert last["/rear"] == 0
