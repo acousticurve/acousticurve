@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from ..curves.few_cores import OnFewCores, on_few_cores
 from ..fancontrol.model import Readings
 from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import (
@@ -327,7 +328,59 @@ def ended_early(result: CoolingResult) -> str:
     return ""
 
 
-def notes(result: CoolingResult) -> tuple[str, ...]:
+def few_cores_message(result: CoolingResult, *, fahrenheit: bool) -> Message | None:
+    """If a few busy cores get the CPU to its limit, whatever the fans do."""
+    found = on_few_cores(result)
+    if found is None or found.room != "none":
+        return None
+    reached = format_temperature(found.reached_c, fahrenheit=fahrenheit)
+    least = "at least " if found.hotter_c is None else ""
+    return Message(
+        "unknown",
+        f"With only {busy_cores(found.cores)}, your CPU reaches {least}{reached} even "
+        "with all fans at 100%.",
+        "Faster fans can't prevent that. Many games keep only a few cores busy, and "
+        "the new curves then run your fans at or near 100%. With a higher limit for "
+        "the CPU, they would run slower.",
+    )
+
+
+def _few_cores_note(found: OnFewCores, *, fahrenheit: bool) -> str:
+    start = f"With only {busy_cores(found.cores)}, as in many games, your CPU"
+    reached = format_temperature(found.reached_c, fahrenheit=fahrenheit)
+    if found.room == "unknown":
+        return (
+            f"{start} got to at least {reached} with all fans at 100%. The test "
+            "stopped that load there, close to the limit at that time, so nobody knows "
+            "how hot it gets. The new curves run all fans at 100% at its limit."
+        )
+    if found.room == "little":
+        limit = format_temperature(found.limit_c, fahrenheit=fahrenheit)
+        return (
+            f"{start} reaches {reached} even with all fans at 100%. That is close to "
+            f"its limit of {limit}, so the new curves then run your fans at nearly "
+            "100%."
+        )
+    hotter = difference_text(found.hotter_c or 0.0, fahrenheit=fahrenheit)
+    return (
+        f"{start} gets {hotter} hotter than with all cores busy. The new curves take "
+        "that into account."
+    )
+
+
+def few_cores_notes(result: CoolingResult, *, fahrenheit: bool) -> tuple[str, ...]:
+    """Unless there is a message about it."""
+    found = on_few_cores(result)
+    if found is None or found.room == "none":
+        return ()
+    return (_few_cores_note(found, fahrenheit=fahrenheit),)
+
+
+def busy_cores(count: int) -> str:
+    return "1 busy core" if count == 1 else f"{count} busy cores"
+
+
+def notes(result: CoolingResult, *, fahrenheit: bool = False) -> tuple[str, ...]:
     found = [
         note
         for note in result.notes
@@ -340,6 +393,7 @@ def notes(result: CoolingResult) -> tuple[str, ...]:
             f"The test used {less}, because with more a part got close to its limit "
             "even with all fans at 100%.",
         )
+    found += few_cores_notes(result, fahrenheit=fahrenheit)
     if about_power := _without_power(result):
         found.append(about_power)
     return tuple(found)

@@ -2,15 +2,13 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from ..measure.cooling_model import CoolingResult, CoolingStep, Load
-from ..measure.few_cores import whole_load
+from ..measure.few_cores import ROOM_C, has_more_room, whole_load
 from .effects import CoolingModel
 from .speeds import FULL
 
-ROOM_C = 5.0
-"""So far below its limit the CPU has to stay with all fans at 100%. With less, the
-fans would run at nearly 100% under every load, for a few degrees."""
 MARGIN_C = 3.0
 """The needed speeds keep it this far below its limit. That is closer than under the
 load on all cores: the curves get faster there, up to 100% at the limit, and find the
@@ -41,6 +39,56 @@ class FewCoresHeat:
         return fastest + self.hotter_c[sensor] + self.share * slower
 
 
+type Room = Literal["none", "little", "enough", "unknown"]
+
+
+@dataclass(frozen=True)
+class OnFewCores:
+    """What the test found, for the user."""
+
+    cores: int
+    sensor: str
+    reached_c: float
+    """With all fans at 100%."""
+    limit_c: float
+    hotter_c: float | None
+    """Than with all cores busy. None if it was stopped before that showed, as it came
+    too close to its limit. It would have got hotter still."""
+    room: Room
+    """Between reached_c and the limit, for slower fans. Unknown if it was stopped near
+    a limit that was lower than the one now."""
+
+
+def on_few_cores(cooling: CoolingResult) -> OnFewCores | None:
+    """None if the CPU did not get hotter then, or nobody tried."""
+    few = cooling.few_cores
+    if few is None:
+        return None
+    if few.too_hot:
+        limit = cooling.limits.get(few.too_hot)
+        if limit is None:
+            return None
+        room: Room = "unknown" if has_more_room(few, cooling.limits) else "none"
+        return OnFewCores(few.cores, few.too_hot, few.reached_c, limit, None, room)
+    heat = few_cores_heat(cooling)
+    if heat is None:
+        return None
+    reached = few.steps[0].temperatures
+    rooms = {s: cooling.limits[s] - reached[s] for s in heat.hotter_c}
+    sensor = min(rooms, key=rooms.__getitem__)
+    room = "enough"
+    if rooms[sensor] < ROOM_C:
+        room = "none" if rooms[sensor] <= CONFIRMED_C else "little"
+    return OnFewCores(
+        few.cores,
+        sensor,
+        reached[sensor],
+        cooling.limits[sensor],
+        heat.hotter_c[sensor],
+        room,
+    )
+
+
 def few_cores_heat(cooling: CoolingResult) -> FewCoresHeat | None:
     """None if that load does not make the CPU hotter, or nobody knows by how much."""
     few = cooling.few_cores
@@ -57,7 +105,9 @@ def few_cores_heat(cooling: CoolingResult) -> FewCoresHeat | None:
     hotter = {
         sensor: step.temperatures[sensor] - whole.temperatures[sensor]
         for sensor in few.sensors
-        if sensor in step.temperatures and sensor in whole.temperatures
+        if sensor in step.temperatures
+        and sensor in whole.temperatures
+        and sensor in cooling.limits
     }
     if not hotter:
         return None

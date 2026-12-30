@@ -164,9 +164,18 @@ with less to do doesn't always get cooler. Too close is 5 °C for the CPU and dr
 lowers the other loads one at a time and measures which of them heats that part. Then the PC cools down once, and the
 test starts again with the load it found. If nothing is left to lower, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
 
+**With only a few busy cores**, a CPU can get hotter than with all of them, as each busy core then gets more power. So
+the CPU load also runs on half and on a quarter of the cores, for 70 seconds each: with all fans at 100%, once more at the
+speed they share, and once at the calculated speeds. All limits and the overheat protection apply as in every other
+step. A single core heats up within seconds, so in the first 10 seconds one reading 2 °C below the limit is enough to end this load.
+The load then ends at once, and all fans run at 100% until the PC has cooled down. Even so, the CPU can pass your limit by a few
+degrees for a second or two. That is why your limit can't be higher than 5 °C below the CPU's maximum. If the CPU gets there with all fans at
+100%, the test goes on without this load.
+
 **The load always stops first.** When the test ends, for whatever reason, the app ends the load and then restores your
 fan settings. The load runs in separate programs, and they also end by themselves. The CPU and RAM loads have a low
-priority, so Windows and your own programs come first:
+priority, so Windows and your own programs come first. Only the load on a few cores has a normal one, or Windows could
+move it to slow cores. The loads end:
 
 - as soon as AcoustiCurve is closed, crashes or is ended in Task Manager;
 - when AcoustiCurve hasn't responded for a minute. This is also when the safety helper restores your settings;
@@ -203,8 +212,9 @@ at the calculated speeds. The overheat protection stays active. Open AcoustiCurv
 **While normal use is recorded**, which is optional, your fans are on your own config and the app only reads
 temperatures.
 
-**New curves** are only offered for saving after their speeds were tried together and every part stayed at least 1 °C
-below its limit. If your PC has a separate GPU, they also need a test in which the GPU was under load and got warmer. This
+**New curves** are only offered for saving after their speeds were tried together, with the load on all cores, and every
+part stayed at least 1 °C below its limit. With only a few busy cores, the CPU can still get closer to it: the curves then
+speed the fans up, to 100% at the limit. If your PC has a separate GPU, they also need a test in which the GPU was under load and got warmer. This
 includes results from older versions. Each new curve reaches 100% at the limit of every part. Your own config isn't
 changed, and you can load it again in FanControl at any time. The new curves don't include the overheat protection of the
 test, and nothing monitors your PC after you have switched: FanControl follows the curves, as it does with your own.

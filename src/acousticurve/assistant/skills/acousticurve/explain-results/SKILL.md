@@ -42,6 +42,10 @@ The test measures sound. It does not tell whether a fan is worn out, or which on
 - `new_speeds_tried_together` false means that nobody has tried these speeds together yet. Do not call them safe.
 - `load_percent` below 100 means that a part got close to its limit at full load with all fans at 100%, so the test used less.
   A load of 0 was left out. More load than that, as in a demanding game, was not measured. Say so.
+- `a_few_busy_cores` is about the CPU load on only a few cores, as many games use the CPU. On some CPUs that is hotter than
+  a load on all cores. If `text` is not empty, the CPU gets to its limit then even with all fans at 100%. No fan or curve
+  can prevent that, so do not suggest faster fans. A higher limit makes the fans quieter in such games, if the person
+  wants that and the app allows it. "Not tested." says nothing either way.
 - `finished` false means that conclusions are missing. Say what is left.
 
 ## New curves

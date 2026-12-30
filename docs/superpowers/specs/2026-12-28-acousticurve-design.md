@@ -1073,6 +1073,50 @@ change grows with the watts: from 60 to 40% they cost 4.3 °C at 154 W and 3.0 �
    slows itself down. The curves are then made for the full load, and must not run every fan at 100% all the time for a
    few degrees that they cannot bring.
 
+**Built like this (31 December), and where it differs:**
+
+- *The RAM load rests meanwhile.* It keeps a third of the threads busy, so the cores would not be few. The GPU load runs on.
+- *Each try takes 90 s*: 20 s without a CPU load, as a few cores leave the cooler less warm than all of them, then 70 s of
+  load. Where the temperature ends up is worked out from how slowly this cooler warmed up in the first step (off by -2.1
+  to +2.2 °C on 90% of simulated PCs). Two tries with all fans at 100%, and only if one is hotter, one at the shared speed
+  and one in the check: 3 or 6 minutes.
+- *Limits.* All rules of the other steps apply. In the first 10 s one reading 2 °C below the limit ends the load, as a core
+  is hot within seconds. If it gets there later, it runs once more from a cool PC, as that can be heat of the load before.
+- *Windows chooses the cores.* The load asks for full speed (HighQoS) and has a normal priority, or a hybrid CPU could
+  move it to its slow cores.
+- *The share* of the fans' effect is what was measured at the two speeds, blended with the ratio of the watts, or 0.85
+  if there is no power reading.
+- *The needed speeds* keep the CPU 3 °C below its limit under this load, not 5 as under the full one. The curves are
+  steep there, and the last degrees would cost the most noise.
+- *No room.* If all fans at 100% leave less than 5 °C, the curves are made for the full load only.
+- *The check* only makes fans faster for this load, at most twice. If that is not enough, the speeds that the full load
+  confirmed stay.
+
+**What the curve does in a game** with 4 to 6 busy cores: it does not know the load, only the temperature. Between 5 °C
+below the limit and the limit it rises steeply to 100%, so the fans settle where the CPU stops getting hotter. If fans can
+help, that is a little above the speed under full load. If they cannot, they run at or near 100% for as long as the game
+keeps the CPU there. A flatter end would be quieter, but then the curve would no longer reach full speed at the limit.
+Only a higher limit helps, so the pages say that.
+
+Simulated with 300 PCs of 2 to 64 cores, on seeds that neither the design nor the tests used. Half of them do not have
+the effect, a third has no power reading. "Game" is 50 minutes with a few busy cores and the GPU load, "game after full
+load" is 20 minutes of it after 40 minutes with everything under load:
+
+| CPU over its limit | Before | Now |
+| --- | --- | --- |
+| Game, 107 PCs where a few cores are hotter and fans have at least 5 °C of room | 1 | 0 |
+| Game after full load, the same PCs | 28, 24 of them by more than 1 °C | 17, 11 of them |
+| Game, 24 PCs with 0 to 5 °C of room | 6, all by less than 1 °C | 6 |
+| Game, 11 PCs that are over it even at 100% | 11 | 11 |
+| Full load, all PCs | 0 | 0 |
+
+On the 107 PCs the curves got louder by 0.15 ± 0.24 dB in the game and by 1.05 ± 0.29 dB under full load. On the 153
+without the effect nothing changed (0.11 ± 0.14 and -0.08 ± 0.16 dB). During the tests no part passed a limit; the closest
+came 0.5 °C below it, instead of 1.9.
+
+**Not known yet:** all of this is simulated, with a hot spot that grows with the watts of the busiest core. How long real
+coolers lag, and whether Windows keeps the threads on a hybrid CPU's fast cores, was not measured.
+
 SSDs were tried the same night. Reading 6 GB/s from two of them warmed them by 16 °C in 9 minutes, and four minutes with
 all case fans at 100% did not cool them, while the RAM got 10 °C cooler. A load for drives would lengthen the test and
 change no curve on that PC, so there is none. The curves still follow the drives' temperatures.

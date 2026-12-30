@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Literal
 
 from ..analysis import FanResult
+from ..curves.few_cores import on_few_cores
 from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import CoolingResult, less_load
 from ..measure.cooling_resume import FULL
@@ -26,6 +27,7 @@ from ..ui.cooling_results import (
     answer,
     checked_message,
     ended_early,
+    few_cores_message,
     finding,
     finding_text,
     is_whole,
@@ -151,6 +153,7 @@ def cooling_result(folder: Path, name: str | None, *, values: bool) -> Facts:
         },
         "less_load": less_load(result.load_shares),
         "fans": [_cooled(result, fan) for fan in result.plan.fans],
+        "a_few_busy_cores": _on_few_cores(result),
         "notes": list(notes(result)),
     }
     if values:
@@ -173,6 +176,27 @@ def cooling_result(folder: Path, name: str | None, *, values: bool) -> Facts:
             for step in (*result.steps, *result.checks)
         ]
     return found
+
+
+def _on_few_cores(result: CoolingResult) -> Facts | str:
+    if result.few_cores is None:
+        return "Not tested."
+    found = on_few_cores(result)
+    if found is None:
+        return (
+            "The CPU does not get hotter with a few busy cores than with all of them."
+        )
+    about = few_cores_message(result, fahrenheit=False)
+    return {
+        "busy_cores": found.cores,
+        "cpu_c_with_all_fans_at_100_percent": round(found.reached_c, 1),
+        "stopped_before_it_was_as_hot_as_it_gets": found.hotter_c is None,
+        "hotter_than_with_all_cores_busy_by_c": None
+        if found.hotter_c is None
+        else round(found.hotter_c, 1),
+        "limit_c": found.limit_c,
+        "text": "" if about is None else _said(about),
+    }
 
 
 def known_fans(folder: Path) -> Facts:

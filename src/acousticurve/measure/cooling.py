@@ -92,6 +92,7 @@ from .few_cores import (
     REST_S,
     TRY_S,
     ends_at,
+    has_more_room,
     hotter_c,
     in_which,
     slowness_s,
@@ -1148,7 +1149,8 @@ class CoolingTest:
     ) -> None:
         """Whether that heats the CPU more than the load on all cores, which first shows
         with all fans at 100%."""
-        if self._few is not None or loads != in_which(self._plan.loads):
+        known = self._few is not None and not has_more_room(self._few, self._limits)
+        if known or loads != in_which(self._plan.loads):
             return
         shares, tries = self._shares, self._tries
         found = FewCores(loads)

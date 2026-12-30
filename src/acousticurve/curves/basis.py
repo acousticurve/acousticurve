@@ -7,11 +7,12 @@ from dataclasses import dataclass, replace
 from ..analysis import FanResult
 from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
 from ..measure.cooling_model import CoolingResult, load_name
+from ..measure.few_cores import ROOM_C
 from ..profile.store import Profile
 from .config import identifier, number, objects, section_of
 from .effects import MATTERS_C, CoolingModel, Effect
 from .few_cores import MARGIN_C as FEW_CORES_MARGIN_C
-from .few_cores import ROOM_C, FewCoresHeat, few_cores_heat
+from .few_cores import FewCoresHeat, few_cores_heat
 from .plan import CurveError
 from .search import quietest_speeds
 from .sensors import gpu_was_seen

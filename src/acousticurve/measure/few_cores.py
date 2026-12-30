@@ -1,12 +1,12 @@
 """The CPU load on a few cores, compared with the one on all of them."""
 
 import math
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 
 import numpy as np
 
 from ..dsp.arrays import Floats
-from .cooling_model import CoolingStep, Load
+from .cooling_model import CoolingStep, FewCores, Load
 from .cooling_together import is_shared
 
 HOTTER_C = 2.0
@@ -17,6 +17,9 @@ their cooler gets less warm, and this brings it closer to that."""
 TRY_S = 70.0
 """How long they work. The spot of a core is hot within seconds, and where the cooler
 ends up can be worked out from how slow it is."""
+ROOM_C = 5.0
+"""So far below its limit the CPU has to stay with all fans at 100%. With less, the
+fans would run at nearly 100% under every load, for a few degrees."""
 JUMPS_IN_S = 10.0
 """For that spot. Until then, one reading close to a limit is enough to stop."""
 _CHIP_S = 12
@@ -37,6 +40,14 @@ def in_which(loads: Iterable[tuple[Load, ...]]) -> tuple[Load, ...] | None:
     """The set of loads that heats the CPU most, by the others that run with it."""
     with_cpu = [some for some in loads if "cpu" in some]
     return max(with_cpu, key=len, default=None)
+
+
+def has_more_room(few: FewCores, limits: Mapping[str, float]) -> bool:
+    """It was stopped near a limit that has been raised since, so nobody knows how hot
+    it gets."""
+    if not few.too_hot or few.too_hot not in limits:
+        return False
+    return few.reached_c <= limits[few.too_hot] - ROOM_C
 
 
 def slowness_s(rise: Floats) -> float:

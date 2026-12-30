@@ -306,6 +306,20 @@ def test_going_on_measures_only_what_is_missing() -> None:
     assert [step.part for step in whole if step is not None] == [0, 1]
 
 
+def test_a_higher_limit_makes_it_try_again() -> None:
+    pc = hot_cores(3.0)
+    with pytest.raises(CoolingTestError) as caught:
+        run(pc, 79, until="step")
+    stopped = caught.value.result
+    assert stopped is not None and few_of(stopped).too_hot
+    pc.tried_cores.clear()
+    run(pc, 79.5, earlier=stopped)
+    assert pc.tried_cores == []
+    result = run(pc, 95, earlier=stopped)
+    assert pc.tried_cores[:2] == [4, 2]
+    assert not few_of(result).too_hot and few_of(result).steps
+
+
 def test_an_older_result_goes_on_without_it(tmp_path: Path) -> None:
     whole = replace(run(SimulatedPC()), few_cores=None)
     pc, check = hot_cores(), Script(SPEEDS)

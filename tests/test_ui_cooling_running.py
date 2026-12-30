@@ -63,6 +63,7 @@ class Run:
             more.get("percent", 40.0 if fan else None),
             int(more.get("round", 0)),
             others=more.get("others", 100.0),
+            cores=int(more.get("cores", 0)),
         )
         self.heat.told(now)
         self.test.add(now)
@@ -290,3 +291,27 @@ def test_a_fancontrol_that_answers_again_before_normal_use_is_not_lost() -> None
     run.test.add(CoolingProgress("restoring", "Your fans", 0, 4, lost=True))
     run.tell("everyday", "Use your PC as usual", everyday_s=1500)
     assert not run.test.lost and run.page().can_skip
+
+
+def test_the_title_says_how_many_cores_are_busy() -> None:
+    run = Run()
+    page = run.tell("few-cores", "Load, CPU load on 4 cores", done=1, cores=4)
+    assert page.title == "Measuring with only 4 busy cores"
+    assert page.text.startswith("All fans at 100%. Many games keep only a few")
+    page = run.tell("few-cores", "", done=1, cores=1, percent=60)
+    assert page.title == "Measuring with only 1 busy core"
+    assert page.text.startswith("All fans at 60%.")
+    page = run.tell("check", "", done=5, cores=4, round=2)
+    assert page.title == "Checking the new speeds with only 4 busy cores"
+
+
+def test_the_bar_does_not_go_back_for_a_few_cores() -> None:
+    run = Run()
+    run.tell("load-rise", "", total=6, done=0)
+    shown: list[float] = []
+    for stage, cores in (("few-cores", 4), ("few-cores", 2), ("shared", 0)):
+        for _ in range(3):
+            run.now += 45
+            page = run.tell(stage, "", total=6, done=1, cores=cores, percent=80)
+            shown.append(sum(part.done * part.share for part in page.parts))
+    assert shown == sorted(shown)
