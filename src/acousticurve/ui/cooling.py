@@ -860,7 +860,7 @@ def _steps(
     alone_s = estimate_seconds(plan, check=False)
     check_s = estimate_seconds(plan) - alone_s
     longest_check_s = CHECK_ROUNDS * len(plan.loads) * (CHECK_LASTS_S + FULL_SPEED_S)
-    step_s = (alone_s - warm_ups_s) / max(1, count_steps(missing))
+    step_s = (alone_s - warm_ups_s) / max(1, count_steps(plan, missing))
     speeds = [f"{p:g}%" for p in sorted(plan.percents)]
     loads = "CPU, GPU and RAM together"
     if len(plan.loads) > 1:

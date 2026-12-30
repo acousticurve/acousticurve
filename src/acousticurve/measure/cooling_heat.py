@@ -65,7 +65,8 @@ def judge(full: CoolingStep, first: CoolingStep, again: CoolingStep) -> PowerCha
 
 def _explained(full: CoolingStep, step: CoolingStep) -> bool:
     """A fan can only change the power by making something warmer."""
-    return step.fan is None or any(
+    alike = step.fan is None and step.asked == full.asked
+    return alike or any(
         degrees - full.temperatures[sensor] >= MATTERS_C
         for sensor, degrees in step.temperatures.items()
     )
@@ -74,7 +75,8 @@ def _explained(full: CoolingStep, step: CoolingStep) -> bool:
 def compare_with_last(
     steps: Sequence[CoolingStep], first: CoolingStep, last: CoolingStep
 ) -> list[CoolingStep]:
-    """The steps after the 100% step at the end showed that the first was disturbed."""
+    """The steps from first on, after the same speeds at the end showed that it was
+    disturbed."""
 
     def judged(step: CoolingStep) -> CoolingStep:
         if step is first:
@@ -86,7 +88,11 @@ def compare_with_last(
         return replace(step, power_change="disturbed")
 
     group = (first.part, first.loads)
-    return [judged(s) if (s.part, s.loads) == group else s for s in steps]
+    start = next((at for at, step in enumerate(steps) if step is first), 0)
+    return [
+        judged(s) if at >= start and (s.part, s.loads) == group else s
+        for at, s in enumerate(steps)
+    ]
 
 
 def power_notes(result: CoolingResult) -> list[str]:

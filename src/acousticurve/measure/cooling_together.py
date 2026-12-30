@@ -29,6 +29,12 @@ def own_speed(percent: float, shared: float) -> float:
     return float(max(slower, min(percent, _SLOWEST)))
 
 
+def tells_enough(percent: float, others: float) -> bool:
+    """Whether a fan at this speed shows what it does, compared with the others' speed.
+    One that cannot run much slower than them shows more at 100%."""
+    return _heat(percent) - _heat(others) >= _heat(others) / 2
+
+
 def expected_at(
     percent: float, full: CoolingStep, now: Mapping[str, float], shared: float
 ) -> dict[str, float]:
@@ -78,7 +84,6 @@ def compared_with(
         if one.fan is None
         and (one.part, one.loads) == (step.part, step.loads)
         and one.power_change != "disturbed"
-        and (is_shared(one) or min(one.percents.values(), default=FULL) >= FULL)
     ]
     return min(known, key=apart, default=None)
 

@@ -5,14 +5,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.optimize import lsq_linear
 
 from ..dsp.arrays import Floats
 from ..measure.cooling_model import MATTERS_C, CoolingStep, LeftOutStep, Load
+from ..measure.cooling_together import is_shared
 from .speeds import FULL
 
 _UNSETTLED_WEIGHT = 0.25
 _SLOW_ENOUGH = 60.0
 """Percent. Faster steps alone do not tell what a fan does at a quiet speed."""
+_STOPPED = 10.0
+"""Percent that a fan which stood still counts as: some air passes it all the same."""
 
 
 @dataclass(frozen=True)
@@ -51,10 +55,20 @@ class _Response:
         return float(np.interp(percent, self.percents, self.degrees))
 
 
+@dataclass(frozen=True)
+class _PerSpeed:
+    """The same for fans that were slowed together: in proportion to 1/speed."""
+
+    degrees: float
+
+    def at(self, percent: float) -> float:
+        return self.degrees * _slowness(percent)
+
+
 @dataclass(frozen=True, eq=False)
 class _Fit:
     base: float
-    responses: Mapping[str, _Response]
+    responses: Mapping[str, _Response | _PerSpeed]
     cooler: Mapping[int, float]
     """By part of the test, how much cooler the room was than in the warmest part."""
 
@@ -70,14 +84,18 @@ class CoolingModel:
         ]
         self._too_warm = [left for left in left_out if left.why == "too-warm"]
         everywhere = [set(step.percents) for step in self._steps]
-        shared = set.intersection(*everywhere) if everywhere else set[str]()
-        self.fans = tuple(f for f in _in_order(self._steps) if f in shared)
+        known = set.intersection(*everywhere) if everywhere else set[str]()
+        self.fans = tuple(f for f in _in_order(self._steps) if f in known)
         self.loads = tuple(dict.fromkeys(step.loads for step in self._steps))
+        self._together = {step.loads for step in self._steps if is_shared(step)}
+        """The loads under which all fans were slowed at once."""
         self.sensors = tuple(
             dict.fromkeys(s for step in self._steps for s in step.temperatures)
         )
         self._fits = {
-            (load, sensor): self._fit(chosen, sensor)
+            (load, sensor): self._fit_together(chosen, sensor)
+            if load in self._together
+            else self._fit(chosen, sensor)
             for load in self.loads
             for sensor in self.sensors
             if (chosen := self._with(load, sensor))
@@ -115,6 +133,10 @@ class CoolingModel:
 
     def knows(self, fan: str, loads: tuple[Load, ...]) -> bool:
         """Whether enough of its speeds were measured under these loads."""
+        if loads in self._together and not any(
+            step.fan == fan and step.loads == loads for step in self._steps
+        ):
+            return False
         speeds = {round(percent) for percent in self._speeds(fan, loads)}
         return len(speeds) > 1 and min(speeds) <= _SLOW_ENOUGH
 
@@ -122,12 +144,13 @@ class CoolingModel:
         return any(s.fan == fan and s.loads == loads for s in self._too_warm)
 
     def slowest_safe(self, fan: str, sensor: str | None = None) -> float:
-        """The slowest speed above those that got this, or anything, too warm."""
+        """The slowest speed above those that got this, or anything, too warm while the
+        others ran at 100%."""
         return max(
             (
                 min(p for p in self._speeds(fan, left.loads) if p > left.percent)
                 for left in self._too_warm
-                if left.fan == fan and sensor in (None, left.sensor)
+                if left.fan == fan and sensor in (None, left.sensor) and _alone(left)
             ),
             default=0.0,
         )
@@ -244,6 +267,61 @@ class CoolingModel:
             percents = np.array(at_levels, dtype=np.float64)
             responses[fan] = _Response(percents, degrees)
         return _Fit(base + warmest, responses, cooler)
+
+    def _fit_together(self, steps: Sequence[CoolingStep], sensor: str) -> _Fit:
+        """One value for each fan, as few steps have to tell what all of them do at any
+        speed. None can be below 0: no fan cools less by running faster.
+
+        On simulated PCs, one more value for how the fans add up made hardly any
+        difference.
+        """
+        parts = sorted({s.part for s in steps})
+
+        def row(part: int, percents: Mapping[str, float]) -> list[float]:
+            rooms = [float(part == one) for one in parts]
+            return rooms + [_slowness(percents[fan]) for fan in self.fans]
+
+        rows = [row(s.part, s.percents) for s in steps]
+        degrees = [s.temperatures[sensor] for s in steps]
+        weights = [_weight(s) for s in steps]
+        lowest = [-np.inf] * len(parts) + [0.0] * len(self.fans)
+
+        def solved() -> list[float]:
+            by = np.sqrt(weights)
+            table = np.array(rows) * by[:, None]
+            found = lsq_linear(table, np.array(degrees) * by, (lowest, np.inf))
+            values: list[float] = found.x.tolist()
+            return values
+
+        values = solved()
+        for left in self._too_warm:
+            if (left.loads, left.sensor) != (steps[0].loads, sensor):
+                continue
+            if not left.percents.keys() >= {*self.fans}:
+                continue
+            at = row(left.part if left.part in parts else parts[-1], left.percents)
+            if float(np.dot(at, values)) < left.reached_c:
+                # It would have got warmer still, but this much is certain.
+                rows.append(at)
+                degrees.append(left.reached_c)
+                weights.append(1.0)
+                values = solved()
+        rooms = values[: len(parts)]
+        warmest = max(rooms)
+        cooler = {p: warmest - room for p, room in zip(parts, rooms, strict=True)}
+        each = zip(self.fans, values[len(parts) :], strict=True)
+        return _Fit(warmest, {fan: _PerSpeed(value) for fan, value in each}, cooler)
+
+
+def _slowness(percent: float) -> float:
+    """0 at full speed."""
+    return FULL / max(percent, _STOPPED) - 1
+
+
+def _alone(left: LeftOutStep) -> bool:
+    return all(
+        percent >= FULL for fan, percent in left.percents.items() if fan != left.fan
+    )
 
 
 def _values(steps: Sequence[CoolingStep], sensor: str) -> list[float]:

@@ -119,9 +119,8 @@ class RunningCooling:
         self.lost = progress.lost or (self.lost and progress.stage == "restoring")
         # Those from before a stop are done already, and do not count here.
         left = progress.total - progress.done
-        step = max(
-            0, min(count_steps(self._missing) - left, count_steps(self._missing))
-        )
+        steps = count_steps(self._setup.plan, self._missing)
+        step = max(0, min(steps - left, steps))
         if progress.total == 0:
             step = 0
         if step != self._step or progress.stage not in ("step", "repeat"):

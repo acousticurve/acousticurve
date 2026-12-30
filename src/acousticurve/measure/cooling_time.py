@@ -35,7 +35,8 @@ def estimate_seconds(
     loads this PC cannot run. check: the new speeds are tried together afterwards.
     """
     missing = open_steps(plan, earlier)
-    seconds = count_steps(missing) * _usual_step_s(plan) + len(missing) * _WARM_UP_S
+    seconds = count_steps(plan, missing) * _usual_step_s(plan)
+    seconds += len(missing) * _WARM_UP_S
     if check and (missing or earlier is None or not earlier.checked):
         steps = CHECK_ROUNDS * len(plan.loads)
         seconds += steps * (_usual_step_s(plan) + FULL_SPEED_S)
@@ -48,7 +49,11 @@ def estimate_range(
     """The shortest and the longest time to expect, with the check. Nobody knows before
     the test whether the PC can cool the full load, or how soon it gets steady."""
     missing = open_steps(plan, earlier)
-    longest_s = count_steps(missing) * plan.longest_step_s
+    longest_s = count_steps(plan, missing) * plan.longest_step_s
+    if plan.slows_together:
+        # Each shared speed may have to be measured, and one is counted.
+        spare_s = (len(plan.shared) - 1) * plan.longest_step_s
+        longest_s += len(missing) * spare_s
     longest_s += len(missing) * (_WARM_UP_S + _SEARCH_S)
     if missing or earlier is None or not earlier.checked:
         steps = CHECK_ROUNDS * len(plan.loads)
@@ -57,9 +62,15 @@ def estimate_range(
     return shortest_s, max(shortest_s, longest_s)
 
 
-def count_steps(missing: OpenSteps) -> int:
-    """With all fans at 100%, which is measured before and after the others."""
-    return sum(sum(map(len, fans.values())) + 2 for fans in missing.values())
+def count_steps(plan: CoolingTestPlan, missing: OpenSteps) -> int:
+    around = steps_with_all(plan)
+    return sum(sum(map(len, fans.values())) + around for fans in missing.values())
+
+
+def steps_with_all(plan: CoolingTestPlan) -> int:
+    """Those under each load in which all fans run alike: at 100%, then slower, and at
+    the end once more. Finding the slower speed can take one or two more."""
+    return 3 if plan.slows_together else 2
 
 
 class TimeLeft:
@@ -78,7 +89,7 @@ class TimeLeft:
         check: bool = False,
     ) -> None:
         self.everyday_s = everyday_s
-        self.steps = count_steps(missing)
+        self.steps = count_steps(plan, missing)
         """Not finished yet."""
         self._warm_ups_s = float(len(missing) * _WARM_UP_S)
         self._loads = len(missing)
