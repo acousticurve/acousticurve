@@ -328,6 +328,20 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "fan-fine": (lambda s: s.fan_page().title, "CPU cooler does not hum"),
     "live": (lambda s: len(s.live_page().now.across) > 100, True),
     "live-off": (lambda s: s.live_page().state, "off"),
+    "recording-off": (lambda s: s.recording_page().message, None),
+    "recording": (
+        lambda s: getattr(s.recording_page().message, "text", ""),
+        "23 sensors, once a second.",
+    ),
+    "recording-stopped": (
+        lambda s: getattr(s.recording_page().message, "text", ""),
+        "The disk is nearly full. AcoustiCurve tries again every minute.",
+    ),
+    "recording-exported": (
+        lambda s: getattr(s.recording_page().news, "fact", ""),
+        "Exported.",
+    ),
+    "recording-delete": (lambda s: s.recording_page().asks_delete, True),
     "settings": (lambda s: s.page, "settings"),
     "share": (lambda s: shared(s)[1], ["pulses", "fine"]),
     "share-several": (lambda s: shared(s)[0], "2 of 5 fans hum"),

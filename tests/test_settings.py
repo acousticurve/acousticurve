@@ -19,6 +19,7 @@ def test_keeps_what_was_saved(tmp_path: Path) -> None:
         level="high",
         part_limits={"CPU": 87},
         maximums={"Some card": 90},
+        recording=True,
     )
     save_settings(settings, path)
     assert load_settings(path) == settings

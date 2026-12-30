@@ -12,6 +12,7 @@ import numpy as np
 
 from ..dsp.arrays import Floats
 from ..measure.model import MicrophoneKind
+from ..sensors.export import Period
 from ..units import TemperatureUnit
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ type Page = Literal[
     "cooling",
     "curves",
     "live",
+    "recording",
     "settings",
 ]
 type Mark = Literal["good", "problem", "unknown", "none"]
@@ -631,6 +633,37 @@ class CurvesPage:
 
 
 @dataclass(frozen=True)
+class RecordingPage:
+    """The sensors that are recorded while the app is open."""
+
+    on: bool
+    message: Message | None
+    """Whether it works, or why not."""
+    kept: str
+    """How much there is, and since when."""
+    has_data: bool
+    period: Period
+    """What to export."""
+    can_change: bool
+    """Whether the recording can be exported or deleted now."""
+    waits: str = ""
+    """Why not, if there is something."""
+    exporting: bool = False
+    asks_delete: bool = False
+    """People have to say it again."""
+    news: Message | None = None
+    """What came of the last export, or of deleting."""
+    file: str = ""
+    """The CSV file, once it is there."""
+    file_name: str = ""
+    """Suggested for the next one."""
+    numbers: str = ""
+    """How this PC writes numbers. Empty if that is with a point and commas."""
+    point: bool = False
+    """People want a point and commas all the same."""
+
+
+@dataclass(frozen=True)
 class ReportPanel:
     """Lies over the page while people save a report."""
 
@@ -722,7 +755,7 @@ class Pages(Protocol):
         ...
 
     def rail(self) -> tuple[RailStep, ...]:
-        """The steps of the path that are built; Live spectrum and Settings are not."""
+        """The steps of the path. What is below them, such as Settings, is not in it."""
         ...
 
     def status(self) -> FansStatus: ...
@@ -740,6 +773,7 @@ class Pages(Protocol):
     def live_page(self) -> LivePage: ...
     def cooling_page(self) -> CoolingPage: ...
     def curves_page(self) -> CurvesPage: ...
+    def recording_page(self) -> RecordingPage: ...
     def share_panel(self) -> SharePanel: ...
     def report_panel(self) -> ReportPanel: ...
 
@@ -826,6 +860,22 @@ class Pages(Protocol):
 
     def choose_curves(self, key: str) -> None: ...
     def reset_peaks(self) -> None: ...
+    def record_sensors(self, on: bool) -> None: ...
+    def choose_period(self, period: Period) -> None: ...
+    def choose_point(self, point: bool) -> None: ...
+
+    @property
+    def recording_alert(self) -> str:
+        """For every page, if it should record but cannot."""
+        ...
+
+    def export_sensors(self, place: Path) -> None: ...
+    def stop_export(self) -> None: ...
+    def ask_to_delete(self, asks: bool) -> None:
+        """Show the question first, or take it back."""
+        ...
+
+    def delete_sensors(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...
     def choose_colours(self, colours: Colours) -> None: ...
     def choose_assistants(self, allowed: bool) -> None: ...

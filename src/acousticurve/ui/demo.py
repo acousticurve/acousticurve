@@ -40,6 +40,7 @@ from ..fancontrol.model import (
     UnusedHeader,
     WrongFanControlError,
 )
+from ..fancontrol.rpc import Sensor
 from ..fancontrol.warmth import too_warm
 from ..measure.cooling import CoolingProgress
 from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
@@ -48,6 +49,10 @@ from ..measure.soundtest import SoundTest
 from ..pairs import ListenedPair
 from ..profile.store import FanToTest, Profile, save_profile
 from ..report import save_report
+from ..sensors.recorder import Recorder
+from ..sensors.samples import Block, Channel, Run, pack
+from ..sensors.store import Store
+from ..sensors.style import Style
 from .demo_cooling import (
     DemoCooling,
     DemoHeat,
@@ -108,6 +113,11 @@ type DemoState = Literal[
     "fan-fine",
     "live",
     "live-off",
+    "recording-off",
+    "recording",
+    "recording-stopped",
+    "recording-exported",
+    "recording-delete",
     "settings",
     "share",
     "share-several",
@@ -261,6 +271,10 @@ class DemoPc:
     """It is the cooling test that has the fans."""
     hangs: threading.Event | None = None
     """FanControl does not answer at the end of a test until this is set."""
+    full_disk: bool = False
+    """For what is recorded of the sensors."""
+    decimal_comma: bool = False
+    """In Windows' regional settings."""
     _skipped_s: float = 0.0
     _warmer_c: float = 0.0
     _warmed_at: float | None = None
@@ -304,9 +318,10 @@ def _nearer(warmer_c: float, slow: float, seconds: float) -> float:
 class _DemoLink:
     restart_covered = True
 
-    def __init__(self, pc: DemoPc, told: Told) -> None:
+    def __init__(self, pc: DemoPc, told: Told, recorder: Recorder) -> None:
         self._pc = pc
         self._told = told
+        self._recorder = recorder
 
     def fans(self) -> list[Fan]:
         return [f.fan for f in self._pc.fans]
@@ -347,19 +362,39 @@ class _DemoLink:
                 name: None if c is None else c + warmer.get(name, 0.0)
                 for name, c in shown.items()
             }
+        rpm = {
+            f.fan.identifier: f.full_rpm * percents[f.fan.identifier] / 100
+            if f.fan.has_speed_signal
+            else None
+            for f in self._pc.fans
+        }
+        self._recorder.hear(self._sensors(rpm, percents, shown))
         return Readings(
-            {
-                f.fan.identifier: f.full_rpm * percents[f.fan.identifier] / 100
-                if f.fan.has_speed_signal
-                else None
-                for f in self._pc.fans
-            },
+            rpm,
             percents,
             shown,
             {"cpu": 38.0, "gpu": 21.0},
             {"cpu": self._pc.cpu_percent, "gpu": 2.0},
             {"GPU fan": 0.0},
         )
+
+    def _sensors(
+        self,
+        rpm: Mapping[str, float | None],
+        percents: Mapping[str, float],
+        celsius: Mapping[str, float | None],
+    ) -> list[Sensor]:
+        fans = {f.fan.identifier: f.fan.name for f in self._pc.fans}
+        named = {t.identifier: t.name for t, _ in self._pc.temperatures}
+        return [
+            *(Sensor(f, "Control", n, "", percents[f]) for f, n in fans.items()),
+            *(Sensor(f"{f}/rpm", "Rpm", n, "", rpm[f]) for f, n in fans.items()),
+            *(Sensor(t, "Temperature", n, "", celsius[t]) for t, n in named.items()),
+            *(
+                Sensor(f"windows/cpu/0/core/{i}/power", "Power", f"CPU core {i}", "", 2)
+                for i in range(8)
+            ),
+        ]
 
     def begin(
         self,
@@ -491,6 +526,10 @@ def demo_services(
 ) -> Services:
     """folder: for settings and results. pace: 1 records as slowly as a real test."""
     pc = pc or DemoPc(pace=pace)
+    recorder = Recorder(
+        folder / "sensors.sqlite3",
+        free_bytes=lambda _: 0 if pc.full_disk else 10**12,
+    )
 
     def open_microphone(device: InputDevice, on_block: OnBlock) -> LiveMicrophone:
         if pc.unplugged:
@@ -504,7 +543,7 @@ def demo_services(
             raise WrongFanControlError(
                 "Your FanControl is too old for AcoustiCurve. Update it and try again."
             )
-        return _DemoLink(pc, told)
+        return _DemoLink(pc, told, recorder)
 
     def run_sound_test(
         link: FanLink,
@@ -533,7 +572,9 @@ def demo_services(
             place, folder, result, said
         ),
         cooling=cooling_services(pc.cooling, folder),
+        recorder=recorder,
         settings_path=folder / "settings.json",
+        style_of_this_pc=lambda: Style(",", ";") if pc.decimal_comma else Style(),
     )
 
 
@@ -670,6 +711,18 @@ def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
     )
 
 
+def _record_days(place: Path) -> None:
+    """Some hours of the last days, as if they had been recorded."""
+    rng, now = np.random.default_rng(4), time.time()
+    channels = tuple(Channel(f"/lpc/demo/0/temperature/{i}", "Power") for i in range(9))
+    seconds = np.arange(1800)
+    with Store(place) as store:
+        for days in range(9, 0, -1):
+            wanders = 40 + np.cumsum(rng.normal(size=(1800, 9)), axis=0)
+            run = Run((now - days * 86400) // 3600 * 3600)
+            store.save([pack(Block(run, channels, seconds * 10, wanders))])
+
+
 _SLOW: dict[DemoState, float] = {
     "cooling-everyday": 0.05,
     "cooling-soon": 0.05,
@@ -797,6 +850,11 @@ class DemoSession(Session):
                     )
             case "unfinished" | "share-unfinished":
                 latest = _only(result, "CPU cooler", "Rear exhaust")
+            case "recording" | "recording-exported" | "recording-delete":
+                _record_days(folder / "sensors.sqlite3")
+                pc.decimal_comma = state == "recording-exported"
+            case "recording-stopped":
+                pc.full_disk = True
             case _:
                 pass
         if state.startswith(("cooling", "curves")) and state != "cooling-no-sound":
@@ -1012,6 +1070,8 @@ class DemoSession(Session):
                 self.show("live")
             case "live-off":
                 self.show("live")
+            case _ if state.startswith("recording"):
+                yield from self._record(state)
             case "settings":
                 self.show("settings")
             case "report":
@@ -1065,6 +1125,23 @@ class DemoSession(Session):
                 self.open_share()
             case _:
                 pass
+
+    def _record(self, state: DemoState) -> Iterator[Callable[[], bool]]:
+        self.show("recording")
+        if state == "recording-off":
+            return
+        self.record_sensors(True)
+        mark = "problem" if state == "recording-stopped" else "good"
+        yield lambda: getattr(self.recording_page().message, "mark", "") == mark
+        if state == "recording-stopped":
+            return
+        yield lambda: self.recording_page().has_data
+        if state == "recording-exported":
+            self.choose_period("averages")
+            self.export_sensors(self._folder / self.recording_page().file_name)
+            yield lambda: self.recording_page().news is not None
+        elif state == "recording-delete":
+            self.ask_to_delete(True)
 
     def _listen(self) -> Iterator[Callable[[], bool]]:
         self.show("microphone")

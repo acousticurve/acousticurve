@@ -114,6 +114,17 @@ Rectangle {
                 }
 
                 NavItem {
+                    alert: rail.shown.recording_alert
+                    current: rail.shown.page === "recording"
+                    low: rail.low
+                    sign: "clock"
+                    text: "Record sensors"
+                    width: always.width
+
+                    onClicked: rail.actions.show("recording")
+                }
+
+                NavItem {
                     current: rail.shown.page === "settings"
                     enabled: !rail.shown.testing
                     low: rail.low
