@@ -296,3 +296,14 @@ def test_the_limit_of_the_cooling_test_follows(
     found = list_temperatures({}, shown, "", [Card("Card", most)])
     (row,) = PartLimits().rows(found, None, fahrenheit=False)
     assert (row.degrees, row.highest) == (offered, highest)
+
+
+def test_an_unusual_identifier_does_not_break_the_connection() -> None:
+    sensors = [
+        Sensor(f"NvAPI/{n}", "Temperature", "GPU", f"GeForce RTX {n}", 50.0)
+        for n in (5070, 5080)
+    ]
+    cards = [Card("GeForce RTX 5070", 85.0), Card("GeForce RTX 5080", 88.0)]
+    found = find_maximums(sensors, cards=cards)
+    assert all(found[s.identifier] <= 88 for s in sensors if s.identifier in found)
+    assert list_temperatures({}, sensors, cards=cards)

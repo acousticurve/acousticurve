@@ -364,7 +364,9 @@ RADEON = FakeInfo(vendor=AMD, model=0x747E)
     [
         ([VULKAN, D3D12, OPENGL, SOFTWARE], True),
         ([IN_CPU, VULKAN, D3D12, replace(OPENGL, vendor=AMD), SOFTWARE], True),
-        ([VULKAN, replace(OPENGL, vendor=0)], True),
+        # AMD's name in OpenGL is not always known. Here it is the one in the CPU.
+        ([IN_CPU, VULKAN, replace(OPENGL, vendor=0)], True),
+        ([VULKAN, replace(OPENGL, vendor=0)], False),
         ([VULKAN, D3D12, RADEON], False),
         # Without Vulkan.
         ([VULKAN, D3D12, replace(RADEON, backend="D3D12")], False),
