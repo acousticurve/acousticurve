@@ -111,19 +111,24 @@ def _because(change: Faster) -> str:
 
 @dataclass(frozen=True)
 class StillPulsing:
-    percents: Mapping[str, float]
-    """The speeds of the fans, by name."""
+    names: Sequence[str]
+    """Of the fans. Two can have the same one."""
+    percents: Sequence[float]
+    """Their speeds, in the same order."""
     when: str
     """They run at these speeds."""
     heard: bool
+    most_db: float
+    """How much louder all fans may get to end it."""
     unchecked: bool
 
 
 def still_pulses(times: Sequence[StillPulsing]) -> str:
-    """The same fans, while the PC is cool, under load or both."""
-    names = list(times[0].percents)
+    """The same fans, while the PC is cool, under load or both. Heard at both or at
+    neither."""
+    first = times[0]
     at = [
-        f"{listed(f'{one.percents[name]:g}%' for name in names)} {one.when}"
+        f"{listed(f'{percent:g}%' for percent in one.percents)} {one.when}"
         for one in times
     ]
     if any(one.unchecked for one in times):
@@ -133,11 +138,13 @@ def still_pulses(times: Sequence[StillPulsing]) -> str:
         )
     else:
         why = (
-            "Nothing was found that avoids it without making your fans much louder "
-            "or one of them hum, so these speeds stay."
+            "Nothing was found that avoids it without making your fans more than "
+            f"{first.most_db:g} dB louder or one of them hum, so these speeds stay."
         )
-    may = "" if any(one.heard for one in times) else "may "
-    return f"{listed(names)} {may}pulse together: at {', and at '.join(at)}. {why}"
+    may = "" if first.heard else "may "
+    return (
+        f"{listed(first.names)} {may}pulse together: at {', and at '.join(at)}. {why}"
+    )
 
 
 def not_heated(names: Sequence[str]) -> str:

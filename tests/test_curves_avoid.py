@@ -401,9 +401,45 @@ def test_one_note_for_all_that_still_pulses(tones: Tones) -> None:
     assert note == (
         "Front intakes, Exhaust and Floor intake may pulse together: at 20%, 20% and "
         f"20% while your PC is cool, and at {front}, {rear} and {floor} under load. "
-        "Nothing was found that avoids it without making your fans much louder or one "
-        "of them hum, so these speeds stay."
+        "Nothing was found that avoids it without making your fans more than 1 dB "
+        "louder or one of them hum, so these speeds stay."
     )
+    tones(dict.fromkeys(ALL, 0.01), heard=True)
+    assert "more than 3 dB louder" in made().notes[-1]
+
+
+def test_two_fans_with_one_name_stay_two(tones: Tones) -> None:
+    fans = profile(
+        replace(sound(FRONT, loud=-30), name="Case Fan"),
+        replace(sound(REAR), name="Case Fan"),
+        sound(FLOOR),
+    )
+    called = {str(fan.identifier): fan.name for fan in fans.fans}
+    result = replace(cooling(STEPS, LIMITS), fans=called)
+    tones({FRONT: 0.01, REAR: 0.01})
+    note = build_plan(fans, result, {}).notes[-1]
+    assert note.startswith("Case Fan and Case Fan pulse together: at 20% and 20% while")
+    fans = replace(fans, fans=[fans.fans[1], *fans.fans[::2]])
+    tones({FRONT: 4, REAR: 4.4})
+    rear = next(f for f in build_plan(fans, result, {}).fans if f.identifier == REAR)
+    assert "because it would pulse with the other Case Fan." in rear.why
+
+
+def test_a_faster_quiet_speed_must_not_pulse_under_load(tones: Tones) -> None:
+    """The exhaust gets away from the front intakes at 30%, but that is where they meet
+    under load, and it hums at any faster speed."""
+    fans = profile(
+        sound(FRONT, loud=-30), sound(REAR, loud=-60, bad=[(35, 100)]), sound(FLOOR)
+    )
+    result = cooling(STEPS, dict.fromkeys(LIMITS, 100.0))
+    before = build_plan(fans, result, {})
+    assert needed_of(before)[FRONT] == needed_of(before)[REAR] == 25
+    tones({FRONT: 4, REAR: 1.8}, more_hz={FRONT: 80, REAR: 124})
+    assert tones.at(quiet_of(before)) and not tones.at(needed_of(before))
+    assert not tones.at({FRONT: 20, REAR: 30}) and tones.at({FRONT: 25, REAR: 30})
+    after = build_plan(fans, result, {})
+    assert quiet_of(after) == quiet_of(before)
+    assert needed_of(after) == needed_of(before)
 
 
 def test_a_speed_against_pulsing_is_not_needed_to_cool() -> None:

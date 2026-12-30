@@ -51,11 +51,13 @@ def keep_apart(
     held: Percents,
     louder_db: Callable[[Percents], float],
     is_safe: Callable[[Percents], bool] = lambda _: True,
+    is_free: Callable[[Percents], bool] = lambda _: True,
 ) -> Apart:
     """The least loudness and pulsing, from these speeds up. percents: allowed ones.
 
     held: fans whose speed cannot be changed. louder_db: how much louder all fans get
     with these speeds. is_safe: whether every part stays as cool with them as it did.
+    is_free: whether they also make no fan pulse at the other set of speeds.
     """
 
     def pairs(at: Percents) -> Sequence[Pulsing]:
@@ -69,7 +71,7 @@ def keep_apart(
         refused = refused or not fine
         return fine
 
-    search = _Search(speeds, percents, pairs, louder_db)
+    search = _Search(speeds, percents, pairs, louder_db, is_free)
     best = search.best(safe)
     left = _together(pairs(best))
     unchecked = False
@@ -112,6 +114,16 @@ def louder_than(
     return lambda percents: level(percents) - before_db
 
 
+def none_moved(before: Percents, now: Percents, found: Sequence[Pulsing]) -> bool:
+    """Whether all fans that pulse run as fast as before."""
+    return all(now.get(fan) == before.get(fan) for pair in found for fan in pair.fans)
+
+
+def most_louder_db(*, heard: bool) -> float:
+    """What it may cost to end the pulsing of two fans."""
+    return _HEARD_WORTH_DB if heard else _PREDICTED_WORTH_DB
+
+
 def _together(pairs: Sequence[Pulsing]) -> tuple[Together, ...]:
     """One for all fans that pulse with each other, also by way of a third one."""
     groups: list[Together] = []
@@ -130,10 +142,7 @@ def _together(pairs: Sequence[Pulsing]) -> tuple[Together, ...]:
 
 def _worth_db(pairs: Sequence[Pulsing]) -> float:
     """Of all that pulses. Fewer fans in a group are no gain, as it still pulses."""
-    return sum(
-        _HEARD_WORTH_DB if group.heard else _PREDICTED_WORTH_DB
-        for group in _together(pairs)
-    )
+    return sum(most_louder_db(heard=group.heard) for group in _together(pairs))
 
 
 @dataclass(frozen=True)
@@ -142,6 +151,7 @@ class _Search:
     start: Percents
     pairs: FindPairs
     louder_db: Callable[[Percents], float]
+    is_free: Callable[[Percents], bool]
 
     def best(self, is_safe: Callable[[Percents], bool]) -> dict[str, float]:
         """From the quietest up, only fans that pulse there get faster."""
@@ -165,10 +175,10 @@ class _Search:
             left = _pairs_of(found)
             ended = [heard for pair, heard in at_first.items() if pair not in left]
             rated_db = louder_db + _worth_db(found)
-            allowed = louder_db <= _most_db(ended) and self._moved_are_free(now, found)
-            if rated_db < best_db and allowed:
+            free = self._moved_are_free(now, found)
+            if rated_db < best_db and louder_db <= _most_db(ended) and free:
                 best, best_db = now, rated_db
-            if not found:
+            if not found and free:
                 # The others are louder.
                 break
             for faster in self._faster(now, found):
@@ -209,9 +219,7 @@ class _Search:
 
     def _moved_are_free(self, now: Percents, found: Sequence[Pulsing]) -> bool:
         """No fan got faster only to go on pulsing, or to pulse with another one."""
-        return all(
-            now.get(fan) == self.start.get(fan) for pair in found for fan in pair.fans
-        )
+        return none_moved(self.start, now, found) and self.is_free(now)
 
 
 def _pairs_of(found: Sequence[Pulsing]) -> dict[frozenset[str], bool]:
@@ -221,5 +229,4 @@ def _pairs_of(found: Sequence[Pulsing]) -> dict[frozenset[str], bool]:
 
 def _most_db(heard: Iterable[bool]) -> float:
     """What all fans together may cost where these pairs end."""
-    each = [_HEARD_WORTH_DB if one else _PREDICTED_WORTH_DB for one in heard]
-    return max(each, default=0.0)
+    return max((most_louder_db(heard=one) for one in heard), default=0.0)

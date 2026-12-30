@@ -6,7 +6,14 @@ from ..measure.cooling_model import CoolingResult, less_load
 from ..pairs import Pulses
 from ..profile.store import Profile
 from .averaging import FullLoad
-from .avoid import Apart, from_quiet, keep_apart, louder_than
+from .avoid import (
+    Apart,
+    from_quiet,
+    keep_apart,
+    louder_than,
+    most_louder_db,
+    none_moved,
+)
 from .basis import MARGIN_C, SLOWEST_UNDER_LOAD, Basis, find_basis
 from .current import steady_at
 from .effects import MATTERS_C, CoolingModel, Effect
@@ -213,6 +220,16 @@ def _keep_apart(
         """Under load. No fan is slower there than while the PC is cool."""
         return {fan: max(percent, quiet[fan]) for fan, percent in needed.items()}
 
+    steady_warm = steady(
+        {s: t - _LESS_LOAD_C for s, t in warm.items()},
+        {s: t + _LESS_LOAD_C for s, t in warm.items()},
+    )
+
+    def is_free_under_load(faster: Mapping[str, float]) -> bool:
+        """A faster quiet speed can make a fan faster under load as well."""
+        then = with_quiet(faster)
+        return none_moved(needed, then, pulsing({**steady_warm, **then}))
+
     quiet = {fan: one.quiet for fan, one in basis.speeds.items()}
     quiet_louder_db = louder_than(basis.speeds, quiet)
     load_louder_db = louder_than(basis.speeds, needed)
@@ -223,18 +240,15 @@ def _keep_apart(
         steady(
             dict.fromkeys(cooling.names, _COLD_C), dict.fromkeys(cooling.names, _COOL_C)
         ),
-        # A faster quiet speed can make a fan louder under load as well.
         lambda faster: max(quiet_louder_db(faster), load_louder_db(with_quiet(faster))),
         lambda faster: as_cool(with_quiet(faster)),
+        is_free_under_load,
     )
     load = keep_apart(
         pulsing,
         basis.speeds,
         with_quiet(cool.percents),
-        steady(
-            {s: t - _LESS_LOAD_C for s, t in warm.items()},
-            {s: t + _LESS_LOAD_C for s, t in warm.items()},
-        ),
+        steady_warm,
         load_louder_db,
         as_cool,
     )
@@ -243,16 +257,19 @@ def _keep_apart(
 
 def _still_pulsing(cool: Apart, load: Apart, names: Mapping[str, str]) -> list[str]:
     """A note for each group of fans, also if it pulses at both sets of speeds."""
-    notes: dict[frozenset[str], list[StillPulsing]] = {}
+    notes: dict[tuple[frozenset[str], bool], list[StillPulsing]] = {}
     for apart, when in ((cool, "while your PC is cool"), (load, "under load")):
         for group in apart.left:
+            fans = [fan for fan in names if fan in group.percents]
             one = StillPulsing(
-                {names[fan]: percent for fan, percent in group.percents.items()},
+                [names[fan] for fan in fans],
+                [group.percents[fan] for fan in fans],
                 when,
                 group.heard,
+                most_louder_db(heard=group.heard),
                 apart.unchecked,
             )
-            notes.setdefault(frozenset(group.percents), []).append(one)
+            notes.setdefault((frozenset(fans), group.heard), []).append(one)
     return [still_pulses(times) for times in notes.values()]
 
 
@@ -260,11 +277,15 @@ def _faster(
     fan: str, before: float, apart: Apart, names: Mapping[str, str]
 ) -> Faster | None:
     pairs = apart.because.get(fan, ())
-    others = dict.fromkeys(names[f] for pair in pairs for f in pair.fans if f != fan)
+    others = dict.fromkeys(f for pair in pairs for f in pair.fans if f != fan)
     if not others:
         return None
+    # People can give two fans one name.
+    called = [
+        f"the other {names[f]}" if names[f] == names[fan] else names[f] for f in others
+    ]
     heard = any(pair.heard for pair in pairs)
-    return Faster(before, apart.percents[fan], tuple(others), heard)
+    return Faster(before, apart.percents[fan], tuple(called), heard)
 
 
 def _most(effects: Sequence[Effect], followed: Followed) -> float | None:
