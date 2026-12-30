@@ -45,13 +45,14 @@ started](docs/getting-started.md) describes each step.
 2. The fans stop so the app can record the background noise.
 3. Each fan runs from 20 to 100% in steps of 5%, one at a time. The other selected fans **are stopped, for minutes at a
    time**. When the PC needs cooling, all selected fans run at full speed again.
-4. Your own fan settings are restored.
+4. Fans that could make a pulsing sound together run in pairs, for up to about 3 minutes in total.
+5. Your own fan settings are restored.
 
 | Fans | Time |
 | --- | --- |
 | 1 | about 8 to 15 minutes |
 | 4 | about 25 to 55 minutes |
-| 6 | about 40 to 80 minutes |
+| 6 | about 40 to 85 minutes |
 
 The time depends on how often the PC needs to cool down. It can take longer if recordings have to be repeated because of
 noise.

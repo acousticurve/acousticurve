@@ -418,7 +418,7 @@ crash Windows.
 
 | Test | Time | Why |
 | --- | --- | --- |
-| Sound | about 8 to 15 minutes for one fan, 25 to 55 for four, 40 to 80 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record. The cooling breaks make the difference |
+| Sound | about 8 to 15 minutes for one fan, 25 to 55 for four, 40 to 85 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record. The cooling breaks make the difference |
 | Cooling | 5 to 7 hours for four to six fans | heat is slow: the owner's 16 full-load steps took 2.5 hours, 9 minutes each |
 
 **The sound test's range (30 December).** The first estimate, 40 minutes for six fans, counted one cooling break and
@@ -1070,6 +1070,17 @@ The detector of 8.3 reported only the first of these, so it misses real ones. At
    it should pulse most, about 20 seconds each, and at most as many pairs as fit into three minutes, the clearest first.
    A pair that is not heard there does not pulse anywhere that matters. The step can be skipped or stopped without losing
    the sweeps, and "Test in parts" and continuing work as before.
+   **As built.** A tone counts if it is audible in the noise of its critical band (100 Hz, above 500 Hz a fifth of the
+   frequency), by the threshold of ISO 1996-2:2007, Annex C. In the app's spectrum that is about 15 dB above the noise
+   for one Hz at 186 Hz. A swell counts from 3 dB in that band. Checked with 15 recordings of the owner's PC: the pairs
+   at 80%, at 100% and at about 1230, 1080 and 930 rpm are found; the empty room, single fans and both at 50% are not.
+   In the sweeps the two cooler fans are up to 10 dB quieter than together, so by the strict rule only one of three
+   saved results predicts them. The choice of what to listen to therefore allows 10 dB more; that number comes from one
+   PC, and nothing else uses it. A pair that was heard counts as audible while both fans are within 10 percentage points
+   of the speeds at which it was listened to. Everywhere else its tones count as loud as in the sweeps. So two fans that
+   are only that loud together, and were heard at 95%, are not reported at 80%, although the owner's do pulse there.
+   In ten simulated PCs with random speeds, 16 of 869 reported pairs did not pulse, and 173 of 1026 that did were
+   missed, leaving out 732 cases that were too close to call. The listening step itself has only run on simulated PCs.
 3. **Avoid.** Curves rest at two sets of speeds: all fans at their quiet speeds, and all at those needed under load. No
    pair should pulse in either; between them it only passes through. A fan is only ever made faster for this, never
    slower, so the cooling stays safe. Of all ways out the one that adds the least loudness wins. If each costs more than
