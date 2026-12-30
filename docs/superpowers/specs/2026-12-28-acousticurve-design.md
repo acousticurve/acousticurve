@@ -895,8 +895,9 @@ more, 1.4 to 1.8 times the sum of the single steps.
   other parts is lowered until they have more room. On 334 simulated PCs with a card 2.5 to 4 °C below its limit,
   slowing all fans gained 0.5 dB, and 6 more tests ended for heat. With this rule none more did. From 4 °C on, it gained
   about 1 dB and ended no more tests.
-- *Heat while all fans are slowed together* does not end the test at once. They go back to 100%, get as long again if a
-  part does not cool down in time, and the others stay there. Only if that does not help either does the test stop.
+- *Heat while all fans are slowed together* sends them back to 100%, and the others stay there. If that does not cool the
+  part down in time, the test ends, as in any other step. A second try under load was built and taken out again: a part
+  that reacts late got 2.4 °C above its limit in the simulation.
 - *The rules for heat are the old ones.* A step ends 2 °C below a limit, all fans then go to 100%, and no fan runs below
   25% or slower than it was found spinning. A speed that got a part too warm is tried again halfway to the shared speed.
   If the test goes on later and the others then run faster, the speed itself is tried again first.

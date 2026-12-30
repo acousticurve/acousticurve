@@ -1096,17 +1096,20 @@ class CoolingTest:
             return
         self._total += 1
         self._time.steps += 1
+        # Stays if the test is stopped now: when it goes on, nothing is left to measure.
+        doubt = (
+            f"{name}: the power draw changed during the test, probably because of "
+            "another program, so the expected temperatures are less reliable."
+        )
+        self._note(doubt)
+        self._keep()
         again = self._last_step(name, loads, first)
-        if again is None:
+        if again is None or again.power_change == "disturbed":
             return
+        self._notes.remove(doubt)
         if again.power_change == "own":
             self._steps = compare_with_full(self._steps, first, again)
             self._note(f"{name}: {_COMPARED_WITH_END}")
-        elif again.power_change == "disturbed":
-            self._note(
-                f"{name}: the power draw kept changing, probably because of another "
-                "program, so the expected temperatures are less reliable."
-            )
         self._keep()
 
     def _slow_together(
@@ -1120,12 +1123,7 @@ class CoolingTest:
         before = self._time.steps
         found: CoolingStep | None = None
         if may_slow_all(full, self._limits):
-            try:
-                found = self._find_shared(name, loads, full)
-            except _HotError as hot:
-                # The first step showed that 100% cools it, so that gets more time.
-                _logger.info("no shared speed: %s", hot)
-                self._recover(hot.sensor)
+            found = self._find_shared(name, loads, full)
         if (measured := before - self._time.steps) == 0:
             self._time.step_left_out()
         else:

@@ -160,7 +160,7 @@ def find_basis(
     }
     others = {
         # One that had stalled has 0 there, and nobody may ask a fan for that.
-        f: max(model.slowest(f), model.slowest_safe(f), SLOWEST_UNDER_LOAD)
+        f: max(model.slowest_measured(f), model.slowest_safe(f), SLOWEST_UNDER_LOAD)
         for f in model.fans
         if f not in fans
     }

@@ -158,8 +158,9 @@ def test_all_fans_stay_at_full_speed_if_a_part_is_close_to_its_limit(
     assert not open_steps(plan, result)
 
 
-def test_heat_does_not_end_the_test_while_all_fans_are_slowed_together() -> None:
-    """It goes on with the others at 100%, as if there had been no room."""
+def test_heat_that_full_speed_does_not_stop_ends_the_test_at_once() -> None:
+    """Also while all fans are slowed together. The part could pass its limit if it got
+    more time under load."""
     pc = unguarded()
     left_80: list[float] = []
 
@@ -168,18 +169,40 @@ def test_heat_does_not_end_the_test_while_all_fans_are_slowed_together() -> None
             pc.room = 31
         elif pc.room > 22:
             left_80.append(pc.now)
-            pc.room = 40 if pc.now - left_80[0] < 15 else 22
+            pc.room = 40
 
     pc.on_read = warm_spell
-    result = run(pc, cpu=78)
-    assert left_80
-    assert speeds(result.steps) == [
-        (100, 100, 100),
-        (40, 100, 100),
-        (100, 40, 100),
-        (100, 100, 40),
-        (100, 100, 100),
-    ]
+    with pytest.raises(CoolingTestError) as caught:
+        run(pc, cpu=78)
+    assert left_80 and caught.value.ended_by == "heat"
+    assert pc.started and not pc.active
+    assert left_80[-1] - left_80[0] < 60
+
+
+def test_a_stop_before_the_first_step_was_checked_is_told() -> None:
+    """Another program ran only during that step, and nothing is left to measure."""
+    pc = unguarded()
+
+    def disturb() -> None:
+        slowed = any(percent < 100 for percent in pc.percent.values())
+        alone = pc.active and not slowed and 80 not in seen_percents
+        seen_percents.update(pc.percent.values())
+        pc.extra_w = {"cpu": 60.0} if alone else {}
+
+    seen_percents: set[float] = set()
+    pc.on_read = disturb
+    seen: list[CoolingProgress] = []
+    with pytest.raises(CoolingTestError) as caught:
+        build(pc).run(
+            seen.append,
+            lambda: (
+                any(now.message.endswith("at 60% again") for now in seen)
+                and seen[-1].message.startswith("CPU load, all fans at 100%")
+            ),
+        )
+    result = caught.value.result
+    assert result is not None and not open_steps(PLAN, result)
+    assert any("less reliable" in note for note in result.notes)
 
 
 def test_a_fan_that_cannot_run_slower_than_the_others_is_measured_faster() -> None:
