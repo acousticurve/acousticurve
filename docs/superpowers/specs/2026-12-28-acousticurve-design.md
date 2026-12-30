@@ -1075,6 +1075,31 @@ The detector of 8.3 reported only the first of these, so it misses real ones. At
    slower, so the cooling stays safe. Of all ways out the one that adds the least loudness wins. If each costs more than
    the pulsing is worth, the speeds stay and the app says so.
 
+**How speeds are chosen (`curves/avoid.py`).** First the quiet speeds, then those under load, which are never below the
+quiet ones. Only speeds that a curve may use anyway count, so skipped ranges and Start % hold. A pair is worth 3 dB if
+it swells by 3 dB, rising to 5 dB from 10 dB on, and all pairs together never more than 5 dB at one of the two sets. The
+numbers are those of a
+[review for the UK government](https://assets.publishing.service.gov.uk/media/5a751664e5274a59fa7174c2/Phase_2_Report_-_Wind_Turbine_AM_Review_Issue_3__FINAL_.pdf)
+(2016, 4.5.23 and 4.5.24) for wind turbines, which swell about once a second; for fans they are an assumption. Speeds at
+which the model says that any part gets more than 0.1 °C warmer do not count, so a confirmed check stays confirmed; if
+only those would help, the app says so. A fan without a new curve counts if the user's own curve keeps it at one speed,
+and is never changed.
+
+**Measured on 729 made-up PCs** with two to eight fans, whose fans were often of one model and differed by about 2% in speed.
+That makes pulsing common, so the first column does not tell how common it is on real PCs.
+
+| Speeds | Plans with a pulsing pair, before | After | Louder on average | At most |
+| --- | --- | --- | --- | --- |
+| Quiet | 49% | 2.5% | 0.9 dB | 4.7 dB |
+| Under load, Quietest | 47% | 4.0% | 0.6 dB | 6.7 dB |
+| Under load, Balanced | 46% | 7.0% | 0.5 dB | 6.7 dB |
+| Under load, Coolest | 45% | 13% | 0.3 dB | 5.1 dB |
+
+Under load it can be more than 5 dB, as a faster quiet speed can also raise the speed under load. No plan put a part over
+its limit or lost its confirmed check. In nine of ten plans that still pulse under load, a fan is at 95% or faster.
+Followed second by second on 182 of these PCs under changing CPU loads, all fans were at one of the two sets for only
+40% of the time. Some pair pulsed for 50% of the time before and 25% after. The speeds in between are not avoided.
+
 Interface between the two halves, in `src/acousticurve/pairs.py`:
 
 ```python
