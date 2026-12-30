@@ -367,6 +367,9 @@ temperature that drives a curve, the app looks at two recordings: everyday use, 
   window is safe if its delay times that slow rate stays under 2 °C. A longer one is safe too if the part stays 5 °C
   under its limit until the average has caught up, for a load that starts 10 °C warmer than in the test. A small
   cooler is nearly warm by the time that the chip has settled, so its rate is worked out from what is left.
+- Room left: what the lag costs must also fit below the limit under full load with every fan at full speed, in a room
+  that is 5 °C warmer than in the test. A part with less room than that gets no average. The more the fans help, the
+  faster it is taken to warm while they are still quiet.
 - An averaged sensor that is already in the user's config and fits is used as it is.
 
 On the owner's logs (8 and 11 hours) the turns per hour fell from 138 and 268 without averaging to 61 and 110 at 10 s, 37
@@ -374,11 +377,16 @@ and 66 at 20 s, 28 and 48 at 30 s and 19 and 32 at 60 s. After a sudden load a 2
 was a fair choice there, and says nothing about another PC.
 
 **What the longer average costs (calculated on 2026-12-31).** On the CPU power that the owner's PC logged in November,
-with its fans of today, a limit of 85 °C and no recording of everyday use, the fans were 0.6 dBA quieter and turned 11
-instead of 26 times per hour. The CPU was over its limit for longer, though: 171 instead of 122 seconds per hour, and its
-highest temperature in each half hour was 0.9 °C higher on average. A second curve on the plain temperature near the
-limit prevented most of that, but made the fans nearly as restless as before. Slower response times, more hysteresis and
-smaller steps in FanControl gained nothing on top of the average.
+with its fans of today, a limit of 85 °C and no recording of everyday use, the fans were 0.3 dBA quieter and turned 15
+instead of 26 times per hour. The CPU was over its limit for longer, though: 143 instead of 122 seconds per hour, and its
+highest temperature in each half hour was 0.4 °C higher on average. Before the rule about the room left, it was 11 turns
+and 171 seconds. With an average of 60 s, a second curve on the plain temperature near the limit prevented most of the
+extra time, but made the fans nearly as restless as before. Slower response times, more hysteresis and smaller steps in
+FanControl gained nothing on top of the average.
+
+On 2000 simulated PCs that the rule was not made with, half of them with a small cooler, sudden loads in a room 5 °C
+warmer than in the test took one more PC of each half over a limit that full speed keeps: 128 instead of 127, and 112
+instead of 111. Both times it was memory, by less than 0.3 °C.
 
 **Sensors can be renumbered.** Going from FanControl 289 to 291 on the owner's PC, `/amdcpu/0/temperature/15` changed from
 "CCD1 (Tdie)" to "Core #5". Saved results keep each sensor's name, and nothing is exported for a sensor whose name no
