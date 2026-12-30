@@ -148,8 +148,8 @@ more power if the others have nothing to do. The new curves take that into accou
 
 **"With only 4 busy cores, your CPU reaches 84 °C even with all fans at 100%."** Faster fans can't prevent that, because
 the heat can't leave these few cores quickly enough. The curves are made for the load on all cores, so your PC stays quiet
-when it can. In a game that keeps the CPU this hot, your fans run at or near 100%. If that is too loud, choose a higher limit
-for the CPU under **Change the limits**, if yours isn't the highest yet. If neither sentence is there, a few cores don't
+when it can. In a game that keeps the CPU this hot, your fans run at or near 100%. If that is too loud, choose a higher
+limit for the CPU under **Change the limits**, if yours isn't the highest yet. If neither sentence is there, a few cores don't
 get your CPU hotter, or the result is from a test without this step.
 
 **"The new speeds were tried together under load."** You can save new curves.
