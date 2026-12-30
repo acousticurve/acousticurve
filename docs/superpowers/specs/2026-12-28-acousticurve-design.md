@@ -1067,20 +1067,37 @@ The detector of 8.3 reported only the first of these, so it misses real ones. At
    completely, one 15 dB below the other changes the level by about 3 dB. This also works for results that are already
    saved, and for fans without an RPM signal whose tone could be followed.
 2. **Listen.** After the last sweep, with every other tested fan stopped and no load, the sound test plays each pair where
-   it should pulse most, about 20 seconds each, and at most as many pairs as fit into three minutes, the clearest first.
-   A pair that is not heard there does not pulse anywhere that matters. The step can be skipped or stopped without losing
+   it should pulse most, less than a minute each, and at most as many pairs as fit into three minutes, the clearest first.
+   A pair that is not heard there does not pulse near those speeds. The step can be skipped or stopped without losing
    the sweeps, and "Test in parts" and continuing work as before.
    **As built.** A tone counts if it is audible in the noise of its critical band (100 Hz, above 500 Hz a fifth of the
    frequency), by the threshold of ISO 1996-2:2007, Annex C. In the app's spectrum that is about 15 dB above the noise
    for one Hz at 186 Hz. A swell counts from 3 dB in that band. Checked with 15 recordings of the owner's PC: the pairs
-   at 80%, at 100% and at about 1230, 1080 and 930 rpm are found; the empty room, single fans and both at 50% are not.
+   at 80%, at 100% and at about 1230 and 1080 rpm are found, the one at about 930 rpm only just; the empty room, single fans and both at 50% are not.
    In the sweeps the two cooler fans are up to 10 dB quieter than together, so by the strict rule only one of three
-   saved results predicts them. The choice of what to listen to therefore allows 10 dB more; that number comes from one
-   PC, and nothing else uses it. A pair that was heard counts as audible while both fans are within 10 percentage points
+   saved results predicts them. A sound test of the two alone, with the other fans of the PC running, chose no pair at
+   all, as a tone of one of them was only found at a few speeds. Listening therefore has no limit for how loud a tone
+   must be: every pair whose tones can come within 5 Hz of each other is a candidate, with a blade count guessed from as
+   few as two speeds, and a fan's own tone counts at 3 dB above the noise where it was not found. How far the fainter
+   tone stands out only gives the order, and the speeds: full speed only if it is 3 dB better there. Only the result is
+   strict, see below.
+   Pairs that did not fit into the time are named on Results, where "Check fans together" records the background and
+   listens to them, without a new sweep. A pair that was heard counts as audible while both fans are within 10 percentage points
    of the speeds at which it was listened to. Everywhere else its tones count as loud as in the sweeps. So two fans that
    are only that loud together, and were heard at 95%, are not reported at 80%, although the owner's do pulse there.
+   A pair that was not heard counts as silent within the same 10 points and for the same tone, not elsewhere. A swell
+   only counts if it ends when either of the two fans changes its speed, since music could swell as often, and one of
+   the fans could do it with a machine or a third fan in the room. If a fan stands still, or if nothing is heard and one of them has no RPM reading, the pair stays undecided.
    In ten simulated PCs with random speeds, 16 of 869 reported pairs did not pulse, and 173 of 1026 that did were
-   missed, leaving out 732 cases that were too close to call. The listening step itself has only run on simulated PCs.
+   missed, leaving out 732 cases that were too close to call.
+   On the owner's PC, the first run of the listening step found three of four pairs, with swells of 2.0 to 2.7 dB, and
+   took 53 to 106 seconds a pair. Two waits followed each other there that can go on together. Now a pair follows on
+   another with the same fan at the same speed where that is about as good, a recording of one fan without the other
+   serves for the next pair as well, and one take is enough for a plain swell or for none at all. In a simulated PC, a
+   pair takes 22 to 36 seconds instead of 30 to 56.
+   A swell under 3 dB is only a remark on Results: the curves leave it alone, and nobody is told to do something about
+   it. The depth includes swells at up to 0.6 Hz from the rate, as fans stray: in the recordings at about 1080 rpm it is
+   3.9 instead of 2.9 dB, at 930 rpm 2.4 instead of 1.7.
 3. **Avoid.** Curves rest at two sets of speeds: all fans at their quiet speeds, and all at those needed under load. No
    pair should pulse in either; between them it only passes through. A fan is only ever made faster for this, never
    slower, so the cooling stays safe. Of all ways out the one that adds the least loudness wins. If each costs more than

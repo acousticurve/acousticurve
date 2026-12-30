@@ -99,7 +99,8 @@ class SoundTestPlan:
     calibration: MicrophoneCalibration | None = None
     earlier: SoundTestResult | None = None
     """A result with at least one finished fan to go on with. These are not tested
-    again; the one that was being tested begins afresh."""
+    again; the one that was being tested begins afresh. If all are finished, the test
+    only records the background and listens to the pairs that are left."""
 
     air_cooled: bool = False
     """People have said that no water cools the processor."""

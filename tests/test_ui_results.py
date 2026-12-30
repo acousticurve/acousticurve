@@ -669,6 +669,18 @@ def test_fans_that_pulse_together_are_named() -> None:
     assert message.fact in [note.fact for note in notes]
 
 
+def test_a_faint_swell_is_no_problem_to_solve() -> None:
+    """A microphone picks up 2 dB, but the app counts pulsing from 3 dB."""
+    pulse = together(2.4)
+    faint = replace(pulse, pairs=[replace(pulse.pairs[0], depth_db=2.0)])
+    page = results_page(faint, date(2026, 12, 28))
+    assert "pulse" not in page.text
+    (message,) = page.messages
+    assert message.mark == "unknown" and "only faintly" in message.fact
+    assert "Exhaust and Intake by 2.0 dB" in message.text
+    assert message in fan_page(faint, 0, ()).notes
+
+
 def test_a_pair_that_was_not_heard_to_pulse_needs_no_words() -> None:
     page = results_page(together(None), date(2026, 12, 28))
     assert page.messages == () and "pulse" not in page.text

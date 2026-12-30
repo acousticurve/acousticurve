@@ -21,6 +21,7 @@ _FEWEST_SWELLS = 4
 _FASTEST_HZ = 10.0
 _REACH_HZ = 12.0
 """Tones closer than this cannot be told apart by their envelopes."""
+_STRAYS_HZ = 0.6
 _DEEPEST_DB = 40.0
 _ENVELOPE_BAND_HZ = 1.5 * _ENVELOPE_RATE / 3
 """How much noise the envelope lets through, as wide a band of it."""
@@ -142,8 +143,13 @@ def find_swelling(
     # The median of noise is ln 2 times its mean.
     noise = float(np.median(found[others])) / math.log(2) * np.count_nonzero(regular)
     strength = float(np.sum(found[regular]))
+    # Fans stray from their speeds a little, so some of the swell is at rates beside it.
+    beside = (np.abs(rates - rate_hz) <= max(_STRAYS_HZ, width)) & (rates > width)
+    more = float(np.sum(found[beside])) - noise * (
+        np.count_nonzero(beside) / np.count_nonzero(regular)
+    )
     # A sine shows as a quarter of its square in the envelope's, that is half its power.
-    swing = 2 * math.sqrt(2 * max(strength - noise, 0.0))
+    swing = 2 * math.sqrt(2 * max(strength - noise, more, 0.0))
     around = _noise_per_hz(samples, rate, freq_hz)
     tones = max(2 * mean - around * _ENVELOPE_BAND_HZ, swing)
     louder = (tones + math.sqrt(tones**2 - swing**2)) / 2
