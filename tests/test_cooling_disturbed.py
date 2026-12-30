@@ -1,7 +1,9 @@
 """Another program that works while the cooling test runs."""
 
+import random
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from functools import partial
 
 import pytest
 from cooling_pc import FANS, FakeMeter, SimulatedPC
@@ -84,6 +86,22 @@ def test_a_calm_pc_repeats_nothing(calm: CoolingResult) -> None:
     assert {step.power_change for step in calm.steps} == {"none"}
 
 
+@pytest.mark.parametrize("seed", [8, 10, 17, 20])
+def test_a_program_that_works_now_and_then_does_not_change_a_step(seed: int) -> None:
+    """A step that nobody marks as disturbed has to be right."""
+    chance, pc = random.Random(seed), SimulatedPC(cooler_s=100)
+    at = pc.now + 500
+    while at < pc.now + 15000:
+        lasts, watts = chance.uniform(30, 150), chance.uniform(40, 80)
+        pc.at[at] = partial(pc.extra_w.__setitem__, "cpu", watts)
+        pc.at[at + lasts] = partial(pc.extra_w.__setitem__, "cpu", 0.0)
+        at += lasts + chance.uniform(300, 900)
+    for step in run(pc).steps:
+        if step.steady and step.power_change != "disturbed":
+            ends = pc.steady(step.loads, step.percents)["cpu"]
+            assert step.temperatures["cpu"] == pytest.approx(ends, abs=2)
+
+
 def test_a_step_with_more_power_is_repeated(calm: CoolingResult) -> None:
     pc = SimulatedPC()
     result = run(pc, program(pc, {EXHAUST: 40, f"{EXHAUST} again": 0}))
@@ -108,7 +126,7 @@ def test_a_step_disturbed_twice_is_no_effect_of_the_fan(
     # The step at 50% still tells what the exhaust does.
     for result in (calm, disturbed):
         model = CoolingModel(result.steps, result.left_out)
-        assert model.effect("rear", "cpu", 50).degrees == pytest.approx(5, abs=0.5)
+        assert model.effect("rear", "cpu", 50).degrees == pytest.approx(5, abs=0.3)
 
 
 def test_a_disturbed_step_is_measured_when_the_test_goes_on(

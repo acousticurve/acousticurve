@@ -3,12 +3,11 @@
 import logging
 import math
 import time
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from itertools import pairwise
-from statistics import median
 from threading import Event
 from types import MappingProxyType
 from typing import Literal, override
@@ -88,7 +87,7 @@ from .gpu_sensor import TRIED_C, GpuSensor
 from .load_check import AFTER, stayed_idle, warmed
 from .model import STOPPED
 from .power import NvidiaPower
-from .settling import INTERVAL_S, WINDOW, Recording
+from .settling import INTERVAL_S, Recording
 
 type CoolingStage = Literal[
     "checking",
@@ -147,8 +146,7 @@ cooler it would else be too warm again at once, whatever that fan does."""
 _NEARLY_C = 1.0
 """Warmer than with all fans at the shared speed is cool enough too: a part that is
 always close to its limit would else need all fans at 100% before every step."""
-_LONGEST_COOLING_S = 240.0
-"""On simulated PCs, ten minutes of it told nothing more about the fans."""
+_LONGEST_COOLING_S = 600.0
 _PEAK_S = 10
 """A processor's reading can jump by some degrees from second to second."""
 _RISES_FOR = 5
@@ -162,16 +160,9 @@ _BUSY_AFTER_S = 30
 _DRIFT_C = 1.5
 _PASSES_S = 90, 240
 """How long all fans keep a speed, at least and at most, to see whether there is room
-for the next slower one. That saves a step, which often takes longer."""
-_KNOWN_C = 1.0
-"""How well it has to be known where a part's temperature ends up, for a step to end."""
-_LESS_WELL = 0.1
-"""How much less well for each degree that the part then stays below its limit: how a
-fan cools a part that never gets close to that matters less."""
-_CHECKED_BETTER = 0.5
-"""How far off, compared with that, it may be in the check: nothing comes after it."""
-_LOOKS_EVERY = 5
-"""Readings from one look at that to the next."""
+for the next slower one. That saves a step, which takes two or three times as long."""
+_CHECKED_WINDOWS = 3
+"""How many windows have to be steady in the check, as nothing comes after it."""
 _LONGEST_GAP_S = 10
 """Without a temperature, or without any answer from FanControl."""
 _LONGEST_PAUSE_S = 30.0
@@ -412,8 +403,6 @@ class CoolingTest:
         """The speed of all fans but the one that is measured."""
         self._others: Mapping[str, float] = _NOTHING
         """What each of them runs at then. Empty at 100%."""
-        self._slowness: defaultdict[str, list[float]] = defaultdict(list)
-        """The seconds that parts took for 63% of a change, by step."""
         self._usual: Mapping[str, float] = _NOTHING
         """The temperatures with all fans at that speed."""
         self._moved = False
@@ -1326,15 +1315,10 @@ class CoolingTest:
             return self._measured("load-rise", message, loads, rise)
         except _LoadTooHotError as too_hot:
             del self._rises[rises:]
-            too_hot.ends_c = self._would_end(rise, too_hot.sensor)
+            too_hot.ends_c = rise.about_ends_at(too_hot.sensor)
             raise
         finally:
             self._warm_to = {}
-
-    def _would_end(self, recording: Recording, sensor: str) -> float | None:
-        """Where it ends up under these loads. None if that is not known at all."""
-        end, off = recording.ends({})[sensor]
-        return end if off < math.inf else None
 
     def _find_shares(
         self,
@@ -1405,11 +1389,11 @@ class CoolingTest:
             for sensor in warm:
                 most = self._limits[sensor] - (0 if late else _MARGIN_C)
                 if self._lately(sensor) >= most:
-                    return sensor, self._would_end(recording, sensor)
+                    return sensor, recording.about_ends_at(sensor)
                 if not (unknown and sensor == last) and _stays_warm(
                     [level[sensor] for level in levels], self._read_every_s[sensor]
                 ):
-                    return sensor, self._would_end(recording, sensor)
+                    return sensor, recording.about_ends_at(sensor)
             if warm or recording.step_length < _FOUND_AFTER_S:
                 continue
             ends = recording.ends_at()
@@ -1417,7 +1401,7 @@ class CoolingTest:
                 return None
         for sensor in self._limits:
             if self._lately(sensor) >= self._room[sensor]:
-                return sensor, self._would_end(recording, sensor)
+                return sensor, recording.about_ends_at(sensor)
         return None
 
     def _cool_for_try(self, sensor: str) -> None:
@@ -1753,14 +1737,10 @@ class CoolingTest:
         self, loads: tuple[Load, ...], recording: Recording
     ) -> None:
         for source in self._sources(loads):
-            sensors = [
-                s
-                for s, heat in self._heated_by.items()
-                if heat == source and (source != "gpu" or s in self._cards)
-            ]
-            if warmed(recording, source, sensors):
+            if self._warms(recording, source):
                 self._warmed.add(source)
                 continue
+            sensors = self._warmed_by(source)
             if source == "gpu" and self._needs_gpu and stayed_idle(recording, source):
                 raise _idle_gpu()
             names = " and ".join(self._names[sensor] for sensor in sensors)
@@ -1771,6 +1751,16 @@ class CoolingTest:
                 "with another program, or restart FanControl, then try again."
             )
 
+    def _warms(self, recording: Recording, source: HeatSource) -> bool:
+        return warmed(recording, source, self._warmed_by(source))
+
+    def _warmed_by(self, source: HeatSource) -> list[str]:
+        return [
+            sensor
+            for sensor, heat in self._heated_by.items()
+            if heat == source and (source != "gpu" or sensor in self._cards)
+        ]
+
     def _step(
         self,
         loads: tuple[Load, ...],
@@ -1778,14 +1768,17 @@ class CoolingTest:
         longest_s: float,
         *,
         starts: bool = False,
+        windows: int = 1,
     ) -> MeasuredStep:
-        """Until settled or out of time. starts: the load has only just started, and all
-        fans have been at full speed for a while."""
+        """Until settled or out of time.
+
+        starts: the load has only just started, and all fans have been at full speed for
+        a while. windows: how many of them have to be steady."""
         speeds = SpeedRecord()
         self._moved = self._moved and not starts
         longest = longest_s / INTERVAL_S
-        ends: Mapping[str, float] | None = None
-        while ends is None and recording.step_length < longest:
+        settled = False
+        while not settled and recording.step_length < longest:
             speeds.add(self._read_into(recording))
             self._check_limits()
             if self._moved and speeds.arrived(self._percents):
@@ -1795,20 +1788,17 @@ class CoolingTest:
                 speeds.restart()
             if starts and recording.step_length == AFTER:
                 self._check_that_it_warms(loads, recording)
-            if self._moved or self._may_be_hot():
-                continue
-            if recording.settled():
-                ends = recording.averages()
-            elif recording.step_length % _LOOKS_EVERY == 0:
-                ends = self._known_ends(recording, starts=starts)
-        for sensor, slow in recording.slowness().items():
-            self._slowness[sensor].append(slow)
+            settled = (
+                not self._moved
+                and recording.settled(windows)
+                and not self._may_be_hot()
+            )
         fan, asked = self._slowed or (None, FULL)
         return MeasuredStep(
             loads,
             speeds.percents(self._percents, self._spun),
-            recording.averages() if ends is None else ends,
-            ends is not None,
+            recording.averages(),
+            settled,
             recording.power(),
             recording.heat_is_steady(self._sources(loads)),
             fan,
@@ -1819,29 +1809,6 @@ class CoolingTest:
             others=speeds.others(self._fans),
             pauses=True,
         )
-
-    def _known_ends(
-        self, recording: Recording, *, starts: bool
-    ) -> dict[str, float] | None:
-        """Where each temperature ends up, once that is known well enough to go on with
-        the next step. None before."""
-        if recording.step_length < WINDOW:
-            return None
-        now = recording.slowness()
-        slowness = {
-            sensor: median([*self._slowness[sensor], *found])
-            for sensor in self._limits
-            if (found := [now[sensor]] if sensor in now else [])
-            or self._slowness[sensor]
-        }
-        known = recording.ends(slowness, first=starts)
-        well = _CHECKED_BETTER if self._now.stage == "check" else 1.0
-        for sensor, limit in self._limits.items():
-            end, off = known[sensor]
-            room = limit - _MARGIN_C - end
-            if room <= 0 or off > well * (_KNOWN_C + _LESS_WELL * room):
-                return None
-        return {sensor: end for sensor, (end, _) in known.items()}
 
     def _recovery_s(self, hot: Collection[str] | None = None) -> float:
         """How long a part gets to cool down at full speed: until its temperature has
@@ -1877,26 +1844,35 @@ class CoolingTest:
             )
             self._report()
         self._set_fans({})
-        start = {
-            s: max(self._latest[s], limit - _MARGIN_C)
-            for s, limit in self._limits.items()
-        }
+        start = self._warmth()
         late_s = 0 if self._active else _SHOWN_LATE_S
         while recording.step_length < seconds or not self._is_cool_enough(recording):
             self._read_into(recording)
-            for hot, limit in self._limits.items():
-                if recording.step_length <= late_s:
-                    start[hot] = max(start[hot], self._latest[hot])
-                    continue
-                most = start[hot] + _STILL_RISING_C
-                average = min(most, limit) if start[hot] < limit else most
-                if self._is_at(hot, average, at_once=max(most, limit)):
-                    raise _HotError(
-                        f"{self._names[hot]} got {NEAR_LIMIT} and kept heating up with "
-                        "every tested fan at full speed, so the test stopped.",
-                        hot,
-                    )
+            if recording.step_length <= late_s:
+                start = {s: max(c, self._latest[s]) for s, c in start.items()}
+            else:
+                self._check_that_it_cools(start)
         self._check_limits()
+
+    def _warmth(self) -> dict[str, float]:
+        """What each part may be at before it counts as close to its limit, or is at
+        already."""
+        return {
+            s: max(self._latest[s], limit - _MARGIN_C)
+            for s, limit in self._limits.items()
+        }
+
+    def _check_that_it_cools(self, start: Mapping[str, float]) -> None:
+        """With all fans at full speed. start: the temperatures it began with."""
+        for hot, limit in self._limits.items():
+            most = start[hot] + _STILL_RISING_C
+            average = min(most, limit) if start[hot] < limit else most
+            if self._is_at(hot, average, at_once=max(most, limit)):
+                raise _HotError(
+                    f"{self._names[hot]} got {NEAR_LIMIT} and kept heating up with "
+                    "every tested fan at full speed, so the test stopped.",
+                    hot,
+                )
 
     def _is_cool_enough(self, recording: Recording) -> bool:
         """Or as cool as full speed gets it, or as the shared speed did, or it has had
@@ -2029,12 +2005,12 @@ class CoolingTest:
         """With the temperatures that count: where a part ends up that still got warmer
         when the time was up. None if the load was clearly less than in the test."""
         recording = self._new_recording()
-        step = self._step(loads, recording, CHECK_LASTS_S)
+        step = self._step(loads, recording, CHECK_LASTS_S, windows=_CHECKED_WINDOWS)
         if not step.steady or self._with_less_power(step) is not None:
             self._now = replace(self._now, message=f"{message} again: the load changed")
             self._report()
             recording = self._new_recording()
-            step = self._step(loads, recording, CHECK_LASTS_S)
+            step = self._step(loads, recording, CHECK_LASTS_S, windows=_CHECKED_WINDOWS)
         source = self._with_less_power(step)
         if source is not None:
             self._note(

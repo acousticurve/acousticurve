@@ -181,7 +181,7 @@ def test_the_title_is_the_answer(steps: tuple[CoolingStep, ...], title: str) -> 
 def test_the_speeds_together_are_only_claimed_once_they_were_tried() -> None:
     missing = checked_message(WHOLE, fahrenheit=False)
     assert missing.fact == "The new speeds have not been tried together yet."
-    assert "about 20 minutes" in missing.text
+    assert "about 21 minutes" in missing.text
     good = checked_message(CHECKED, fahrenheit=False)
     assert (good.mark, good.text) == (
         "good",

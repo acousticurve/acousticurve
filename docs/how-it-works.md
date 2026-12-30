@@ -149,11 +149,6 @@ In a simulation of 600 PCs, the estimated temperatures at quiet speeds were typi
 1.5 °C with the others at 100%. The new curves were 0.8 dB quieter under load on average, and the test took 10 minutes
 longer. On about a third of those PCs there was no room to slow all fans down.
 
-**A step doesn't wait until every temperature stands still.** RAM and drives can take more than ten minutes for that. The
-test learns how slow each part is, and ends a step once it can tell where every temperature will end up. On 240 simulated
-PCs, the Quick test took 55 instead of 94 minutes on average, and its estimates were typically off by 0.88 instead of
-0.84 °C.
-
 From these steps, it estimates every temperature for any combination of fan speeds, and looks for the quietest
 combination that keeps each part below its limit. The loudness comes from the sound test. Speeds that hum are left out:
 the new curves jump over them.

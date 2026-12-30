@@ -129,82 +129,13 @@ def test_noise_hardly_changes_the_estimate() -> None:
     assert 78.5 < filled({"cpu": values}).ends_at()["cpu"] < 82.5
 
 
-@pytest.mark.parametrize("minutes", [2, 4])
-def test_where_a_slow_part_ends_up_is_known_long_before_it_gets_there(
-    minutes: float,
-) -> None:
-    """Once an earlier step has shown how slow it is."""
-    recording = filled({"ram": warming(58, minutes, 180)})
-    ends_c, off_c = recording.ends({"ram": 60 * minutes})["ram"]
-    assert ends_c == pytest.approx(58, abs=0.2)
-    assert recording.averages()["ram"] < 57
-    assert off_c < 4.5
+@pytest.mark.parametrize("minutes", [1, 2, 3])
+def test_about_where_a_part_ends_up_shows_after_two_minutes(minutes: float) -> None:
+    recording = filled({"cpu": warming(80, minutes, seconds=120)})
+    assert recording.about_ends_at("cpu") == pytest.approx(80, abs=11)
 
 
-def test_the_longer_a_step_the_better_its_end_is_known() -> None:
-    off = [
-        filled({"ram": warming(58, 4, seconds)}).ends({"ram": 240.0})["ram"][1]
-        for seconds in (90, 150, 300, 600)
-    ]
-    assert off == sorted(off, reverse=True)
-    assert off[-1] < 1
-
-
-def test_the_end_is_within_what_is_said_for_a_part_nobody_knows() -> None:
-    ends_c, off_c = filled({"ram": warming(58, 3, 240)}).ends({})["ram"]
-    assert abs(ends_c - 58) <= off_c
-
-
-def test_a_reading_that_jumps_about_ends_at_its_average() -> None:
-    """As that of a processor does. A curve through the jumps would lead anywhere."""
-    noise = np.random.default_rng(3).normal(0, 1.5, 120)
-    ends_c, _ = filled({"cpu": (68 + noise).tolist()}).ends({"cpu": 200.0})["cpu"]
-    assert ends_c == pytest.approx(float(np.mean(68 + noise[-60:])), abs=0.1)
-
-
-def test_nobody_knows_the_end_from_one_reading_of_a_drive() -> None:
-    values = {"cpu": [50.0] * 121, "drive": [40.0] * 121}
-    known = filled(values, {"drive": 61.0}).ends({})
-    assert known["cpu"] == (50, 0) and known["drive"][1] == math.inf
-    assert filled(values, {"drive": 60.0}).ends({})["drive"] == (40, 0)
-
-
-def test_the_first_minute_does_not_tell_where_anything_ends_up() -> None:
-    assert filled({"cpu": warming(60, 1, 59)}).ends({})["cpu"][1] == math.inf
-
-
-@pytest.mark.parametrize("minutes", [1, 2, 5])
-def test_a_step_shows_how_slow_a_part_is(minutes: float) -> None:
-    noise = np.random.default_rng(4).normal(0, 0.1, 600)
-    values = (np.array(warming(60, minutes, 600)) + noise).tolist()
-    assert filled({"ram": values}).slowness()["ram"] == pytest.approx(
-        60 * minutes, rel=0.2
-    )
-
-
-def test_the_end_of_a_big_water_loop_stays_unknown() -> None:
-    """After some minutes it warms nearly as fast as in the first."""
-    recording = filled({"cpu": warming(90, 30, 600)})
-    assert recording.slowness() == {"cpu": math.inf}
-    assert recording.ends(recording.slowness())["cpu"][1] == math.inf
-
-
-def test_a_slight_rise_can_be_the_start_of_a_long_one() -> None:
-    """In the first step of a load, before anything has shown how slow the part is."""
-    recording = filled({"cpu": warming(77, 40, 120)})
-    assert not recording.slowness()
-    assert recording.ends({})["cpu"][1] < 5
-    assert recording.ends({}, first=True)["cpu"][1] > 10
-    known = {"cpu": 100.0}
-    assert recording.ends(known, first=True) == recording.ends(known)
-
-
-def test_small_or_unclear_changes_do_not_show_how_slow_a_part_is() -> None:
-    noise = np.random.default_rng(5).normal(0, 1.5, 600)
-    values = {
-        "little": warming(51, 2, 600),
-        "jumps": (np.array(warming(53, 2, 600)) + noise).tolist(),
-        "steady": [50.0] * 600,
-    }
-    assert not filled(values).slowness()
-    assert not filled({"short": warming(60, 1, 100)}).slowness()
+def test_nobody_can_tell_from_a_few_readings() -> None:
+    assert filled({"cpu": warming(80, 2, seconds=50)}).about_ends_at("cpu") is None
+    drive = filled({"drive": [40.0] * 60 + [45.0] * 60}, {"drive": 60.0})
+    assert drive.about_ends_at("drive") is None

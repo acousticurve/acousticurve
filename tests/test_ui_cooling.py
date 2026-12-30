@@ -291,7 +291,7 @@ def test_speeds_that_no_limit_can_help_are_checked_again(rig: CoolingRig) -> Non
     rig.with_cooling(replace(CHECKED, checked={}, notes=[UNCONFIRMED]))
     rig.session.show("cooling")
     page = rig.session.cooling_page()
-    assert page.next == Next("Check again", "About 20 minutes to 1 hour")
+    assert page.next == Next("Check again", "About 21 minutes to 1 hour")
     message = page.messages[-1]
     assert message.fact == UNCONFIRMED
     assert (
@@ -374,7 +374,7 @@ def test_speeds_that_were_not_tried_can_be_checked_alone(rig: CoolingRig) -> Non
     rig.with_cooling(WHOLE)
     rig.session.show("cooling")
     page = rig.session.cooling_page()
-    assert page.next == Next("Check the new speeds", "About 20 minutes to 1 hour")
+    assert page.next == Next("Check the new speeds", "About 21 minutes to 1 hour")
     assert page.measured == "Measured on 27 December"
     rig.session.show_next()
     rig.until(lambda: bool(rig.setups))
@@ -393,7 +393,7 @@ def test_limits_that_cannot_be_kept_are_changed_first(rig: CoolingRig) -> None:
     rig.session.show_next()
     page = rig.session.cooling_page()
     assert page.state == "before" and page.limits and not page.tests
-    assert page.next == Next("Check the new speeds", "About 20 minutes to 1 hour")
+    assert page.next == Next("Check the new speeds", "About 21 minutes to 1 hour")
     rig.session.back()
     assert rig.session.cooling_page().state == "after"
     rig.session.show_next()

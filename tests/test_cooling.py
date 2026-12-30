@@ -179,7 +179,7 @@ def test_load_rise_starts_30_seconds_before_the_load() -> None:
         # The load before it has cooled down by then.
         assert np.ptp(values[:30]) < 1
         assert values[50] - values[29] > 0.9 * warmer
-        assert values[-1] == pytest.approx(values[-120], abs=4), "it hardly rises"
+        assert values[-120:].mean() == pytest.approx(values[-1], abs=0.4)
 
 
 def test_a_step_ends_when_its_time_is_up() -> None:
@@ -191,45 +191,14 @@ def test_a_step_ends_when_its_time_is_up() -> None:
 
 def test_a_drive_that_is_seldom_read_keeps_a_step_going() -> None:
     drive = Part("Drive", {}, {"cpu": 6}, {}, guarded=False, read_every_s=120)
-    limits = {**LIMITS, "drive": 70.0}
     pc = SimulatedPC(parts={**PARTS, "drive": drive})
-    for one in run(pc, limits=limits).steps:
+    for one in run(pc).steps:
         assert one.settled
         assert one.temperatures["drive"] == pytest.approx(
-            pc.steady(one.loads, one.percents)["drive"], abs=1
+            pc.steady(one.loads, one.percents)["drive"], abs=0.4
         )
     never = SimulatedPC(parts={**PARTS, "drive": replace(drive, read_every_s=3600)})
-    assert not any(one.settled for one in run(never, limits=limits).steps)
-    # Nobody waits for one without a limit: no curve is made from it.
-    assert all(one.settled for one in run(never).steps)
-
-
-@pytest.mark.parametrize("cooler_s", [100, 200, 400])
-def test_a_step_ends_once_it_is_known_where_every_part_ends_up(
-    cooler_s: float,
-) -> None:
-    """Which is long before slow ones get there."""
-    pc = SimulatedPC(cooler_s=cooler_s)
-    began = pc.now
-    result = run(pc, replace(PLAN, everyday_s=0))
-    # The first one of a slow cooler can take longer than any step may.
-    ended = [one for one in result.steps if one.settled]
-    assert len(ended) >= len(result.steps) - 1
-    for one in ended:
-        steady = pc.steady(one.loads, one.percents)
-        for sensor in LIMITS:
-            assert one.temperatures[sensor] == pytest.approx(steady[sensor], abs=1)
-    # Until everything stood still, 5 of the cooler's times passed in every step.
-    assert pc.now - began < 330 + 600 + 7 * (120 + 1.5 * cooler_s)
-
-
-def test_a_part_near_its_limit_has_to_be_known_better() -> None:
-    def lasts(limit: float) -> float:
-        pc = SimulatedPC(cooler_s=250)
-        run(pc, replace(PLAN, everyday_s=0), {**LIMITS, "cpu": limit})
-        return pc.now
-
-    assert lasts(82) > lasts(110) + 200
+    assert not any(one.settled for one in run(never).steps)
 
 
 def test_loads_would_end_by_themselves_only_after_the_test() -> None:

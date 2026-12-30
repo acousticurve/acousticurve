@@ -10,8 +10,7 @@ from acousticurve.measure.cooling import (
     CoolingTestError,
 )
 from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan
-from acousticurve.measure.cooling_resume import open_steps
-from acousticurve.measure.cooling_time import TimeLeft, estimate_seconds
+from acousticurve.measure.cooling_time import estimate_seconds
 
 LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
 PLAN = CoolingTestPlan(tuple(FANS), everyday_s=600)
@@ -21,11 +20,12 @@ def run(
     pc: SimulatedPC,
     earlier: CoolingResult | None = None,
     until: Callable[[CoolingProgress], bool] = lambda progress: False,
+    plan: CoolingTestPlan = PLAN,
 ) -> tuple[list[tuple[float, CoolingProgress]], CoolingResult | None]:
     """When each message came, and the result."""
     seen: list[tuple[float, CoolingProgress]] = []
     test = CoolingTest(
-        pc, pc, PLAN, LIMITS, pc.clock, pc.sleep, FakeMeter(), earlier=earlier
+        pc, pc, plan, LIMITS, pc.clock, pc.sleep, FakeMeter(), earlier=earlier
     )
     try:
         result = test.run(
@@ -37,10 +37,8 @@ def run(
     return seen, result
 
 
-@pytest.mark.parametrize(("fans", "hours"), [(4, 2.8), (6, 3.6)])
-def test_about_three_to_four_hours_for_four_to_six_fans(
-    fans: int, hours: float
-) -> None:
+@pytest.mark.parametrize(("fans", "hours"), [(4, 5), (6, 7)])
+def test_five_to_seven_hours_for_four_to_six_fans(fans: int, hours: float) -> None:
     """And one more to try the new speeds."""
     plan = CoolingTestPlan(tuple(map(str, range(fans))))
     measuring = estimate_seconds(plan, check=False) / 3600
@@ -61,7 +59,7 @@ def test_what_is_done_takes_no_time() -> None:
 
 @pytest.mark.parametrize("cooler_s", [30, 100, 200, 900])
 def test_the_time_left_falls_steadily_to_the_end(cooler_s: float) -> None:
-    """The steps take 2 to 10 minutes here, and 5 in the first estimate."""
+    """The steps take 4 to 8 minutes here, and 9 in the first estimate."""
     pc = SimulatedPC(cooler_s=cooler_s)
     seen, _ = run(pc)
     whole = 600 + estimate_seconds(PLAN, check=False)
@@ -81,18 +79,13 @@ def test_halfway_the_time_left_is_about_right(cooler_s: float) -> None:
     assert now.seconds_left == pytest.approx(last - at, rel=0.35)
 
 
-def test_the_long_first_step_does_not_make_the_others_longer() -> None:
-    """It has to find out how slow each part is."""
-    left = TimeLeft(PLAN, open_steps(PLAN, None), 0)
-    for _ in range(330):
-        left.tick(1, loaded=False)
-    left.load_started()
-    left.step_started()
-    before = left.seconds
-    for _ in range(540):
-        left.tick(1, loaded=True)
-    left.step_finished()
-    assert before - left.seconds == pytest.approx(540, abs=60)
+@pytest.mark.parametrize("cooler_s", [100, 900, 1500])
+def test_the_time_does_not_run_out_long_before_the_end(cooler_s: float) -> None:
+    quick = CoolingTestPlan.quick(tuple(FANS))
+    seen, _ = run(SimulatedPC(cooler_s=cooler_s), plan=quick)
+    ended = seen[-1][0]
+    soon = [at for at, now in seen if now.seconds_left < 60]
+    assert ended - min(soon) < 180
 
 
 def test_the_minutes_are_told_during_a_step() -> None:

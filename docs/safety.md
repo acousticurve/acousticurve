@@ -151,7 +151,7 @@ fan never runs slower than it did when the test began.
 2. **From 2 °C below a limit**, the app sets all fans in the test to 100% and skips the speed that was too slow. Two new
    readings in a row have to be that high, because a single one can be wrong. For a sensor that FanControl reads only
    now and then, such as a drive once a minute, the first one is enough, unless it jumped by 10 °C or more. The fans
-   stay at 100% until every part is 5 °C below its limit, for 4 minutes at most. If 100% can't cool a part that far,
+   stay at 100% until every part is 5 °C below its limit, for 10 minutes at most. If 100% can't cool a part that far,
    the app waits until it stops getting cooler. If a part is always that close to its limit, it is enough that it gets
    as cool as it was with all fans at the speed they share.
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.

@@ -132,7 +132,7 @@ def test_in_fahrenheit(rig: CoolingRig) -> None:
 def test_speeds_that_were_not_tried_together_cannot_be_saved(rig: CoolingRig) -> None:
     page = opened(rig, WHOLE)
     assert page.messages[0].fact == "The new speeds have not been tried together yet."
-    assert page.next == Next("Check them now", "About 20 minutes to 1 hour")
+    assert page.next == Next("Check them now", "About 21 minutes to 1 hour")
     rig.session.show_next()
     rig.until(lambda: rig.session.testing)
     assert rig.session.page == "cooling" and rig.setups[0].earlier == WHOLE
@@ -259,7 +259,7 @@ def test_check_them_now_says_what_keeps_it_from_starting(rig: CoolingRig) -> Non
     assert note() == ("Connect the charger first.", False)
     rig.battery = False
     rig.later(2)
-    assert note() == ("About 20 minutes to 1 hour", True)
+    assert note() == ("About 21 minutes to 1 hour", True)
     rig.link.cpu_c = 78.0
     rig.read(1)
     assert note() == ("You can start once the CPU is below 70 °C.", False)
