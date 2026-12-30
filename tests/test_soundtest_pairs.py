@@ -18,6 +18,7 @@ from acousticurve.measure.soundtest import (
 )
 from acousticurve.pairs import pulsing
 
+FANS = "/front", "/middle"
 PERCENTS = tuple(float(p) for p in range(40, 101, 10))
 
 
@@ -52,7 +53,8 @@ def test_two_like_fans_are_heard_to_pulse() -> None:
     (told,) = pairs_told(pc)
     assert told.message == "Listening to Front and Middle together"
     assert pc.progress[-1].done == pc.progress[-1].total
-    (both, *_) = pulsing(result.profile, {"/front": 80, "/middle": 78})
+    front, middle = (dict(zip(pair.fans, pair.percents, strict=True))[f] for f in FANS)
+    (both, *_) = pulsing(result.profile, {"/front": front - 3, "/middle": middle - 3})
     assert both.heard
 
 

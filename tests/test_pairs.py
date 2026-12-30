@@ -92,12 +92,11 @@ def test_faint_tones_that_nobody_hears_do_not_pulse() -> None:
 
 
 def test_a_fan_close_to_another_can_be_louder_than_alone() -> None:
-    """So a pair of faint ones is listened to, and once heard, it counts."""
+    """So a pair of faint ones is listened to, but nothing else counts on it."""
     faint = fan(FRONT, excess_db=13), fan(REAR, excess_db=13)
     (meeting,) = Pulses(profile(*faint)).meetings([FRONT, REAR])
     assert 1 < abs(meeting.freqs_hz[0] - meeting.freqs_hz[1]) < 4
-    heard = ListenedPair((FRONT, REAR), (90.0, 88.0), 200.0, 2.4, 9.0)
-    assert found(*faint, listened=[heard], front=80, rear=80)
+    assert not found(*faint, front=meeting.percents[0], rear=meeting.percents[1])
     lost = fan(FRONT, excess_db=3), fan(REAR, excess_db=3)
     assert not Pulses(profile(*lost)).meetings([FRONT, REAR])
 
@@ -176,8 +175,42 @@ def test_a_pair_that_nobody_heard_pulse_does_not() -> None:
     silent = ListenedPair((REAR, FRONT), (90.0, 90.0), 200.0, None, None)
     assert not found(*fans, listened=[silent], front=60, rear=60)
     loud = replace(silent, rate_hz=2.0, depth_db=12.0)
-    (pair,) = found(*fans, listened=[loud], front=60, rear=60)
+    (pair,) = found(*fans, listened=[loud], front=90, rear=90)
     assert pair.heard
+    (pair,) = found(*fans, listened=[loud], front=60, rear=60)
+    assert not pair.heard, "only predicted there"
+
+
+def test_a_heard_pair_is_audible_near_the_speeds_of_the_recording_only() -> None:
+    """Its tones are too faint in the sweeps for a prediction."""
+    faint = fan(FRONT, excess_db=13), fan(REAR, excess_db=13)
+    pair = ListenedPair((REAR, FRONT), (70.0, 72.0), 160.0, 2.4, 6.0)
+
+    def heard(front: float, rear: float) -> list[Pulsing]:
+        return found(*faint, listened=[pair], front=front, rear=rear)
+
+    (there,) = heard(72, 70)
+    assert there.heard and there.depth_db == pytest.approx(6)
+    assert heard(80, 80) and heard(62, 62)
+    assert not heard(83, 80), "one of them is 11 percent away"
+    assert not heard(90, 90) and not heard(50, 50)
+    assert not heard(80, 62), "their tones are far apart"
+
+
+def test_elsewhere_a_heard_pair_counts_like_any_other() -> None:
+    fans = fan(FRONT), fan(REAR)
+    pair = ListenedPair((FRONT, REAR), (70.0, 72.0), 160.0, 2.4, 6.0)
+    assert found(*fans, listened=[pair], front=90, rear=90) == found(
+        *fans, front=90, rear=90
+    )
+
+
+def test_a_loud_third_fan_hides_a_heard_pair_too() -> None:
+    faint = fan(FRONT, excess_db=13), fan(REAR, excess_db=13)
+    loud = fan(FLOOR, heard=(), loud_db=-30, hidden=False)
+    pair = ListenedPair((FRONT, REAR), (70.0, 72.0), 160.0, 2.4, 6.0)
+    assert found(*faint, loud, listened=[pair], front=70, rear=72, floor=20)
+    assert not found(*faint, loud, listened=[pair], front=70, rear=72, floor=100)
 
 
 def test_the_deepest_comes_first() -> None:
