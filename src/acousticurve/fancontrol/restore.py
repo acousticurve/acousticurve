@@ -6,6 +6,7 @@ uses it: the app itself, the watchdog, the next sign-in, or the app's next start
 
 import json
 import logging
+import math
 import os
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
@@ -163,10 +164,14 @@ def switched_to(rpc: Rpc, path: Path) -> bool:
 
 
 def speed(percent: float) -> bytes:
-    """Always five characters, so that FanControl never reads a half-written number."""
+    """Whole percent, as FanControl reads the file in its own language: a point means
+    thousands in German, and in French it is no number. Always three characters, so that
+    it never reads a half-written one. Rounded up from a tenth of a percent, so that no
+    fan is noticeably slower than asked.
+    """
     if not 0 <= percent <= 100:
         raise ValueError(f"{percent} is not a percent")
-    return f"{percent:05.1f}".encode("ascii")
+    return f"{max(math.ceil(round(percent - 0.1, 6)), 0):03d}".encode("ascii")
 
 
 def overwrite(path: Path, content: bytes) -> None:
