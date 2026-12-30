@@ -67,6 +67,8 @@ class SimulatedPC:
     """FanControl and the loads in one, as each changes what the other shows."""
 
     parts: Mapping[str, Part] = field(default_factory=lambda: PARTS)
+    names: Mapping[str, str] = field(default_factory=lambda: FANS)
+    """Of the fans."""
     now: float = 1000.0
     room: float = 22.0
     curve_percent: float = 40.0
@@ -126,10 +128,10 @@ class SimulatedPC:
     started: list[Shares] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        self.percent = dict.fromkeys(FANS, self.curve_percent)
+        self.percent = dict.fromkeys(self.names, self.curve_percent)
         self._gets = dict(self.percent)
         self._random = random.Random(5)
-        self._turns = dict.fromkeys(FANS, True)
+        self._turns = dict.fromkeys(self.names, True)
         self._card_at = -math.inf
         """When the graphics card last had something to do."""
         self.heat = {part: [0.0, 0.0] for part in self.parts}
@@ -199,7 +201,7 @@ class SimulatedPC:
     # FanLink
 
     def fans(self) -> list[Fan]:
-        return [Fan(key, name, True, False) for key, name in FANS.items()]
+        return [Fan(key, name, True, False) for key, name in self.names.items()]
 
     def unused_headers(self) -> list[UnusedHeader]:
         return []
@@ -227,7 +229,7 @@ class SimulatedPC:
         }
         shown = self.power or self.steady_power
         power = {source: shown(source) for source in ("cpu", "gpu")}
-        rpm = {fan: self.rpm(fan) for fan in FANS}
+        rpm = {fan: self.rpm(fan) for fan in self.names}
         return Readings(rpm, self.actual(), temperatures, power)
 
     def _is_missing(self, key: str) -> bool:
@@ -299,7 +301,7 @@ class SimulatedPC:
         failure = self.end_fails.pop(0) if self.end_fails else None
         if failure is not None and on_trouble is not None:
             on_trouble()
-        self.percent = dict.fromkeys(FANS, self.curve_percent)
+        self.percent = dict.fromkeys(self.names, self.curve_percent)
         self._guards = {}
         if failure is not None:
             raise failure

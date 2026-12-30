@@ -1,0 +1,88 @@
+"""Slowing all fans of the cooling test together, and then one at a time from there.
+
+While the others run at 100%, they make up for one that runs slower.
+"""
+
+from collections.abc import Iterable, Mapping
+
+from .cooling_model import CoolingStep
+from .cooling_resume import FULL
+
+_KEEPS_FROM = 80.0
+"""Percent of the others, from which one fan runs at the speed of the plan. Slower
+others need a slower one, to make a difference that can be measured."""
+_SLOWEST = 25.0
+ALONE = 0.3
+"""Of what all fans do together: the share that a single one is expected to do. One that
+does more may get a part too warm, and is then tried halfway."""
+MARGIN_C = 2.0
+"""Below a limit, where a step ends at once."""
+
+
+def is_shared(step: CoolingStep) -> bool:
+    return step.fan is None and step.asked < FULL
+
+
+def own_speed(percent: float, shared: float) -> float:
+    """Of one fan for this speed of the plan, while the others run at the shared one."""
+    slower = round(percent * min(shared / _KEEPS_FROM, 1.0))
+    return float(max(slower, min(percent, _SLOWEST)))
+
+
+def expected_at(
+    percent: float, full: CoolingStep, now: Mapping[str, float], shared: float
+) -> dict[str, float]:
+    """The temperatures with all fans at this speed, from those at the shared one."""
+    grows = _heat(percent) / _heat(shared)
+    return {
+        sensor: before + max(now[sensor] - before, 0.0) * grows
+        for sensor, before in full.temperatures.items()
+        if sensor in now
+    }
+
+
+def leaves_room(
+    full: CoolingStep,
+    now: Mapping[str, float],
+    limits: Mapping[str, float],
+    shared: float,
+    slowest: float,
+) -> bool:
+    """Whether one fan can get as slow as slowest while all others stay at the shared
+    speed, which led to the temperatures of now."""
+    more = ALONE * (_heat(slowest) - _heat(shared)) / _heat(shared)
+    return all(
+        now[sensor] + more * max(now[sensor] - before, 0.0) <= limits[sensor] - MARGIN_C
+        for sensor, before in full.temperatures.items()
+        if sensor in limits and sensor in now
+    )
+
+
+def compared_with(
+    steps: Iterable[CoolingStep], step: CoolingStep
+) -> CoolingStep | None:
+    """The step that shows what this one's fan did: all fans at the speed that the
+    others had, under the same loads and in the same part of the test."""
+
+    def apart(one: CoolingStep) -> float:
+        others = [
+            abs(percent - step.percents.get(fan, percent))
+            for fan, percent in one.percents.items()
+            if fan != step.fan
+        ]
+        return max(others, default=0.0)
+
+    known = [
+        one
+        for one in steps
+        if one.fan is None
+        and (one.part, one.loads) == (step.part, step.loads)
+        and one.power_change != "disturbed"
+        and (is_shared(one) or min(one.percents.values(), default=FULL) >= FULL)
+    ]
+    return min(known, key=apart, default=None)
+
+
+def _heat(percent: float) -> float:
+    """A fan cools about as 1/speed. 0 at full speed."""
+    return FULL / percent - 1

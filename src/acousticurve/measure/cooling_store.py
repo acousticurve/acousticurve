@@ -43,7 +43,10 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         "steps": [_step_data(step) for step in result.steps],
         "everyday": [_log_data(result.everyday)],
         "load_rises": [_log_data(rise) for rise in result.load_rises],
-        "left_out": [asdict(left) for left in result.left_out],
+        "left_out": [
+            {**asdict(left), "percents": _pairs(left.percents)}
+            for left in result.left_out
+        ],
         "notes": list(result.notes),
         "checks": [_step_data(step) for step in result.checks],
         "checked": _pairs(result.checked),
@@ -224,12 +227,14 @@ def _loads(value: object) -> tuple[Load, ...]:
 
 
 def _plan(data: JsonObject) -> CoolingTestPlan:
+    data = data.filled({"shared": []})
     return CoolingTestPlan(
         tuple(str(fan) for fan in data.items("fans")),
         tuple(_loads(item) for item in data.items("loads")),
         tuple(_number(percent) for percent in data.items("percents")),
         data.number("everyday_s"),
         data.number("longest_step_s"),
+        tuple(_number(percent) for percent in data.items("shared")),
     )
 
 
@@ -245,12 +250,16 @@ def _plan_of_version_1(
 
 
 def _left_out(data: JsonObject) -> LeftOutStep:
+    data = data.filled({"percents": [], "reached_c": 0.0, "part": 0})
     return LeftOutStep(
         _loads(data.items("loads")),
         data.text("fan"),
         data.number("percent"),
         _why(data.text("why")),
         data.optional_text("sensor"),
+        _read_pairs(data, "percents"),
+        data.number("reached_c"),
+        data.integer("part"),
     )
 
 
