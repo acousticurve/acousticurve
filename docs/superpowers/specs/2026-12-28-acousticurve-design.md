@@ -1044,6 +1044,39 @@ left of the error. If real PCs show that the check needs many rounds, the mixtur
 **Not known yet:** all of this is simulated. How real fans add up decides which of the four kinds counts, and a PC with
 little room, as the real one, may get 80% at most.
 
+### 9.17 A few busy cores **[owner, 2026-12-31]**
+
+The CPU load of the cooling test runs on every core. The owner doubted that this shows the hottest case, and was right.
+Measured on a Ryzen 9 9900X (two chiplets with 6 cores each) on 31 December, no GPU load, each step 110 s:
+
+| CPU load | Power | Fans 100% | 60% | 40% |
+| --- | --- | --- | --- | --- |
+| 22 threads, all cores | 154 W | 60.6 °C | 63.7 °C | 68.0 °C |
+| 4 threads | 102 W | (80%: 71.2 °C) | 72.2 °C | 75.2 °C |
+| 6 threads | 126 to 134 W | over 83 °C after 24 and 40 s | | |
+| 1 thread | 69 to 77 W | | 67.4 °C | 67.4 °C |
+
+A core that works alone takes 17 W instead of 8, so its own spot gets hotter, and no fan reaches that. What fans can
+change grows with the watts: from 60 to 40% they cost 4.3 °C at 154 W and 3.0 °C at 102 W, 4.3 × 102 / 154 = 2.8.
+
+1. **Find it.** Once the load is found, with all fans still at 100% and the other loads running, the test tries the CPU
+   load on half and on a quarter of the cores for a short time, on whole threads without pauses. If neither is at least
+   2 °C hotter than all cores, nothing changes for this PC. Otherwise the hotter of them is the *few-core load*.
+2. **Measure it** at two common speeds of all fans, 100% and the slower one of 9.15. That gives its extra degrees, and
+   how much of the fans' effect it has.
+3. **Use it.** The curves keep the CPU below its limit under both loads. The effect of each single fan under the few-core
+   load is its effect under the full one times the share measured in 2.
+4. **Check it.** The check run ends with a round of the few-core load at the new speeds.
+5. **Be honest.** If it passes the limit even with all fans at 100%, no curve can prevent that. The test goes on without
+   it, and results and curves say so: "With only a few busy cores, your CPU reaches 84 °C even with all fans at 100%.
+   Faster fans can't prevent that." Its limit is one that the user chose below the CPU's own maximum, at which the CPU
+   slows itself down. The curves are then made for the full load, and must not run every fan at 100% all the time for a
+   few degrees that they cannot bring.
+
+SSDs were tried the same night. Reading 6 GB/s from two of them warmed them by 16 °C in 9 minutes, and four minutes with
+all case fans at 100% did not cool them, while the RAM got 10 °C cooler. A load for drives would lengthen the test and
+change no curve on that PC, so there is none. The curves still follow the drives' temperatures.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
