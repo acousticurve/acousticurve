@@ -324,7 +324,7 @@ class _DemoLink:
             one = replace(one, guarded=True, shows_gpu=True)
         entered = self._told.maximums.get(one.entered_for)
         if one.maximum_c is None and entered is not None:
-            one = replace(one, maximum_c=entered, maximum_entered=True)
+            one = replace(one, maximum_c=entered, entered_c=entered)
         return one
 
     def findings(self) -> list[Finding]:

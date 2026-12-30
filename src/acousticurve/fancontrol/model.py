@@ -122,8 +122,8 @@ class Temperature:
     maximum_c: float | None = None
     """How hot this part of a CPU or GPU may get by its manufacturer. None if nobody
     knows."""
-    maximum_entered: bool = False
-    """People said it, as nothing else does."""
+    entered_c: float | None = None
+    """What people entered as the maximum, if that counts. maximum_c can be lower."""
     entered_for: str = ""
     """What such a maximum is kept for, in Told.maximums."""
 

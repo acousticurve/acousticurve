@@ -1,10 +1,14 @@
 """An NVIDIA card's driver says how warm the card may get."""
 
+import subprocess
+
 import pytest
 
-from acousticurve.fancontrol.card_limit import Card, cards_in, limit_in
+from acousticurve.fancontrol import card_limit
+from acousticurve.fancontrol.card_limit import Card, cards_in, limit_in, nvidia_cards
 from acousticurve.fancontrol.guards import list_temperatures
-from acousticurve.fancontrol.maximum import find_maximums
+from acousticurve.fancontrol.maximum import entered_for, find_maximums
+from acousticurve.fancontrol.model import Temperature
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.ui.cooling_limits import PartLimits
 
@@ -73,6 +77,19 @@ def test_every_card_has_its_own_name_and_maximum() -> None:
     assert cards_in("No devices were found") == ()
 
 
+@pytest.mark.parametrize(("code", "names"), [(0, ["NVIDIA TITAN V"]), (9, [])])
+def test_a_driver_that_reports_an_error_has_no_answer(
+    monkeypatch: pytest.MonkeyPatch, code: int, names: list[str]
+) -> None:
+    def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        said = card(1, "NVIDIA TITAN V", OLDER)
+        return subprocess.CompletedProcess(command, code, said, "")
+
+    monkeypatch.setattr(card_limit.shutil, "which", lambda _: "nvidia-smi")
+    monkeypatch.setattr(card_limit.subprocess, "run", run)
+    assert [card.name for card in nvidia_cards()] == names
+
+
 ONE_NVIDIA = "NVIDIA GeForce GTX 1080"
 
 
@@ -81,13 +98,14 @@ def maximums_of(
     *cards: Card,
     gpu_sensor: str = "",
     others: tuple[Sensor, ...] = (),
+    only_nvidia: bool = False,
 ) -> list[float | None]:
     """Of the NVIDIA cards that FanControl has under these names, then of others."""
     shown = [
         Sensor(f"/gpu-nvidia/{n}/temperature/0", "Temperature", "GPU Core", name, 40)
         for n, name in enumerate(names)
     ] + [*others]
-    found = find_maximums(shown, gpu_sensor, cards)
+    found = find_maximums(shown, gpu_sensor, cards, only_nvidia=only_nvidia)
     return [found.get(sensor.identifier) for sensor in shown]
 
 
@@ -111,9 +129,26 @@ def test_the_lower_number_of_the_driver_and_the_table_counts() -> None:
 def test_two_cards_of_one_name_have_the_lower_number() -> None:
     both = Card(ONE_NVIDIA, 95), Card(ONE_NVIDIA, 91)
     assert maximums_of([ONE_NVIDIA] * 2, *both) == [91, 91]
-    assert maximums_of([ONE_NVIDIA], Card(ONE_NVIDIA, 95), Card(ONE_NVIDIA, None)) == [
-        None
-    ]
+
+
+IN_TABLE = "NVIDIA GeForce RTX 5070"
+
+
+@pytest.mark.parametrize(
+    ("name", "says", "counts"),
+    [
+        (ONE_NVIDIA, 83, 83),
+        # Higher than what the usual limits are made for, so it could raise them.
+        (ONE_NVIDIA, 95, None),
+        (IN_TABLE, 83, 83),
+        (IN_TABLE, 95, 85),
+    ],
+)
+def test_the_lower_number_still_counts_if_the_other_card_of_its_name_has_none(
+    name: str, says: float, counts: float | None
+) -> None:
+    cards = Card(name, says), Card(name, None)
+    assert maximums_of([name] * 2, *cards) == [counts] * 2
 
 
 def test_a_card_of_another_name_only_counts_if_it_is_the_only_one() -> None:
@@ -123,11 +158,51 @@ def test_a_card_of_another_name_only_counts_if_it_is_the_only_one() -> None:
     assert maximums_of([ONE_NVIDIA, "Another"], one) == [None, None]
 
 
+def test_an_empty_name_is_not_the_name_of_a_card() -> None:
+    nameless, other = Card("", 95), Card("NVIDIA TITAN V", 91)
+    assert maximums_of([""], nameless, other) == [None]
+    assert maximums_of(["", ""], nameless) == [None, None]
+    assert maximums_of([""], nameless) == [95]
+    # It can be the second of two cards with this name.
+    assert maximums_of(["NVIDIA TITAN V"] * 2, Card("", 83), other) == [83, 83]
+
+
+def guard_of(sensors: list[Sensor], *cards: Card, gpu_sensor: str = "") -> Temperature:
+    first, *_ = list_temperatures({}, sensors, gpu_sensor, cards)
+    return first
+
+
+def test_the_lowest_number_of_all_cards_that_it_can_be_only_lowers() -> None:
+    card = named(CARD, ONE_NVIDIA)
+    second = named("/gpu-nvidia/1/temperature/0", "Another")
+    unlike = Card("NVIDIA Graphics Device", 95), Card("NVIDIA TITAN V", 83)
+    lowered = guard_of([card, second], *unlike)
+    assert (lowered.limit_c, lowered.maximum_c) == (78, 83)
+    # Between the two, only the protection has to be lower than usual.
+    between = guard_of([card, second], unlike[0], Card("NVIDIA TITAN V", 88))
+    assert (between.limit_c, between.maximum_c) == (83, None)
+    usual = guard_of([card, second], unlike[0], Card("NVIDIA TITAN V", 95))
+    assert (usual.limit_c, usual.maximum_c) == (85, None)
+    # The table knows it by the name that the driver gives.
+    listed = guard_of([card, second], unlike[0], Card(IN_TABLE, None))
+    assert (listed.limit_c, listed.maximum_c) == (80, 85)
+
+
+def test_what_people_enter_does_not_get_above_it_either() -> None:
+    sensors = [named(CARD, ONE_NVIDIA)]
+    cards = Card(ONE_NVIDIA, 88), Card(ONE_NVIDIA, None)
+    key = entered_for(sensors[0], sensors, cards)
+    for entered, counts in ((95.0, 88), (75.0, 75)):
+        first, *_ = list_temperatures({}, sensors, "", cards, {key: entered})
+        assert (first.maximum_c, first.entered_c) == (counts, entered)
+        assert first.limit_c == counts - 5
+
+
 def named(identifier: str, origin: str) -> Sensor:
     return Sensor(identifier, "Temperature", "GPU Core", origin, 45)
 
 
-def test_a_named_sensor_only_has_the_drivers_maximum_if_nothing_else_can_be_meant() -> (
+def test_a_named_sensor_only_has_the_drivers_maximum_if_windows_has_no_other_gpu() -> (
     None
 ):
     plugin = named(PLUGIN, "Some program")
@@ -135,9 +210,18 @@ def test_a_named_sensor_only_has_the_drivers_maximum_if_nothing_else_can_be_mean
     in_cpu = named("/gpu-amd/1/temperature/0", "AMD Radeon(TM) Graphics")
     one, other = Card(ONE_NVIDIA, 95), Card("NVIDIA TITAN V", 91)
 
-    def of(sensor: Sensor, *cards: Card, beside: tuple[Sensor, ...] = ()) -> object:
+    def of(
+        sensor: Sensor,
+        *cards: Card,
+        beside: tuple[Sensor, ...] = (),
+        only_nvidia: bool = True,
+    ) -> object:
         return maximums_of(
-            [], *cards, gpu_sensor=sensor.identifier, others=(sensor, *beside)
+            [],
+            *cards,
+            gpu_sensor=sensor.identifier,
+            others=(sensor, *beside),
+            only_nvidia=only_nvidia,
         )[0]
 
     assert of(plugin, one) == of(plugin, one, beside=(in_cpu,)) == 95
@@ -145,16 +229,25 @@ def test_a_named_sensor_only_has_the_drivers_maximum_if_nothing_else_can_be_mean
     assert of(plugin, one, other) is None
     assert of(plugin, one, beside=(radeon,)) is None
     assert of(radeon, one) is None
+    # A separate GPU whose source is off in FanControl, or Windows does not tell.
+    assert of(plugin, one, only_nvidia=False) is None
+    assert of(plugin, Card(ONE_NVIDIA, 83), only_nvidia=False) == 83
+    assert of(plugin, Card("NVIDIA GeForce RTX 5070", 95), only_nvidia=False) == 85
+    assert of(plugin, one, Card(ONE_NVIDIA, 83), beside=(radeon,)) == 83
+    assert of(radeon, Card(ONE_NVIDIA, 83), only_nvidia=False) is None
 
 
-def limits(card_limit_c: float | None, gpu_sensor: str = "") -> dict[str, float]:
+def limits(
+    card_limit_c: float | None, gpu_sensor: str = "", *, only_nvidia: bool = False
+) -> dict[str, float]:
     shown = [
         Sensor(CARD, "Temperature", "GPU Core", "Card", 50),
         Sensor(HOT_SPOT, "Temperature", "GPU Hot Spot", "Card", 60),
         Sensor(RADEON, "Temperature", "GPU Core", "AMD Radeon(TM) Graphics", 50),
         Sensor(PLUGIN, "Temperature", "Virtual 1", "Some program", 45),
     ]
-    found = list_temperatures({}, shown, gpu_sensor, [Card("Card", card_limit_c)])
+    cards = [Card("Card", card_limit_c)]
+    found = list_temperatures({}, shown, gpu_sensor, cards, only_nvidia=only_nvidia)
     return {t.identifier: t.limit_c for t in found}
 
 
@@ -174,8 +267,10 @@ def test_the_protection_of_a_second_card_does_not_follow_the_first() -> None:
 
 
 def test_it_counts_for_the_sensor_that_people_name_too() -> None:
-    assert limits(93, PLUGIN)[PLUGIN] == 88
-    assert limits(None, PLUGIN)[PLUGIN] == 85
+    assert limits(93, PLUGIN, only_nvidia=True)[PLUGIN] == 88
+    assert limits(93, PLUGIN)[PLUGIN] == 85
+    assert limits(88, PLUGIN)[PLUGIN] == 83
+    assert limits(None, PLUGIN, only_nvidia=True)[PLUGIN] == 85
 
 
 @pytest.mark.parametrize(

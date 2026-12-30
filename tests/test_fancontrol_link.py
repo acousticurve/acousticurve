@@ -23,6 +23,7 @@ from fake_fancontrol import (
 
 from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restore, stall
+from acousticurve.fancontrol.card_limit import Card
 from acousticurve.fancontrol.config import objects, section, text
 from acousticurve.fancontrol.link import FanControlLink, recover
 from acousticurve.fancontrol.model import (
@@ -30,6 +31,7 @@ from acousticurve.fancontrol.model import (
     FanLink,
     LongTestLink,
     NoAnswerError,
+    Told,
     TooWarmError,
 )
 from acousticurve.fancontrol.rpc import Sensor
@@ -1109,6 +1111,40 @@ def test_a_speed_file_in_use_is_tried_again(
 def connect_to(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(link_module, "connect_rpc", lambda: setup.fake)
     monkeypatch.setattr(link_module, "RunKey", lambda: setup.startup)
+
+
+@pytest.mark.parametrize(
+    ("sensor", "cards", "only", "maximum", "asks"),
+    [
+        (DIMM, 1, True, 95, 1),
+        (DIMM, 1, False, None, 1),
+        # Nothing depends on it.
+        (DIMM, 2, True, None, 0),
+        (DIMM, 0, True, None, 0),
+        ("", 1, True, None, 0),
+    ],
+)
+def test_windows_is_only_asked_for_a_named_sensor_and_one_card(
+    setup: Setup,
+    monkeypatch: pytest.MonkeyPatch,
+    sensor: str,
+    cards: int,
+    only: bool,
+    maximum: float | None,
+    asks: int,
+) -> None:
+    connect_to(setup, monkeypatch)
+    shown = (Card("NVIDIA TITAN V", 95),) * cards
+    monkeypatch.setattr(link_module, "nvidia_cards", lambda: shown)
+    asked: list[bool] = []
+
+    def has_only_an_nvidia_card() -> bool:
+        asked.append(only)
+        return only
+
+    link = link_module.connect(setup.work, Told(sensor), has_only_an_nvidia_card)
+    found = {t.identifier: t.maximum_c for t in link.temperatures()}
+    assert (found[DIMM], len(asked)) == (maximum, asks)
 
 
 def test_recover_after_a_crash(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,5 +1,6 @@
 """How warm the PC may get: the choice before a cooling test, and what it needs."""
 
+import math
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -18,13 +19,20 @@ UNKNOWN = Temperature(GPU, "GPU Core", 85, device=CARD, entered_for="this card")
 
 
 class LevelRig(CoolingRig):
+    at_most = math.inf
+    """The number of a card that the GPU may be."""
+
     def shows(self, *temperatures: Temperature) -> None:
         """What people entered counts as with the real FanControl."""
 
         def shown() -> list[Temperature]:
             said: Mapping[str, float] = self.told.maximums
             return [
-                replace(t, maximum_c=said[t.entered_for], maximum_entered=True)
+                replace(
+                    t,
+                    maximum_c=min(said[t.entered_for], self.at_most),
+                    entered_c=said[t.entered_for],
+                )
                 if t.maximum_c is None and t.entered_for in said
                 else t
                 for t in temperatures
@@ -156,6 +164,25 @@ def test_a_part_without_a_known_maximum_asks_for_it(rig: LevelRig) -> None:
     rig.session.enter_maximum("GPU", 0)
     rig.until(lambda: rig.limits()["GPU"] == 80)
     assert rig.settings().maximums == {}
+
+
+def test_the_page_says_if_a_lower_number_counts_than_people_entered(
+    rig: LevelRig,
+) -> None:
+    rig.at_most = 88
+    rig.shows(RYZEN, UNKNOWN)
+    rig.with_sound()
+    rig.session.show("cooling")
+    rig.session.choose_level("high")
+    rig.session.enter_maximum("GPU", 94)
+    rig.until(lambda: rig.limits()["GPU"] == 83)
+    asked = rig.question()
+    assert asked.entered_c == 94
+    assert asked.message.fact == "You entered 94 °C as the maximum of your GPU."
+    assert "So 88 °C counts." in asked.message.text
+    rig.session.enter_maximum("GPU", 86)
+    rig.until(lambda: rig.limits()["GPU"] == 81)
+    assert rig.question().message.text == ""
 
 
 @pytest.mark.parametrize(

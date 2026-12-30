@@ -1,7 +1,7 @@
 """The parts of wgpu 0.33 that AcoustiCurve uses."""
 
 from collections.abc import Mapping, Sequence
-from typing import Literal
+from typing import Literal, overload
 
 class BufferUsage:
     STORAGE: int
@@ -51,7 +51,10 @@ class GPUDevice:
     def create_command_encoder(self) -> GPUCommandEncoder: ...
 
 class GPUAdapterInfo:
-    def __getitem__(self, key: Literal["adapter_type"]) -> str: ...
+    @overload
+    def __getitem__(self, key: Literal["adapter_type", "backend_type"]) -> str: ...
+    @overload
+    def __getitem__(self, key: Literal["vendor_id", "device_id"]) -> int: ...
     @property
     def is_fallback_adapter(self) -> bool: ...
 

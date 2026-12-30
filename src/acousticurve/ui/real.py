@@ -18,6 +18,7 @@ from ..fancontrol import link as fancontrol
 from ..fancontrol import single
 from ..fancontrol.model import FanControlError, FanLink, LongTestLink, Told
 from ..log import log_to
+from ..measure.graphics_load import has_only_an_nvidia_card
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.power import NvidiaPower
 from ..measure.soundtest import SoundTest
@@ -73,7 +74,7 @@ def real_services(folder: Path) -> Services:
 
     def connect(told: Told) -> LongTestLink:
         fancontrol.recover(work)
-        connected[:] = [fancontrol.connect(work, told)]
+        connected[:] = [fancontrol.connect(work, told, has_only_an_nvidia_card)]
         return connected[0]
 
     def own_config() -> Path:

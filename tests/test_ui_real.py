@@ -1,6 +1,7 @@
 import os
 import platform
 import sys
+from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol.model import FanControlError, Told
+from acousticurve.measure import graphics_load
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.profile.store import Profile, load_profile, save_profile
 from acousticurve.settings import Settings, save_settings
@@ -54,8 +56,11 @@ def test_gives_fans_back_from_a_crash_before_connecting(
         calls.append(("recover", folder))
         return False
 
-    def connect(folder: Path, told: Told) -> link_module.FanControlLink:
+    def connect(
+        folder: Path, told: Told, only_nvidia: Callable[[], bool]
+    ) -> link_module.FanControlLink:
         assert told == Told("some/sensor", {"A CPU": 95})
+        assert only_nvidia is graphics_load.has_only_an_nvidia_card
         calls.append(("connect", folder))
         raise FanControlError("not running")
 

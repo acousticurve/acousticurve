@@ -3,10 +3,11 @@
 import subprocess
 import sys
 import time
-from collections import deque
-from collections.abc import Collection
+from collections import Counter, deque
+from collections.abc import Collection, Sequence
 from contextlib import suppress
 from threading import Event
+from typing import NamedTuple
 
 from . import system
 from .load_pace import Pace
@@ -41,47 +42,75 @@ _WAITING = 4
 _MEASURED = 20
 
 LOOK = "look-for-gpu"
-_SEPARATE, _NONE_SEPARATE, _UNKNOWN = 10, 11, 12
+_SEPARATE, _NONE_SEPARATE, _UNKNOWN, _ONLY_AN_NVIDIA = 10, 11, 12, 13
 """Exit codes. A window has no output, and Python itself uses the low numbers."""
 _LONGEST_LOOK_S = 20.0
 _LONGEST_END_S = 1.0
+_NVIDIA = 0x10DE
+
+
+class _Adapter(NamedTuple):
+    kind: str
+    backend: str
+    """The way to use it, such as Vulkan."""
+    vendor: int
+    model: int
 
 
 def has_separate_gpu() -> bool | None:
     """One that is not a part of the CPU, whether FanControl shows it or not. None if
     Windows does not tell.
 
-    Takes a second or two, and never much longer than _LONGEST_LOOK_S. This asks every
-    graphics driver, and a broken one can hang or crash, so a process of its own does.
+    Takes a second or two, and never much longer than _LONGEST_LOOK_S.
     """
+    seen = {_SEPARATE: True, _ONLY_AN_NVIDIA: True, _NONE_SEPARATE: False}
+    return seen.get(_look())
+
+
+def has_only_an_nvidia_card() -> bool:
+    """Whether Windows shows exactly one separate GPU, and that is an NVIDIA card. Takes
+    as long as has_separate_gpu."""
+    return _look() == _ONLY_AN_NVIDIA
+
+
+def _look() -> int:
+    """This asks every graphics driver, and a broken one can hang or crash, so a process
+    of its own does."""
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         process = subprocess.Popen(
             system.own_command("--load", LOOK), creationflags=flags
         )
     except OSError:
-        return None
+        return _UNKNOWN
     try:
-        code = process.wait(_LONGEST_LOOK_S)
+        return process.wait(_LONGEST_LOOK_S)
     except subprocess.TimeoutExpired:
         process.kill()
         with suppress(subprocess.TimeoutExpired):
             process.wait(_LONGEST_END_S)
-        return None
-    return {_SEPARATE: True, _NONE_SEPARATE: False}.get(code)
+        return _UNKNOWN
 
 
 def look_for_separate_gpu() -> int:
-    """The other side of has_separate_gpu: its process ends with this code."""
+    """The other side of _look: its process ends with this code."""
     try:
         import wgpu
 
-        kinds = {
-            card.info["adapter_type"] for card in wgpu.gpu.enumerate_adapters_sync()
-        }
+        adapters = [
+            _Adapter(
+                info["adapter_type"],
+                info["backend_type"],
+                info["vendor_id"],
+                info["device_id"],
+            )
+            for info in (card.info for card in wgpu.gpu.enumerate_adapters_sync())
+        ]
     except ImportError, OSError, RuntimeError:
         return _UNKNOWN
-    return _judge(kinds)
+    if _is_only_an_nvidia(adapters):
+        return _ONLY_AN_NVIDIA
+    return _judge({adapter.kind for adapter in adapters})
 
 
 def _judge(kinds: Collection[str]) -> int:
@@ -94,6 +123,18 @@ def _judge(kinds: Collection[str]) -> int:
     if "IntegratedGPU" in kinds or "VirtualGPU" in kinds:
         return _NONE_SEPARATE
     return _UNKNOWN
+
+
+def _is_only_an_nvidia(adapters: Sequence[_Adapter]) -> bool:
+    separate = [a for a in adapters if a.kind == "DiscreteGPU"]
+    if {a.vendor for a in separate} != {_NVIDIA}:
+        return False
+    models = {a.model for a in separate}
+    each_once = max(Counter(a.backend for a in separate).values()) == 1
+    # OpenGL can list a card that is too old for the others.
+    makers = {a.vendor for a in adapters if a.kind != "Unknown"} | {0}
+    strangers = {a.vendor for a in adapters} - makers
+    return len(models) == 1 and each_once and not strangers
 
 
 def has_graphics_card() -> bool:

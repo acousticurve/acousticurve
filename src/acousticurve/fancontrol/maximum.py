@@ -6,11 +6,13 @@ as unknown.
 """
 
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from types import MappingProxyType
+from typing import NamedTuple
 
 from ..profile.json_object import JsonObject
 from .card_limit import Card
@@ -24,6 +26,9 @@ CPU_TYPED_C = 50.0, 100.0
 GPU_TYPED_C = 70.0, 95.0
 """What people may enter. AMD's 110 °C are for the hot spot of a Radeon, while this is
 for its cooler main sensor."""
+_USUAL_GPU_C = 85.0
+"""The highest one that cannot raise a limit: without any, the limits are the same or
+higher."""
 
 _NVIDIA = "https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
 _AMD = "https://www.amd.com/en/products/specifications"
@@ -67,6 +72,8 @@ def find_maximums(
     gpu_sensor: str = "",
     cards: Sequence[Card] = (),
     said: Mapping[str, float] = _NOTHING,
+    *,
+    only_nvidia: bool = False,
 ) -> dict[str, float]:
     """In Celsius, by the identifier of the temperature. Without those that nobody
     knows.
@@ -74,11 +81,12 @@ def find_maximums(
     gpu_sensor: the one that people say shows their separate GPU.
     cards: every NVIDIA card, as the driver tells.
     said: by people, for what entered_for gives.
+    only_nvidia: Windows has one separate GPU, and that is an NVIDIA card.
     """
     sensors = [s for s in sensors if s.kind == "Temperature"]
     devices: dict[tuple[str, str], list[Sensor]] = {}
     found: dict[str, float] = {}
-    driver = driver_limits(sensors, gpu_sensor, cards)
+    of_cards = by_cards(sensors, gpu_sensor, cards, only_nvidia=only_nvidia)
     for sensor in sensors:
         identifier = sensor.identifier
         if is_processor(identifier):
@@ -87,51 +95,87 @@ def find_maximums(
         elif identifier == gpu_sensor or (
             is_graphics(identifier) and _WHOLE_CARD.fullmatch(sensor.name)
         ):
-            names = [c.name for c in _cards_of(sensor, sensors, gpu_sensor, cards)]
-            listed = [listed_maximum(name) for name in (sensor.origin, *names)]
-            known = [m for m in (driver.get(identifier), *listed) if m is not None]
+            card = of_cards.get(identifier, _NO_CARD)
+            both = card.maximum_c, listed_maximum(sensor.origin)
             entered = said.get(entered_for(sensor, sensors, cards))
-            maximum = min(known, default=_believable(entered, GPU_TYPED_C))
-            if maximum is not None:
-                found[identifier] = maximum
+            maximum = min(
+                (m for m in both if m is not None),
+                default=_believable(entered, GPU_TYPED_C),
+            )
+            if maximum is not None or card.cap_c <= _USUAL_GPU_C:
+                found[identifier] = min(maximum or math.inf, card.cap_c)
     for own_sensors in devices.values():
         entered = said.get(entered_for(own_sensors[0], sensors, cards))
         found |= _of_processor(own_sensors, entered)
     return {sensor: min(maximum, HOTTEST_C) for sensor, maximum in found.items()}
 
 
-def driver_limits(
-    sensors: Sequence[Sensor], gpu_sensor: str, cards: Sequence[Card]
-) -> dict[str, float]:
-    """What the driver says of the NVIDIA card with each temperature. Without those
-    whose card is not certain."""
-    found: dict[str, float] = {}
+class ByCard(NamedTuple):
+    """What is known of a GPU by the NVIDIA cards that it can be."""
+
+    limit_c: float | None
+    """What the driver says. None if it does not, or if the card is not certain."""
+    maximum_c: float | None
+    """The same with the table."""
+    cap_c: float
+    """The lowest number of all these cards. It may only lower what counts without it.
+    Infinite if there is none."""
+
+
+_NO_CARD = ByCard(None, None, math.inf)
+
+
+def by_cards(
+    sensors: Sequence[Sensor],
+    gpu_sensor: str,
+    cards: Sequence[Card],
+    *,
+    only_nvidia: bool,
+) -> dict[str, ByCard]:
+    """By the identifier of the temperature, for those that can be of an NVIDIA card.
+    The arguments are those of find_maximums."""
+    found: dict[str, ByCard] = {}
     for sensor in sensors:
-        own = _cards_of(sensor, sensors, gpu_sensor, cards)
-        limits = [card.limit_c for card in own if card.limit_c is not None]
-        if limits and len(limits) == len(own):
-            found[sensor.identifier] = min(limits)
+        own, certain = _cards_of(sensor, sensors, gpu_sensor, cards, only_nvidia)
+        if not own:
+            continue
+        said = [card.limit_c for card in own if card.limit_c is not None]
+        names = (listed_maximum(card.name) for card in own)
+        listed = [maximum for maximum in names if maximum is not None]
+        limit = min(said) if certain and len(said) == len(own) else None
+        known = [*([] if limit is None else [limit]), *(listed if certain else [])]
+        cap = min((*said, *listed), default=math.inf)
+        found[sensor.identifier] = ByCard(limit, min(known, default=None), cap)
     return found
 
 
 def _cards_of(
-    sensor: Sensor, sensors: Sequence[Sensor], gpu_sensor: str, cards: Sequence[Card]
-) -> Sequence[Card]:
-    """Several if they have the same name. Empty if nobody can tell."""
+    sensor: Sensor,
+    sensors: Sequence[Sensor],
+    gpu_sensor: str,
+    cards: Sequence[Card],
+    only_nvidia: bool,
+) -> tuple[Sequence[Card], bool]:
+    """All that it can be, and whether that is certain. Several are if they have the
+    same name."""
     graphics = [s for s in sensors if is_graphics(s.identifier)]
     if is_nvidia(sensor.identifier):
         model = _model(sensor.origin)
-        if same := [card for card in cards if _model(card.name) == model]:
-            return same
-        shown = {_model(s.origin) for s in graphics if is_nvidia(s.identifier)}
-        return cards if len(cards) == len(shown) == 1 else ()
+        if model and any(_model(card.name) == model for card in cards):
+            return [card for card in cards if _model(card.name) in (model, "")], True
+        shown = {
+            _model(s.origin) or device_of(s.identifier)
+            for s in graphics
+            if is_nvidia(s.identifier)
+        }
+        return cards, len(cards) == len(shown) == 1
     if sensor.identifier != gpu_sensor or is_graphics(sensor.identifier):
-        return ()
+        return (), False
     another = any(
         not is_nvidia(s.identifier) and not is_integrated(s.identifier, s.origin)
         for s in graphics
     )
-    return cards if len(cards) == 1 and not another else ()
+    return cards, only_nvidia and len(cards) == 1 and not another
 
 
 def entered_for(

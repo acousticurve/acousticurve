@@ -122,14 +122,26 @@ class _Running:
     """The percent of each tested fan."""
 
 
-def connect(work_folder: Path, told: Told | None = None) -> FanControlLink:
-    """work_folder is the app's own, for what a test needs while it runs."""
+def connect(
+    work_folder: Path,
+    told: Told | None = None,
+    has_only_an_nvidia_card: Callable[[], bool] = lambda: False,
+) -> FanControlLink:
+    """work_folder is the app's own, for what a test needs while it runs.
+
+    has_only_an_nvidia_card: whether Windows has one separate GPU, which is one. Only
+    asked if that can decide something, as it may take seconds.
+    """
+    rpc, told, cards = connect_rpc(), told or Told(), nvidia_cards()
     return FanControlLink(
-        connect_rpc(),
+        rpc,
         work_folder,
         RunKey(),
-        told=told or Told(),
-        cards=nvidia_cards(),
+        told=told,
+        cards=cards,
+        only_nvidia=bool(told.gpu_sensor)
+        and len(cards) == 1
+        and has_only_an_nvidia_card(),
     )
 
 
@@ -160,10 +172,13 @@ class FanControlLink:
         start_watchdog: Callable[[Path], _Watchdog] = watchdog.start,
         told: Told | None = None,
         cards: Sequence[Card] = (),
+        *,
+        only_nvidia: bool = False,
     ) -> None:
         self._rpc = rpc
         self._told = told or Told()
         self._cards = cards
+        self._only_nvidia = only_nvidia
         self._work_folder = work_folder.absolute()
         self._state_file = state_path(self._work_folder)
         self._startup = startup
@@ -381,7 +396,9 @@ class FanControlLink:
         if self._running is None or self._setup is None:
             config = read_config(self._user_config())
             sensors = self._rpc.sensors()
-            self._setup = _understand(config, sensors, self._told, self._cards)
+            self._setup = _understand(
+                config, sensors, self._told, self._cards, self._only_nvidia
+            )
         return self._setup
 
     def _user_config(self) -> Path:
@@ -641,6 +658,7 @@ def _understand(
     sensors: Sequence[Sensor],
     told: Told,
     cards: Sequence[Card],
+    only_nvidia: bool,
 ) -> _Setup:
     inner = section(config, "FanControl")
     hardware = {s.identifier: s for s in sensors if s.kind == "Control"}
@@ -681,7 +699,12 @@ def _understand(
         and not _in_use(identifier, entries.get(identifier, {}), speeds)
     ]
     temperatures = list_temperatures(
-        config, sensors, told.gpu_sensor, cards, told.maximums
+        config,
+        sensors,
+        told.gpu_sensor,
+        cards,
+        told.maximums,
+        only_nvidia=only_nvidia,
     )
     return _Setup(
         config,

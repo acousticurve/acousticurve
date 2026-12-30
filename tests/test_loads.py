@@ -4,11 +4,12 @@ import sys
 import threading
 import time
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import fake_wgpu
 import pytest
-from fake_wgpu import FakeClock, FakeGraphics, FakeWgpu
+from fake_wgpu import FakeClock, FakeGraphics, FakeInfo, FakeWgpu
 
 from acousticurve.fancontrol.restore import beat, state_path
 from acousticurve.measure import graphics_load, load_pace, loads, system
@@ -349,6 +350,47 @@ def test_windows_tells_whether_there_is_a_separate_gpu(
     assert graphics_load.has_separate_gpu() is separate
 
 
+AMD, OLD_NVIDIA = 0x1002, 0x1B80
+VULKAN = FakeInfo(backend="Vulkan")
+D3D12 = FakeInfo(backend="D3D12")
+OPENGL = FakeInfo(kind="Unknown", backend="OpenGL", model=0)
+SOFTWARE = FakeInfo(kind="CPU", backend="D3D12", vendor=0x1414, model=0x8C)
+IN_CPU = FakeInfo(kind="IntegratedGPU", vendor=AMD, model=0x164E)
+RADEON = FakeInfo(vendor=AMD, model=0x747E)
+
+
+@pytest.mark.parametrize(
+    ("listed", "only"),
+    [
+        ([VULKAN, D3D12, OPENGL, SOFTWARE], True),
+        ([IN_CPU, VULKAN, D3D12, replace(OPENGL, vendor=AMD), SOFTWARE], True),
+        ([VULKAN, replace(OPENGL, vendor=0)], True),
+        ([VULKAN, D3D12, RADEON], False),
+        # Without Vulkan.
+        ([VULKAN, D3D12, replace(RADEON, backend="D3D12")], False),
+        # One too old for anything but OpenGL.
+        ([VULKAN, D3D12, replace(OPENGL, vendor=AMD)], False),
+        ([VULKAN, replace(VULKAN, model=OLD_NVIDIA)], False),
+        ([VULKAN, replace(D3D12, model=OLD_NVIDIA)], False),
+        # Two of the same model.
+        ([VULKAN, VULKAN, D3D12, D3D12], False),
+        ([RADEON], False),
+        ([IN_CPU, SOFTWARE], False),
+        ([OPENGL], False),
+    ],
+)
+def test_windows_tells_whether_the_only_separate_gpu_is_an_nvidia_card(
+    monkeypatch: pytest.MonkeyPatch, listed: list[FakeInfo], only: bool
+) -> None:
+    monkeypatch.setitem(sys.modules, "wgpu", FakeWgpu(None, listed=listed))
+    code = load_main(["look-for-gpu"])
+    starts_instead(monkeypatch, sys.executable, "-c", f"import sys; sys.exit({code})")
+    assert graphics_load.has_only_an_nvidia_card() is only
+    kinds = {info.kind for info in listed}
+    separate = "DiscreteGPU" in kinds or (False if IN_CPU in listed else None)
+    assert graphics_load.has_separate_gpu() is separate
+
+
 def starts_instead(monkeypatch: pytest.MonkeyPatch, *command: str) -> None:
     def own_command(*given: str) -> Sequence[str]:
         return command
@@ -366,6 +408,7 @@ def test_a_driver_that_crashes_or_hangs_takes_nothing_with_it(
     starts_instead(monkeypatch, sys.executable, "-c", script)
     start = time.monotonic()
     assert graphics_load.has_separate_gpu() is None
+    assert not graphics_load.has_only_an_nvidia_card()
     assert time.monotonic() - start < 10
 
 

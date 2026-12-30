@@ -21,10 +21,10 @@ def ask_for_maximums(
         lead = lead_of(temperatures, part)
         if lead is None or (part == "GPU" and not separate_gpus([lead])):
             continue
-        if lead.maximum_c is not None and not lead.maximum_entered:
+        maximum, entered = lead.maximum_c, lead.entered_c
+        if maximum is not None and entered is None:
             continue
         maker, page = maker_of(lead.identifier)
-        entered = lead.maximum_c
         most = format_temperature(highest_limit(lead), fahrenheit=fahrenheit)
         message = Message(
             "unknown",
@@ -40,9 +40,14 @@ def ask_for_maximums(
             ),
         )
         if entered is not None:
-            message = Message(
-                "none", f"You entered {entered:g} °C as the maximum of your {part}."
-            )
+            fact = f"You entered {entered:g} °C as the maximum of your {part}."
+            lower = ""
+            if maximum is not None and maximum < entered:
+                lower = (
+                    f"An NVIDIA card in this PC has a maximum of {maximum:g} °C, and "
+                    f"this GPU could be that card. So {maximum:g} °C counts."
+                )
+            message = Message("none", fact, lower)
         questions.append(
             MaximumQuestion(
                 part, message, int(lowest), int(highest), entered, maker, page
