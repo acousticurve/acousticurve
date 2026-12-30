@@ -8,6 +8,7 @@ as unknown.
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from functools import cache
 from pathlib import Path
@@ -53,6 +54,8 @@ _OF_CORES = re.compile(
     r"|CCD\d+ \(Tdie\)|CCDs Max \(Tdie\)|(CPU |[PE]-)?Core #\d+"
 )
 """Other sensors in a processor are of parts whose maximum nobody tells."""
+_BESIDE = " | "
+"""Before each GPU in what a maximum is kept for."""
 _WHOLE_CARD = re.compile(r"GPU( Core| Temperature)?", re.IGNORECASE)
 _TCTL, _TDIE = "Core (Tctl)", "Core (Tdie)"
 _TCTL_OFFSETS = 10, 20, 27
@@ -160,15 +163,19 @@ def _cards_of(
     same name."""
     graphics = [s for s in sensors if is_graphics(s.identifier)]
     if is_nvidia(sensor.identifier):
-        model = _model(sensor.origin)
-        if model and any(_model(card.name) == model for card in cards):
-            return [card for card in cards if _model(card.name) in (model, "")], True
         shown = {
-            _model(s.origin) or device_of(s.identifier)
+            device_of(s.identifier): _model(s.origin)
             for s in graphics
             if is_nvidia(s.identifier)
         }
-        return cards, len(cards) == len(shown) == 1
+        model = _model(sensor.origin)
+        same = [card for card in cards if model and _model(card.name) == model]
+        if same and _most_in_a_source(d for d, m in shown.items() if m == model) <= len(
+            same
+        ):
+            return [*same, *(card for card in cards if not _model(card.name))], True
+        alone = len(set(shown.values())) == _most_in_a_source(shown) == 1
+        return cards, alone and len(cards) == 1
     if sensor.identifier != gpu_sensor or is_graphics(sensor.identifier):
         return (), False
     another = any(
@@ -176,6 +183,11 @@ def _cards_of(
         for s in graphics
     )
     return cards, only_nvidia and len(cards) == 1 and not another
+
+
+def _most_in_a_source(devices: Iterable[str]) -> int:
+    """The same card can be in two sources of FanControl, but only once in each."""
+    return max(Counter(device.rpartition("/")[0] for device in devices).values())
 
 
 def entered_for(
@@ -189,7 +201,14 @@ def entered_for(
     if is_processor(identifier) or is_graphics(identifier):
         return kept
     gpus = {s.origin for s in sensors if is_graphics(s.identifier)}
-    return " | ".join([kept, *sorted(gpus | {card.name for card in cards})])
+    return _BESIDE.join([kept, *sorted(gpus | {card.name for card in cards})])
+
+
+def without_entry(said: Mapping[str, float], entered_for: str) -> dict[str, float]:
+    """Without every number for the sensor with this key, whichever GPUs were in the PC
+    when people entered it."""
+    kept, *_ = entered_for.split(_BESIDE)
+    return {key: c for key, c in said.items() if key.split(_BESIDE)[0] != kept}
 
 
 def name_of(sensor: Sensor) -> str:

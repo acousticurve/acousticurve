@@ -81,11 +81,14 @@ def test_every_card_has_its_own_name_and_maximum() -> None:
 def test_a_driver_that_reports_an_error_has_no_answer(
     monkeypatch: pytest.MonkeyPatch, code: int, names: list[str]
 ) -> None:
+    def which(_: str) -> str:
+        return "nvidia-smi"
+
     def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         said = card(1, "NVIDIA TITAN V", OLDER)
         return subprocess.CompletedProcess(command, code, said, "")
 
-    monkeypatch.setattr(card_limit.shutil, "which", lambda _: "nvidia-smi")
+    monkeypatch.setattr(card_limit.shutil, "which", which)
     monkeypatch.setattr(card_limit.subprocess, "run", run)
     assert [card.name for card in nvidia_cards()] == names
 
@@ -149,6 +152,16 @@ def test_the_lower_number_still_counts_if_the_other_card_of_its_name_has_none(
 ) -> None:
     cards = Card(name, says), Card(name, None)
     assert maximums_of([name] * 2, *cards) == [counts] * 2
+
+
+def test_a_number_needs_a_card_for_each_that_fancontrol_shows() -> None:
+    one, other = Card(ONE_NVIDIA, 95), Card("NVIDIA Graphics Device", 83)
+    assert maximums_of([ONE_NVIDIA] * 2, one, other) == [83, 83]
+    assert maximums_of([ONE_NVIDIA] * 2, one) == [None, None]
+    assert maximums_of([ONE_NVIDIA] * 2, Card("NVIDIA TITAN V", 95)) == [None, None]
+    # Two sources of FanControl show the same card.
+    again = named("NvAPIWrapper/0/temperature/0", "GeForce GTX 1080")
+    assert maximums_of([ONE_NVIDIA], one, others=(again,)) == [95, 95]
 
 
 def test_a_card_of_another_name_only_counts_if_it_is_the_only_one() -> None:

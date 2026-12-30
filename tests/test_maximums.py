@@ -16,6 +16,7 @@ from acousticurve.fancontrol.maximum import (
     find_maximums,
     listed_maximum,
     maker_of,
+    without_entry,
 )
 from acousticurve.fancontrol.rpc import Sensor
 
@@ -270,6 +271,18 @@ def test_an_entered_maximum_is_not_for_other_hardware() -> None:
     assert not counts([plugin], [second])
     assert not counts([plugin], [plugin, radeon])
     assert not counts([plugin], [plugin], Card("NVIDIA GeForce GTX 1080", None))
+
+
+def test_a_sensor_is_forgotten_with_all_the_gpus_that_were_beside_it() -> None:
+    plugin = Sensor(PLUGIN, "Temperature", "Virtual 1", "Some program", 45)
+    second = Sensor(f"{PLUGIN}2", "Temperature", "Virtual 1", "Some program", 45)
+    card = Card("NVIDIA GeForce GTX 1080", None)
+    alone, beside = entered_for(plugin, [plugin]), entered_for(plugin, [plugin], [card])
+    other = entered_for(second, [second])
+    said = {alone: 90.0, beside: 95.0, other: 88.0}
+    assert len(said) == 3
+    assert without_entry(said, alone) == without_entry(said, beside) == {other: 88}
+    assert without_entry(said, "") == said
 
 
 def test_a_known_maximum_only_lowers_the_protection_of_a_sound_test() -> None:
