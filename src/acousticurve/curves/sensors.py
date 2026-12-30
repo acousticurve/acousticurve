@@ -3,7 +3,7 @@
 import os.path
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -14,6 +14,7 @@ from ..measure.cooling_model import CoolingResult, Load, TemperatureLog
 from ..measure.cooling_step import loads_that_ran
 from .averaging import (
     Averaging,
+    FullLoad,
     choose_averaging,
     find_averaged_sensor,
     heats_suddenly,
@@ -116,24 +117,37 @@ def follow(
     result: CoolingResult,
     config: Mapping[str, object],
     taken: set[str],
+    full_load: FullLoad | None = None,
 ) -> Followed:
-    """taken: names of new sensors so far, in lower case. The new names are added."""
+    """taken: names of new sensors so far, in lower case. The new names are added.
+    full_load: of the warmest in the group, None if the test did not heat it."""
     key = group[0]
     everyday = _hottest(result.everyday, group)
     rises = [_hottest(rise, group) for rise in result.load_rises]
-    averaging = choose_averaging(key, everyday, rises)
+    if part_name(key, result).source is None:
+        averaging = Averaging(None, "no chip")
+    elif not _had_its_full_load(key, result):
+        averaging = Averaging(None, "less load")
+    else:
+        limit = result.limits[key]
+        averaging = choose_averaging(key, everyday, rises, limit, full_load)
     new: list[Sensor] = []
     sources: list[str] = []
+    seconds: list[int] = []
     for sensor in group:
         own = find_averaged_sensor(config, sensor, averaging)
         if averaging.seconds is None:
             sources.append(sensor)
         elif own is not None:
             sources.append(own.identifier)
+            seconds.append(round(own.seconds))
         else:
             name = _new_name(f"{result.names[sensor]} (averaged)", taken)
             new.append(AveragedSensor(name, sensor, averaging.seconds))
             sources.append(new[-1].identifier)
+            seconds.append(averaging.seconds)
+    if seconds:
+        averaging = replace(averaging, seconds=max(seconds))
     name = result.names[key]
     if len(group) > 1:
         name = _new_name(_shared_name([result.names[s] for s in group]), taken)
@@ -149,6 +163,17 @@ def follow(
         _usual(everyday, key, averaging),
         all(was_heated(sensor, result) for sensor in group),
     )
+
+
+def _had_its_full_load(sensor: str, result: CoolingResult) -> bool:
+    """Whether the load that heats it ran, and was never lowered as something got too
+    hot. Else it has less room below its limit than the test shows."""
+    own = part_name(sensor, result).source
+    if own == "gpu" and not separate_gpus([result.temperature(sensor)]):
+        # The one in a CPU gets its heat from there.
+        own = "cpu"
+    ran = {load for step in result.steps for load in loads_that_ran(step)}
+    return own in ran and result.load_shares.get(own, 1.0) >= 1
 
 
 def _one_kind(one: str, other: str, result: CoolingResult) -> bool:

@@ -4,7 +4,8 @@ from collections.abc import Mapping, Sequence
 
 from ..measure.cooling_model import CoolingResult, less_load
 from ..profile.store import Profile
-from .basis import MARGIN_C, SLOWEST_UNDER_LOAD, find_basis
+from .averaging import FullLoad
+from .basis import MARGIN_C, SLOWEST_UNDER_LOAD, Basis, find_basis
 from .effects import MATTERS_C, CoolingModel, Effect
 from .explain import not_heated, part_of_full_load, why
 from .plan import (
@@ -68,11 +69,17 @@ def build_plan(
     limited = [*basis.sensors, *basis.unmeasured]
     cooled = {e.sensor for several in effects.values() for e in several if e.matters}
     followed = [
-        follow(group, cooling, config, taken)
+        follow(group, cooling, config, taken, _full_load(group, model, basis))
         for group in group_alike(limited, cooling, cooled)
     ]
     temperatures = [_predict(one, model, cooling, everything) for one in followed]
     parts = {sensor: part_name(sensor, cooling).in_text for sensor in limited}
+    averaged = {
+        sensor: seconds
+        for one in followed
+        if (seconds := one.averaging.seconds) is not None
+        for sensor in one.sensors
+    }
 
     curves: list[Curve] = []
     planned: list[FanPlan] = []
@@ -112,6 +119,8 @@ def build_plan(
                     speeds[fan],
                     needed[fan],
                     next_from(speeds[fan], SLOWEST_UNDER_LOAD),
+                    averaged,
+                    cooling.names,
                 ),
                 followed[main].sensors,
                 graphs[main].points,
@@ -224,6 +233,20 @@ def _rise_for_unknown(
     )
     at_top = towards_full(speeds.quiet, _UNKNOWN_SHARE)
     return start, next_from(speeds, max(needed, at_top))
+
+
+def _full_load(
+    group: tuple[str, ...], model: CoolingModel, basis: Basis
+) -> FullLoad | None:
+    known = [sensor for sensor in group if sensor in model.sensors]
+    if not known:
+        return None
+    fast = {**basis.others, **dict.fromkeys(basis.speeds, FULL)}
+    quiet = {**basis.others, **{fan: s.quiet for fan, s in basis.speeds.items()}}
+    return FullLoad(
+        max(model.temperature(sensor, fast) for sensor in known),
+        max(model.temperature(sensor, quiet) for sensor in known),
+    )
 
 
 def _predict(
