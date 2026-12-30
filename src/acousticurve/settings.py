@@ -35,6 +35,8 @@ class Settings:
     """The limits in Celsius that they changed besides, by part."""
     maximums: Mapping[str, float] = field(default_factory=dict)
     """How hot a CPU or GPU may get, as they entered it, by Temperature.entered_for."""
+    recording: bool = False
+    """Record all sensors while the app is open."""
 
 
 def load_settings(path: Path) -> Settings:
@@ -67,6 +69,7 @@ def load_settings(path: Path) -> Settings:
             if limit == int(limit)
         },
         _numbers(values.get("maximums")),
+        values.get("recording") is True,
     )
 
 

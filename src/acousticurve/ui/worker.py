@@ -10,6 +10,7 @@ from ..curves.plan import CurveError
 from ..fancontrol.model import FanControlError
 from ..measure.cooling import CoolingTestError
 from ..measure.model import SoundTestError
+from ..sensors.store import SensorFileError
 
 type Action = Callable[[], None]
 
@@ -19,6 +20,7 @@ _FOR_THE_USER = (
     CurveError,
     FanControlError,
     MicrophoneError,
+    SensorFileError,
     SoundTestError,
     OSError,
 )

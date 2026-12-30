@@ -141,9 +141,11 @@ class Fans:
 
         self._worker.submit(connect, connected, failed)
 
-    def keep_trying(self) -> None:
-        """Connecting gives the fans of the last test back."""
-        waits = self._connecting or self._clock() < self._next_try
+    def keep_trying(self, later_s: float = 0.0) -> None:
+        """Connecting gives the fans of the last test back.
+
+        later_s: how much longer to wait each time, where nothing is urgent."""
+        waits = self._connecting or self._clock() < self._next_try + later_s
         if self.found is None and not waits:
             self.connect(quietly=True)
 
@@ -182,16 +184,24 @@ class Fans:
         self._warm_since = None
         self._usage.clear()
 
-    def ask_for_readings(self) -> None:
+    def ask_for_readings(self, *, steadily: bool = False) -> None:
+        """steadily: as often as FanControl has new values, which is once a second."""
         found = self.found
         if found is None or self._reading or self._clock() < self._next_reading:
             return
         self._reading = True
+        asked = self._clock()
+        due = max(self._next_reading, asked - _READ_EVERY_S / 2)
 
         def show(readings: Readings) -> None:
             self._reading = False
             if found is self.found:
                 self.show(readings)
+                now = self._clock()
+                # A second after this one was due, so that none is missed. A FanControl
+                # that is slow gets the usual pause.
+                if steadily and now - asked < _READ_EVERY_S / 2:
+                    self._next_reading = max(due + _READ_EVERY_S, now)
 
         def lost(message: str) -> None:
             self._reading = False

@@ -48,7 +48,17 @@ def status(session: Session) -> Facts:
         "sound_test": _sound(session),
         "cooling_test": _cooling(session),
         "curves": _curves(session),
+        "sensor_recording": _recording(session),
         "open_questions": open_questions(session),
+    }
+
+
+def _recording(session: Session) -> Facts:
+    """Only whether it works. Nothing that was recorded."""
+    page = session.recording_page()
+    return {
+        "on": page.on,
+        "text": "" if page.message is None else said(page.message),
     }
 
 
