@@ -534,7 +534,7 @@ def test_a_part_that_is_still_too_hot_when_the_load_has_stopped() -> None:
     hot = replace(PARTS["cpu"], chip={"cpu": 70}, cooler={"cpu": 6})
     pc = LateReadings(parts={**PARTS, "cpu": hot}, chip_s=1)
     result = run(pc, AT_ONCE)
-    assert result.load_shares["cpu"] == 0.7
+    assert result.load_shares["cpu"] == 0.5
     assert not open_steps(AT_ONCE, result)
 
 

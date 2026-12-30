@@ -120,9 +120,9 @@ def load_main(argv: Sequence[str]) -> int:
         return graphics_load.look_for_separate_gpu()
     try:
         kind, seconds, app, share, *test = argv
-        most_threads, work = _LOADS[kind]
+        _, work = _LOADS[kind]
         length = float(seconds)
-        threads, each = divide(most_threads(), float(share))
+        threads, each = divide(kind, float(share))
         app_ended = system.process_watch(int(app))
         hangs = _hang_watch(*map(Path, test))
     except KeyError, TypeError, ValueError:
@@ -147,11 +147,18 @@ def load_main(argv: Sequence[str]) -> int:
     return int(failed)
 
 
-def divide(most: int, share: float) -> tuple[int, float]:
-    """How many threads work, and which part of the time each does. A PC with few
-    threads has no other way to run half a load."""
+def divide(kind: str, share: float) -> tuple[int, float]:
+    """How many threads work, and which part of the time each does.
+
+    Those of the CPU load all work and rest. On a Ryzen 9 9900X about half of them drew
+    as much power as all, and as it came from fewer cores, the processor got 11 °C
+    hotter. A PC with few threads has no other way to run half of another load either.
+    """
     if not 0 < share <= 1:
         raise ValueError(f"{share} is not a share")
+    most = _LOADS[kind][0]()
+    if kind == "cpu":
+        return most, share
     threads = max(math.ceil(most * share - 1e-9), 1)
     return threads, most * share / threads
 
