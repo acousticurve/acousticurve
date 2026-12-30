@@ -225,7 +225,7 @@ PageFrame {
             }
 
             SettingRow {
-                help: "Copies a command. Run it in PowerShell, then restart Claude Code."
+                help: "Copies a command. Run it in PowerShell, then restart Claude Code. For Claude Code in WSL, see Help."
                 name: "Claude Code"
                 visible: page.assistants
                 width: parent.width

@@ -39,6 +39,7 @@ def for_others(command: Sequence[str]) -> str:
 
 
 def _quoted(word: str) -> str:
-    if re.fullmatch(r"[\w./:\\-]+", word, re.ASCII):
+    # Not with a backslash: bash, which many use in WSL, would drop it without a word.
+    if re.fullmatch(r"[\w./:-]+", word, re.ASCII):
         return word
     return f"'{_QUOTES.sub(r'\1\1', word)}'"

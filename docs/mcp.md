@@ -67,6 +67,7 @@ Leave the setting off if you don't want that.
 | The assistant says that AcoustiCurve doesn't let assistants connect | Turn on **Let AI assistants connect (MCP)** in Settings. |
 | The assistant doesn't list AcoustiCurve | Copy the setup again, and restart the assistant. |
 | The assistant can't start the program | The AcoustiCurve folder was moved or deleted. Copy the setup again. |
+| Claude Code runs in WSL and can't start the program | WSL needs its own form of the path. Remove the entry with `claude mcp remove --scope user acousticurve`, then run `claude mcp add --scope user acousticurve -- "$(wslpath 'C:\path\to\AcoustiCurve\acousticurve-cli.exe')" mcp` with your own folder. |
 | The assistant can only read saved results | Open AcoustiCurve, or let the assistant open it. |
 | It says that a request is already open | Accept or decline that one in the window first. |
 

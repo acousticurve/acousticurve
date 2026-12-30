@@ -23,10 +23,11 @@ PROGRAMS = [
 ]
 
 
-def test_a_plain_path_needs_no_quotes() -> None:
+def test_a_plain_path_is_quoted_too() -> None:
+    """Pasted into bash, as in WSL, its backslashes would vanish without a word."""
     assert for_claude_code([PROGRAMS[0], "mcp"]) == (
         r"claude mcp add --scope user acousticurve "
-        r"C:\Tools\AcoustiCurve\acousticurve-cli.exe mcp"
+        r"'C:\Tools\AcoustiCurve\acousticurve-cli.exe' mcp"
     )
 
 
