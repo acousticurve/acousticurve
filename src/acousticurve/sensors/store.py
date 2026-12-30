@@ -109,14 +109,13 @@ UNITS = {
     "Voltage": "V",
 }
 
-type _Hour = tuple[int, int, int]
-"""The hour, the run and the set of sensors."""
+type _Hour = tuple[int, int]
+"""The hour and the run."""
 
 
 @dataclass(frozen=True)
 class _Row:
     id: int
-    hour: _Hour
     packed: Packed
 
 
@@ -127,8 +126,8 @@ class Store:
         """is_new: whether to make the file if there is none."""
         self._runs: dict[Run, int] = {}
         self._sets: dict[tuple[Channel, ...], int] = {}
-        self._newest: int | None = None
-        """The hour that is being recorded."""
+        self._newest: tuple[int, int, int] | None = None
+        """What was saved last: its hour, its run, and when it ended in that run."""
         self._is_shrinking = False
         if not is_new and not path.exists():
             raise SensorFileError("Nothing has been recorded yet.")
@@ -175,12 +174,13 @@ class Store:
 
     def save(self, blocks: Iterable[Packed]) -> None:
         """All or none of them."""
+        newest = self._newest
         with _told(), self._change():
             for packed in blocks:
-                hour = hour_of(packed.run, packed.start)
-                run, sensors = self._run_id(packed.run), self._set_id(packed.channels)
-                self._insert((hour, run, sensors), packed)
-                self._newest = hour
+                hour = hour_of(packed.run, packed.start), self._run_id(packed.run)
+                self._insert(hour, packed)
+                newest = *hour, packed.end
+        self._newest = newest
 
     def tidy(
         self, keep_days: float = KEEP_DAYS, limit_bytes: int = LIMIT_BYTES
@@ -192,7 +192,7 @@ class Store:
             return True
         with _told():
             left = self._join_hours(_AT_ONCE)
-            left = self._purge(self._newest - round(keep_days * 24), left)
+            left = self._purge(self._certain_hour() - round(keep_days * 24), left)
             self._is_shrinking |= self._used() > limit_bytes
             if self._is_shrinking:
                 self._is_shrinking = not self._shrink(round(limit_bytes * _ENOUGH))
@@ -232,7 +232,7 @@ class Store:
         """Every reading of the hour of start_s and after, at most an hour at a time.
 
         The file is free between two of them."""
-        for hour in self._hours("samples", start_s):
+        for hour in self._hours(start_s, "samples"):
             with _told():
                 rows = self._rows(hour)
             if (block := _joined(rows)) is not None:
@@ -240,27 +240,14 @@ class Store:
 
     def statistics(self) -> Iterator[Averages]:
         """Of all that was recorded, at most an hour at a time."""
-        for hour in self._hours("statistics", 0.0):
-            with _told():
-                names = self._names(hour)
-                found = self._db.execute(
-                    "SELECT id, count, start, end, mean, min, max FROM statistics "
-                    f"WHERE {_IS_HOUR} ORDER BY start, id",
-                    hour,
-                ).fetchall()
-            for number, count, start, end, *data in found:
-                try:
-                    mean, low, high = (
-                        unpack(Packed(*names, count, start, end, part)) for part in data
-                    )
-                except ValueError:
-                    _logger.warning(
-                        "Averages %d in the sensor file are damaged", number
-                    )
-                else:
-                    yield Averages(mean, low, high)
-        for block in self.readings():
-            yield averages(block)
+        for hour in self._hours(0.0, "samples", "statistics"):
+            # At one moment, as readings may turn into averages at any time.
+            with _told(), self._moment():
+                kept = self._kept_averages(hour)
+                rows = self._rows(hour)
+            yield from kept
+            if (block := _joined(rows)) is not None:
+                yield averages(block)
 
     def _prepare(self) -> None:
         version = self._pragma("user_version")
@@ -296,6 +283,16 @@ class Store:
             if self._db.in_transaction:
                 self._db.execute("ROLLBACK")
             raise
+
+    @contextmanager
+    def _moment(self) -> Generator[None]:
+        """Everything read in it fits together."""
+        self._db.execute("BEGIN")
+        try:
+            yield
+        finally:
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
 
     def _forget(self) -> None:
         """The ids, as what they stand for may not be in the file."""
@@ -333,7 +330,8 @@ class Store:
                 "SELECT id FROM sensor_sets WHERE metadata_ids = ?", (ids,)
             )
             assert isinstance(found, int)
-            self._sets[channels] = found
+            # Only the latest, as another one may have other names for the same sensors.
+            self._sets = {channels: found}
         return self._sets[channels]
 
     def _metadata_id(self, channel: Channel) -> int:
@@ -359,7 +357,10 @@ class Store:
         self._db.execute(
             "INSERT INTO samples (hour, run_id, sensor_set_id, count, start, end, data)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (*hour, packed.count, packed.start, packed.end, packed.data),
+            (
+                *(*hour, self._set_id(packed.channels), packed.count),
+                *(packed.start, packed.end, packed.data),
+            ),
         )
 
     def _all_sets(self) -> dict[int, tuple[Channel, ...]]:
@@ -376,43 +377,76 @@ class Store:
             )
         }
 
-    def _names(self, hour: _Hour) -> tuple[Run, tuple[Channel, ...]]:
-        """What the numbers of its run and its sensors stand for."""
+    def _run(self, number: int) -> Run:
         start_s = self._one(
-            "SELECT start_ts FROM recorder_runs WHERE run_id = ?", (hour[1],)
+            "SELECT start_ts FROM recorder_runs WHERE run_id = ?", (number,)
         )
         assert isinstance(start_s, int | float)
-        return Run(float(start_s)), self._all_sets()[hour[2]]
+        return Run(float(start_s))
 
-    def _hours(self, table: str, start_s: float) -> list[_Hour]:
+    def _hours(self, start_s: float, *tables: str) -> list[_Hour]:
         with _told():
             return self._db.execute(
-                f"SELECT DISTINCT hour, run_id, sensor_set_id FROM {table} "
-                "WHERE hour >= ? ORDER BY run_id, hour, sensor_set_id",
+                f"SELECT DISTINCT hour, run_id FROM ({_hours_of(*tables)}) "
+                "WHERE hour >= ? ORDER BY run_id, hour",
                 (int(start_s // 3600),),
             ).fetchall()
 
+    def _certain_hour(self) -> int:
+        """The hour that it is at least. A clock that is ahead for a while must not end
+        the days early that readings are kept. So it only counts up to how long this run
+        has lasted since the one before, until the next run says the same."""
+        assert self._newest is not None
+        hour, run, end = self._newest
+        earlier = self._one(
+            f"SELECT hour FROM ({_hours_of('samples', 'statistics')}) "
+            "WHERE run_id < ? ORDER BY run_id DESC, hour DESC LIMIT 1",
+            (run,),
+        )
+        if not isinstance(earlier, int):
+            return hour
+        return min(hour, earlier + 1 + end // (3600 * PER_S))
+
     def _rows(self, hour: _Hour) -> list[_Row]:
-        names = self._names(hour)
+        run, sets = self._run(hour[1]), self._all_sets()
         return [
-            _Row(number, hour, Packed(*names, count, start, end, data))
-            for number, count, start, end, data in self._db.execute(
-                "SELECT id, count, start, end, data FROM samples "
+            _Row(number, Packed(run, sets[sensors], count, start, end, data))
+            for number, sensors, count, start, end, data in self._db.execute(
+                "SELECT id, sensor_set_id, count, start, end, data FROM samples "
                 f"WHERE {_IS_HOUR} ORDER BY start, id",
                 hour,
             )
         ]
 
+    def _kept_averages(self, hour: _Hour) -> list[Averages]:
+        run, sets = self._run(hour[1]), self._all_sets()
+        kept: list[Averages] = []
+        for number, sensors, count, start, end, *data in self._db.execute(
+            "SELECT id, sensor_set_id, count, start, end, mean, min, max "
+            f"FROM statistics WHERE {_IS_HOUR} ORDER BY start, id",
+            hour,
+        ):
+            try:
+                mean, low, high = (
+                    unpack(Packed(run, sets[sensors], count, start, end, part))
+                    for part in data
+                )
+            except ValueError:
+                _logger.warning("Averages %d in the sensor file are damaged", number)
+            else:
+                kept.append(Averages(mean, low, high))
+        return kept
+
     def _join_hours(self, most: int) -> int:
         """All but the one that is being recorded. How many more could be done."""
+        assert self._newest is not None
         hours = self._db.execute(
-            "SELECT hour, run_id, sensor_set_id FROM samples WHERE hour <> ? "
-            "GROUP BY hour, run_id, sensor_set_id HAVING count(*) > 1 LIMIT ?",
-            (self._newest, most),
+            "SELECT hour, run_id FROM samples WHERE hour <> ? "
+            "GROUP BY hour, run_id HAVING count(*) > 1 LIMIT ?",
+            (self._newest[0], most),
         ).fetchall()
         for hour in hours:
-            rows = self._rows(hour)
-            block = _joined(rows)
+            block = _joined(self._rows(hour))
             with self._change():
                 self._remove(hour)
                 if block is not None:
@@ -421,7 +455,7 @@ class Store:
 
     def _purge(self, before: int, most: int) -> int:
         hours = self._db.execute(
-            "SELECT DISTINCT hour, run_id, sensor_set_id FROM samples "
+            "SELECT DISTINCT hour, run_id FROM samples "
             "WHERE hour < ? ORDER BY hour LIMIT ?",
             (before, most),
         ).fetchall()
@@ -441,8 +475,8 @@ class Store:
                     "INSERT INTO statistics (hour, run_id, sensor_set_id, count, "
                     "start, end, mean, min, max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
-                        *(*hour, mean.count, mean.start, mean.end),
-                        *(mean.data, low.data, high.data),
+                        *(*hour, self._set_id(block.channels), mean.count),
+                        *(mean.start, mean.end, mean.data, low.data, high.data),
                     ),
                 )
 
@@ -472,7 +506,11 @@ def hour_of(run: Run, time: int) -> int:
     return int((run.start_s + time / PER_S) // 3600)
 
 
-_IS_HOUR = "hour = ? AND run_id = ? AND sensor_set_id = ?"
+def _hours_of(*tables: str) -> str:
+    return " UNION ALL ".join(f"SELECT hour, run_id FROM {t}" for t in tables)
+
+
+_IS_HOUR = "hour = ? AND run_id = ?"
 _DAMAGED = "The file with the recorded sensors is damaged."
 
 
@@ -495,7 +533,17 @@ _HARDWARE = re.compile(
 )
 """Identifiers that say only which part it is. Those of USB devices and plugins can hold
 a serial number."""
-_SERIAL = re.compile(r"\b(?=(?:[A-Z0-9]*\d){4})[A-Z0-9]{10,}\b")
+_SERIAL = re.compile(
+    r"(?<![A-Za-z0-9])(?:"
+    r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}"
+    r"|(?:[0-9A-Fa-f]{2}[:-]){5,}[0-9A-Fa-f]{2}"
+    r"|(?=(?:[A-Z0-9-]*\d){4})[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3,}"
+    r"|(?=(?:[A-Z0-9]*\d){4})[A-Z0-9]{10,}"
+    r"|(?=(?:[A-Za-z0-9]*\d){6})[A-Za-z0-9]{10,}"
+    r")(?![A-Za-z0-9])"
+)
+"""Also such as 00:1A:7D:DA:71:13. Lower case has to have more digits, as people give
+names such as "Noctua2000rpm"."""
 
 
 def _key(identifier: str, salt: str) -> str:
@@ -507,7 +555,10 @@ def _key(identifier: str, salt: str) -> str:
 
 def _harmless(name: str) -> str:
     """Without what looks like a serial number."""
-    return " ".join(_SERIAL.sub("", name).split())[:100]
+    cleaned, found = _SERIAL.subn("", name)
+    if found:
+        cleaned = cleaned.strip(" #:_-")
+    return " ".join(cleaned.split())[:100]
 
 
 @contextmanager

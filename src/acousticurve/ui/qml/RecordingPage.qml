@@ -179,6 +179,31 @@ PageFrame {
             }
 
             SettingRow {
+                help: page.recording.point ? "Numbers like 45.3, with a comma between the columns, for programs that expect that. Excel on this PC can misread them." : page.recording.numbers
+                name: "Numbers in the file"
+                visible: page.recording.numbers !== ""
+                width: parent.width
+
+                Choice {
+                    Accessible.name: "Numbers in the file"
+                    options: [
+                        {
+                            "value": "windows",
+                            "label": "As in Windows"
+                        },
+                        {
+                            "value": "point",
+                            "label": "Point and comma"
+                        }
+                    ]
+                    value: page.recording.point ? "point" : "windows"
+                    width: Theme.px(190)
+
+                    onChosen: value => page.actions.choose_point(value === "point")
+                }
+            }
+
+            SettingRow {
                 help: page.recording.asks_delete ? "Delete everything that was recorded? You can't undo this." : "Your results and settings are kept."
                 name: "Delete the recording"
                 width: parent.width

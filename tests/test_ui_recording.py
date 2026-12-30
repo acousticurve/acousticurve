@@ -10,11 +10,12 @@ import pytest
 from test_ui_session import FakeLink, Rig
 
 from acousticurve.assistant.live import status
-from acousticurve.fancontrol.model import Readings
+from acousticurve.fancontrol.model import FanControlError, Readings
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.report import save_report
 from acousticurve.sensors.recorder import Recorder
-from acousticurve.settings import load_settings
+from acousticurve.sensors.style import Style
+from acousticurve.settings import Settings, load_settings, save_settings
 from acousticurve.ui import recording as recording_module
 from acousticurve.ui.fans import Fans
 from acousticurve.ui.pages import Message
@@ -119,7 +120,9 @@ def test_a_test_stops_an_export_and_keeps_recording(
 ) -> None:
     began = threading.Event()
 
-    def export(_: Path, place: Path, period: str, stopped: threading.Event) -> int:
+    def export(
+        _: Path, place: Path, period: str, stopped: threading.Event, *, style: Style
+    ) -> int:
         began.set()
         assert stopped.wait(10)
         raise recording_module.StoppedError("The export was stopped.")
@@ -143,6 +146,51 @@ def test_a_test_stops_an_export_and_keeps_recording(
     assert not rig.session.recording_page().asks_delete
 
 
+def test_it_starts_when_fancontrol_comes_after_the_app(tmp_path: Path) -> None:
+    save_settings(Settings(recording=True), tmp_path / "settings.json")
+    rig = Rig(tmp_path)
+    rig.connect_error = FanControlError("FanControl isn't running.")
+    rig.session.start()
+    rig.until(lambda: rig.session.status().lamp == "lost")
+    rig.connect_error = None
+    rig.ahead_s += 20
+    rig.until(lambda: rig.session.status().lamp == "own")
+    rig.session.close()
+
+
+def test_every_page_says_that_recording_has_stopped(rig: Rig) -> None:
+    recorded(rig)
+    assert rig.session.recording_alert == ""
+    recorder(rig)._free_bytes = lambda folder: 0
+    recorder(rig).look()
+    rig.session.show("fans")
+    rig.until(lambda: rig.session.recording_alert == "Recording stopped")
+    rig.session.record_sensors(False)
+    assert rig.session.recording_alert == ""
+
+
+def test_the_file_can_be_written_as_windows_has_it(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.session.show("recording")
+    assert rig.session.recording_page().numbers == ""
+    monkeypatch.setattr(
+        rig.session._recording, "_style_of_this_pc", lambda: Style(",", ";")
+    )
+    recorded(rig)
+    recorder(rig).look()
+    rig.session.show("fans")
+    rig.session.show("recording")
+    assert "45,3" in rig.session.recording_page().numbers
+    for point, expected in ((False, "50,0"), (True, "50.0")):
+        rig.session.choose_point(point)
+        assert rig.session.recording_page().point is point
+        rig.session.export_sensors(tmp_path / "Sensors.csv")
+        rig.until(lambda: not rig.session.recording_page().exporting)
+        text = (tmp_path / "Sensors.csv").read_text(encoding="utf-8-sig")
+        assert text.strip().endswith(expected)
+
+
 @pytest.mark.parametrize("on", [True, False])
 def test_it_goes_on_when_fancontrol_is_back(rig: Rig, on: bool) -> None:
     """Only then, as else nothing needs FanControl."""
@@ -161,14 +209,26 @@ def test_it_goes_on_when_fancontrol_is_back(rig: Rig, on: bool) -> None:
         assert rig.connects == connects
 
 
-def test_a_slow_answer_does_not_cost_a_reading(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("steadily", "answer_s", "least", "most"),
+    [
+        (True, 0.3, 28, 31),
+        (True, 1.0, 14, 16),
+        (True, 2.5, 8, 9),
+        (False, 0.3, 21, 24),
+        (False, 2.5, 8, 9),
+    ],
+)
+def test_a_quick_answer_costs_no_reading_and_a_slow_one_gets_a_pause(
+    steadily: bool, answer_s: float, least: int, most: int
+) -> None:
     now, asked = [100.0], list[float]()
 
     class SlowLink(FakeLink):
         @override
         def read(self) -> Readings:
             asked.append(now[0])
-            now[0] += 0.3
+            now[0] += answer_s
             return super().read()
 
     inbox = SimpleQueue[Action]()
@@ -177,11 +237,11 @@ def test_a_slow_answer_does_not_cost_a_reading(tmp_path: Path) -> None:
     fans.connect()
     inbox.get(timeout=10)()
     while now[0] < 130:
-        fans.ask_for_readings()
+        fans.ask_for_readings(steadily=steadily)
         if fans._reading:
             inbox.get(timeout=10)()
         now[0] += 0.05
-    assert len(asked) >= 28
+    assert least <= len(asked) <= most
 
 
 def test_assistants_see_only_whether_it_works(rig: Rig) -> None:

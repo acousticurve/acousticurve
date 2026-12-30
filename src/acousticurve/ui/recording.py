@@ -9,11 +9,13 @@ from queue import SimpleQueue
 
 from ..sensors.export import Period, StoppedError, export_csv
 from ..sensors.recorder import Recorder, Status
+from ..sensors.style import Style
 from .pages import Message, RecordingPage
 from .state import day_name, day_text
 from .worker import Action, Worker
 
 _logger = logging.getLogger(__name__)
+_CALLED = {";": "a semicolon", ",": "a comma", "\t": "a tab"}
 
 
 class Recording:
@@ -24,8 +26,12 @@ class Recording:
         recorder: Recorder,
         inbox: SimpleQueue[Action],
         today: Callable[[], date],
+        style_of_this_pc: Callable[[], Style],
     ) -> None:
         self.recorder = recorder
+        self._style_of_this_pc = style_of_this_pc
+        self._style = Style()
+        self._point = False
         self._worker = Worker("sensor export", inbox)
         self._today = today
         self._period: Period = "day"
@@ -40,7 +46,13 @@ class Recording:
         self._asks = False
         if not self._busy:
             self._news, self._file = None, ""
+        self._style = self._style_of_this_pc()
         self.recorder.look()
+
+    @property
+    def alert(self) -> str:
+        status = self.recorder.status
+        return "Recording stopped" if status.on and status.trouble else ""
 
     def page(self, *, testing: bool) -> RecordingPage:
         status = self.recorder.status
@@ -61,6 +73,8 @@ class Recording:
             self._news,
             self._file,
             f"Sensors {day_name(self._today())}.csv",
+            _numbers(self._style),
+            self._point,
         )
 
     def _kept(self, status: Status) -> str:
@@ -79,10 +93,14 @@ class Recording:
     def choose_period(self, period: Period) -> None:
         self._period = period
 
+    def choose_point(self, point: bool) -> None:
+        self._point = point
+
     def export(self, place: Path) -> None:
         if self._busy:
             return
         recorder, period, stopped = self.recorder, self._period, threading.Event()
+        style = Style() if self._point else self._style
         self._stopped = stopped
         self._busy = self._exporting = True
         self._news, self._file = None, ""
@@ -92,7 +110,7 @@ class Recording:
             nonlocal was_stopped
             recorder.save()
             try:
-                return export_csv(recorder.path, place, period, stopped)
+                return export_csv(recorder.path, place, period, stopped, style=style)
             except StoppedError:
                 was_stopped = True
                 raise
@@ -138,6 +156,17 @@ class Recording:
         self._stopped.set()
         self._worker.finish(patience_s)
         self.recorder.close(patience_s)
+
+
+def _numbers(style: Style) -> str:
+    if style == Style():
+        return ""
+    between = _CALLED.get(style.separator, style.separator)
+    return (
+        f"As Windows is set on this PC: numbers like 45{style.decimal}3, with "
+        f"{between} between the columns. Excel opens that correctly with a double "
+        "click."
+    )
 
 
 def _message(status: Status) -> Message | None:

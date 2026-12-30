@@ -88,6 +88,18 @@ class Collector:
             or hour_of(run, time_now) != hour_of(run, self._times[0])
         ):
             done += self.flush()
+        renamed = {
+            self._column[s.identifier]: s
+            for s in sensors
+            if s.value is not None and s.identifier in self._column
+        }
+        for column, sensor in renamed.items():
+            known = self._channels[column]
+            if (known.name, known.origin) != (sensor.name, sensor.origin):
+                done += self.flush()
+                self._channels[column] = replace(
+                    known, name=sensor.name, origin=sensor.origin
+                )
         new = {
             s.identifier: s
             for s in sensors
@@ -233,19 +245,21 @@ class Recorder:
 
     def delete(self, patience_s: float = 30.0) -> None:
         """Everything recorded so far. Raises SensorFileError if that did not work."""
-        if not self._order(self._delete, patience_s) or self._status.trouble:
-            why = self._status.trouble or "The disk does not respond."
+        why = "The disk does not respond."
+
+        def work() -> None:
+            nonlocal why
+            why = "The recording could not be deleted."
+            why = self._delete()
+
+        if not self._order(work, patience_s) or why:
             raise SensorFileError(why)
 
     def close(self, patience_s: float = 5.0) -> None:
         """Save what is left. Whatever the disk does, this returns after so long."""
         self._on = False
-        if self._thread is not None:
-            self._order(self._stop, patience_s)
-            try:
-                self._queue.put_nowait(None)
-            except queue.Full:
-                return
+        if self._thread is not None and self._order(self._stop, patience_s):
+            self._queue.put(None)
             self._thread = None
 
     def _order(self, work: Callable[[], None], patience_s: float = 0.0) -> bool:
@@ -326,16 +340,26 @@ class Recorder:
         self._cores = None
         self._let_go()
 
-    def _delete(self) -> None:
+    def _delete(self) -> str:
+        """Why it did not work, or nothing."""
         self._collector = Collector()
         self._waiting.clear()
+        why = ""
         if self._on or self.path.exists():
             self._with_store(Store.clear)
-        if not self._status.trouble:
-            for damaged in self._set_aside():
-                damaged.unlink(missing_ok=True)
+            why = self._status.trouble
+        for older in () if why else self._set_aside():
+            try:
+                older.unlink(missing_ok=True)
+            except OSError:
+                _logger.warning("%s cannot be deleted", older.name, exc_info=True)
+                why = (
+                    "An older, damaged file is still there, as it cannot be deleted "
+                    f"now: {older.name}. Close programs that use it, then try again."
+                )
         if not self._on:
             self._let_go()
+        return why
 
     def _check_space(self) -> None:
         if self._free_bytes(self.path.parent) < _LEAST_FREE_BYTES:

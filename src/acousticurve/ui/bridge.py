@@ -265,6 +265,10 @@ class Bridge(QObject):
     def choose_period(self, period: str) -> None:
         self._do(lambda: self._pages.choose_period(_one_of(_PERIODS, period)))
 
+    @Slot(bool)
+    def choose_point(self, point: bool) -> None:
+        self._do(lambda: self._pages.choose_point(point))
+
     @Slot(QUrl)
     def export_sensors(self, place: QUrl) -> None:
         self._do(lambda: self._pages.export_sensors(Path(place.toLocalFile())))
@@ -362,6 +366,7 @@ class Bridge(QObject):
         self._show("unit", pages.temperature_unit)
         self._show("status", pages.status())
         self._show("rail", pages.rail())
+        self._show("recording_alert", pages.recording_alert)
         self._show("sharing", pages.share_panel())
         self._show("report", pages.report_panel())
         self._show("assistants_allowed", pages.assistants)

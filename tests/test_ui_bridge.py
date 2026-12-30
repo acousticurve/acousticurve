@@ -130,6 +130,12 @@ PRESSES: tuple[
         "averages",
     ),
     (
+        "recording-exported",
+        lambda b: b.choose_point(True),
+        lambda s: s.recording_page().point,
+        True,
+    ),
+    (
         "recording",
         lambda b: b.ask_to_delete(True),
         lambda s: s.recording_page().asks_delete,

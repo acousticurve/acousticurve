@@ -100,17 +100,18 @@ def test_joined_hours_say_the_same_and_take_less(store: Store, path: Path) -> No
 
 
 def test_after_ten_days_only_five_minutes_are_left(store: Store, path: Path) -> None:
-    old, new = Run(NOON), Run(NOON + 11 * 86400)
+    old, late, new = Run(NOON), Run(NOON + 10.5 * 86400), Run(NOON + 11 * 86400)
     store.save([minute(old, i) for i in range(70)])
     tidy(store)
     before = [(a.mean, a.low, a.high) for a in store.statistics()]
     assert count(path, "statistics") == 0
+    store.save([minute(late, 7)])
     store.save([minute(new, 7)])
     tidy(store)
     assert set(shown(store)) == {7}
     assert count(path, "statistics") == 2
     after = [(a.mean, a.low, a.high) for a in store.statistics()]
-    assert len(after) == 3
+    assert len(after) == 4
     for one, other in zip(before, after, strict=False):
         for a, b in zip(one, other, strict=True):
             np.testing.assert_allclose(a.time_s, b.time_s, atol=0.05)
@@ -234,6 +235,8 @@ def test_a_damaged_row_costs_only_itself(path: Path, store: Store) -> None:
     run = Run(NOON)
     store.save([minute(run, i) for i in range(3)])
     db = sqlite3.connect(path)
+    # As the store does it. Windows keeps others from removing a file that is open.
+    db.execute("PRAGMA journal_mode = TRUNCATE").fetchall()
     db.execute("UPDATE samples SET data = x'00ff' WHERE id = 2")
     db.commit()
     db.close()
@@ -241,6 +244,109 @@ def test_a_damaged_row_costs_only_itself(path: Path, store: Store) -> None:
     store.save([minute(run, 70)])
     tidy(store)
     assert set(shown(store)) == {0, 2, 70}
+
+
+def test_a_program_that_cannot_finish_its_change_does_no_harm(
+    path: Path, store: Store
+) -> None:
+    """Such as a database viewer, whose journal Windows does not let it remove while the
+    app has that open. Here the folder does not let it."""
+    run = Run(NOON)
+    store.save([minute(run, i) for i in range(3)])
+    path.parent.chmod(0o555)
+    db = sqlite3.connect(path)
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            db.execute("UPDATE samples SET data = x'00ff'")
+            db.commit()
+        store.save([minute(run, 3)])
+    finally:
+        db.close()
+        path.parent.chmod(0o755)
+    store.save([minute(run, 4)])
+    assert store._one("PRAGMA integrity_check") == "ok"
+    assert set(shown(store)) == {0, 1, 2, 3, 4}
+
+
+@pytest.mark.parametrize("days", [30, 300])
+def test_a_clock_that_is_ahead_for_a_while_costs_no_readings(
+    store: Store, days: int
+) -> None:
+    before, ahead = Run(NOON), Run(NOON + days * 86400)
+    store.save([minute(before, i) for i in range(5)])
+    store.save([minute(ahead, i) for i in range(5, 8)])
+    tidy(store)
+    after = Run(NOON + 1000)
+    store.save([minute(after, i) for i in range(8, 10)])
+    tidy(store)
+    assert set(shown(store)) == set(range(10))
+
+
+def test_a_long_run_ends_its_own_readings_after_ten_days(store: Store) -> None:
+    run = Run(NOON)
+    store.save([minute(Run(NOON - 3600), 1)])
+    store.save([minute(run, 2), minute(run, 11 * 1440)])
+    tidy(store)
+    assert set(shown(store)) == {11 * 1440}
+
+
+def test_a_sensor_that_comes_later_begins_no_second_row(store: Store) -> None:
+    run = Run(NOON)
+    values = np.full((30, 1), 10.0)
+    store.save([pack(Block(run, CHANNELS[:1], np.arange(30) * 10, values))])
+    values = np.full((60, 2), 40.0)
+    store.save([pack(Block(run, CHANNELS, np.arange(30, 90) * 10, values))])
+    store.save([minute(run, 60)])
+    fresh = next(a.mean.values.tolist() for a in store.statistics())
+    assert fresh == [[30.0, 40.0]]
+    tidy(store)
+    (block, _) = store.readings()
+    assert block.channels == CHANNELS
+    assert np.isnan(block.values[:30, 1]).all()
+    store._average((int(NOON // 3600), 1))
+    kept = next(iter(store.statistics()))
+    assert kept.mean.values.tolist() == [[30.0, 40.0]]
+    assert (kept.low.values[0, 0], kept.high.values[0, 0]) == (10, 40)
+
+
+def test_hours_that_turn_into_averages_meanwhile_are_not_missed(
+    path: Path, store: Store
+) -> None:
+    run = Run(NOON)
+    store.save([minute(run, hour * 60) for hour in range(5)])
+    found = store.statistics()
+    hours = [next(found).mean.time_s[0]]
+    with Store(path) as other:
+        for hour in range(5):
+            other._average((int(NOON // 3600) + hour, 1))
+    hours += [a.mean.time_s[0] for a in found]
+    assert hours == [NOON + 3600 * hour for hour in range(5)]
+
+
+def test_a_name_that_changes_back_is_changed_back(store: Store) -> None:
+    for i, name in enumerate(("One", "Two", "One")):
+        renamed = Channel(CPU, "Temperature", name)
+        store.save([minute(Run(NOON + i * 60), channels=(renamed,))])
+    assert [c.name for c in store.channels(0)] == ["One"]
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("usb#0a1b2c3d4e5f60", "usb"),
+        ("H150i 1b1c0c4c1234567890abcdef", "H150i"),
+        ("SN_1234567890AB", "SN"),
+        ("Corsair 00:1A:7D:DA:71:13", "Corsair"),
+        ("Corsair 00-1a-7d-da-71-13", "Corsair"),
+        ("Hub 550e8400-e29b-41d4-a716-446655440000", "Hub"),
+        ("AB12-CD34-EF56-7890", ""),
+        *((n, n) for n in ("Noctua2000rpm", "AMD Ryzen 9 9900X 12-Core Processor")),
+        *((n, n) for n in ("NVIDIA GeForce RTX 3080 Ti", "Nuvoton NCT6798D", "Fan #1")),
+        ("Rear 12:30", "Rear 12:30"),
+    ],
+)
+def test_serial_numbers_in_all_their_forms(name: str, kept: str) -> None:
+    assert store_module._harmless(name) == kept
 
 
 def test_all_or_nothing(store: Store) -> None:

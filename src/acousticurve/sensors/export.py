@@ -1,12 +1,12 @@
 """The recorded sensors as a CSV file, for a spreadsheet."""
 
 import csv
+import errno
 import os
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
-from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -14,6 +14,7 @@ import numpy as np
 
 from .samples import Block, Channel
 from .store import KEEP_DAYS, UNITS, SensorFileError, Store
+from .style import Style
 
 type Period = Literal["hour", "day", "readings", "averages"]
 """The last hour, the last 24 hours, every reading there is, or five minutes of all."""
@@ -25,10 +26,14 @@ _AT_ONCE = 200
 """Rows. In between, the window and the spectrum get their turn."""
 
 
+_FULL = "The disk is full."
 _CANNOT_WRITE = (
     "The file cannot be written there. If it is open in another program, close it "
     "there first."
 )
+
+
+_PLAIN = Style()
 
 
 class StoppedError(SensorFileError):
@@ -41,6 +46,7 @@ def export_csv(
     period: Period,
     cancelled: threading.Event,
     clock: Callable[[], float] = time.time,
+    style: Style = _PLAIN,
 ) -> int:
     """How many rows it wrote. Leaves nothing behind if it fails.
 
@@ -48,13 +54,14 @@ def export_csv(
     partial = place.with_name(f"{place.name}.tmp")
     try:
         with Store(recorded, is_new=False) as store:
-            rows = _write(store, partial, period, cancelled, clock())
+            rows = _write(store, partial, period, cancelled, style, clock())
         os.replace(partial, place)
     except BaseException as error:
         with suppress(OSError):
             partial.unlink()
         if isinstance(error, OSError):
-            raise SensorFileError(_CANNOT_WRITE) from error
+            is_full = error.errno == errno.ENOSPC
+            raise SensorFileError(_FULL if is_full else _CANNOT_WRITE) from error
         raise
     return rows
 
@@ -64,6 +71,7 @@ def _write(
     partial: Path,
     period: Period,
     cancelled: threading.Event,
+    style: Style,
     now_s: float,
 ) -> int:
     start_s = 0.0 if period == "averages" else now_s - _LENGTH_S[period]
@@ -71,22 +79,26 @@ def _write(
     if period == "averages":
         older = store.channels(0.0, "statistics")
         channels = list(dict.fromkeys([*older, *channels]))
-    column = {channel: i for i, channel in enumerate(channels)}
+    # Without the name, as people may change that meanwhile.
+    column = {(c.identifier, c.kind): i for i, c in enumerate(channels)}
     each = len(_AVERAGES) if period == "averages" else 1
     formats = [_format(channel) for channel in channels for _ in range(each)]
-    line = ",".join(["%s", *formats]) + "\n"
+    line = style.separator.join(["%s", "%g", *formats]) + "\n"
     titles = headings(channels)
     if period == "averages":
         titles = [f"{title}{which}" for title in titles for which in _AVERAGES]
     rows = 0
     # With its mark, as Excel takes a file without one for another alphabet.
     with partial.open("w", encoding="utf-8-sig", newline="") as file:
-        csv.writer(file, lineterminator="\n").writerow(["Time", *titles])
+        writer = csv.writer(file, delimiter=style.separator, lineterminator="\n")
+        writer.writerow(["Time", "Hours from UTC", *titles])
         for block, *others in _blocks(store, period, start_s):
-            places = np.array([column[channel] for channel in block.channels]) * each
+            places = [column.get((c.identifier, c.kind), -1) for c in block.channels]
+            known = np.array(places) >= 0  # one that is new came too late
+            places = np.array(places)[known] * each
             values = np.full((len(block.time), len(titles)), np.nan)
             for i, part in enumerate((block, *others)):
-                values[:, places + i] = part.values
+                values[:, places + i] = part.values[:, known]
             wanted = block.time_s >= start_s
             times, values = block.time_s[wanted].tolist(), values[wanted]
             for first in range(0, len(times), _AT_ONCE):
@@ -95,10 +107,10 @@ def _write(
                 began = time.perf_counter()
                 some = values[first : first + _AT_ONCE].tolist()
                 text = "".join(
-                    line % (_local(at), *row)
+                    line % (*_local(at), *row)
                     for at, row in zip(times[first:], some, strict=False)
                 )
-                file.write(text.replace("nan", ""))
+                file.write(text.replace("nan", "").replace(".", style.decimal))
                 rows += len(some)
                 time.sleep(time.perf_counter() - began)
     if not rows:
@@ -135,5 +147,7 @@ def _format(channel: Channel) -> str:
     return "%.7g"
 
 
-def _local(at_s: float) -> str:
-    return datetime.fromtimestamp(at_s).isoformat(" ", "seconds")
+def _local(at_s: float) -> tuple[str, float]:
+    """The time, and how far it is from UTC: one hour comes twice in autumn."""
+    at = time.localtime(at_s)
+    return time.strftime("%Y-%m-%d %H:%M:%S", at), at.tm_gmtoff / 3600

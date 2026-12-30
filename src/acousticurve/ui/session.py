@@ -95,6 +95,7 @@ _PATIENCE_S = 5.0
 _AT_ONCE_S = 1.0
 """How long the window stands still for the fans to come back."""
 _SAVING_S = 30.0
+_NOT_URGENT_S = 10.0
 
 _FIND, _QUIET = "Find the hum", "Make it quiet"
 _STEPS: tuple[tuple[Page, str, str], ...] = (
@@ -160,7 +161,9 @@ class Session:
         self._microphones = Microphones(services, self._inbox)
         self._fans = Fans(services.connect, self._fan_worker, clock)
         self._report = Report(services, self._file_worker, today)
-        self._recording = Recording(services.recorder, self._inbox, today)
+        self._recording = Recording(
+            services.recorder, self._inbox, today, services.style_of_this_pc
+        )
         self._gpu = Gpu(services.cooling.look_for_gpu, self._fans, self._inbox)
         self._cooling = Cooling(
             services.cooling,
@@ -267,9 +270,11 @@ class Session:
         self._microphones.watched = self.page == "live"
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
-            self._fans.ask_for_readings()
-            if self._recording.recorder.on and self._fans.was_connected:
-                self._fans.keep_trying()  # such as after sleep
+            recording = self._recording.recorder.on
+            self._fans.ask_for_readings(steadily=recording)
+            if recording:
+                # It may start after the app, or be gone for a while.
+                self._fans.keep_trying(_NOT_URGENT_S)
             if (sound := self._sound_profile()) is not None and sound.fans:
                 self._gpu.look_once()  # the cooling test comes next
             if self.page == "curves":
@@ -1324,6 +1329,13 @@ class Session:
     def record_sensors(self, on: bool) -> None:
         self._recording.switch(on)
         self._remember(replace(self._settings, recording=on))
+
+    @property
+    def recording_alert(self) -> str:
+        return self._recording.alert
+
+    def choose_point(self, point: bool) -> None:
+        self._recording.choose_point(point)
 
     def choose_period(self, period: Period) -> None:
         self._recording.choose_period(period)

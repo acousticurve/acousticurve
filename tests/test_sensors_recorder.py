@@ -3,6 +3,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pytest
@@ -202,6 +203,18 @@ def test_people_see_their_own_names(pc: Running) -> None:
         assert [c.name for c in store.channels(0)] == ["Processor", "Package", "CPU"]
 
 
+def test_a_new_name_counts_while_it_records(pc: Running) -> None:
+    pc.recorder.name({CPU: "Old"})
+    pc.runs(30)
+    pc.recorder.name({CPU: "New"})
+    pc.runs(30)
+    pc.recorder.close()
+    with Store(pc.path) as store:
+        assert [c.name for c in store.channels(0)] == ["New", "Package", "CPU"]
+        (block,) = store.readings()
+        assert len(block.time) == 60
+
+
 def test_only_one_app_records(pc: Running) -> None:
     pc.runs(70)
     second = Running(pc.path)
@@ -286,6 +299,65 @@ def test_delete_leaves_nothing_of_before(pc: Running) -> None:
     pc.runs(70)
     pc.recorder.close()
     assert pc.recorded() == 70
+
+
+def test_delete_does_not_say_that_all_is_gone_when_it_is_not(pc: Running) -> None:
+    pc.runs(70)
+    damaged = pc.path.with_stem("sensors-damaged")
+    damaged.mkdir()  # as little to unlink as a file that a program has open
+    with pytest.raises(SensorFileError, match="sensors-damaged.sqlite3"):
+        pc.recorder.delete()
+    damaged.rmdir()
+    pc.recorder.delete()
+    assert pc.recorded() == 0
+
+
+def test_delete_says_when_something_unforeseen_happens(
+    pc: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_self: Store) -> None:
+        raise RuntimeError
+
+    pc.runs(70)
+    monkeypatch.setattr(Store, "clear", broken)
+    with pytest.raises(SensorFileError, match="could not be deleted"):
+        pc.recorder.delete()
+
+
+def test_closing_leaves_no_connection_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Noted] = []
+
+    class Noted(sqlite3.Connection):
+        is_closed = False
+
+        @override
+        def close(self) -> None:
+            super().close()
+            self.is_closed = True
+
+    connect = sqlite3.connect
+
+    def noted(path: Path, *, timeout: float, autocommit: bool) -> sqlite3.Connection:
+        opened.append(
+            connect(path, timeout=timeout, autocommit=autocommit, factory=Noted)
+        )
+        return opened[-1]
+
+    monkeypatch.setattr(sqlite3, "connect", noted)
+    pc = Running(tmp_path / "sensors.sqlite3")
+    pc.runs(130)
+    pc.recorder.look()
+    pc.recorder.switch(False)
+    pc.recorder.look()
+    pc.recorder.switch(True)
+    pc.runs(10)
+    pc.recorder.save()
+    pc.recorder.close()
+    pc.recorder.close()
+    assert len(opened) >= 2
+    assert all(connection.is_closed for connection in opened)
 
 
 def test_delete_says_why_it_did_not_work(pc: Running) -> None:

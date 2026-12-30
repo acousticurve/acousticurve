@@ -79,7 +79,6 @@ class Fans:
         self.maximums: Mapping[str, float] = {}
         """What people entered, as in Told. The same."""
         self.found: Found | None = None
-        self.was_connected = False
         self.readings: Readings | None = None
         self._state: FanControlState = "connecting"
         self._message = ""
@@ -142,9 +141,11 @@ class Fans:
 
         self._worker.submit(connect, connected, failed)
 
-    def keep_trying(self) -> None:
-        """Connecting gives the fans of the last test back."""
-        waits = self._connecting or self._clock() < self._next_try
+    def keep_trying(self, later_s: float = 0.0) -> None:
+        """Connecting gives the fans of the last test back.
+
+        later_s: how much longer to wait each time, where nothing is urgent."""
+        waits = self._connecting or self._clock() < self._next_try + later_s
         if self.found is None and not waits:
             self.connect(quietly=True)
 
@@ -183,20 +184,24 @@ class Fans:
         self._warm_since = None
         self._usage.clear()
 
-    def ask_for_readings(self) -> None:
+    def ask_for_readings(self, *, steadily: bool = False) -> None:
+        """steadily: as often as FanControl has new values, which is once a second."""
         found = self.found
         if found is None or self._reading or self._clock() < self._next_reading:
             return
         self._reading = True
-        # A second after the last one was due, not after it came: FanControl has new
-        # values once a second, and none is to be missed.
-        due = max(self._next_reading, self._clock() - _READ_EVERY_S / 2)
+        asked = self._clock()
+        due = max(self._next_reading, asked - _READ_EVERY_S / 2)
 
         def show(readings: Readings) -> None:
             self._reading = False
             if found is self.found:
                 self.show(readings)
-                self._next_reading = max(due + _READ_EVERY_S, self._clock())
+                now = self._clock()
+                # A second after this one was due, so that none is missed. A FanControl
+                # that is slow gets the usual pause.
+                if steadily and now - asked < _READ_EVERY_S / 2:
+                    self._next_reading = max(due + _READ_EVERY_S, now)
 
         def lost(message: str) -> None:
             self._reading = False
@@ -489,7 +494,6 @@ class Fans:
 
     def _connected(self, found: Found) -> None:
         self.found = found
-        self.was_connected = True
         self._log(found)
         self._state = "connected"
         self._message = ""

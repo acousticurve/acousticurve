@@ -655,6 +655,10 @@ class RecordingPage:
     """The CSV file, once it is there."""
     file_name: str = ""
     """Suggested for the next one."""
+    numbers: str = ""
+    """How this PC writes numbers. Empty if that is with a point and commas."""
+    point: bool = False
+    """People want a point and commas all the same."""
 
 
 @dataclass(frozen=True)
@@ -852,6 +856,13 @@ class Pages(Protocol):
     def reset_peaks(self) -> None: ...
     def record_sensors(self, on: bool) -> None: ...
     def choose_period(self, period: Period) -> None: ...
+    def choose_point(self, point: bool) -> None: ...
+
+    @property
+    def recording_alert(self) -> str:
+        """For every page, if it should record but cannot."""
+        ...
+
     def export_sensors(self, place: Path) -> None: ...
     def stop_export(self) -> None: ...
     def ask_to_delete(self, asks: bool) -> None:

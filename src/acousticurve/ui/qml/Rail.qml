@@ -114,6 +114,7 @@ Rectangle {
                 }
 
                 NavItem {
+                    alert: rail.shown.recording_alert
                     current: rail.shown.page === "recording"
                     low: rail.low
                     sign: "clock"

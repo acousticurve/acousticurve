@@ -149,12 +149,17 @@ def _together(data: NDArray[np.uint8]) -> _Bits:
 
 
 def joined(blocks: Sequence[Block]) -> Block:
-    """Of blocks that follow each other, with the same sensors."""
-    return replace(
-        blocks[0],
-        time=np.concatenate([b.time for b in blocks]),
-        values=np.concatenate([b.values for b in blocks]),
-    )
+    """Of blocks that follow each other. A sensor that came later had no value yet."""
+    channels = tuple(dict.fromkeys(c for b in blocks for c in b.channels))
+    column = {channel: i for i, channel in enumerate(channels)}
+    time = np.concatenate([b.time for b in blocks])
+    values = np.full((len(time), len(channels)), np.nan)
+    first = 0
+    for block in blocks:
+        rows = np.arange(first, first + len(block.time))
+        values[np.ix_(rows, [column[c] for c in block.channels])] = block.values
+        first += len(block.time)
+    return Block(blocks[0].run, channels, time, values)
 
 
 @dataclass(frozen=True, eq=False)

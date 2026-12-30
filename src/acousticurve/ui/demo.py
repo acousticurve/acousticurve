@@ -51,6 +51,7 @@ from ..report import save_report
 from ..sensors.recorder import Recorder
 from ..sensors.samples import Block, Channel, Run, pack
 from ..sensors.store import Store
+from ..sensors.style import Style
 from .demo_cooling import (
     DemoCooling,
     DemoHeat,
@@ -271,6 +272,8 @@ class DemoPc:
     """FanControl does not answer at the end of a test until this is set."""
     full_disk: bool = False
     """For what is recorded of the sensors."""
+    decimal_comma: bool = False
+    """In Windows' regional settings."""
     _skipped_s: float = 0.0
     _warmer_c: float = 0.0
     _warmed_at: float | None = None
@@ -570,6 +573,7 @@ def demo_services(
         cooling=cooling_services(pc.cooling, folder),
         recorder=recorder,
         settings_path=folder / "settings.json",
+        style_of_this_pc=lambda: Style(",", ";") if pc.decimal_comma else Style(),
     )
 
 
@@ -838,6 +842,7 @@ class DemoSession(Session):
                 latest = _only(result, "CPU cooler", "Rear exhaust")
             case "recording" | "recording-exported" | "recording-delete":
                 _record_days(folder / "sensors.sqlite3")
+                pc.decimal_comma = state == "recording-exported"
             case "recording-stopped":
                 pc.full_disk = True
             case _:
