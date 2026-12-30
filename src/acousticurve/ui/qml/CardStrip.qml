@@ -139,7 +139,7 @@ Item {
                 radius: 4
                 width: strip.end(modelData.last) - x
                 x: strip.start(modelData.first)
-                y: parent.height + 7
+                y: strip.barsHeight + 7
             }
         }
     }
