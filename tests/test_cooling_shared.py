@@ -104,6 +104,16 @@ def test_the_others_run_faster_where_there_is_less_room() -> None:
     ]
 
 
+def test_the_faster_speed_of_the_full_test_decides_on_the_room() -> None:
+    """At 25% a fan may get a part too warm: at 50% it still tells what it does."""
+    plan = replace(PLAN, percents=(25.0, 50.0))
+    result = run(unguarded(), cpu=77, plan=plan)
+    assert result.steps[-1].percents == dict.fromkeys(FANS, 80.0)
+    own = {(step.fan, step.percents[step.fan]) for step in result.steps if step.fan}
+    assert ("rear", 50) in own
+    assert not open_steps(plan, result)
+
+
 def test_without_room_the_others_stay_at_full_speed() -> None:
     result = run(unguarded(), cpu=75)
     assert speeds(result.steps) == [

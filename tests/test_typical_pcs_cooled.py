@@ -311,7 +311,7 @@ def test_stop_in_every_stage(window: Window, stage: CoolingStage, way: str) -> N
     result = load_cooling(path)
     assert result.checked and len(result.steps) >= 4
     measured = [now for now in window.told if now.stage == "step"]
-    assert len({(now.fan, now.percent) for now in measured}) <= 4 - steps
+    assert len({(now.fan, now.percent) for now in measured}) <= 5 - steps
 
 
 def _only(paths: list[Path]) -> Path | None:

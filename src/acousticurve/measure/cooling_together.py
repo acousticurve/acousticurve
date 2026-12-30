@@ -5,8 +5,8 @@ While the others run at 100%, they make up for one that runs slower.
 
 from collections.abc import Iterable, Mapping
 
-from .cooling_model import CoolingStep
-from .cooling_resume import FULL
+from .cooling_model import CoolingStep, CoolingTestPlan
+from .cooling_resume import FULL, slower_percents
 
 _KEEPS_FROM = 80.0
 """Percent of the others, from which one fan runs at the speed of the plan. Slower
@@ -27,6 +27,13 @@ def own_speed(percent: float, shared: float) -> float:
     """Of one fan for this speed of the plan, while the others run at the shared one."""
     slower = round(percent * min(shared / _KEEPS_FROM, 1.0))
     return float(max(slower, min(percent, _SLOWEST)))
+
+
+def speeds_of_one(plan: CoolingTestPlan) -> list[tuple[float, float]]:
+    """For each slower speed of the plan, the slowest and the fastest that it can mean,
+    by how slow the others can run."""
+    slowest = min(plan.shared) if plan.slows_together else FULL
+    return [(own_speed(p, slowest), p) for p in slower_percents(plan)]
 
 
 def tells_enough(percent: float, others: float) -> bool:

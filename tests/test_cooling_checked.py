@@ -469,8 +469,8 @@ def test_the_longest_time_covers_what_the_first_real_pc_needed() -> None:
     that takes all of its time."""
     shortest, longest = estimate_range(CoolingTestPlan.quick(list("abcdef")))
     assert shortest == estimate_seconds(CoolingTestPlan.quick(list("abcdef")))
-    assert longest / 60 >= 21 + 8 * 10 + 31
-    assert longest / 60 == pytest.approx(162, abs=2)
+    assert longest / 60 >= 21 + 10 * 10 + 31
+    assert longest / 60 == pytest.approx(182, abs=2)
 
 
 def test_a_finished_test_takes_no_more_time() -> None:
@@ -478,10 +478,10 @@ def test_a_finished_test_takes_no_more_time() -> None:
     assert estimate_range(result.plan, result) == (0, 0)
 
 
-def test_quick_takes_about_an_hour_and_a_half_with_its_check() -> None:
+def test_quick_takes_over_an_hour_and_a_half_with_its_check() -> None:
     plan = CoolingTestPlan.quick(["a", "b", "c", "d"])
-    assert estimate_seconds(plan, check=False) / 60 == pytest.approx(62, abs=2)
-    assert estimate_seconds(plan) / 60 == pytest.approx(82, abs=2)
+    assert estimate_seconds(plan, check=False) / 60 == pytest.approx(71, abs=2)
+    assert estimate_seconds(plan) / 60 == pytest.approx(92, abs=2)
 
 
 SOUNDS = profile(

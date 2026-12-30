@@ -23,6 +23,7 @@ from ..measure.cooling_time import (
     estimate_range,
     estimate_seconds,
 )
+from ..measure.cooling_together import speeds_of_one
 from ..measure.heat_history import HeatHistory
 from ..profile.store import Profile
 from .cooling_advice import (
@@ -92,9 +93,9 @@ _NO_CURVES = Message(
 )
 _NO_SOUND = "Run the sound test first."
 _WHAT_HAPPENS = (
-    "Your PC runs under heavy load while AcoustiCurve slows down one fan at a time. "
-    "Then it tries the new speeds together. Your PC gets hot and loud. Save your work "
-    "and leave the PC alone."
+    "Your PC runs under heavy load while AcoustiCurve slows down your fans, together "
+    "and one at a time. Then it tries the new speeds together. Your PC gets hot and "
+    "loud. Save your work and leave the PC alone."
 )
 
 _logger = logging.getLogger(__name__)
@@ -244,7 +245,7 @@ class Cooling:
         fans = tuple(f.identifier for f in self._chosen())
         everyday_s = CoolingTestPlan.everyday_s if self._everyday else 0.0
         if full:
-            return CoolingTestPlan(fans, everyday_s=everyday_s)
+            return CoolingTestPlan.full(fans, everyday_s)
         return CoolingTestPlan.quick(fans, everyday_s)
 
     def _why_not_run(self, limits: Mapping[str, float] | None = None) -> str | None:
@@ -310,7 +311,7 @@ class Cooling:
         question, gpu = self._gpu.question() if fans else (None, "")
         plan = self._plan(full=self._full)
         spins = self._spins()
-        held = any(spins.get(f, 0.0) > min(plan.percents) for f in plan.fans)
+        held = any(spins.get(f, 0.0) > _slowest(plan) for f in plan.fans)
         return CoolingPage(
             state="before",
             title="Measure how well each fan cools",
@@ -516,8 +517,7 @@ class Cooling:
                 fahrenheit=self._fans.fahrenheit,
             )
         names = [f.name for f in self._chosen() if f.identifier in setup.plan.fans]
-        slowest = min(setup.plan.percents)
-        held = any(spins.get(f, 0.0) > slowest for f in setup.plan.fans)
+        held = any(spins.get(f, 0.0) > _slowest(setup.plan) for f in setup.plan.fans)
         return CoolingPage(
             state="before",
             title="Start the cooling test",
@@ -851,6 +851,10 @@ def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def _slowest(plan: CoolingTestPlan) -> float:
+    return min(slowest for slowest, _ in speeds_of_one(plan))
+
+
 def _steps(
     plan: CoolingTestPlan, fans: Sequence[str], *, held: bool
 ) -> tuple[StepOfTest, ...]:
@@ -861,12 +865,18 @@ def _steps(
     check_s = estimate_seconds(plan) - alone_s
     longest_check_s = CHECK_ROUNDS * len(plan.loads) * (CHECK_LASTS_S + FULL_SPEED_S)
     step_s = (alone_s - warm_ups_s) / max(1, count_steps(plan, missing))
-    speeds = [f"{p:g}%" for p in sorted(plan.percents)]
+    speeds = [
+        f"{fastest:g}%" if slowest == fastest else f"{slowest:g} to {fastest:g}%"
+        for slowest, fastest in speeds_of_one(plan)
+    ]
+    each = f"{number_of(round(step_s / 60), 'minute')} each"
     loads = "CPU, GPU and RAM together"
     if len(plan.loads) > 1:
         loads = "first the CPU, then the GPU, then both with the RAM"
     names = listed([isolated(name) for name in fans])
     others = " The other fans in the test stay at 100%." if len(fans) > 1 else ""
+    if plan.slows_together:
+        others = " The less room there is below your limits, the faster the others run."
     if held:
         others += " No fan runs slower than the sound test found it spinning."
     steps = [
@@ -878,7 +888,7 @@ def _steps(
         StepOfTest(
             "One fan at a time runs slower",
             f"{names}, at {listed(speeds)}.{others}",
-            f"{number_of(round(step_s / 60), 'minute')} each",
+            each,
         ),
         StepOfTest(
             "The new speeds are tried together",
@@ -892,6 +902,18 @@ def _steps(
             "15 seconds",
         ),
     ]
+    if plan.slows_together:
+        shared = listed([f"{p:g}%" for p in sorted(plan.shared, reverse=True)])
+        steps.insert(
+            1,
+            StepOfTest(
+                "All fans in the test run slower",
+                f"First at {shared.replace(' and ', ', then at ')}, as long as every "
+                "part stays far enough below its limit. Fans can make up for each "
+                "other at 100%.",
+                each,
+            ),
+        )
     if plan.everyday_s:
         steps.insert(
             0,

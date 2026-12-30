@@ -1,7 +1,8 @@
 """Tries the calculated speeds together, before anything is saved.
 
-The cooling test slows one fan at a time. Fans that share an airflow do more together
-than the sum says, so the speeds that come out of it can be too slow.
+The cooling test slows one fan at a time further than the others. Fans that share an
+airflow can do more together than the sum says, so the speeds that come out of it can be
+too slow.
 """
 
 import math

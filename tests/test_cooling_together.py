@@ -3,8 +3,11 @@
 With the others at 100%, a fan that runs slower hardly shows: they make up for it.
 """
 
+from dataclasses import replace
+
 import pytest
 
+from acousticurve.measure.cooling_heat import compare_with_last, power_notes
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
@@ -19,6 +22,8 @@ from acousticurve.measure.cooling_together import (
     is_shared,
     leaves_room,
     own_speed,
+    speeds_of_one,
+    tells_enough,
 )
 
 FANS = ("front", "rear", "floor")
@@ -80,6 +85,17 @@ def test_one_fan_gets_slower_the_slower_the_others_run(
     assert own_speed(percent, shared) == runs_at
 
 
+def test_the_page_can_say_how_slow_one_fan_gets() -> None:
+    assert speeds_of_one(CoolingTestPlan.quick(FANS)) == [(30, 40)]
+    assert speeds_of_one(CoolingTestPlan.full(FANS)) == [(25, 25), (38, 50)]
+    assert speeds_of_one(CoolingTestPlan.quick(FANS[:1])) == [(40, 40)]
+
+
+def test_a_fan_that_hardly_differs_from_the_others_tells_too_little() -> None:
+    assert tells_enough(30, 60) and tells_enough(45, 60) and tells_enough(70, 80)
+    assert not tells_enough(55, 60) and not tells_enough(60, 60)
+
+
 def test_what_every_part_gets_to_at_the_next_shared_speed() -> None:
     warm = {"cpu": 63.0, "ram": 49.0}
     # From 80 to 60% a fan's air takes 2.7 times as much away as from 100 to 80%.
@@ -109,6 +125,35 @@ def test_a_step_is_compared_with_the_speeds_that_the_others_had() -> None:
     assert compared_with(steps, alone("rear", 40, 80)) is at_80
     assert compared_with(steps, alone("rear", 40, 100)) is FULL
     assert compared_with(steps, alone("rear", 30, 60, part=1)) is None
+
+
+def test_a_note_about_the_power_says_what_it_is_compared_with() -> None:
+    plan = CoolingTestPlan.quick(FANS, 0)
+    full = replace(FULL, power_w={"cpu": 200.0})
+    shared = replace(together(60), power_w={"cpu": 150.0})
+    step = replace(
+        alone("rear", 30, 60), power_w={"cpu": 120.0}, power_change="disturbed"
+    )
+    (note,) = power_notes(replace(result(plan), steps=[full, shared, step]))
+    assert note.startswith(
+        "CPU load, rear at 30%: the CPU drew 20% less power than with all fans at 60%,"
+    )
+    alone_ = replace(
+        alone("rear", 40, 100), power_w={"cpu": 160.0}, power_change="disturbed"
+    )
+    (note,) = power_notes(replace(result(plan), steps=[full, shared, alone_]))
+    assert "at 40%: the CPU drew 20% less power than at full fan speed," in note
+
+
+def test_only_the_steps_after_the_first_are_judged_by_the_last() -> None:
+    full = replace(FULL, power_w={"cpu": 200.0})
+    shared = replace(together(60), power_w={"cpu": 150.0})
+    step = replace(
+        alone("rear", 30, 60), power_w={"cpu": 180.0}, power_change="disturbed"
+    )
+    last = replace(together(60), power_w={"cpu": 180.0}, power_change="own")
+    judged = compare_with_last([full, shared, step, last], shared, last)
+    assert [one.power_change for one in judged] == ["none", "disturbed", "none", "none"]
 
 
 def test_the_speed_halfway_to_the_others_is_not_tried_twice() -> None:

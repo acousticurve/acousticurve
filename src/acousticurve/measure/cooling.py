@@ -248,10 +248,13 @@ class CoolingProgress:
     fan: str | None = None
     """The identifier of the one that runs slower."""
     percent: float | None = None
+    """Its speed. Without a fan, that of all of them, if that is not 100%."""
     round: int = 0
     """Of the check, from 1."""
     lost: bool = False
     """FanControl does not take the fans back, so they may be stopped."""
+    others: float = FULL
+    """Percent of the tested fans that this step is not about."""
 
 
 class _StoppedError(Exception):
@@ -1117,8 +1120,10 @@ class CoolingTest:
     def _has_room(
         self, full: CoolingStep, now: Mapping[str, float], shared: float
     ) -> bool:
-        slowest = own_speed(min(slower_percents(self._plan)), shared)
-        return leaves_room(full, now, self._limits, shared, slowest)
+        # On simulated PCs, making room for the slowest of two speeds gave louder curves
+        # in more time. One that gets a part too warm is only left out.
+        slowed = own_speed(max(slower_percents(self._plan)), shared)
+        return leaves_room(full, now, self._limits, shared, slowed)
 
     def _has_room_below(
         self,
@@ -1171,7 +1176,7 @@ class CoolingTest:
     def _begin_shared(self, name: str, loads: tuple[Load, ...], percent: float) -> str:
         message = f"{name}, all fans at {percent:.0f}%"
         self._make_room()
-        self._tell("shared", message, loads)
+        self._tell("shared", message, loads, percent=percent)
         self._set_fans(self._all_at(percent))
         return message
 
@@ -1185,7 +1190,8 @@ class CoolingTest:
         that got a part too warm now."""
         message = f"{name}, all fans at {self._shared:.0f}%"
         self._make_room()
-        self._tell("repeat", f"{message} again", loads)
+        percent = self._shared if self._others else None
+        self._tell("repeat", f"{message} again", loads, percent=percent)
         self._slowed = (None, self._shared) if self._others else None
         try:
             self._set_fans(self._others)
@@ -2223,6 +2229,7 @@ class CoolingTest:
             percent=percent,
             round=which,
             lost=lost,
+            others=self._shared,
         )
         self._report()
 
