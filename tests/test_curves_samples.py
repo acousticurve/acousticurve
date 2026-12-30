@@ -28,6 +28,22 @@ TODAY = {**NAMES, **FAN_NAMES}
 PERCENTS = tuple(float(p) for p in range(20, 101, 5))
 
 
+def count_turns(values: Floats, by: float = 3.0) -> int:
+    """How often it changes direction, ignoring changes smaller than by."""
+    turns = 0
+    direction = 0
+    low = high = float(values[0])
+    for value in values.tolist():
+        low, high = min(low, value), max(high, value)
+        if direction >= 0 and value <= high - by:
+            turns += direction != 0
+            direction, low = -1, value
+        elif direction <= 0 and value >= low + by:
+            turns += direction != 0
+            direction, high = 1, value
+    return turns
+
+
 def sound(
     fan: str,
     *,

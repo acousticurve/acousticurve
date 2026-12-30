@@ -474,6 +474,10 @@ def _propose(
         text = f"Follows the {part}."
         if part == "CPU" and i == 1:
             text = "Follows the CPU and the RAM."
+        text += (
+            f" Uses the average temperature of the {part} over 45 seconds, to "
+            "smooth out short spikes."
+        )
         if fan == "demo/top":
             text = (
                 f"Hardly cooled anything in the test, so it stays at {quiet:g}% until "
