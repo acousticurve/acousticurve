@@ -572,7 +572,7 @@ much results differ by themselves. Not planned: uploads, accounts, rankings, com
 **Quick test, the default.** One load (CPU, GPU and RAM together) and one slower speed per fan, 40%. With the two steps at
 full speed that is fans + 2 steps of about 9 minutes, or about 80 minutes for four fans with the check run. The full test
 keeps its three loads and two slower speeds: about 6 hours with the check run. Recording everyday use is optional; without
-it, no averaged sensor is made.
+it, no averaged sensor is made. Since 2026-12-30 all fans are slowed together before each is slowed further, see 9.14.
 
 **Check run, after either test.** Both tests slow one fan at a time, but the new curves slow several at once, and fans
 that share an airflow do more together than the sum says. So the calculated speeds are tried together under load before
@@ -788,6 +788,99 @@ GPU's limit, and the curves follow it. It is not taken on trust, because another
 **Later.** If someone turns the source off after switching to the new config, FanControl no longer sees the GPU, and the
 fans may not react to it. The Curves page and the docs say so. What FanControl does with a curve whose sensor is gone is not
 known yet and has to be tried with the owner.
+
+### 9.14 All fans slower together first **[owner, 2026-12-30]**
+
+**Why.** With all others at 100%, a fan that runs slower hardly shows: the others make up for it. On a real PC (Ryzen 9
+9900X, RTX 3080 Ti, six fans), a single fan at 40% made the CPU 0 to 2.8 °C warmer, which is close to the 0.7 to 1.1 °C
+by which two steps at 100% differed. With all fans at 30 to 55% in the check, the CPU was on its way to about 13 °C
+more, 1.4 to 1.8 times the sum of the single steps.
+
+**What the test does now**, under each load:
+
+1. All fans at 100%, as before. This finds the load that the PC can cool.
+2. All fans at 80%, then at 60%. 80% is only passed through if the temperatures show within 90 s to 4 minutes that there
+   is room at 60%. Otherwise it is measured.
+3. One fan at a time slower than the others: 40% beside 80%, 30% beside 60%. In the full test 25 and 50%, or 25 and 38%.
+4. All fans at the shared speed again, to see the drift.
+
+- *Room* means: if one fan does 30% of what all do together, every part still stays 2 °C below its limit with that fan
+  at its slow speed. In the full test the faster of the two speeds counts. Without room at 80% the others stay at 100%,
+  and the test is the one from before. 15 or 0% in place of 30 made no clear difference.
+- *The rules for heat are the old ones.* A step ends 2 °C below a limit, all fans then go to 100%, and no fan runs below
+  25% or slower than it was found spinning. A speed that got a part too warm is tried again halfway to the shared speed.
+- *A part that is always close to its limit*, such as a GPU with its own fans, would need all fans at 100% before each
+  step. It is now cool enough within 1 °C of what it had at the shared speed.
+- *A fan that cannot run much slower than the shared speed* is measured at 100% instead, beside the others at theirs.
+- *A test that goes on another day* looks for the shared speed again. Each part of the test has its own room
+  temperature.
+
+**The model.** One number per fan, never below 0: what it adds is in proportion to 1/speed. On 300 simulated PCs this
+was as good as forms in which effects multiply or airflows add up, and one more number for how the fans add up made the
+error at most 8% smaller. Where a combination was measured, the measurement counts. A speed that was left out for heat
+counts as "at least that warm". A load without a shared step is calculated as before, so older results give the same
+curves.
+
+**Simulated** with `tests/cooling_designs.py`: the real test, search, check and curves on random PCs like the typical
+ones of the tests, with two to eight fans that share airflow in four ways, 0.4 °C of noise, a room that changes, and
+little room below a limit on six of ten. These PCs were not used to choose the numbers above. "Error" is that of the
+estimated temperatures at random quiet speeds.
+
+| Test | | Others at 100% | Together first |
+| --- | --- | --- | --- |
+| Quick, 600 PCs | Error: median, worst 1% | 1.5 °C, -6.6 °C | 0.9 °C, -4.2 °C |
+| | First round of the check confirmed | 77% | 80% |
+| | Rounds, of which too hot | 1.24, 0.06 | 1.22, 0.04 |
+| | Quieter than 100% at full load, at 60% load | 14.0 dB, 20.6 dB | 14.8 dB, 20.8 dB |
+| | Minutes, 95% of PCs | 82, 134 | 93, 148 |
+| | Closest to a limit | 1.7 °C below | 1.8 °C below |
+| Full, 300 PCs | Error: median, worst 1% | 1.7 °C, -5.7 °C | 1.0 °C, -4.2 °C |
+| | First round of the check confirmed | 77% | 73% |
+| | Rounds, of which too hot | 1.24, 0.04 | 1.29, 0.06 |
+| | Quieter than 100% at full load, at 60% load | 13.6 dB, 20.4 dB | 14.5 dB, 20.8 dB |
+| | Minutes, 95% of PCs | 301, 520 | 319, 568 |
+| | Closest to a limit | 1.6 °C below | 1.1 °C below |
+
+On the same PC, the curves of the quick test got 0.77 ± 0.11 dB quieter under full load and 0.24 ± 0.07 dB at 60%, and
+those of the full test 0.89 ± 0.15 and 0.41 ± 0.12 dB. What the numbers also say:
+
+- The others ran at 60% on half of the PCs in the quick test, at 80% on 14%, and stayed at 100% on 35%.
+- With less than 8 °C of room, almost four of five PCs had no room to slow all fans down. The curves still got 0.62 ±
+  0.17 dB quieter, but the test took 15 minutes longer and the first round confirmed less often (72 instead of 75%; full
+  test 65 instead of 85%).
+- If the airflows simply add up, nothing got quieter (-0.02 ± 0.13 dB). In the other three kinds it was about 1 dB.
+- In a comparison during the design, one step with all fans slow at the end of the old test gained less (0.81 instead of
+  1.00 dB) and took 3 minutes more.
+
+**Starting hot was tried and not chosen.** The idea: all fans slow from the start, under as much load as the limits
+allow, then one fan at a time faster. No step gets too hot then. Temperatures under different loads can be compared by
+the rise per watt: on an RTX 5090 in an open frame, [196 settled
+points](https://gruency.com/research/gpu-cooling-method) showed a rise almost in proportion to the power (elasticity
+0.96). A model with two paths, one for the card's fans and one for the case fans, fitted them within 0.48 °C, and the
+case fans only mattered while the card's own were slow.
+
+In the simulation less load did not always mean less heat, as on the real PC, the card sped up its own fans, and RAM was
+cooled by other fans for the GPU's heat than for its own. As RAM has no power reading, the loads were compared by one
+step at 100% fan speed under each. Steady temperatures only, 600 PCs. "Error" is the root mean square within 8 °C of a
+limit:
+
+| | Error | First round confirmed | Louder than the chosen test at full load | Steps |
+| --- | --- | --- | --- | --- |
+| Others at 100% | 2.8 °C | 66% | 1.36 ± 0.12 dB | 7.4 |
+| **Together first (chosen)** | **2.4 °C** | **69%** | | **8.6** |
+| Hot start at 50% | 2.0 °C | 64% | 0.21 ± 0.07 dB | 9.1 |
+| Hot start at 40% | 1.8 °C | 56% | 0.39 ± 0.09 dB | 9.5 |
+| Hot start at 30% | 1.9 °C | 49% | 0.56 ± 0.10 dB | 10.0 |
+| Chosen, and all fans at 40% under less load | 1.7 °C | 70% | 0.09 ± 0.06 dB | 11.0 |
+| The same, only where the others stay at 100% | 1.9 °C | 68% | 0.07 ± 0.03 dB | 9.7 |
+| Chosen, with less load where there is no room | 2.0 °C | 68% | 0.17 ± 0.05 dB | 9.6 |
+
+A hot start estimates better near a limit, but its curves are not quieter, and the check has to correct them more often.
+The mixtures estimate best and gain nothing for one to two and a half steps more, as the check already finds what is
+left of the error. If real PCs show that the check needs many rounds, the mixtures are the next thing to try.
+
+**Not known yet:** all of this is simulated. How real fans add up decides which of the four kinds counts, and a PC with
+little room, as the real one, may get 80% at most.
 
 ## 10. Changes from the idea document
 

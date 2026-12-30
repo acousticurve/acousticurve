@@ -58,9 +58,10 @@ noise.
 
 ## Quieter fan curves
 
-After the sound test, you can go on with the cooling test. It puts the PC under load and runs one fan slower at a time,
-to measure which part gets warmer. You set a temperature limit for each part. The app then calculates the quietest
-speeds that keep every part below its limit, skips the speeds that hum, and tries the new speeds together under load.
+After the sound test, you can go on with the cooling test. It puts the PC under load and slows your fans down, together
+and one at a time, to measure which part gets warmer. You set a temperature limit for each part. The app then calculates
+the quietest speeds that keep every part below its limit, skips the speeds that hum, and tries the new speeds together
+under load.
 
 The curves are saved as a new FanControl config. You can switch to it from the app, and go back by loading your own
 config in FanControl. The cooling test takes longer than an hour, and the app shows how long before you start.

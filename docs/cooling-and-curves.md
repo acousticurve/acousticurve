@@ -27,14 +27,17 @@ Under load, your PC gets hot and loud. Leave it alone until the test is over. Th
 
 | | What it does |
 | --- | --- |
-| **Quick** (recommended) | Loads the CPU, GPU and RAM together, and runs each fan at 40%. |
-| **Full** | Loads the CPU, the GPU, and then everything together. Runs each fan at 25% and 50%. It shows more exactly which part needs which fan. |
+| **Quick** (recommended) | Loads the CPU, GPU and RAM together, and measures each fan at one slow speed, 30 or 40%. |
+| **Full** | Loads the CPU, the GPU, and then everything together. Measures each fan at two slow speeds: 25%, and 38 or 50%. It shows more exactly which part needs which fan. |
+
+The lower of two values applies while all other fans run at 60%. See [what happens in the
+test](#what-happens-in-the-test).
 
 No fan runs slower in the test than the sound test found it spinning. If that is at 45%, it runs at 45% instead of 40%.
-If a part gets too warm with a fan at its slow speed, the test also tries that fan halfway to 100%.
+If a part gets too warm with a fan at its slow speed, the test also tries that fan halfway to the speed of the others.
 
 How long it takes depends on the number of fans and on how quickly your PC reaches a steady temperature. The page shows
-a range for each test before you start, and the time left while it runs. For six fans, that is about 1.5 to 2.5 hours for
+a range for each test before you start, and the time left while it runs. For six fans, that is about 2 to 3 hours for
 Quick. Full takes most of a day.
 
 **Record normal use first** is optional. For 30 minutes you use your PC as usual, with your fans on your own settings.
@@ -65,11 +68,13 @@ either. If only the source for your RAM or drives is turned off in FanControl, t
 
 1. The PC cools down with all fans in the test at 100%. Then the load starts, and the app waits until the temperatures
    settle.
-2. One fan at a time runs slower, while the others stay at 100%. What gets warmer is what this fan cools.
-3. All fans run at 100% once more, to see whether anything else has changed.
-4. The app calculates new speeds and **tries them together** under the same load. If a part gets too close to its limit,
+2. All fans run slower together: at 80%, then at 60%. Fans at 100% can make up for one that runs slower, so its step
+   would show little. If a part gets too close to its limit for the next steps, the fans go back to 80% or 100%.
+3. One fan at a time runs slower than the others, which stay at that speed. What gets warmer is what this fan cools.
+4. All fans run at the speed of step 2 once more, to see whether anything else has changed.
+5. The app calculates new speeds and **tries them together** under the same load. If a part gets too close to its limit,
    it calculates faster speeds and tries again.
-5. Your fan settings are restored.
+6. Your fan settings are restored.
 
 If a part gets too close to its limit at a slower speed, all fans go to 100% until every part has cooled down enough,
 which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at
@@ -89,11 +94,15 @@ is different, and you start a new test.
 
 The title sums it up, such as "3 of your 4 fans make a difference". Each fan then has a line:
 
-- **"GPU 5 °C and RAM 2 °C warmer at 40%."** With this fan at 40% and all others at 100%, these parts got that much
-  warmer.
-- **"No part more than 1 °C warmer at 40%."** On its own, this fan makes little difference. Several such fans together
-  can still matter.
-- **"CPU got close to its limit at 25%."** This speed was skipped.
+- **"GPU 5 °C and RAM 2 °C warmer at 30% than at 60%."** All other fans ran at 60%. When this one went from 60% to 30%,
+  these parts got that much warmer.
+- **"GPU 5 °C warmer at 40%."** The same, with all other fans at 100%. The test does this if there is no room to slow
+  all fans down together.
+- **"CPU 4 °C warmer at 60% than at 100%."** This fan can't run much slower than 60%, so it was measured at 100% while
+  the others stayed at 60%.
+- **"No part more than 1 °C warmer at 30% than at 60%."** On its own, this fan makes little difference. Several such
+  fans together can still matter.
+- **"CPU got close to its limit at 30%, with the other fans at 60%."** This speed was skipped.
 
 **"The new speeds were tried together under load."** You can save new curves.
 

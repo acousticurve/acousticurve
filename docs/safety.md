@@ -122,10 +122,12 @@ without an RPM reading. GPU fans are not checked, because the GPU stops them by 
 The cooling test heats the PC on purpose, to measure how much each fan cools. You set a temperature limit for the CPU,
 GPU, RAM and drives. The highest you can set is 5 °C below the limits in the table above.
 
-**How slow the fans get.** All fans in the test run at 100%, and one at a time runs slower: at 40% in the Quick test, at
-25% and 50% in the Full test. At the end, the app tries the calculated speeds of all fans together. No fan in the test
-is set below 25%, or below the slowest speed at which the sound test found it spinning. Fans that aren't in the test
-follow your own curves. A fan or pump that follows a tested fan never runs slower than it did when the test began.
+**How slow the fans get.** All fans in the test start at 100%. Then they run at 80% and at 60% together, but only as
+long as every part stays far enough below its limit to slow one more fan down. From there, one at a time runs slower: at
+30 to 40% in the Quick test, at 25% and at 38 to 50% in the Full test. If there is no room to slow all fans down, the
+others stay at 100%. At the end, the app tries the calculated speeds of all fans together. No fan in the test is set
+below 25%, or below the slowest speed at which the sound test found it spinning. Fans that aren't in the test follow
+your own curves. A fan or pump that follows a tested fan never runs slower than it did when the test began.
 
 **What happens when a part gets hot**, from the first step to the last:
 
@@ -136,7 +138,8 @@ follow your own curves. A fan or pump that follows a tested fan never runs slowe
 2. **From 2 °C below a limit**, the app sets all fans in the test to 100% and skips the speed that was too slow. Two new
    readings in a row have to be that high, because a single one can be wrong. The fans stay at 100% until every part is
    5 °C below its limit, for 10 minutes at most. If 100% can't cool a part that far, the app waits until it stops
-   getting cooler.
+   getting cooler. If a part is always that close to its limit, it is enough that it gets as cool as it was with all fans
+   at the speed they share.
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
 **Each load starts with all fans at 100%.** If a part then gets too close to its limit, there is no room to slow a fan
@@ -179,9 +182,8 @@ If the app can't end a load, the page tells you to restart the PC.
   mode is an exception, but not while the test puts it under load.
 - if the PC was asleep or frozen for more than 30 seconds.
 
-**If both AcoustiCurve and its helper are ended**, the load ends too. Your fans stay at the last speeds of the test: at
-100% except for one, or at the calculated speeds. The overheat protection stays active. Open AcoustiCurve again to
-restore your settings.
+**If both AcoustiCurve and its helper are ended**, the load ends too. Your fans stay at the last speeds of the test, or
+at the calculated speeds. The overheat protection stays active. Open AcoustiCurve again to restore your settings.
 
 **While normal use is recorded**, which is optional, your fans are on your own config and the app only reads
 temperatures.
