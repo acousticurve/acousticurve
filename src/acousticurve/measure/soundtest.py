@@ -36,7 +36,14 @@ from ..fancontrol.model import (
 )
 from ..fancontrol.options import is_graphics
 from ..fancontrol.warmth import ended_by_heat, starts_below_c, too_warm
-from ..pairs import AIM_HZ, FASTEST_HZ, ListenedPair, Meeting, Pulses
+from ..pairs import (
+    AIM_HZ,
+    FASTEST_HZ,
+    LEAST_HEARD_DB,
+    ListenedPair,
+    Meeting,
+    Pulses,
+)
 from ..profile.store import FanToTest, HeatAtEnd, Profile
 from . import system
 from .cooling_model import PowerMeter
@@ -194,10 +201,7 @@ of the pitch."""
 _SILENT_TAKES = 2
 """Without a swell in either of them, two fans do not pulse."""
 _REGULAR = 6.0
-_DEEP_DB = 1.5
-"""Less than for a prediction, as fans that stray from their speed smear the swells. In
-recordings on a real PC those of two fans had at least 1.7 dB, and stood 6.7 times above
-the noise. The louder tone must be audible as well."""
+"""In recordings on a real PC the swells of two fans stood 6.7 times above the noise."""
 
 _logger = logging.getLogger(__name__)
 
@@ -1192,7 +1196,7 @@ class SoundTest:
             found.depth_db,
             found.regular,
         )
-        heard = found.regular >= _REGULAR and found.depth_db >= _DEEP_DB
+        heard = found.regular >= _REGULAR and found.depth_db >= LEAST_HEARD_DB
         heard &= found.audible
         return ListenedPair(
             (pair[0].identifier, pair[1].identifier),
