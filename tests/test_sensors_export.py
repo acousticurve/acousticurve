@@ -173,6 +173,25 @@ def test_averages_of_everything(recorded: Path) -> None:
     assert rows[12][8:] == ["1.234"] * 3 + ["123456"] * 3
 
 
+@pytest.mark.parametrize("fraction", [0.03, 0.37, 0.5, 0.96])
+@pytest.mark.parametrize("kept", [False, True])
+def test_averages_begin_at_full_minutes_whenever_the_app_started(
+    tmp_path: Path, fraction: float, kept: bool
+) -> None:
+    path, place = tmp_path / "sensors.sqlite3", tmp_path / "a.csv"
+    run = Run(NOON + 100 + fraction)
+    with Store(path) as store:
+        block = Block(run, (CPU,), np.arange(900) * 10, np.full((900, 1), 45.0))
+        store.save([pack(block)])
+        if kept:
+            store._average((int(NOON // 3600), 1))
+    export_csv(path, place, "averages", threading.Event())
+    _, *rows = place.read_text(encoding="utf-8-sig").splitlines()
+    times = [row.split(",")[0] for row in rows]
+    expected = [datetime.fromtimestamp(NOON + 300 * i) for i in range(4)]
+    assert times == [f"{at:%Y-%m-%d %H:%M:%S}" for at in expected]
+
+
 def test_nothing_in_the_period_is_an_error_and_leaves_nothing(recorded: Path) -> None:
     place = recorded.with_name("Sensors.csv")
     place.write_text("older")

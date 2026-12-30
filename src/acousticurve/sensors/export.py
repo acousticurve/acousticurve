@@ -12,7 +12,7 @@ from typing import Literal
 
 import numpy as np
 
-from .samples import Block, Channel
+from .samples import PERIOD_S, Block, Channel
 from .store import KEEP_DAYS, UNITS, SensorFileError, Store
 from .style import Style
 
@@ -99,8 +99,12 @@ def _write(
             values = np.full((len(block.time), len(titles)), np.nan)
             for i, part in enumerate((block, *others)):
                 values[:, places + i] = part.values[:, known]
-            wanted = block.time_s >= start_s
-            times, values = block.time_s[wanted].tolist(), values[wanted]
+            time_s = block.time_s
+            if period == "averages":
+                # Times are kept in tenths of a second since a start at any fraction.
+                time_s = np.rint(time_s / PERIOD_S) * PERIOD_S
+            wanted = time_s >= start_s
+            times, values = time_s[wanted].tolist(), values[wanted]
             for first in range(0, len(times), _AT_ONCE):
                 if cancelled.is_set():
                     raise StoppedError("The export was stopped.")
