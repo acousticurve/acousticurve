@@ -112,6 +112,7 @@ def test_the_title_says_at_which_speed_all_fans_run() -> None:
     page = run.tell("shared", "Load, all fans at 60%", percent=60)
     assert page.title == "Measuring all fans at 60%"
     assert "far enough below its limit" in page.text
+    assert "compared with these temperatures" in page.text
     page = run.tell("step", "", "a", done=2, percent=30, others=60)
     assert page.title == "Measuring Exhaust at 30%"
     assert page.text.endswith("All other fans in the test run at 60%.")
@@ -121,6 +122,15 @@ def test_the_title_says_at_which_speed_all_fans_run() -> None:
     assert run.tell("shared", hot).title == "CPU is heating up"
     page = run.tell("repeat", "Load, all fans at 60% again", done=4, percent=60)
     assert page.title == "Measuring all fans at 60%"
+    assert "measured before" in page.text and "compared" not in page.text
+
+
+def test_it_says_what_the_first_step_is_for() -> None:
+    message = "Load, all fans at 100%"
+    alone = Run(CoolingTestPlan((*FANS,), ((("cpu",)),), (40.0,)))
+    assert "compared with these" in alone.tell("load-rise", message).text
+    together = Run().tell("load-rise", message).text
+    assert "room to slow all fans down" in together and "compared" not in together
 
 
 def test_a_fan_that_needs_more_to_spin_is_not_said_to_run_as_slowly() -> None:
@@ -248,6 +258,8 @@ def test_the_chart_has_the_limit_of_the_hottest_part() -> None:
         ("fan", "Exhaust"),
     ]
     assert [k.kind for k in chart.key] == ["full speed", "fan"]
+    # One that needs more than the others to spin is measured at 100%.
+    assert chart.key[1].text == "Fan name: the fan being measured"
     run.read(84, 73)
     chart = run.test.temperatures(fahrenheit=True)
     assert (chart.line_text, chart.speeds_up_from) == ("Your CPU limit, 185 °F", 185)

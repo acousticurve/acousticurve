@@ -54,7 +54,7 @@ class Outcome:
 
 
 def outcome(seed: int, plan: CoolingTestPlan) -> Outcome | None:
-    """None if the PC got too hot with all fans at 100%."""
+    """None if heat ended the test."""
     pc = random_pc(seed)
     began = pc.now
     test = CoolingTest(
@@ -75,7 +75,9 @@ def outcome(seed: int, plan: CoolingTestPlan) -> Outcome | None:
 
     try:
         result = test.run(seen.append, lambda: False, make_check=make_check)
-    except CoolingTestError:
+    except CoolingTestError as error:
+        if error.ended_by != "heat":
+            raise
         return None
     shares = {load: much for load, much in result.load_shares.items() if much}
     shares = shares or dict.fromkeys(result.plan.loads[0], 1.0)
@@ -205,6 +207,9 @@ def main(pcs: int, plan: CoolingTestPlan, jobs: int) -> None:
             outcome, [(seed, replace(plan, shared=())) for seed in seeds], 2
         )
         after = pool.starmap(outcome, [(seed, plan) for seed in seeds], 2)
+    for label, found in (("others at 100%", before), ("together", after)):
+        hot = [seed for seed, one in zip(seeds, found, strict=True) if one is None]
+        print(f"{label}: {len(hot)} of {pcs} tests ended for heat, PCs {hot}")
     groups: dict[str, Callable[[Outcome], bool]] = {
         "all": lambda one: True,
         "little room": lambda one: one.room_c < _LITTLE_ROOM_C,

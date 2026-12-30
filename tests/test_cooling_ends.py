@@ -300,6 +300,23 @@ def test_a_drive_that_stays_hot_makes_the_fans_faster() -> None:
     assert hot[1] - hot[0] < 80
 
 
+def test_the_first_high_reading_of_a_drive_counts() -> None:
+    """The next one comes a minute later, and until then it gets hotter."""
+    drive = replace(DRIVE, cooler={"cpu": 20}, fans={"rear": 1.0})
+    pc = SimulatedPC(parts={**PARTS, "drive": drive}, guard_band_c=None)
+    seen: list[float] = []
+
+    def watch() -> None:
+        if pc.percent["rear"] == 25 and pc.active:
+            shown = pc.read_last("drive")
+            seen.extend([shown] if shown >= 68 else [])
+
+    pc.on_read = watch
+    result = run(pc, AT_ONCE, {**LIMITS, "drive": 70})
+    assert ("rear", "drive") in [(left.fan, left.sensor) for left in result.left_out]
+    assert len(seen) < 5
+
+
 # A cooler that takes long
 
 

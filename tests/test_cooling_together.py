@@ -23,6 +23,7 @@ from acousticurve.measure.cooling_together import (
     leaves_room,
     own_speed,
     speeds_of_one,
+    still_known,
     tells_enough,
 )
 
@@ -94,6 +95,18 @@ def test_the_page_can_say_how_slow_one_fan_gets() -> None:
 def test_a_fan_that_hardly_differs_from_the_others_tells_too_little() -> None:
     assert tells_enough(30, 60) and tells_enough(45, 60) and tells_enough(70, 80)
     assert not tells_enough(55, 60) and not tells_enough(60, 60)
+    # Half as much more is just enough, whatever the rounding.
+    assert tells_enough(50, 60)
+
+
+@pytest.mark.parametrize("others", [60.0, 80.0])
+def test_what_a_fan_shows_at_full_speed_holds_for_somewhat_slower_ones(
+    others: float,
+) -> None:
+    slowest = still_known(others)
+    assert slowest < others
+    assert tells_enough(slowest - 0.1, others)
+    assert not tells_enough(slowest + 0.1, others)
 
 
 def test_what_every_part_gets_to_at_the_next_shared_speed() -> None:
@@ -164,3 +177,13 @@ def test_the_speed_halfway_to_the_others_is_not_tried_twice() -> None:
     assert open_steps(plan, result(plan, left)) == {LOADS: {"front": [50]}}
     halfway = LeftOutStep(LOADS, "front", 49, "too-warm", "cpu", hot | {"front": 49.0})
     assert not open_steps(plan, result(plan, left, halfway))
+
+
+def test_a_fan_as_fast_as_the_others_has_no_speed_halfway() -> None:
+    plan = CoolingTestPlan(FANS[:1], (LOADS,), (40.0,), shared=(80.0, 60.0))
+    hot = {f: 60.0 for f in FANS}
+    left = LeftOutStep(LOADS, "front", 40, "too-warm", "cpu", hot | {"front": 100.0})
+    assert not open_steps(plan, result(plan, left))
+    # One of the others may have to run faster to spin.
+    left = replace(left, percents={"front": 100.0, "rear": 70.0, "floor": 60.0})
+    assert not open_steps(plan, result(plan, left))

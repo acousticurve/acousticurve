@@ -142,9 +142,11 @@ power draw, because a CPU that draws less power gets cooler by itself.
 **Why all fans run slower first.** Fans at 100% can make up for one that runs slower. Its step then shows almost
 nothing, although the fan matters once all of them are quiet. So the test first slows all fans down together, to 60% or
 80%, and slows each one further from there. If a part has no room for that below its limit, the others stay at 100%.
+If the power draw changed when all fans slowed down, they run at 100% once more at the end. That tells whether another
+program was running at the start.
 
 In a simulation of 600 PCs, the estimated temperatures at quiet speeds were typically off by 0.9 °C this way, instead of
-1.5 °C with the others at 100%. The new curves were 0.8 dB quieter under load on average, and the test took 11 minutes
+1.5 °C with the others at 100%. The new curves were 0.8 dB quieter under load on average, and the test took 10 minutes
 longer. On about a third of those PCs there was no room to slow all fans down.
 
 From these steps, it estimates every temperature for any combination of fan speeds, and looks for the quietest

@@ -7,7 +7,9 @@ from itertools import groupby, pairwise
 import pytest
 from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
 
+from acousticurve.analysis import FanResult, StepResult
 from acousticurve.curves.effects import CoolingModel
+from acousticurve.curves.speeds import usable_speeds
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingTest,
@@ -17,6 +19,7 @@ from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    LeftOutStep,
 )
 from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.cooling_together import compared_with, is_shared
@@ -139,6 +142,46 @@ def test_a_shared_speed_that_gets_a_part_too_warm_ends_at_once() -> None:
     assert not open_steps(PLAN, result)
 
 
+@pytest.mark.parametrize(("limit", "tried"), [(67.5, False), (68.5, True)])
+def test_all_fans_stay_at_full_speed_if_a_part_is_close_to_its_limit(
+    limit: float, tried: bool
+) -> None:
+    """The card gets to 64 degrees at 100%. A processor would get less load."""
+    pc = unguarded()
+    seen: set[float] = set()
+    pc.on_read = lambda: seen.update(pc.percent.values())
+    plan = replace(PLAN, loads=(("gpu",),))
+    limits = {**LIMITS, "gpu": limit}
+    test = CoolingTest(pc, pc, plan, limits, pc.clock, pc.sleep, FakeMeter())
+    result = test.run(lambda now: None, lambda: False)
+    assert (80 in seen) is tried
+    assert not open_steps(plan, result)
+
+
+def test_heat_does_not_end_the_test_while_all_fans_are_slowed_together() -> None:
+    """It goes on with the others at 100%, as if there had been no room."""
+    pc = unguarded()
+    left_80: list[float] = []
+
+    def warm_spell() -> None:
+        if 80 in pc.percent.values():
+            pc.room = 31
+        elif pc.room > 22:
+            left_80.append(pc.now)
+            pc.room = 40 if pc.now - left_80[0] < 15 else 22
+
+    pc.on_read = warm_spell
+    result = run(pc, cpu=78)
+    assert left_80
+    assert speeds(result.steps) == [
+        (100, 100, 100),
+        (40, 100, 100),
+        (100, 40, 100),
+        (100, 100, 40),
+        (100, 100, 100),
+    ]
+
+
 def test_a_fan_that_cannot_run_slower_than_the_others_is_measured_faster() -> None:
     """It would show nothing at 55% while they run at 60%."""
     result = run(SimulatedPC(), spins_from={"rear": 55.0, "floor": 45.0})
@@ -146,8 +189,26 @@ def test_a_fan_that_cannot_run_slower_than_the_others_is_measured_faster() -> No
     assert own["rear"] == {"front": 60, "rear": 100, "floor": 60}
     assert own["floor"] == {"front": 60, "rear": 60, "floor": 45}
     model = CoolingModel(result.steps, result.left_out)
-    assert model.slowest("rear") == 60
+    assert model.slowest("rear") == pytest.approx(50)
     assert model.effect("rear", "cpu", 60).degrees == pytest.approx(4, abs=0.7)
+
+
+@pytest.mark.parametrize("percent", [50.0, 55.0])
+def test_a_fan_without_an_rpm_keeps_the_speeds_at_which_it_was_heard(
+    percent: float,
+) -> None:
+    """The shared 60% does not limit its curve."""
+    pc = SimulatedPC(no_rpm={"rear"})
+    result = run(pc, spins_from={"rear": percent})
+    ran = {step.percents["rear"] for step in result.steps if step.fan == "rear"}
+    assert ran == {50.0 if percent == 50 else 100.0}
+    heard = [
+        StepResult(float(p), None, -60 + p / 3, 1, p < percent, True, [], [])
+        for p in range(20, 101, 5)
+    ]
+    fan = FanResult("Rear", "rear", heard, [], [], [], [], [])
+    slowest = CoolingModel(result.steps, result.left_out).slowest("rear")
+    assert usable_speeds(fan, slowest).quiet == percent
 
 
 def test_no_fan_runs_slower_than_it_spins() -> None:
@@ -166,6 +227,36 @@ def test_a_fan_that_gets_a_part_too_warm_is_tried_halfway_to_the_others() -> Non
     (step,) = [step for step in result.steps if step.fan == "rear"]
     assert (step.percents["rear"], step.asked) == (60, 40)
     assert not open_steps(PLAN, result)
+
+
+def left_out(rear: float, others: float) -> CoolingResult:
+    """A test that was stopped after the exhaust got the processor too warm."""
+    result = run(unguarded())
+    speeds = {**dict.fromkeys(FANS, others), "rear": rear}
+    left = LeftOutStep(("cpu",), "rear", 40, "too-warm", "cpu", speeds, 88)
+    return replace(result, steps=result.steps[:2], left_out=(left,))
+
+
+def tried(earlier: CoolingResult, cpu: float) -> list[tuple[float, float]]:
+    """The speeds of the exhaust and of the front fan, when the test goes on."""
+    test = build(unguarded(), cpu, earlier=earlier)
+    result = test.run(lambda now: None, lambda: False)
+    assert not open_steps(PLAN, result)
+    return [
+        (step.percents["rear"], step.percents["front"])
+        for step in result.steps
+        if step.fan == "rear"
+    ]
+
+
+def test_a_test_that_goes_on_tries_halfway_beside_the_same_others() -> None:
+    assert tried(left_out(rear=30, others=60), cpu=90) == [(45, 60)]
+
+
+def test_too_warm_beside_slower_others_is_not_too_warm_beside_faster_ones() -> None:
+    """With the limit at 75 there is no room for others at 60 or 80% any more."""
+    assert tried(left_out(rear=30, others=60), cpu=75) == [(40, 100)]
+    assert tried(left_out(rear=40, others=100), cpu=75) == [(70, 100)]
 
 
 def test_every_load_starts_with_all_fans_at_full_speed() -> None:

@@ -15,8 +15,15 @@ _SLOWEST = 25.0
 ALONE = 0.3
 """Of what all fans do together: the share that a single one is expected to do. One that
 does more may get a part too warm, and is then tried halfway."""
+_ENOUGH = 0.5
+"""How much more a slower fan has to do than at the others' speed."""
+_ROUNDED_BY = 1e-6
 MARGIN_C = 2.0
 """Below a limit, where a step ends at once."""
+
+_LEAST_ROOM_C = 4.0
+"""Closer to a limit with all fans at 100%, slowing them all gained little on simulated
+PCs, and some more tests ended for heat."""
 
 
 def is_shared(step: CoolingStep) -> bool:
@@ -39,7 +46,13 @@ def speeds_of_one(plan: CoolingTestPlan) -> list[tuple[float, float]]:
 def tells_enough(percent: float, others: float) -> bool:
     """Whether a fan at this speed shows what it does, compared with the others' speed.
     One that cannot run much slower than them shows more at 100%."""
-    return _heat(percent) - _heat(others) >= _heat(others) / 2
+    return percent <= still_known(others) + _ROUNDED_BY
+
+
+def still_known(others: float) -> float:
+    """The slowest speed of a fan about which its step at 100% tells enough, compared
+    with the others' speed. From there on, its own speed does."""
+    return FULL / (1 + (1 + _ENOUGH) * _heat(others))
 
 
 def expected_at(
@@ -52,6 +65,15 @@ def expected_at(
         for sensor, before in full.temperatures.items()
         if sensor in now
     }
+
+
+def may_slow_all(full: CoolingStep, limits: Mapping[str, float]) -> bool:
+    """Whether every part is far enough below its limit with all fans at 100%."""
+    return all(
+        celsius <= limits[sensor] - _LEAST_ROOM_C
+        for sensor, celsius in full.temperatures.items()
+        if sensor in limits
+    )
 
 
 def leaves_room(

@@ -35,6 +35,7 @@ from .cooling_fans import SpeedRecord, number
 from .cooling_heat import (
     SOURCE_NAMES,
     busy_sources,
+    compare_with_full,
     compare_with_last,
     heat_sources,
     judge,
@@ -76,7 +77,9 @@ from .cooling_time import (
 from .cooling_together import (
     MARGIN_C,
     expected_at,
+    is_shared,
     leaves_room,
+    may_slow_all,
     own_speed,
     tells_enough,
 )
@@ -132,6 +135,8 @@ _STILL_RISING_C = 1.0
 _NEW_READING_S = 10.0
 """How late a sensor that is seldom read can be."""
 _LONGEST_READING_S = 600.0
+_JUMP_C = 10.0
+"""More than a drive heats up between two readings, as no load of the test uses it."""
 _COOL_ENOUGH_C = 5.0
 """So far below its limit every part has to be before a fan gets slower. Under a slow
 cooler it would else be too warm again at once, whatever that fan does."""
@@ -187,6 +192,10 @@ them set a limit."""
 _CHECKING = "Checking the new speeds together"
 _NOT_CHECKED = "The new speeds were not checked"
 _NOT_CONFIRMED = "The new speeds are not confirmed"
+_COMPARED_WITH_END = (
+    "the power draw was different at the start and the end, so its steps were compared "
+    "with the end."
+)
 _UNMEASURED = " showed no temperature when the test began, so it was not measured."
 
 _NOTHING: Mapping[str, float] = MappingProxyType({})
@@ -1062,15 +1071,43 @@ class CoolingTest:
             pass
         elif last.power_change == "own":
             self._compare_with_last(compared, last)
-            self._note(
-                f"{name}: the power draw was different at the start and the "
-                "end, so its steps were compared with the end."
-            )
+            self._note(f"{name}: {_COMPARED_WITH_END}")
         elif last.power_change == "none":
             self._note_drift(name, compared, last)
         self._keep()
         self._slow_no_more()
+        if compared is not first:
+            self._check_first(name, loads, first)
         self._stop_load()
+
+    def _check_first(
+        self, name: str, loads: tuple[Load, ...], first: CoolingStep
+    ) -> None:
+        """All fans at 100% once more, if the power was another one when they all ran
+        slower: only that tells whether they or another program changed it."""
+        shared = [
+            step
+            for step in self._steps
+            if (step.part, step.loads) == (first.part, loads)
+            and is_shared(step)
+            and step.power_change != "disturbed"
+        ]
+        if not shared or not power_changes(first, shared[-1]):
+            return
+        self._total += 1
+        self._time.steps += 1
+        again = self._last_step(name, loads, first)
+        if again is None:
+            return
+        if again.power_change == "own":
+            self._steps = compare_with_full(self._steps, first, again)
+            self._note(f"{name}: {_COMPARED_WITH_END}")
+        elif again.power_change == "disturbed":
+            self._note(
+                f"{name}: the power draw kept changing, probably because of another "
+                "program, so the expected temperatures are less reliable."
+            )
+        self._keep()
 
     def _slow_together(
         self, name: str, loads: tuple[Load, ...], full: CoolingStep
@@ -1081,7 +1118,14 @@ class CoolingTest:
         if not self._plan.slows_together:
             return full
         before = self._time.steps
-        found = self._find_shared(name, loads, full)
+        found: CoolingStep | None = None
+        if may_slow_all(full, self._limits):
+            try:
+                found = self._find_shared(name, loads, full)
+            except _HotError as hot:
+                # The first step showed that 100% cools it, so that gets more time.
+                _logger.info("no shared speed: %s", hot)
+                self._recover(hot.sensor)
         if (measured := before - self._time.steps) == 0:
             self._time.step_left_out()
         else:
@@ -1241,8 +1285,8 @@ class CoolingTest:
         for _ in range(BEFORE_LOAD_S):
             self._read_into(rise)
             self._check_limits()
-        # Every step may need two more tries, and the one at the end comes as well.
-        steps = sum(map(len, missing.values())) + 1 + len(self._plan.shared)
+        # Every step may need two more tries, and those at the end come as well.
+        steps = sum(map(len, missing.values())) + 2 + len(self._plan.shared)
         self._start(loads, shares, 3 * (steps + steps_with_all(self._plan)))
         self._time.load_started()
         self._warm_to = self._room = {
@@ -1407,9 +1451,14 @@ class CoolingTest:
         self._slower_step(name, loads, fan, percent, full, halfway)
 
     def _was_too_warm(self, loads: tuple[Load, ...], fan: str, percent: float) -> bool:
+        """Before the test was stopped, with no fan slower than it would be now."""
+        now = {**self._others, fan: self._own_speed(fan, percent)}
         return any(
             (one.loads, one.fan, one.percent, one.why)
             == (loads, fan, percent, "too-warm")
+            and all(
+                speed >= now.get(other, FULL) for other, speed in one.percents.items()
+            )
             for one in self._left_out
         )
 
@@ -2010,6 +2059,13 @@ class CoolingTest:
         """What both of the last two readings reached: a single one can be wrong."""
         return min(self._before[sensor], self._latest[sensor])
 
+    def _reached(self, sensor: str) -> float:
+        """With a slower fan: a sensor that is read once a minute does not get a second
+        reading first, unless this one can hardly be right."""
+        latest, before = self._latest[sensor], self._before[sensor]
+        seldom = self._read_every_s[sensor] > _NEW_READING_S
+        return latest if seldom and latest - before < _JUMP_C else min(before, latest)
+
     def _may_be_hot(self) -> bool:
         """The latest reading was, and only the next one tells whether it was right."""
         return any(
@@ -2038,11 +2094,13 @@ class CoolingTest:
 
     def _check_limits(self) -> None:
         for sensor, limit in self._limits.items():
-            if self._lately(sensor) < self._warm_to.get(sensor, limit - _MARGIN_C):
+            slowed = min(self._percents.values()) < FULL
+            now = self._reached(sensor) if slowed else self._lately(sensor)
+            if now < self._warm_to.get(sensor, limit - _MARGIN_C):
                 continue
             if self._warm_to:
                 raise _LoadTooHotError(sensor)
-            if min(self._percents.values()) < FULL:
+            if slowed:
                 raise _TooWarmError(sensor)
             if not self._is_at(sensor, limit - _MARGIN_C, at_once=limit):
                 continue
