@@ -1354,9 +1354,12 @@ part, and only as far as the part needs it by itself.
 - **What a part needs by itself** is the least noise that keeps this part at its limit while the fans that do not cool it
   are at their quiet speed. No fan gets faster for it than with everything hot. With everything hot, the curves together
   give exactly the speeds that were calculated or confirmed for that.
-- **Which fans cool a part** depends on the test itself: a fan has to change the part by more than two steps with the same
-  speeds differ by chance (as one sigma). The test repeats some steps, and until it has repeated many, 1 °C counts as well.
-  A limit of 1.5 or 2 times that was not better on simulated PCs: up to 0.8 and 1.6 dB louder, and more often over a limit.
+- **Which fans cool a part** depends on the test itself: a fan has to change the part by more than chance does between two
+  steps. That comes from the steps that the test repeats with the same speeds, and until it has repeated many, 1 °C counts
+  as well. On simulated PCs, 1.5 or 2 times that made the fans 0.3 to 0.7 dB louder and kept parts over a limit for longer.
+- **What chance may hide.** The fans that stay quiet for a part may each cool it a bit more than was measured, and that
+  adds up. So the fans that cool it are calculated for a target that is lower by the chance of one fan times the root of their
+  number, but never go above the speeds for everything hot.
 - **Fans that only help together** are added if the others are not enough, the best one first.
 - **Too hot:** only the fans that cool the part go to 100%, 3 °C above its limit. If none does noticeably, or the test never
   warmed the part, all of them do.
@@ -1368,10 +1371,39 @@ fan: where the room hides a fan, the level is that of the room, and where it doe
 now counts as no louder than the slowest speed that was heard allows (50 dB for ten times the speed). A faster speed counts as
 quieter only by more than the level varied during the recording. Otherwise the slower one is taken.
 
-**Time.** A CPU core jumps within seconds and no fan prevents that, so averaging and response times stay as they were. RAM and
-drives need 10 to 20 minutes, so their fans still begin 10 to 20 °C below the limit. Beginning 5 to 10 °C below it was
-0.5 dB quieter under a memory load on simulated PCs, but on the recording below fans sped up 91 instead of 63 times an hour.
-Twice or half the average changed the time over the limit by less than 5 s an hour.
+**Time.** A CPU core jumps within seconds and no fan prevents that, so averaging and response times stay as they were.
+Twice or half the average changed the time over the limit by about 5 s an hour. RAM and drives need 10 to 20 minutes, so their fans
+still begin 10 to 20 °C below the limit. Beginning later was quieter on simulated PCs and worse on the recording below.
+
+**On the real PC**, 5.7 hours of recorded temperatures, corrected for the other fan speeds with what the cooling test had
+measured (so calculated, not heard), "before" is 9.18:
+
+| | Before | Now |
+| --- | --- | --- |
+| Average loudness | 41.5 dB | 41.2 dB |
+| A fan speeds up by 3% or more | 229 times an hour | 74 |
+| Of these for a part that it does not cool | 4.6 | 0 |
+| CPU more than 1 °C over its limit | 8 s an hour, by up to 6.3 °C | 25 s, 8.4 °C |
+| GPU, RAM and SSDs over their limit | never | never |
+
+**Simulated on 93 PCs** after a quick test and a confirmed check. "Over" is more than 1 °C over a limit where all fans at
+100% would have kept it:
+
+| Load | Loudness, before | Now | Fans speed up an hour, before | Now | Over, s an hour, before | Now |
+| --- | --- | --- | --- | --- | --- | --- |
+| Everyday use | 37.0 dB | 36.9 | 46 | 40 | 0 | 0 |
+| Game | 44.0 | 43.3 | 8 | 10 | 0 | 53, by up to 2.8 °C |
+| All cores | 42.7 | 41.6 | 8 | 6 | 0 | 8, up to 2.8 °C |
+| Few and all cores in turn | 42.0 | 41.1 | 47 | 38 | 19, up to 7.4 °C | 39, up to 7.4 °C |
+| Memory | 37.0 | 36.8 | 6 | 5 | 0 | 0 |
+| Everything | 45.4 | 45.3 | 8 | 8 | 0 | 3, up to 2.7 °C |
+
+- *It is not better on every PC.* In a game, 25 of them got more than 1 dB quieter and 4 more than 1 dB louder, by up to
+  5.6 dB. There, fans that looked useless in the test matter once the others are slow. The fans that are left then run at
+  100%. The check tries only everything hot at once. A round with only the GPU hot would find these PCs, and is not built.
+- *Fans still speed up for parts that they really cool by less than 1 °C*, 9 instead of 16 times an hour with few and all
+  cores in turn. The simulated test measures with chance too and takes some of them for more.
+- *From all cores to a few*, the busy ones get hotter within seconds. That lasts 10 to 60 s and no fan speed prevents it.
 
 ## 10. Changes from the idea document
 
