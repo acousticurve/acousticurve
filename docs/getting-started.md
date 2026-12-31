@@ -93,9 +93,10 @@ Results are saved in the `data` folder next to the program.
 ## Create quieter curves
 
 **Continue to the cooling test** measures how much each fan cools. The app then calculates new fan curves that skip the
-humming speeds, and saves them as a new FanControl config. This takes much longer than the sound test. Nobody
-has used the new curves on a real PC yet. If your PC has a separate GPU, FanControl has to [show its
-temperature](fancontrol-settings.md#gpus). See [Cooling test and new curves](cooling-and-curves.md).
+humming speeds, and saves them as a new FanControl config. This takes much longer than the sound test. The app has
+confirmed quieter speeds on one real PC so far, and nobody has used the new curves every day yet. If your PC has a
+separate GPU, FanControl has to [show its temperature](fancontrol-settings.md#gpus). See [Cooling test and new
+curves](cooling-and-curves.md).
 
 ## Test again
 

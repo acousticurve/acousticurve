@@ -87,10 +87,17 @@ class SpeedCheck(Protocol):
         ...
 
     def measured(
-        self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+        self,
+        temperatures: Mapping[str, float],
+        percents: Mapping[str, float],
+        held: float = 0.0,
     ) -> None:
         """percents: what the fans really ran at. FanControl's overheat protection can
-        make them faster than asked, and then only those speeds can be confirmed."""
+        make them faster than asked, and then only those speeds can be confirmed.
+
+        held: the least that it runs every fan at once these temperatures are reached,
+        which can be after the round. Speeds are only confirmed from there on, but if
+        they were not enough, it says nothing about slower ones."""
         ...
 
     def too_hot(self, sensor: str) -> None:

@@ -26,6 +26,9 @@ _FALLS_C = 0.1
 cool as it gets."""
 _CHIP_S = 20
 """Seconds until a chip has followed its load. What still changes then is its cooler."""
+_WHOLE_C = 0.9
+"""A smaller change, and a sensor does not only show whole degrees. Some show those of
+another number, such as 52.85 and 53.85."""
 _USUAL_SLOWNESS_S = 120.0
 """How long many parts take for 63% of a change."""
 _SOONEST, _LATEST = 60, 240
@@ -54,10 +57,12 @@ class Recording:
         sensors: Iterable[str],
         read_every_s: Mapping[str, float] | None = None,
         waits_for: Callable[[str], bool] = lambda sensor: True,
+        chips: Mapping[str, str] | None = None,
     ) -> None:
         """read_every_s: where it is not every second. waits_for: whether a temperature
-        has to settle."""
+        has to settle. chips: which one each sensor of a chip belongs to."""
         self._waits_for = waits_for
+        self._chips = chips or {}
         self._values: dict[str, list[float]] = {sensor: [] for sensor in sensors}
         self._power: dict[HeatSource, list[float]] = {"cpu": [], "gpu": []}
         self._length = 0
@@ -88,29 +93,74 @@ class Recording:
 
     def settled(self, windows: int = 1) -> bool:
         """windows: over how many. In a single one, noise can hide a slow rise."""
-        length = windows * WINDOW
-        if self.step_length < length:
-            return False
-        seconds = np.arange(length) * INTERVAL_S
-        seconds -= seconds.mean()
-        waited = [s for s in self._values if self._waits_for(s)]
-        often = [s for s in waited if s not in self._seldom]
-        seen = np.array([self._values[s][-length:] for s in often], float)
-        per_minute = 60 * (seen.reshape(-1, length) @ seconds) / (seconds @ seconds)
-        return bool(np.all(np.abs(per_minute) < _STEADY_PER_MINUTE)) and all(
-            self._seldom_settled(sensor, every, windows)
-            for sensor, every in self._seldom.items()
-            if sensor in waited
+        waited = filter(self._waits_for, self._values)
+        return self.step_length >= windows * WINDOW and not self.changing(
+            waited, windows
         )
 
-    def _seldom_settled(self, sensor: str, every_s: float, windows: int) -> bool:
+    def changing(
+        self,
+        sensors: Iterable[str],
+        windows: int = 1,
+        steady: float = _STEADY_PER_MINUTE,
+    ) -> set[str]:
+        """Those of them that are not steady yet, or all if it is too soon to tell.
+        steady: degrees a minute below which they are."""
+        rates = self.per_minute(sensors, windows)
+        return {sensor for sensor, rate in rates.items() if abs(rate) >= steady}
+
+    def per_minute(self, sensors: Iterable[str], windows: int = 1) -> dict[str, float]:
+        """By how much each still changes. Infinite if it is too soon to tell.
+
+        The cores of a chip jump by a degree or more all the time, each at another
+        moment, and share one cooler. So the average of the chip counts for them.
+        """
+        length = windows * WINDOW
+        found: dict[str, float] = {}
+        together: dict[str, list[str]] = {}
+        for sensor in sensors:
+            if self.step_length < length:
+                found[sensor] = math.inf
+            elif every := self._seldom.get(sensor):
+                found[sensor] = self._seldom_per_minute(sensor, every, windows)
+            else:
+                together.setdefault(self._chips.get(sensor, sensor), []).append(sensor)
+        seconds = np.arange(length) * INTERVAL_S
+        seconds -= seconds.mean()
+        for several in together.values():
+            seen = np.array([self._values[s][-length:] for s in several], float)
+            rate = 60 * float(seen.mean(axis=0) @ seconds) / float(seconds @ seconds)
+            found |= dict.fromkeys(several, rate)
+        return found
+
+    def shows_whole_degrees(self, sensor: str) -> bool:
+        """As far as this step tells. Also true if it has not changed at all."""
+        changes = np.abs(np.diff(self._values[sensor][self._step_start :]))
+        return not np.any((changes > 0) & (changes < _WHOLE_C))
+
+    def risen(self, sensors: Iterable[str]) -> dict[str, float]:
+        """How much warmer each is than it was in the middle of the step. That also
+        shows a slow rise of a sensor with whole degrees, which stays at the same number
+        for many minutes."""
+        third = self.step_length // 3
+        width = min(third, WINDOW)
+        if not width:
+            return dict.fromkeys(sensors, 0.0)
+        middle = self._length - self.step_length // 2 + width // 2
+        found: dict[str, float] = {}
+        for sensor in sensors:
+            seen = self._values[sensor]
+            before, now = seen[middle - width : middle], seen[-width:]
+            found[sensor] = (sum(now) - sum(before)) / width
+        return found
+
+    def _seldom_per_minute(self, sensor: str, every_s: float, windows: int) -> float:
         """By different readings, all of this step."""
         apart = 2 * windows * round(every_s / INTERVAL_S)
         if self.step_length <= apart:
-            return False
+            return math.inf
         seen = self._values[sensor]
-        moved = abs(seen[-1] - seen[-1 - apart])
-        return moved < _STEADY_PER_MINUTE * apart * INTERVAL_S / 60
+        return 60 * (seen[-1] - seen[-1 - apart]) / (apart * INTERVAL_S)
 
     def around_start(
         self, sensor: str, before: int, latest: int

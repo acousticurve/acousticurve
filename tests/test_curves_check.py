@@ -164,6 +164,31 @@ def test_the_speeds_that_the_fans_really_ran_at_are_confirmed() -> None:
         assert not pc.hums[fan] <= percent <= pc.hums[fan] + 5
 
 
+def test_speeds_are_confirmed_as_fast_as_the_protection_will_hold_them() -> None:
+    """The part still warmed, so the protection had not made the fans faster yet."""
+    pc = Pc(1)
+    check = CurveCheck(pc.sounds(), pc.quick_test())
+    cool = dict.fromkeys(pc.limits, 50.0)
+    check.measured({**cool, CPU: pc.limits[CPU] + 0.4}, check.speeds, 70.0)
+    assert check.confirmed and min(check.speeds.values()) >= 70
+
+
+@pytest.mark.parametrize("held", [60.0, 100.0])
+def test_after_a_round_that_was_not_enough_only_what_the_fans_ran_at_counts(
+    held: float,
+) -> None:
+    """As on a real PC: RAM at its limit was expected to get 2 °C above it. The
+    protection never ran, but the next round had every fan at what it would do then."""
+    for seed in range(20):
+        pc = Pc(seed)
+        tested = pc.quick_test()
+        one, other = (CurveCheck(pc.sounds(), tested) for _ in range(2))
+        hot = {**pc.heat(one.speeds), RAM: pc.limits[RAM] + 2}
+        one.measured(hot, one.speeds)
+        other.measured(hot, other.speeds, held)
+        assert not other.confirmed and other.speeds == one.speeds
+
+
 def test_too_hot_at_faster_speeds_than_asked_is_followed_by_even_faster_ones() -> None:
     pc = Pc(1)
     check = CurveCheck(pc.sounds(), pc.quick_test())
