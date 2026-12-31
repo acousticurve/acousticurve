@@ -15,6 +15,8 @@ from acousticurve.audio.capture import MicrophoneError
 from acousticurve.audio.devices import InputDevice
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.badspeeds import BadRange
+from acousticurve.dsp.following import Series
+from acousticurve.dsp.tones import Tone
 from acousticurve.fancontrol.model import (
     Fan,
     FanControlError,
@@ -36,6 +38,7 @@ from acousticurve.measure.model import (
     SoundTestPlan,
     SoundTestResult,
 )
+from acousticurve.pairs import ListenedPair
 from acousticurve.profile.store import FanToTest, Profile
 from acousticurve.sensors.recorder import Recorder
 from acousticurve.settings import Settings, load_settings, save_settings
@@ -258,9 +261,9 @@ class Rig:
     ) -> SoundTestResult:
         self.plan, self.on_progress, self.cancelled = plan, on_progress, cancelled
         link.read()
-        on_progress(
-            Progress("step", "Measuring Exhaust at 45%", 9, 39, fan="a", percent=45)
-        )
+        step = Progress("step", "Measuring Exhaust at 45%", 9, 39, fan="a", percent=45)
+        pair = Progress("pair", "Listening to Exhaust and Intake together", 3, 4)
+        on_progress(step if plan.still_to_test else pair)
         while not self.release.wait(0.005):
             if cancelled.is_set() and not self.hangs:
                 if self.link.stands_still:
@@ -1300,6 +1303,19 @@ def test_looking_for_a_better_place(rig: Rig) -> None:
     assert session.test_page().place is None
 
 
+def test_the_pairs_at_the_end_can_be_skipped(rig: Rig) -> None:
+    rig.begin_test()
+    session = rig.session
+    assert not session.test_page().can_skip
+    rig.on_progress(Progress("pair", "Listening to A and B together", 38, 40))
+    rig.until(lambda: session.test_page().can_skip)
+    session.skip_pairs()
+    assert rig.plan is not None and rig.plan.wishes is not None
+    assert rig.plan.wishes.get() == "skip"
+    session.stop_test()
+    assert not session.test_page().can_skip
+
+
 def test_stopping_before_a_fan_is_finished(rig: Rig) -> None:
     rig.begin_test()
     rig.session.stop_test()
@@ -1337,7 +1353,7 @@ def test_stopping_keeps_the_finished_fans_and_offers_the_others(rig: Rig) -> Non
         (Message("good", "", BACK),),
     )
     assert [r.verdict for r in page.rows] == ["hums", "not-tested"]
-    assert page.next == Next("Test the remaining fan", "About 8 to 15 minutes")
+    assert page.next == Next("Test the remaining fan", "About 8 to 16 minutes")
     rig.until(lambda: rig.session.results_page().saved_file is not None)
 
     rig.outcome = None
@@ -1720,7 +1736,7 @@ def test_the_remaining_fans_wait_until_nobody_can_mistake_a_pump_for_one(
 def test_with_air_the_remaining_fans_are_tested_at_once(rig: Rig) -> None:
     session = unfinished_from_another_day(rig, False)
     assert session.results_page().next == Next(
-        "Test the remaining fan", "About 8 to 15 minutes"
+        "Test the remaining fan", "About 8 to 16 minutes"
     )
     session.tick("b", False)
     page = session.results_page()
@@ -1966,3 +1982,72 @@ def test_closing_without_a_test_is_immediate(rig: Rig) -> None:
     rig.ready()
     rig.session.ask_to_close()
     assert rig.session.can_close
+
+
+def humming(identifier: str, name: str) -> FanResult:
+    """At nine times its speed, as every other one of the same kind."""
+    fan = fan_result(identifier, name)
+    steps = [
+        replace(s, tones=[Tone(s.percent * 15 * 9 / 60, s.level_db - 10, 20)])
+        for s in fan.steps
+    ]
+    return replace(fan, steps=steps, series=[Series(9.0, 17)])
+
+
+def test_fans_can_be_checked_together_without_another_test(rig: Rig) -> None:
+    both = humming("a", "Exhaust"), humming("b", "Intake")
+    whole = result_with(*both)
+    rig.begin_test()
+    rig.finish(whole)
+    session = rig.session
+    offer = session.results_page().together
+    assert offer is not None and offer.label == "Check fans together"
+    assert "Exhaust and Intake" in offer.note and "minutes" in offer.note
+    # The microphone is off by now, as the test was over.
+    session.check_together()
+    assert session.page == "microphone" and not session.testing
+    rig.until(lambda: session.microphone_page().state == "off")
+    rig.listen()
+    session.show_next()
+    assert session.testing and session.page == "test"
+    rig.until(lambda: "Exhaust" in session.test_page().title)
+    assert rig.plan is not None and rig.plan.fans == ("a", "b")
+    assert rig.plan.still_to_test == () and rig.plan.earlier is whole
+    pair = ListenedPair(("a", "b"), (80.0, 78.0), 180.0, 2.5, 8.0)
+    rig.finish(replace(whole, profile=replace(whole.profile, pairs=[pair])))
+    assert session.page == "results" and session.results_page().together is None
+
+
+def test_a_check_that_ends_early_says_why_and_keeps_the_result(rig: Rig) -> None:
+    whole = result_with(humming("a", "Exhaust"), humming("b", "Intake"))
+    rig.begin_test()
+    rig.finish(whole)
+    rig.session.check_together()
+    rig.until(lambda: rig.session.microphone_page().state == "off")
+    rig.listen()
+    rig.session.show_next()
+    rig.finish(SoundTestError("The microphone is gone.", whole))
+    page = rig.session.results_page()
+    assert any("The microphone is gone." in m.text for m in page.messages)
+    assert len(page.rows) == 2 and page.together is not None
+
+
+def test_a_saved_result_can_be_checked_once_the_microphone_hears(rig: Rig) -> None:
+    whole = result_with(humming("a", "Exhaust"), humming("b", "Intake"))
+    rig.latest = SavedResult(whole, rig.folder / "Results.json")
+    rig.connected()
+    rig.until(lambda: rig.session.results_page().rows != ())
+    rig.session.check_together()
+    assert rig.session.page == "microphone"
+    rig.listen()
+    assert rig.session.microphone_page().next.label == "Check fans together"
+    rig.session.show_next()
+    rig.until(lambda: rig.plan is not None)
+    assert rig.plan is not None and rig.plan.still_to_test == ()
+    rig.finish(whole)
+
+
+def test_one_fan_is_not_checked_together(rig: Rig) -> None:
+    rig.begin_test()
+    rig.finish(result_with(humming("a", "Exhaust")))
+    assert rig.session.results_page().together is None

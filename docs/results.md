@@ -133,7 +133,10 @@ Two fans running at almost the same speed can sound like a single tone that gets
 - If both are connected to the same header through a splitter or hub, they always get the same speed setting. Move one
   of them to a free header and set a different speed. The app lists headers that look unused. Check that nothing is
   plugged in there, and that your motherboard's manual allows a fan on it.
-- If they are on two headers, run one a little faster than the other.
+- If they are on two headers, run one a little faster than the other. At the end of the sound test, the app runs such fans
+  together and lists the pairs that pulse, as in "Front intake and Rear exhaust pulse when they run together."
+- If Results says that some pairs were not checked, select **Check fans together**. It takes a few minutes, and your
+  results for each fan stay the same.
 
 ## Share a result
 

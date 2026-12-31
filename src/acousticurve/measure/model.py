@@ -27,13 +27,15 @@ type Stage = Literal[
     "background",
     "step",
     "repeat",
+    "pair",
     "restoring",
 ]
-"""flush: the ticked fans run at full speed, to cool the PC. place: they do so while
-people look for a better place for the microphone."""
+"""pair: two fans run together, to hear whether they pulse. flush: the ticked fans run
+at full speed, to cool the PC. place: they do so while people look for a better place
+for the microphone."""
 
-type Wish = Literal["check", "go on"]
-"""What people press while they look for one."""
+type Wish = Literal["check", "go on", "skip"]
+"""What people press while they look for one, and to leave out the rest of the pairs."""
 
 
 STOPPED = "You stopped the test."
@@ -92,10 +94,13 @@ class SoundTestPlan:
     countdown_s: int = 5
     room_s: float = 10.0
     record_s: float = 8.0
+    most_pairs: int = 9
+    """Of fans that run together at the end. At 20 seconds each, three minutes."""
     calibration: MicrophoneCalibration | None = None
     earlier: SoundTestResult | None = None
     """A result with at least one finished fan to go on with. These are not tested
-    again; the one that was being tested begins afresh."""
+    again; the one that was being tested begins afresh. If all are finished, the test
+    only records the background and listens to the pairs that are left."""
 
     air_cooled: bool = False
     """People have said that no water cools the processor."""

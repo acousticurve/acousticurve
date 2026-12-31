@@ -73,6 +73,7 @@ from .results import (
     ended_title,
     fan_page,
     how_it_ended,
+    not_together,
     results_page,
     sound_curves,
     split_reason,
@@ -92,6 +93,8 @@ from .worker import Action, Worker
 
 _PATIENCE_S = 5.0
 """For a microphone or FanControl that hangs while the window closes."""
+_CHECK_TOGETHER = "Check fans together"
+_PAIRS_NAMED = 3
 _AT_ONCE_S = 1.0
 """How long the window stands still for the fans to come back."""
 _SAVING_S = 30.0
@@ -191,6 +194,12 @@ class Session:
         self._came_from: Page = "start"
         self._fan_shown = 0
         self._resuming = False
+        self._checking = False
+        """Going on means only to listen to the pairs that are left."""
+        self._apart: tuple[SoundTestResult, list[str]] | None = None
+        """The pairs that were not listened to, and the result that they are of."""
+        self._not_checked = ""
+        """Why a check of the pairs alone ended early."""
         self.problem: str | None = None
         self.closing = False
 
@@ -327,7 +336,7 @@ class Session:
         if page == "fan" and self._result is None:
             return
         if page not in ("start", "microphone", "fans"):
-            self._resuming = False
+            self._resuming = self._checking = False
         self._go(page)
 
     def show_next(self) -> None:
@@ -424,7 +433,8 @@ class Session:
 
     def microphone_page(self) -> MicrophonePage:
         page = self._microphones.page()
-        if self._resuming and (label := self._remaining_label()):
+        label = _CHECK_TOGETHER if self._checking else self._remaining_label()
+        if self._resuming and label:
             return replace(page, next=replace(page.next, label=label))
         return page
 
@@ -519,6 +529,7 @@ class Session:
             stopping=stopping,
             next=Next("", ""),
             place=None if self._stopping else test.place,
+            can_skip=test.hears_pairs and not stopping,
         )
 
     def _before_test(self, asked: Sequence[str] | None = None) -> SoundTestPage:
@@ -558,7 +569,59 @@ class Session:
             self._file = _File()
             self._begin(self._plan(asked))
 
+    def check_together(self) -> None:
+        plan = self._pairs_plan()
+        if self.testing or plan is None:
+            return
+        if self._why_not_run() is None:
+            self._begin(plan)
+            return
+        self._go("start" if self._fans.why_not_ready() else "microphone")
+        self._resuming = self._checking = True
+
+    def _pairs_plan(self) -> SoundTestPlan | None:
+        """All fans of a whole result again, but only two at a time."""
+        found = self._fans.found
+        if not self._all_tested() or self._result is None or found is None:
+            return None
+        there = {f.identifier for f in found.fans}
+        fans = tuple(
+            i
+            for f in self._result.profile.fans
+            if (i := f.identifier) in there
+            and i is not None
+            and self._fans.may_go_on(i)
+        )
+        plan = replace(self._plan(), fans=fans, earlier=self._result)
+        return plan if len(fans) > 1 else None
+
+    def _together(self) -> Next | None:
+        """What is offered on Results. Without a button while the fans or FanControl are
+        not there."""
+        result, plan = self._result, self._pairs_plan()
+        if result is None or result.profile.remaining or self.testing:
+            return None
+        if self._apart is None or self._apart[0] is not result:
+            self._apart = result, not_together(result.profile)
+        pairs = self._apart[1]
+        if not pairs:
+            return None
+        pairs, more = pairs[:_PAIRS_NAMED], len(pairs) - _PAIRS_NAMED
+        named = "; ".join([*pairs, *([f"{more} more"] if more > 0 else [])])
+        text = f"Not checked for pulsing together, or without a clear result: {named}."
+        if plan is None:
+            return Next("", text)
+        minutes = range_text(estimate_range(plan))
+        text += (
+            f" The check takes {minutes}. The selected fans stop, then run two at a "
+            "time. Your results for each fan stay the same."
+        )
+        return Next(_CHECK_TOGETHER, text)
+
     def resume_test(self) -> None:
+        if self._checking:
+            self.check_together()
+            return
         if self._waiting():
             if not self.testing:
                 self._go("fans")
@@ -589,6 +652,9 @@ class Session:
 
     def go_on_anyway(self) -> None:
         self._wishes.put("go on")
+
+    def skip_pairs(self) -> None:
+        self._wishes.put("skip")
 
     def _to_test(self, asked: Sequence[str] | None) -> list[Fan]:
         found = self._fans.found
@@ -676,9 +742,11 @@ class Session:
             return
         names = {f.identifier: f.name for f in found.fans}
         tested = listed([names[fan] for fan in plan.still_to_test])
-        _logger.info("Sound test of %s, %s", tested, plan.microphone_kind)
+        what = tested or f"pairs of {listed([names[fan] for fan in plan.fans])}"
+        _logger.info("Sound test of %s, %s", what, plan.microphone_kind)
         self._test = test = RunningTest(plan, names, self._clock)
-        self._resuming = False
+        self._resuming = self._checking = False
+        self._not_checked = ""
         self._nothing = None
         self._go("test")
         link = self._take(found, plan.fans, self._fans.show)
@@ -785,6 +853,8 @@ class Session:
             profile = replace(self._result.profile, ended=ended.text, ended_by="fault")
             result = replace(self._result, profile=profile)
         self._nothing = ended if result is None else None
+        if test is not None and not test.has_fans and result is not None:
+            self._not_checked = ended.text or ""
         self._just_ended = True
         before = None if self._result is None else self._result.profile
         if result is not None:
@@ -855,6 +925,9 @@ class Session:
             back=back,
         )
         messages = (*about_fans, *page.messages)
+        if self._not_checked:
+            early = "The check for fans that pulse together ended early."
+            messages = (*messages, Message("unknown", early, self._not_checked))
         if not self._restart_covered:
             messages = (*messages, Message("unknown", "", _AFTER_A_RESTART))
         if self._sound_curves is None or self._sound_curves[0] is not self._result:
@@ -868,6 +941,7 @@ class Session:
             next=following,
             again=again,
             sound=self._sound_curves[1],
+            together=self._together() if self._nothing is None else None,
             onward="Continue to the cooling test"
             if following is None and self._result.profile.fans
             else "",

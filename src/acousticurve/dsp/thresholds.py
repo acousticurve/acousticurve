@@ -28,6 +28,9 @@ class Thresholds:
     pulse_share: float = 0.6
     """How much of a tone's swelling must be regular for it to count as a pulse."""
     min_pulse_depth_db: float = 3.0
+    """Of slow swells, most people begin to notice those of 3 dB (Wind Turbine AM
+    Review, WSP Parsons Brinckerhoff for the UK's DECC, 2016). For faster ones it is
+    assumed."""
     air_rise_db: float = 10.0
     """How far a rumble at the lowest pitches must stand above the room to be moving
     air. The fans recorded in November raised them by at most 6 dB."""

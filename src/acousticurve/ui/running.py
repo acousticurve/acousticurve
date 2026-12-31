@@ -11,6 +11,8 @@ from ..measure.soundtest import (
     START_UNITS,
     TYPICAL_REPEATS,
     fan_shares,
+    pair_count,
+    pairs_seconds,
     start_seconds,
 )
 from .heat_chart import NO_READING, heat_chart, spoken_now
@@ -54,6 +56,9 @@ class RunningTest:
         self._clock = clock
         self._fans = plan.still_to_test
         self._shares = fan_shares(plan)
+        self._fan_units = sum(share.units for share in self._shares)
+        self._pair_s = pairs_seconds(plan) / max(pair_count(plan), 1)
+        self._pairs_left = pair_count(plan)
         self._done = 0
         """As the progress counts, which begins again with the first fan."""
         self._now: Progress | None = None
@@ -74,6 +79,11 @@ class RunningTest:
         """And what it was made from, as drawing asks 30 times a second."""
         self._spoken: tuple[tuple[int, bool], str] | None = None
         """And the phase, counted, that it is about."""
+
+    @property
+    def has_fans(self) -> bool:
+        """Else it only listens to pairs of them."""
+        return bool(self._fans)
 
     def show_heat(self, history: HeatHistory) -> None:
         self._heat = history
@@ -107,7 +117,10 @@ class RunningTest:
             self._repeats.setdefault(progress.fan, progress.to_repeat)
         if progress.result is not None:
             self._profile = progress.result.profile
-        self._done = progress.done - START_UNITS
+        done = progress.done - START_UNITS
+        self._done = min(done, self._fan_units)
+        fans_left = self._fan_units - self._done
+        self._pairs_left = max(progress.total - progress.done - fans_left, 0)
         self._estimate()
 
     @property
@@ -124,6 +137,11 @@ class RunningTest:
             text = f"Fan {self._fans.index(now.fan) + 1} of {len(self._fans)}."
         slow = now.slow and now.stage != "restoring"
         return f"{text} {_SLOW}".strip() if slow else text
+
+    @property
+    def hears_pairs(self) -> bool:
+        """All fans are finished, so the rest can be left out."""
+        return self._now is not None and self._now.stage == "pair"
 
     @property
     def lost(self) -> bool:
@@ -177,12 +195,19 @@ class RunningTest:
 
     def parts(self) -> tuple[PartOfTest, ...]:
         room_s = start_seconds(self._plan)
-        total_s = room_s + sum(share.seconds for share in self._shares)
+        pairs_s = pairs_seconds(self._plan)
+        total_s = room_s + sum(share.seconds for share in self._shares) + pairs_s
         done = 0 if self._now is None else self._now.done
         room = PartOfTest(
             "Setup", room_s / total_s, min(done / START_UNITS, 1.0), done < START_UNITS
         )
         current = None if self._now is None else self._now.fan
+        pairs = ()
+        if pairs_s:
+            left = self._pairs_left * self._pair_s / pairs_s
+            pairs = (
+                PartOfTest("Pairs", pairs_s / total_s, 1 - left, self.hears_pairs),
+            )
         return (
             room,
             *(
@@ -196,6 +221,7 @@ class RunningTest:
                     self._fans, self._shares, self._done_of_fans(), strict=True
                 )
             ),
+            *pairs,
         )
 
     def fans(self, readings: Readings | None) -> tuple[FanInTest, ...]:
@@ -213,15 +239,19 @@ class RunningTest:
     def _estimate(self) -> None:
         if self._done < 0:
             return
+        now = self._clock()
+        if not self._shares:
+            self._ends_at = now + self._pairs_left * self._pair_s
+            return
         if self._done == 0 and self._now is not None and self._now.fan is None:
             return
-        now = self._clock()
         if self._fans_since is None:
             self._fans_since = now
         recorded = self._done + sum(self._repeats.values()) - self._repeating()
         self._count_break(now, recorded)
-        units_left = sum(share.units for share in self._shares) - self._done
-        self._ends_at = now + self._left_s(now, recorded, units_left)
+        units_left = self._fan_units - self._done
+        left_s = self._left_s(now, recorded, units_left)
+        self._ends_at = now + left_s + self._pairs_left * self._pair_s
 
     def _left_s(self, now: float, recorded: int, units_left: int) -> float:
         """At the pace of the test so far: of its recordings, and of its breaks."""

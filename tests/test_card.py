@@ -24,6 +24,7 @@ from shared_results import (
 
 from acousticurve.measure.miccheck import ignored_text
 from acousticurve.measure.model import MicrophoneKind
+from acousticurve.pairs import ListenedPair
 from acousticurve.ui.card import ADDRESS, LONGEST_TEXT, Card, cards, make_card
 from acousticurve.ui.results import judge
 
@@ -282,3 +283,12 @@ def test_two_that_pulse() -> None:
     assert make_card(ended(result(), STOPPED, "stop", begun(REAR), [TOP])).lead == (
         "None of 2 fans was fully tested."
     )
+
+
+def test_fans_that_only_pulse_together_are_mentioned() -> None:
+    both = result(fan(CPU), fan(REAR))
+    ids = tuple(f.identifier or "" for f in both.profile.fans)
+    pair = ListenedPair((ids[0], ids[1]), (80, 75), 180, 2.1, 12.0)
+    card = make_card(replace(both, profile=replace(both.profile, pairs=[pair])))
+    assert "two of them pulse when they run together" in card.lead
+    assert "pulse" not in make_card(both).lead

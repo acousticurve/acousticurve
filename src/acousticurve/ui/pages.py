@@ -302,6 +302,8 @@ class SoundTestPage:
     next: Next
     """While the test runs, the window shows Stop instead."""
     place: PlaceNow | None = None
+    can_skip: bool = False
+    """What is left does not belong to a single fan."""
 
 
 @dataclass(frozen=True)
@@ -388,6 +390,8 @@ class ResultsPage:
     """Which fan is the loudest, where one stands out."""
     onward: str = ""
     """The main button after a whole test. It leads to the cooling test."""
+    together: Next | None = None
+    """Listens to pairs of fans that could pulse and were not listened to yet."""
 
 
 @dataclass(frozen=True)
@@ -805,6 +809,14 @@ class Pages(Protocol):
     def check_place(self) -> None: ...
     def go_on_anyway(self) -> None:
         """Test although the microphone hears the fans only a little."""
+        ...
+
+    def check_together(self) -> None:
+        """Listen to the pairs that are left, without testing a fan again."""
+        ...
+
+    def skip_pairs(self) -> None:
+        """Do not listen to any more fans that run together."""
         ...
 
     def resume_test(self) -> None:

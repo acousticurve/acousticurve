@@ -18,6 +18,7 @@ from acousticurve.measure.heat_history import (
     HeatPhase,
     PartHeat,
 )
+from acousticurve.pairs import ListenedPair
 from acousticurve.profile.store import (
     FanToTest,
     HeatAtEnd,
@@ -84,6 +85,18 @@ def test_what_a_later_part_of_the_test_needs_is_kept(tmp_path: Path) -> None:
     assert spectrum.level_db.tolist() == [-90, -80, -85]
 
 
+def test_the_pairs_that_were_listened_to_are_kept(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    pairs = [
+        ListenedPair(("/fan/1", "/fan/2"), (80, 77.5), 183.2, 2.4, 14.5),
+        ListenedPair(("/fan/1", "/fan/3"), (60, 65), 140, None, None),
+    ]
+    undecided = [("/fan/2", "/fan/3")]
+    listened = replace(PROFILE, pairs=pairs, undecided_pairs=undecided)
+    save_profile(listened, SPECTRA, path)
+    assert load_profile(path) == listened
+
+
 def test_why_a_test_ended_is_kept(tmp_path: Path) -> None:
     path = tmp_path / "result.json"
     ended = replace(
@@ -140,7 +153,7 @@ def test_an_older_file_has_no_room(tmp_path: Path) -> None:
     for added in ("measured", "room_db", "full_speed_db", "dba_offset_db"):
         del fields[added]
     del fields["remaining"], fields["loudness_compares"], fields["surroundings"]
-    for added in ("ended", "ended_by", "unfinished", "heat", "temperatures"):
+    for added in ("ended", "ended_by", "unfinished", "heat", "temperatures", "pairs"):
         del fields[added]
     for added in ("silent", "followed", "alone"):
         del fields["fans"][0][added]

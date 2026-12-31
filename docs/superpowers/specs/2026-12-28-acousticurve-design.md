@@ -418,7 +418,7 @@ crash Windows.
 
 | Test | Time | Why |
 | --- | --- | --- |
-| Sound | about 8 to 15 minutes for one fan, 25 to 55 for four, 40 to 80 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record. The cooling breaks make the difference |
+| Sound | about 8 to 15 minutes for one fan, 25 to 55 for four, 40 to 85 for six | sound changes as soon as the fan does: a few seconds to settle, 8 to record. The cooling breaks make the difference |
 | Cooling | 5 to 7 hours for four to six fans | heat is slow: the owner's 16 full-load steps took 2.5 hours, 9 minutes each |
 
 **The sound test's range (30 December).** The first estimate, 40 minutes for six fans, counted one cooling break and
@@ -1043,6 +1043,131 @@ left of the error. If real PCs show that the check needs many rounds, the mixtur
 
 **Not known yet:** all of this is simulated. How real fans add up decides which of the four kinds counts, and a PC with
 little room, as the real one, may get 80% at most.
+
+### 9.16 Fans that pulse together **[owner, 2026-12-31]**
+
+Two fans whose tones are a few Hz apart sound like one tone that swells and fades. The sound test sweeps one fan at a
+time, so it only heard that when both were on one header. The owner asked for all pairs before 0.1.0.
+
+**Measured on the owner's PC (31 December, no load, all other fans off).** The two cooler fans have 9 blades each. The
+swells came as often as the difference of their blade tones says:
+
+| Speeds | Blade tones apart | Swells heard a second |
+| --- | --- | --- |
+| 1222 and 1227 rpm | 0.9 Hz | 1.0 |
+| 1088 and 1075 rpm | 1.9 Hz | 2.0 |
+| 930 and 921 rpm | 1.3 Hz | 1.3 |
+| 1181 and 1228 rpm (both at 80%) | 7.1 Hz | 7.0 |
+
+The detector of 8.3 reported only the first of these, so it misses real ones. At equal percent the two differ by about
+4%, so equal percent and equal rpm are different things, and equal rpm is the worse one.
+
+1. **Predict.** Each fan's tones, their frequency and level at each measured speed are already in the result. Two of them
+   that are both audible and at most 10 Hz apart pulse; their levels tell how deep: tones of equal strength fade out
+   completely, one 15 dB below the other changes the level by about 3 dB. This also works for results that are already
+   saved, and for fans without an RPM signal whose tone could be followed.
+2. **Listen.** After the last sweep, with every other tested fan stopped and no load, the sound test plays each pair where
+   it should pulse most, less than a minute each, and at most as many pairs as fit into three minutes, the clearest first.
+   A pair that is not heard there does not pulse near those speeds. The step can be skipped or stopped without losing
+   the sweeps, and "Test in parts" and continuing work as before.
+   **As built.** A tone counts if it is audible in the noise of its critical band (100 Hz, above 500 Hz a fifth of the
+   frequency), by the threshold of ISO 1996-2:2007, Annex C. In the app's spectrum that is about 15 dB above the noise
+   for one Hz at 186 Hz. A swell counts from 3 dB in that band. Checked with 15 recordings of the owner's PC: the pairs
+   at 80%, at 100% and at about 1230 and 1080 rpm are found, the one at about 930 rpm only just; the empty room, single fans and both at 50% are not.
+   In the sweeps the two cooler fans are up to 10 dB quieter than together, so by the strict rule only one of three
+   saved results predicts them. A sound test of the two alone, with the other fans of the PC running, chose no pair at
+   all, as a tone of one of them was only found at a few speeds. Listening therefore has no limit for how loud a tone
+   must be: every pair whose tones can come within 5 Hz of each other is a candidate, with a blade count guessed from as
+   few as two speeds, and a fan's own tone counts at 3 dB above the noise where it was not found. How far the fainter
+   tone stands out only gives the order, and the speeds: full speed only if it is 3 dB better there. Only the result is
+   strict, see below.
+   Pairs that did not fit into the time are named on Results, where "Check fans together" records the background and
+   listens to them, without a new sweep. A pair that was heard counts as audible while both fans are within 10 percentage points
+   of the speeds at which it was listened to. Everywhere else its tones count as loud as in the sweeps. So two fans that
+   are only that loud together, and were heard at 95%, are not reported at 80%, although the owner's do pulse there.
+   A pair that was not heard counts as silent within the same 10 points and for the same tone, not elsewhere. A swell
+   only counts if it ends when either of the two fans changes its speed, since music could swell as often, and one of
+   the fans could do it with a machine or a third fan in the room. If a fan stands still, or if nothing is heard and one of them has no RPM reading, the pair stays undecided.
+   In ten simulated PCs with random speeds, 16 of 869 reported pairs did not pulse, and 173 of 1026 that did were
+   missed, leaving out 732 cases that were too close to call.
+   On the owner's PC, the first run of the listening step found three of four pairs, with swells of 2.0 to 2.7 dB, and
+   took 53 to 106 seconds a pair. Two waits followed each other there that can go on together. Now a pair follows on
+   another with the same fan at the same speed where that is about as good, a recording of one fan without the other
+   serves for the next pair as well, and one take is enough for a plain swell. In a simulated PC, a pair that pulses takes
+   30 to 36 seconds instead of 54 to 56, and one that does not about 33. Two takes without a swell clear
+   a pair, and only if nothing swells at another rate either: an RPM reading can be 1% off while a fan takes up its
+   speed, which cleared 5 of 105 simulated pairs before, and none of 103 since. Pairs that gave no answer are kept in
+   Profile.undecided_pairs and come last the next time.
+   A swell under 3 dB is only a remark on Results: the curves leave it alone, and nobody is told to do something about
+   it. The depth includes swells at up to 0.6 Hz from the rate, as fans stray: in the recordings at about 1080 rpm it is
+   3.9 instead of 2.9 dB, at 930 rpm 2.4 instead of 1.7.
+3. **Avoid.** Curves rest at two sets of speeds: all fans at their quiet speeds, and all at those needed under load. No
+   pair should pulse in either; between them it only passes through. A fan is only ever made faster for this, never
+   slower, so the cooling stays safe. Of all ways out the one that adds the least loudness wins. If each costs more than
+   the pulsing is worth, the speeds stay and the app says so.
+
+**How speeds are chosen (`curves/avoid.py`) [owner, 2026-12-31].** A louder PC needs a clear gain, so:
+
+- All fans together get at most 3 dB(A) louder at one of the two sets to end a pair that was heard, and at most 1 dB(A)
+  to end one that is only predicted. This is a choice; no study was found that gives a number for fans.
+- A fan that gets faster must not pulse with any other fan afterwards. Fans that pulse with each other count as one
+  sound, so leaving a group in which others go on pulsing is no gain.
+- A fan is never moved to a speed at which it hums, that the user skips or that was not measured, also not to 100%.
+- Speeds at which the model says that any part gets more than 0.1 °C warmer do not count, so a confirmed check stays
+  confirmed. If only those would help, the app says so.
+- First come the quiet speeds, then those under load, which are never below the quiet ones. A quiet speed that would
+  make a fan pulse under load is refused. A fan without a new curve counts if the user's own curve keeps it at one speed,
+  and is never changed.
+
+Only pairs that people can hear count, by the rule in `dsp/audible.py`.
+
+**Measured on 729 made-up PCs** with two to eight fans, often of one model with speeds that differ by about 2%. In
+the first half of the table nothing was listened to. In the second, the most extreme case, every pair that the sound test
+has time to play was heard, with swells of 10 dB; that counts within 10 percentage points of the speeds it was played at.
+
+| Pairs | Speeds | Plans with a pulsing pair, before | After | Louder, all plans | Louder, changed plans | At most |
+| --- | --- | --- | --- | --- | --- | --- |
+| Predicted | Quiet | 2.1% | 1.1% | 0.01 dB | 0.7 dB | 1.0 dB |
+| Predicted | Under load, Quietest | 1.0% | 0.1% | 0.01 dB | 0.6 dB | 1.0 dB |
+| Predicted | Under load, Balanced | 1.0% | 0.3% | 0.00 dB | 0.5 dB | 0.9 dB |
+| Predicted | Under load, Coolest | 1.2% | 0.3% | 0.00 dB | 0.3 dB | 0.4 dB |
+| All heard | Quiet | 22% | 3.0% | 0.2 dB | 1.1 dB | 2.9 dB |
+| All heard | Under load, Quietest | 21% | 1.4% | 0.2 dB | 0.7 dB | 3.0 dB |
+| All heard | Under load, Balanced | 20% | 1.8% | 0.1 dB | 0.7 dB | 2.4 dB |
+| All heard | Under load, Coolest | 19% | 2.7% | 0.1 dB | 0.5 dB | 2.2 dB |
+
+These numbers are from before the last change to the listening step (which pairs it plays, and that silence only counts
+near the speeds listened to), and were not measured again since.
+
+No plan put a part over its limit or lost its confirmed check. Followed second by second on 182 of these PCs under
+changing CPU loads, all fans were at one of the two sets for only about 40% of the time. Some pair pulsed for 2.0% of
+the time before and 1.4% after if only predicted, and for 21% and 11% if all were heard. The speeds in between are not
+avoided.
+
+Interface between the two halves, in `src/acousticurve/pairs.py`:
+
+```python
+@dataclass(frozen=True)
+class ListenedPair:            # Profile.pairs, a list; [] in older results
+    fans: tuple[str, str]      # identifiers
+    percents: tuple[float, float]
+    freq_hz: float             # of the louder tone
+    rate_hz: float | None      # swells a second; None: not heard
+    depth_db: float | None
+
+@dataclass(frozen=True)
+class Pulsing:
+    fans: tuple[str, str]
+    percents: tuple[float, float]
+    freq_hz: float
+    rate_hz: float
+    depth_db: float
+    heard: bool                # False: only predicted
+
+def pulsing(profile: Profile, percents: Mapping[str, float]) -> list[Pulsing]:
+    """The pairs that pulse with the fans at these speeds, the deepest first. Without those that were listened to and
+    not heard."""
+```
 
 ## 10. Changes from the idea document
 
