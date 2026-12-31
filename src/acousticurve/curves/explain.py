@@ -10,6 +10,10 @@ _MOST_SENSORS = 3
 """Of one part, to be named one by one."""
 
 
+ABOVE_A_LIMIT = "a part gets above its limit"
+NOT_HEATED_WARMER = "a part that the test did not heat gets warmer"
+
+
 def why(
     effects: Sequence[Effect],
     follows: Collection[str],
@@ -20,13 +24,14 @@ def why(
     averaged: Mapping[str, int],
     names: Mapping[str, str],
     *,
-    constant: bool,
+    until: str,
 ) -> str:
     """follows: the sensors for which it speeds up. parts: what each sensor measures,
     such as "the GPU". cools_at: the speed that the PC needs of it under load, None if
     that is no more than it has in any case; needed can be faster, so that fans do not
     pulse. averaged: over how many seconds, for each sensor whose average the curves
-    use. names: of the sensors. constant: the fan never changes its speed."""
+    use. names: of the sensors. until: what makes a fan faster that
+    hardly cooled anything."""
     most = sorted(effects, key=lambda e: (e.too_warm, e.degrees), reverse=True)
     followed = dict.fromkeys(parts[e.sensor] for e in most if e.sensor in follows)
     if speeds.quiet >= FULL:
@@ -50,8 +55,7 @@ def why(
     else:
         text = (
             "Hardly cooled anything in the test, so it stays at "
-            f"{speeds.quiet:g}% "
-            + ("all the time." if constant else "until a part gets close to its limit.")
+            f"{speeds.quiet:g}% until {until}."
         )
     if speeds.skips:
         text += f" Skips {listed(map(_range, speeds.skips))}."

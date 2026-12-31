@@ -94,15 +94,15 @@ def value(curve: GraphCurve, degrees: float) -> float:
 
 
 def test_one_curve_for_each_part_that_a_fan_cools_joined_by_the_highest() -> None:
-    """The front cools the CPU and the GPU, the exhaust the CPU and the RAM."""
+    """The front hardly cools the RAM, and the exhaust the GPU. But they may."""
     made = curves(plan())
-    for fan, parts in (
-        ("Front intakes", ("CPU", "GPU")),
-        ("Exhaust", ("CPU", "DIMM #1")),
+    for fan, names in (
+        ("Front intakes", ("from CPU", "from GPU", "from DIMM #1")),
+        ("Exhaust", ("from CPU", "from GPU", "from DIMM #1")),
     ):
         joined = made[f"{fan} (highest)"]
         assert isinstance(joined, HighestCurve)
-        assert joined.curves == tuple(f"{fan} from {part}" for part in parts)
+        assert joined.curves == tuple(f"{fan} {name}" for name in names)
 
 
 def test_every_fan_gets_its_curve() -> None:
@@ -110,7 +110,7 @@ def test_every_fan_gets_its_curve() -> None:
     assert used == {
         FRONT: "Front intakes (highest)",
         REAR: "Exhaust (highest)",
-        FLOOR: "Floor intake (constant)",
+        FLOOR: "Floor intake (highest)",
     }
 
 
@@ -121,13 +121,20 @@ def test_a_single_curve_needs_no_highest() -> None:
     ]
 
 
-def test_a_fan_that_cools_nothing_never_changes_its_speed() -> None:
+def test_a_fan_that_cools_nothing_is_quiet_until_the_others_are_not_enough() -> None:
     made = plan()
-    assert {y for _, y in graph(made, "Floor intake (constant)").points} == {20}
+    names = [name for name in curves(made) if name.startswith("Floor intake ")]
+    names.remove("Floor intake (highest)")
+    parts = {"CPU": 85, "GPU": 80, "DIMM #1": 55}
+    assert names == [f"Floor intake if {part} stays too hot" for part in parts]
+    for name, limit in zip(names, parts.values(), strict=True):
+        points = graph(made, name).points
+        assert points == ((20, 20), (limit + 4, 20), (limit + 5, 100))
     (floor,) = [fan for fan in made.fans if fan.identifier == FLOOR]
     assert floor.quiet_percent == floor.needed_percent == 20
     assert floor.why == (
-        "Hardly cooled anything in the test, so it stays at 20% all the time."
+        "Hardly cooled anything in the test, so it stays at 20% until a part gets "
+        "above its limit."
     )
 
 
@@ -685,7 +692,7 @@ def test_the_speeds_that_the_user_skips_are_skipped() -> None:
         for (x1, y1), (x2, y2) in pairwise(curve.points)
         if y1 < 50 and y2 > 60
     ]
-    assert crossings == pytest.approx([0.001] * 2)
+    assert crossings == pytest.approx([0.001] * 3)
 
 
 def test_a_fan_with_another_name_in_each_test_keeps_its_curve() -> None:
@@ -761,7 +768,10 @@ def test_a_part_that_other_parts_warmed_speeds_up_only_the_fans_that_cool_it() -
     (ram,) = [t for t in made.temperatures if t.sensors == (RAM,)]
     assert not ram.heated
     names = {name for name in curves(made) if "DIMM" in name}
-    assert names == {"Exhaust from DIMM #1"}
+    others = {"Front intakes from DIMM #1", "Floor intake if DIMM #1 stays too hot"}
+    assert names == {"Exhaust from DIMM #1"} | others
+    for name in others:
+        assert value(graph(made, name), 55) == 20
     assert value(graph(made, "Exhaust from DIMM #1"), 55) == made.fans[1].needed_percent
     assert made.fans[1].why.startswith("Follows the RAM and the CPU.")
 
@@ -795,9 +805,7 @@ def test_many_sensors_of_one_part_are_not_listed_one_by_one() -> None:
     def text(seconds: Sequence[int]) -> str:
         averaged = dict(zip(cores, seconds, strict=False))
         chosen = effects[: len(seconds)]
-        return why(
-            chosen, cores, parts, speeds, 50, None, averaged, names, constant=False
-        )
+        return why(chosen, cores, parts, speeds, 50, None, averaged, names, until="")
 
     assert "of the CPU's sensors over 18 to 35 seconds, to" in text(
         (24, 18, 35, 20, 18)
@@ -816,6 +824,11 @@ def test_a_part_without_any_temperature_in_the_test_is_protected_too() -> None:
     (ssd,) = [t for t in made.temperatures if t.name == "SSD"]
     assert ssd.predicted_c is None and not ssd.heated
     assert any("did not heat SSD" in note for note in made.notes)
+    (floor,) = [fan for fan in made.fans if fan.identifier == FLOOR]
+    assert floor.why == (
+        "Hardly cooled anything in the test, so it stays at 20% until a part that the "
+        "test did not heat gets warmer."
+    )
     assert made.names[drive] == "SSD"
 
 

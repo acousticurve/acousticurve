@@ -211,7 +211,7 @@ def test_an_identifier_that_now_belongs_to_another_fan_is_refused() -> None:
 def test_the_fans_use_their_new_curves() -> None:
     exported = new_config(plan(), user_config(), TODAY)
     front = by_name(exported, "Controls", "Front")
-    assert front["SelectedFanCurve"] == {"Name": "Front intakes from GPU"}
+    assert front["SelectedFanCurve"] == {"Name": "Front intakes (highest)"}
     assert front["Enable"] is True and front["ManualControl"] is False
     assert front["SelectedCommandStepUp"] == 8
     assert front["SelectedCommandStepDown"] == 3
@@ -275,6 +275,7 @@ def test_names_never_clash_with_the_users() -> None:
     assert joined["SelectedFanCurves"] == [
         {"Name": "Exhaust from CPU 2"},
         {"Name": "Exhaust from DIMM (hottest)"},
+        {"Name": "Exhaust if GPU stays too hot"},
     ]
 
 
@@ -294,7 +295,7 @@ def test_exporting_twice_adds_a_second_set() -> None:
     once = new_config(plan(), user_config(), TODAY)
     twice = new_config(plan(), once, TODAY)
     front = by_name(twice, "Controls", "Front")
-    assert front["SelectedFanCurve"] == {"Name": "Front intakes from GPU 2"}
+    assert front["SelectedFanCurve"] == {"Name": "Front intakes (highest) 2"}
 
 
 def test_the_result_is_plain_json() -> None:

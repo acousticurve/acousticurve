@@ -28,6 +28,7 @@ _EVERYDAY_SHARE = 95
 """Percent of everyday use during which the fans stay quiet."""
 _HEATED_C = 5.0
 """The heat of other parts warms a part by less than this."""
+_MINUTE_S, _NEARLY_A_MINUTE_S = 60, 45
 _HEATED_BY: Mapping[str, Collection[Load]] = {
     "CPU": ("cpu", "ram"),
     "GPU": ("gpu",),
@@ -52,6 +53,9 @@ class Followed:
     """Seldom warmer than this in everyday use."""
     heated: bool
     """By a load of the test, all of them."""
+    hard_disk: bool
+    """Or a drive that may be one. Its limit is only a little above what it has without
+    any work."""
 
 
 def part_name(sensor: str, result: CoolingResult) -> Part:
@@ -171,7 +175,28 @@ def follow(
         heats_suddenly(key, rises),
         _usual(everyday, key, averaging),
         all(was_heated(sensor, result) for sensor in group),
+        part_name(key, result).name == "Drive",
     )
+
+
+def over_a_minute(
+    one: Followed, result: CoolingResult, taken: set[str]
+) -> tuple[str, tuple[Sensor, ...]]:
+    """What to follow if a jump of some seconds must not count, and the sensors that it
+    needs beside those of its own."""
+    is_chip = part_name(one.sensors[0], result).source is not None
+    if not is_chip or (one.averaging.seconds or 0) >= _NEARLY_A_MINUTE_S:
+        return one.source, ()
+    names = [_new_name(f"{result.names[s]} (minute)", taken) for s in one.sensors]
+    averages = [
+        AveragedSensor(name, sensor, _MINUTE_S)
+        for name, sensor in zip(names, one.sensors, strict=True)
+    ]
+    if len(averages) == 1:
+        return averages[0].identifier, tuple(averages)
+    sources = tuple(average.identifier for average in averages)
+    hottest = HottestSensor(_new_name(f"{one.name}, minute", taken), sources)
+    return hottest.identifier, (*averages, hottest)
 
 
 def _had_its_full_load(sensor: str, result: CoolingResult) -> bool:

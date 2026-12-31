@@ -3,7 +3,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from ..limits import FULL_SPEED_C
 from ..measure.cooling_model import CoolingResult, less_load
 from ..pairs import Pulses
 from ..profile.store import Profile
@@ -20,6 +19,8 @@ from .basis import SLOWEST_UNDER_LOAD, Basis, find_basis
 from .current import steady_at
 from .effects import MATTERS_C, CoolingModel, Effect
 from .explain import (
+    ABOVE_A_LIMIT,
+    NOT_HEATED_WARMER,
     Faster,
     StillPulsing,
     not_heated,
@@ -37,6 +38,7 @@ from .plan import (
     GraphCurve,
     HighestCurve,
     Saving,
+    Sensor,
     TemperaturePlan,
     unique_name,
 )
@@ -44,11 +46,12 @@ from .sensors import (
     Followed,
     follow,
     group_alike,
+    over_a_minute,
     part_name,
     warmed_by_others,
     was_heated,
 )
-from .shape import COLDEST_C, curve_points, towards_full
+from .shape import curve_points, last_resort, towards_full
 from .since_check import check_again, slower_since
 from .speeds import FULL, Speeds, next_from, total_level
 
@@ -122,11 +125,14 @@ def build_plan(
         for sensor in one.sensors
     }
 
+    calm: dict[int, tuple[str, tuple[Sensor, ...]]] = {}
     curves: list[Curve] = []
     planned: list[FanPlan] = []
     for fan, result in fans.items():
         taken_now = {curve.name.lower() for curve in curves}
         named: list[tuple[int, GraphCurve]] = []
+        nets: list[tuple[int, GraphCurve]] = []
+        until = ABOVE_A_LIMIT
         for at, (one, expected) in enumerate(zip(followed, temperatures, strict=True)):
             rise = _rise(
                 fan,
@@ -142,19 +148,29 @@ def build_plan(
                 graph = _graph(result.name, one, speeds[fan], rise, taken_now)
                 taken_now.add(graph.name.lower())
                 named.append((at, graph))
-        if not named:
-            # Nothing gets cooler by it, so no temperature may change its speed.
-            first, limit = followed[0], cooling.limits[followed[0].sensors[0]]
-            always = _always(result.name, first, limit, needed[fan], taken_now)
-            named = [(0, always)]
-        graphs = [graph for _, graph in named]
+                if rise.start_c < rise.limit_c:
+                    until = NOT_HEATED_WARMER
+            else:
+                if at not in calm:
+                    calm[at] = over_a_minute(one, cooling, taken)
+                net = _net(
+                    result.name,
+                    one,
+                    calm[at][0],
+                    cooling.limits[one.sensors[0]],
+                    speeds[fan],
+                    taken_now,
+                )
+                taken_now.add(net.name.lower())
+                nets.append((at, net))
+        graphs = [graph for _, graph in (*named, *nets)]
         curves += graphs
         own = graphs[0].name
         if len(graphs) > 1:
             own = unique_name(f"{result.name} (highest)", taken_now)
             curves.append(HighestCurve(own, tuple(graph.name for graph in graphs)))
         main, shown = max(
-            named,
+            named or nets,
             key=lambda pair: _importance(
                 effects[fan], followed[pair[0]], temperatures[pair[0]]
             ),
@@ -184,7 +200,7 @@ def build_plan(
                     else None,
                     averaged,
                     cooling.names,
-                    constant=shown.points[0][1] == shown.points[-1][1],
+                    until=until,
                 )
                 + runs_faster(
                     _faster(fan, basis.speeds[fan].quiet, cool, names),
@@ -214,7 +230,10 @@ def build_plan(
     return CurvePlan(
         fans=tuple(planned),
         temperatures=tuple(temperatures),
-        sensors=tuple(sensor for one in followed for sensor in one.new),
+        sensors=(
+            *(sensor for one in followed for sensor in one.new),
+            *(sensor for _, new in calm.values() for sensor in new),
+        ),
         curves=tuple(curves),
         savings=_savings(basis.model, basis.sensors, speeds, basis.others),
         names={sensor: cooling.names[sensor] for sensor in limited},
@@ -361,7 +380,8 @@ def _rise(
     *,
     warmed: bool,
 ) -> _Rise | None:
-    """How one part speeds up this fan. None if the fan does not cool it.
+    """How one part speeds up this fan. None if the fan does not cool it, as
+    far as the test shows.
 
     needed: with every part hot. need: what this part needs by itself. expected_c: how
     warm it gets under the load of the test. warmed: by the heat of other parts, which
@@ -373,12 +393,13 @@ def _rise(
     if need is None:
         # No fan cooled it noticeably. If it gets too hot all the same, all have to try.
         return _Rise(limit, limit, speeds.quiet)
-    if fan not in need.cools:
+    if fan not in need.helps:
         return None
     if fan not in need.speeds:
         return _Rise(limit, limit, speeds.quiet)
     usual = followed.everyday_c
-    latest, earliest = limit - _NARROWEST_C, limit - _WIDEST_C
+    latest = limit - _NARROWEST_C
+    earliest = latest if followed.hard_disk else limit - _WIDEST_C
     start = max(earliest, min(earliest if usual is None else usual, latest))
     return _Rise(start, limit, need.speeds[fan])
 
@@ -400,16 +421,28 @@ def _graph(
         # Averaging already holds back short spikes.
         0.0 if one.averaging.seconds is not None else up,
         down,
-        _SLOWER_AFTER_C if one.heated else _UNKNOWN_SLOWER_AFTER_C,
+        _SLOWER_AFTER_C if one.heated or one.hard_disk else _UNKNOWN_SLOWER_AFTER_C,
     )
 
 
-def _always(
-    fan: str, one: Followed, limit: float, percent: float, taken: set[str]
+def _net(
+    fan: str,
+    one: Followed,
+    source: str,
+    limit: float,
+    speeds: Speeds,
+    taken: set[str],
 ) -> GraphCurve:
-    points = ((COLDEST_C, percent), (limit + FULL_SPEED_C, percent))
-    name = unique_name(f"{fan} (constant)", taken)
-    return GraphCurve(name, one.sensors[0], points, _UP_S, _DOWN_S, _SLOWER_AFTER_C)
+    """For a fan that does not cool this part, as far as the test shows. Another fan can
+    break, and a load can be new. source: of the part, without jumps of some seconds."""
+    return GraphCurve(
+        unique_name(f"{fan} if {one.name} stays too hot", taken),
+        source,
+        last_resort(speeds.quiet, limit, speeds.gaps),
+        _SLOW_UP_S,
+        _SLOW_DOWN_S,
+        _SLOWER_AFTER_C,
+    )
 
 
 def _rise_for_unknown(
@@ -423,7 +456,7 @@ def _rise_for_unknown(
     needs, so the curve goes all the way to full speed, and begins early for that."""
     # But it must not make normal use louder, or the load that the test did have.
     start = max(
-        limit - _UNKNOWN_C,
+        limit - (_CLOSE_C if followed.hard_disk else _UNKNOWN_C),
         min(expected_c or 0.0, limit - _NARROWEST_C),
         min(followed.everyday_c or 0.0, limit - _CLOSE_C),
     )

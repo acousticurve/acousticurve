@@ -119,7 +119,23 @@ def test_what_chance_may_hide_calls_no_fan_that_does_not_cool_the_part() -> None
     model = measured({CPU: 70, RAM: 50}, {FRONT: {CPU: 24}, FLOOR: {CPU: 0.4, RAM: 18}})
     joint = {FRONT: 50.0, FLOOR: 60.0}
     found, _ = needs(model, {CPU: 79, RAM: 60}, joint)
-    assert found[CPU,] == Need({FRONT: 50}, frozenset({FRONT}))
+    assert found[CPU,].speeds == {FRONT: 50}
+    assert found[CPU,].cools == {FRONT}
+
+
+def test_above_the_limit_all_fans_that_may_cool_a_part_help() -> None:
+    fans = {FRONT: {CPU: 24.0}, REAR: {CPU: 0.5}, FLOOR: {CPU: 0.3}}
+    joint = {FRONT: 60.0, REAR: 20.0, FLOOR: 20.0}
+    found, _ = needs(measured({CPU: 70}, fans), {CPU: 80}, joint)
+    assert found[CPU,].cools == {FRONT} and found[CPU,].helps == {FRONT, REAR}
+
+
+@pytest.mark.parametrize("degrees", [0.7, 0.1, 0.0])
+def test_a_part_that_no_fan_cools_by_itself_has_them_all(degrees: float) -> None:
+    fans = {fan: {CPU: degrees} for fan in FANS}
+    joint = dict.fromkeys(FANS, 20.0)
+    found, _ = needs(measured({CPU: 70}, fans), {CPU: 80}, joint)
+    assert not found[CPU,].cools and found[CPU,].helps == {*FANS}
 
 
 def test_a_part_without_a_target_has_no_answer() -> None:

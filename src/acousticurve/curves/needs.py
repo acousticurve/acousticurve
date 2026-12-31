@@ -13,6 +13,8 @@ from .search import quietest_speeds
 from .speeds import FULL, Speeds
 
 _ROUNDING = 1e-3
+_MAY_COOL = 0.4
+"""Times what is noticeable. A fan that did less for a part in the test is no help."""
 _NEVER_DB = 200.0
 """So loud that a search takes any other speed first."""
 
@@ -26,8 +28,14 @@ class Need:
     """Of the fans that speed up for this part, where it is at its limit. All others
     can stay at their quiet speed."""
     cools: frozenset[str]
-    """The fans that cool it noticeably, with those above. Above the limit only these
-    help."""
+    """The fans that cool it noticeably, with those above."""
+    helps: frozenset[str] = frozenset()
+    """The fans that run at full speed a little above the limit: with those, all that
+    may cool it. Never empty."""
+
+    def __post_init__(self) -> None:
+        if not self.helps:
+            object.__setattr__(self, "helps", self.cools)
 
 
 def find_needs(
@@ -111,7 +119,10 @@ class _Alone:
                 follow.remove(least)
                 speeds = without
         faster = {f: p for f, p in speeds.items() if p > self._quiet[f]}
-        return Need(faster, frozenset(cools | faster.keys()))
+        cools |= faster.keys()
+        helps = cools | {fan for fan, times in most.items() if times >= _MAY_COOL}
+        # Fans can cool a part together of which none does so noticeably by itself.
+        return Need(faster, frozenset(cools), frozenset(helps or self._joint))
 
     def _most(self, fan: str) -> float:
         """1 or more if it cools this part noticeably."""
@@ -185,7 +196,8 @@ def _up_to(
         # knows which part that was for.
         for part in found if most is None else [most]:
             need = found[part]
-            found[part] = Need({**need.speeds, fan: percent}, need.cools | {fan})
+            speeds = {**need.speeds, fan: percent}
+            found[part] = Need(speeds, need.cools | {fan}, need.helps | {fan})
     return found
 
 

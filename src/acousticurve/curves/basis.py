@@ -192,6 +192,10 @@ def find_basis(
         for fan in fans
         if not any(e.matters for e in effects[fan])
     }
+    without = {**at_full, **idle}
+    if any(model.temperature(s, without) > most for s, most in targets.items()):
+        # The others are not enough, so what these do has to count.
+        idle.clear()
     return Basis(
         model,
         fans,
