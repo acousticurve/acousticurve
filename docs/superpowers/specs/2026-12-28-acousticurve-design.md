@@ -1207,25 +1207,39 @@ help, that is a little above the speed under full load. If they cannot, they run
 keeps the CPU there. A flatter end would be quieter, but then the curve would no longer reach full speed at the limit.
 Only a higher limit helps, so the pages say that.
 
-Simulated with 300 PCs of 2 to 64 cores, on seeds that neither the design nor the tests used, before the second try, the
-minute afterwards and the kept speeds were added. Half of them do not have
-the effect, a third has no power reading. "Game" is 50 minutes with a few busy cores and the GPU load, "game after full
-load" is 20 minutes of it after 40 minutes with everything under load:
+Simulated with 300 PCs of 2 to 64 cores, on seeds that neither the design nor the tests used. On about half of them a few
+cores were at least 2 °C hotter, and three in ten had no power reading. "Game" is 50 minutes with a few busy cores and the
+GPU load, "game after full load" is 20 minutes of it after 40 minutes with everything under load. 294 PCs finished both
+tests with confirmed speeds:
 
 | CPU over its limit | Before | Now |
 | --- | --- | --- |
-| Game, 107 PCs where a few cores are hotter and fans have at least 5 °C of room | 1 | 0 |
-| Game after full load, the same PCs | 28, 24 of them by more than 1 °C | 17, 11 of them |
-| Game, 24 PCs with 0 to 5 °C of room | 6, all by less than 1 °C | 6 |
-| Game, 11 PCs that are over it even at 100% | 11 | 11 |
+| Game, 120 PCs where a few cores are hotter and fans have at least 5 °C of room | 0 | 0 |
+| The same in a room that is 5 °C warmer | 13 | 4 |
+| Game after full load, the same PCs | 31, 23 of them by more than 1 °C | 17, 13 of them |
+| Game, 22 PCs with 0 to 5 °C of room | 5, all by less than 1 °C | 4 |
+| Game, 9 PCs that are over it even at 100% | 9 | 9 |
 | Full load, all PCs | 0 | 0 |
 
-On the 107 PCs the curves got louder by 0.15 ± 0.24 dB in the game and by 1.05 ± 0.29 dB under full load. On the 153
-without the effect nothing changed (0.11 ± 0.14 and -0.08 ± 0.16 dB). During the tests no part passed a limit; the closest
-came 0.5 °C below it, instead of 1.9.
+On the 120 PCs the loudness in the game did not change (-0.02 ± 0.26 dB), and under full load the curves got louder by
+0.82 ± 0.30 dB. On the 143 without the effect nothing changed (-0.17 ± 0.25 and -0.26 ± 0.27 dB). During the tests no part
+passed a limit; the closest came 1.0 °C below it, instead of 1.9. The same test ended for heat on 5 PCs before and now. On
+one more, the new speeds were not confirmed any more, because of its GPU.
 
-**Not known yet:** all of this is simulated, with a hot spot that grows with the watts of the busiest core. How long real
-coolers lag, and whether Windows keeps the threads on a hybrid CPU's fast cores, was not measured.
+The Quick test got longer by 2.5 minutes (median; 4.6 on average) if a few cores are not hotter, and by 9.4 (11.3) if they
+are. That is more than the goal of 6 minutes, because of the second try and the minute afterwards.
+
+**On the real PC (Ryzen 9 9900X, 31 December, limit 85 °C):** Windows' number of cores was right, so the test took 6. With
+all fans at 100% that load was stopped after 23 seconds, and in the second try, from a cooled PC, once more. The highest
+reading was 85.6 °C. The load ended and the fans were given back each time.
+
+**Fewer cores if half of them were too hot?** The search ends then, so a quarter was never tried on that PC, although many
+games use only 2 to 4 cores. Simulated and not built: of 5317 PCs, 121 were too hot with half of their cores, and only on
+4 of those would trying a quarter have changed the speeds. With a hot spot twice as strong, that was 26 of 202. Their needed
+speeds got 4 dB louder (median), and in a game after full load all 26 passed their limit as before. It would take 5 to 11
+minutes more.
+
+**Not known yet:** how long real coolers lag, and whether Windows keeps the threads on a hybrid CPU's fast cores.
 
 SSDs were tried the same night. Reading 6 GB/s from two of them warmed them by 16 °C in 9 minutes, and four minutes with
 all case fans at 100% did not cool them, while the RAM got 10 °C cooler. A load for drives would lengthen the test and

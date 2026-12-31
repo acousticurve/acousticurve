@@ -178,7 +178,7 @@ again, and from round to round fans only get faster. After this check, none of t
 **Why a few busy cores are tried too.** If only a few cores work, each of them gets more power, and on some CPUs such a
 core gets hotter than with all of them busy. Many games use a CPU like that. In a simulation of 300 PCs, half of them had
 this effect. The curves that take it into account let the CPU pass its limit less often in a game after a heavy load: on
-17 instead of 28 of the 107 PCs whose fans have enough room to help. In return, their fans are about 1 dB louder under
+17 instead of 31 of the 120 PCs whose fans have enough room to help. In return, their fans are about 1 dB louder under
 full load.
 
 Those are simulated PCs. The cooling test hasn't run on a real one yet. [Cooling test and new
