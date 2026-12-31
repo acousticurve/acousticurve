@@ -351,9 +351,11 @@ def test_a_check_that_confirms_nothing_can_run_again(
 ) -> None:
     """lower: how far the limits are below the highest that the page allows."""
     session = window.session
-    for row in session.cooling_page().limits:
+    # The board's sensors never change here, so the test does without their limits.
+    rows = [row for row in session.cooling_page().limits if not row.on_board]
+    for row in rows:
         session.set_limit(row.part, row.highest - lower)
-    highest = {float(row.highest) for row in session.cooling_page().limits}
+    highest = {float(row.highest) for row in rows}
 
     def too_hot(*given: object) -> TooHot:
         return TooHot(window.fans)
@@ -373,7 +375,7 @@ def test_a_check_that_confirms_nothing_can_run_again(
     assert session.page == "cooling"
     if lower:
         session.show_next()
-        for row in session.cooling_page().limits:
+        for row in rows:
             session.set_limit(row.part, row.highest)
     window.told.clear()
     window.run()

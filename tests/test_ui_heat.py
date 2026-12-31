@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import replace
 
 from acousticurve.fancontrol.model import Readings, Temperature
 from acousticurve.ui.heat import heat_rows, heat_text, obstacle
@@ -27,7 +28,7 @@ def test_sensors_of_one_kind_are_one_row_with_the_hottest() -> None:
         ("CPU", "52 °C", ""),
         ("GPU", "40 °C", ""),
         ("RAM", "42 °C", ""),
-        ("PCIe x16", "38 °C", "Others"),
+        ("PCIe x16 slot", "38 °C", "Motherboard"),
     ]
     assert rows[0].limit_text == "Fans at full speed at 85 °C"
     assert (rows[0].filled, rows[0].limit) == (0.52, 0.85)
@@ -74,6 +75,22 @@ def test_after_ten_minutes_it_says_where_to_look() -> None:
     assert found.help.endswith(
         "Something is keeping the PC under load. Check Task Manager."
     )
+
+
+def test_a_hot_board_sensor_says_how_to_do_without_it() -> None:
+    vrm = Temperature(
+        "/lpc/x/temperature/4", "VRM MOS", 90, guarded=False, own_name="VRM MOS"
+    )
+    found = obstacle([CPU, vrm], at((CPU, 45), (vrm, 82)), False, 0)
+    assert found is not None and found.fact == "The VRM is at 82 °C."
+    assert found.help.endswith(
+        "If the sensor cannot be right, press Remove the limit beside VRM under "
+        "Temperature limits."
+    )
+    # The user's own curves follow this one, so it has a limit in any case.
+    used = replace(vrm, guarded=True)
+    found = obstacle([CPU, used], at((CPU, 45), (used, 82)), False, 0)
+    assert found is not None and "Remove" not in found.help
 
 
 def test_a_card_that_sleeps_is_in_nobodys_way() -> None:

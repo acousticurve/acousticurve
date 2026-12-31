@@ -3,6 +3,8 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from ..fancontrol.board import is_board
+from ..measure.board_sensors import MATTERS_ON_BOARD_C, wrong_sensors
 from ..measure.cooling_model import CoolingResult, less_load
 from ..pairs import Pulses
 from ..profile.store import Profile
@@ -172,7 +174,10 @@ def build_plan(
         main, shown = max(
             named or nets,
             key=lambda pair: _importance(
-                effects[fan], followed[pair[0]], temperatures[pair[0]]
+                effects[fan],
+                followed[pair[0]],
+                temperatures[pair[0]],
+                on_board=is_board(followed[pair[0]].sensors[0]),
             ),
         )
         follows = {
@@ -201,6 +206,7 @@ def build_plan(
                     averaged,
                     cooling.names,
                     until=until,
+                    on_board=_cooled_on_board(fan, speeds[fan].quiet, model, cooling),
                 )
                 + runs_faster(
                     _faster(fan, basis.speeds[fan].quiet, cool, names),
@@ -353,12 +359,33 @@ def _most(effects: Sequence[Effect], followed: Followed) -> float | None:
 
 
 def _importance(
-    effects: Sequence[Effect], followed: Followed, plan: TemperaturePlan
-) -> tuple[bool, float, float]:
-    """The part that a fan cools most, or else the one closest to its limit."""
+    effects: Sequence[Effect],
+    followed: Followed,
+    plan: TemperaturePlan,
+    *,
+    on_board: bool,
+) -> tuple[bool, bool, float, float]:
+    """The part that a fan cools most, or else the one closest to its limit. The board
+    comes last: its parts are often far below any limit."""
     most = _most(effects, followed)
     expected = float("-inf") if plan.predicted_c is None else plan.predicted_c
-    return most is not None, most or 0.0, expected - plan.limit_c
+    return most is not None, not on_board, most or 0.0, expected - plan.limit_c
+
+
+def _cooled_on_board(
+    fan: str, slowest: float, model: CoolingModel, cooling: CoolingResult
+) -> tuple[str, ...]:
+    """The parts without a limit, the one that it cools most first."""
+    wrong = wrong_sensors(cooling)
+    found: dict[str, float] = {}
+    for sensor in model.sensors:
+        if sensor in cooling.limits or sensor in wrong or not is_board(sensor):
+            continue
+        part, effect = part_name(sensor, cooling), model.effect(fan, sensor, slowest)
+        if part.is_hidden or effect.degrees < MATTERS_ON_BOARD_C or not effect.matters:
+            continue
+        found[part.short] = max(found.get(part.short, 0.0), effect.degrees)
+    return tuple(sorted(found, key=lambda short: -found[short]))
 
 
 @dataclass(frozen=True)

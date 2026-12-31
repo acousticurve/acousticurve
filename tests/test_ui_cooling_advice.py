@@ -16,7 +16,7 @@ FOUND = [
     Temperature(GPU, GPU_NAME, 85),
     Temperature(VRM, "VRM", 80),
 ]
-"""So the page allows 85 and 80 °C, and has no row for the VRM."""
+"""So the page allows 85 and 80 °C, and any limit up to 97 °C for the VRM."""
 CLOSE = "{} got above its limit with every tested fan at full speed."
 
 
@@ -27,7 +27,7 @@ CLOSE = "{} got above its limit with every tested fan at full speed."
         (CPU_NAME, {**LIMITS, CPU: 84.0}, True),
         (CPU_NAME, {**LIMITS, GPU: 60.0}, False),
         (GPU_NAME, {**LIMITS, GPU: 60.0}, True),
-        ("VRM", {**LIMITS, VRM: 60.0}, False),
+        ("VRM", {**LIMITS, VRM: 60.0}, True),
         ("Something else", {**LIMITS, GPU: 60.0}, None),
         ("Something else", LIMITS, False),
     ],

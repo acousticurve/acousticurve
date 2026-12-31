@@ -4,8 +4,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from ..curves.few_cores import OnFewCores, on_few_cores
+from ..fancontrol.board import is_board
 from ..fancontrol.model import Readings
-from ..fancontrol.warmth import part_of
+from ..fancontrol.warmth import by_part, part_of
+from ..measure.board_sensors import (
+    MATTERS_ON_BOARD_C,
+    case_warmed_c,
+    wrong_sensors,
+)
 from ..measure.cooling_model import (
     ALL_AT_FULL,
     ENDED_EARLY,
@@ -13,6 +19,7 @@ from ..measure.cooling_model import (
     LESS_LOAD,
     MATTERS_C,
     CoolingResult,
+    CoolingStep,
     LeftOutStep,
     less_load,
 )
@@ -22,7 +29,7 @@ from ..measure.cooling_together import compared_with, is_shared
 from ..measure.drift import Drift
 from ..profile.store import Profile
 from ..units import format_temperature
-from .heat import heat_rows
+from .heat import ON_BOARD, along_bar, heat_rows
 from .pages import CoolingFan, HeatRow, Message
 from .results import split_reason
 from .state import hours_range_text, isolated, listed
@@ -32,6 +39,12 @@ _UNCHECKED = (
     "The new speeds are not confirmed",
 )
 """How the test's notes about that begin."""
+_WARMED_C = 1.5
+"""The PC did, from the start of the test to its end. Less can be chance."""
+_WARMER_AT_THE_END = "at the end than at the start with the same fan speeds. The room"
+"""In notes of 0.1.0, one for each sensor."""
+_NO_MARK = -1.0
+"""Along the bar of a temperature without a limit."""
 _COOLER_C = 2.0
 """So far below every limit, slower fans make a difference that people hear."""
 
@@ -48,6 +61,12 @@ class Warmer:
     """The speed that this is compared with. None: 100%, as that of all other fans."""
     others: float = FULL
     """What the other fans in the test ran at, both times."""
+    on_board: bool = False
+    """By a sensor of the motherboard."""
+
+    @property
+    def matters(self) -> bool:
+        return self.degrees >= (MATTERS_ON_BOARD_C if self.on_board else MATTERS_C)
 
 
 @dataclass(frozen=True)
@@ -70,6 +89,8 @@ class FanFinding:
     """The slowest speed that was measured."""
     than: float | None = None
     """What that is compared with, as for Warmer."""
+    below_c: float = MATTERS_C
+    """No other part got this much warmer."""
     too_hot: tuple[TooHot, ...] = ()
     disturbed: bool = False
     """There is no step that counts, as something else changed the load."""
@@ -129,7 +150,8 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
             percent, than = than, percent
             slow, fast = before, slowest
         for sensor, part in names.items():
-            if sensor not in result.limits:
+            on_board = is_board(sensor)
+            if sensor not in result.limits and not on_board:
                 # Such as that of a voltage regulator in the CPU.
                 continue
             if sensor not in slow.temperatures or sensor not in fast.temperatures:
@@ -139,7 +161,7 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
             if known is None or degrees > known.degrees:
                 others = FULL if than is None else before.asked
                 most[part] = Warmer(
-                    part, degrees, percent, slowest.settled, than, others
+                    part, degrees, percent, slowest.settled, than, others, on_board
                 )
     left = [
         _too_hot(one, names[one.sensor], spins_at)
@@ -148,15 +170,13 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
     ]
     fastest = {one.part: one for one in sorted(left, key=lambda one: one.percent)}
     first = min(most.values(), key=lambda w: w.percent, default=None)
+    warmer = [w for w in most.values() if w.matters]
+    is_less = any(w.degrees >= MATTERS_C for w in most.values() if not w.matters)
     return FanFinding(
-        tuple(
-            sorted(
-                (w for w in most.values() if w.degrees >= MATTERS_C),
-                key=lambda w: -w.degrees,
-            )
-        ),
+        tuple(sorted(warmer, key=lambda w: -w.degrees)),
         None if first is None else first.percent,
         None if first is None else first.than,
+        MATTERS_ON_BOARD_C if is_less else MATTERS_C,
         tuple(fastest.values()),
         disturbed=bool(steps) and not good,
     )
@@ -171,22 +191,26 @@ def _too_hot(left: LeftOutStep, part: str, spins_at: float) -> TooHot:
 
 
 def finding_text(found: FanFinding, *, fahrenheit: bool) -> str:
-    """Such as "GPU 4 °C and RAM 2 °C warmer at 40%." Empty for one without any."""
+    """Such as "GPU 4 °C and RAM 2 °C warmer at 40%. Motherboard: VRM 5 °C warmer at
+    40%." Empty for one without any."""
 
     def at(percent: float, than: float | None) -> str:
         return f"{percent:.0f}%" + ("" if than is None else f" than at {than:.0f}%")
 
     texts: list[str] = []
-    for percent, than in dict.fromkeys((w.percent, w.than) for w in found.warmer):
+    ordered = dict.fromkeys((w.on_board, w.percent, w.than) for w in found.warmer)
+    for kind in sorted(ordered, key=lambda one: one[0]):
+        on_board, percent, than = kind
         parts = [
             f"{w.part} {'' if w.settled else 'at least '}"
             f"{difference_text(w.degrees, fahrenheit=fahrenheit)}"
             for w in found.warmer
-            if (w.percent, w.than) == (percent, than)
+            if (w.on_board, w.percent, w.than) == kind
         ]
-        texts.append(f"{listed(parts)} warmer at {at(percent, than)}.")
+        where = "Motherboard: " if on_board else ""
+        texts.append(f"{where}{listed(parts)} warmer at {at(percent, than)}.")
     if not found.warmer and found.percent is not None:
-        least = difference_text(MATTERS_C, fahrenheit=fahrenheit)
+        least = difference_text(found.below_c, fahrenheit=fahrenheit)
         where = at(found.percent, found.than)
         texts.append(f"No part more than {least} warmer at {where}.")
     for hot in found.too_hot:
@@ -212,8 +236,12 @@ def difference_text(celsius: float, *, fahrenheit: bool) -> str:
 def answer(result: CoolingResult, *, fahrenheit: bool) -> tuple[str, str]:
     """For a whole test."""
     count = len(result.plan.fans)
-    matter = [f for f in result.plan.fans if finding(result, f).matters]
+    found = {f: finding(result, f) for f in result.plan.fans}
+    matter = [f for f, one in found.items() if one.matters]
     least = difference_text(MATTERS_C, fahrenheit=fahrenheit)
+    if not matter:
+        most = max((one.below_c for one in found.values()), default=MATTERS_C)
+        least = difference_text(most, fahrenheit=fahrenheit)
     text = f"A part got at least {least} warmer when one of them ran slower."
     if count == 1:
         name = isolated(result.fans.get(result.plan.fans[0], "This fan"))
@@ -442,6 +470,7 @@ def notes(result: CoolingResult, *, fahrenheit: bool = False) -> tuple[str, ...]
         if not note.startswith(
             (ENDED_EARLY, ENDED_EARLY_0_0_1, ALL_AT_FULL, *_UNCHECKED)
         )
+        and _WARMER_AT_THE_END not in note
     ]
     less = less_load(result.load_shares)
     if less and not any(LESS_LOAD in note for note in found):
@@ -453,7 +482,21 @@ def notes(result: CoolingResult, *, fahrenheit: bool = False) -> tuple[str, ...]
     found += few_cores_notes(result, fahrenheit=fahrenheit)
     if about_power := _without_power(result):
         found.append(about_power)
+    if about_the_start := _changed_since_the_start(result, fahrenheit=fahrenheit):
+        found.append(about_the_start)
     return tuple(found)
+
+
+def _changed_since_the_start(result: CoolingResult, *, fahrenheit: bool) -> str:
+    degrees = case_warmed_c(result)
+    if abs(degrees) < _WARMED_C:
+        return ""
+    about = difference_text(abs(degrees), fahrenheit=fahrenheit)
+    return (
+        f"Your PC was about {about} {'warmer' if degrees > 0 else 'cooler'} at the end "
+        "of the test than at the start, with the same fan speeds. The results allow "
+        "for that."
+    )
 
 
 def _without_power(result: CoolingResult) -> str:
@@ -498,15 +541,51 @@ def under_load(
         limit_words="Your limit:",
     )
     # Hot is what the test was for, so nothing here is a warning.
-    return title, tuple(replace(row, warm=False) for row in rows)
+    rows = tuple(replace(row, warm=False) for row in rows)
+    return title, (*rows, *_without_limit(result, step, fahrenheit=fahrenheit))
+
+
+def _without_limit(
+    result: CoolingResult, step: CoolingStep, *, fahrenheit: bool
+) -> tuple[HeatRow, ...]:
+    """Those of the motherboard, which can do without."""
+    wrong = wrong_sensors(result)
+    sensors = [
+        result.temperature(s)
+        for s in step.temperatures
+        if is_board(s) and s in result.names and s not in {*result.limits, *wrong}
+    ]
+    rows: list[HeatRow] = []
+    for part, found in by_part(sensors):
+        if part.is_hidden:
+            continue
+        hottest = max(step.temperatures[t.identifier] for t in found)
+        rows.append(
+            HeatRow(
+                part.short,
+                format_temperature(hottest, fahrenheit=fahrenheit),
+                along_bar(hottest),
+                _NO_MARK,
+                "No limit",
+                ", ".join(t.name for t in found),
+                group=ON_BOARD,
+            )
+        )
+    return tuple(rows)
 
 
 def _part_names(result: CoolingResult) -> Mapping[str, str]:
-    """Of each sensor. One of an unknown part counts if it has a limit."""
+    """Of each sensor. One of an unknown part counts if it has a limit, and one of the
+    motherboard if it can be right."""
     names: dict[str, str] = {}
+    wrong = wrong_sensors(result)
     for sensor, name in result.names.items():
         part = part_of(result.temperature(sensor))
-        if part.known:
+        if part.is_hidden or sensor in wrong:
+            continue
+        if part.board is not None:
+            names[sensor] = part.short if part.known else isolated(part.short)
+        elif part.known:
             names[sensor] = part.short
         elif sensor in result.limits:
             names[sensor] = isolated(name)

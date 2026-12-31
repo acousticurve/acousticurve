@@ -302,7 +302,7 @@ class Cooling:
 
     def _limits_now(self) -> dict[str, float]:
         found = self._fans.found
-        return {} if found is None else self._limits_here.by_sensor(found.temperatures)
+        return {} if found is None else self._limits_here.by_sensor(found.with_board)
 
     @property
     def _limits_here(self) -> PartLimits:
@@ -368,7 +368,7 @@ class Cooling:
         if found is None:
             return ()
         return (limits or self._limits_here).rows(
-            found.temperatures, self._fans.readings, fahrenheit=self._fans.fahrenheit
+            found.with_board, self._fans.readings, fahrenheit=self._fans.fahrenheit
         )
 
     def _before(self) -> CoolingPage:
@@ -565,10 +565,10 @@ class Cooling:
         chosen = tuple(f.identifier for f in self._chosen() if f.identifier in fans)
         if sound is None or found is None or not chosen:
             return None
-        limits = self._limits.lowered(limits_c, found.temperatures)
+        limits = self._limits.lowered(limits_c, found.with_board)
         return CoolingSetup(
             replace(self._plan(full=full), fans=chosen),
-            limits.by_sensor(found.temperatures),
+            limits.by_sensor(found.with_board),
             sound,
             air_cooled=self._fans.air_cooled,
             has_gpu=self._gpu.separate,
@@ -591,8 +591,8 @@ class Cooling:
         spins = self._spins()
         limits: tuple[LimitRow, ...] = ()
         if found is not None:
-            limits = self._limits.lowered(limits_c, found.temperatures).rows(
-                found.temperatures,
+            limits = self._limits.lowered(limits_c, found.with_board).rows(
+                found.with_board,
                 self._fans.readings,
                 fahrenheit=self._fans.fahrenheit,
             )
@@ -622,7 +622,7 @@ class Cooling:
         """People have accepted a test like this. Its limits count until it is done,
         and are not what people chose."""
         if self._fans.found is not None:
-            now = self._fans.found.temperatures
+            now = self._fans.found.with_board
             self._requested = self._limits.lowered(limits_c, now)
         self._full = full
 
@@ -645,20 +645,20 @@ class Cooling:
             names = {**setup.earlier.fans, **names}
         else:
             self._path = None
-            own = setup.limits == self._limits.by_sensor(found.temperatures)
+            own = setup.limits == self._limits.by_sensor(found.with_board)
             self._lent = None if own else self._requested
         self._requested = None
         self._why = self._save_error = self._measured = ""
         self._nothing = self._choosing = self._limits_only = False
         self._trouble = ""
         self.running = self._chart = RunningCooling(
-            setup, names, found.temperatures, self._clock
+            setup, names, found.with_board, self._clock
         )
         self._run = self._services.prepare_test(link, setup)
         tested = listed([names.get(fan, fan) for fan in setup.plan.fans])
         _logger.info("Cooling test of %s, limits %s", tested, dict(setup.limits))
         self._link = link
-        self._heat = CoolingHeat(found.temperatures, names, self._clock)
+        self._heat = CoolingHeat(found.with_board, names, self._clock)
 
     def progressed(self, now: CoolingProgress) -> None:
         if self.running is not None:
@@ -892,7 +892,7 @@ class Cooling:
         if [row.degrees for row in own] == [row.degrees for row in now]:
             return ()
         does = "The new speeds are checked" if is_whole(result) else "The test goes on"
-        limits = ", ".join(f"{row.part} {row.text}" for row in now)
+        limits = ", ".join(f"{row.part} {row.text}" for row in now if row.degrees)
         return (
             Message(
                 "unknown",
@@ -904,7 +904,7 @@ class Cooling:
 
     @property
     def _shown(self) -> Sequence[Temperature]:
-        return () if self._fans.found is None else self._fans.found.temperatures
+        return () if self._fans.found is None else self._fans.found.with_board
 
     def _rises(self, why: str, result: CoolingResult | None) -> bool | None:
         """Whether a higher limit can help after a test that ended for this reason."""

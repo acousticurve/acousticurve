@@ -64,6 +64,14 @@ RAM starts at 65 °C, SSDs at 70 °C and other drives at 50 °C with all three, 
 stand less. "Drive" stands for hard disks, and for drives that FanControl doesn't show as an SSD. Hard disks may get up
 to 60 °C, so the highest limit for these drives is 55 °C.
 
+**Sensors of your motherboard** have their own list. Only parts whose maximum is published start with a limit: the
+voltage regulators (VRM) and, on boards for Intel CPUs, the chipset, both 90 °C. Both are usually far below that, and
+then make no fan faster. AMD publishes no maximum for its chipsets. For every other sensor, press **Set a limit** if you
+know what it measures. **Remove the limit** is for a sensor that shows a wrong value. A sensor without a limit is measured
+too, but no fan speeds up for it. The board's own reading of the CPU isn't listed, because the CPU reports its temperature
+itself. If a sensor turns out to be wrong during the test, the test ignores its limit and the results say so, as in "VRM
+MOS shows values that cannot be right, so the test ignored its limit."
+
 You can also change the limit of a single part. The highest you can set for a CPU or GPU is 5 °C below its maximum. The
 choice then shows what you changed. If you choose again, the limits of the CPU and GPU follow the new choice, and those
 of RAM and drives stay as they are. The app remembers your limits for the next test.
@@ -148,6 +156,13 @@ The title sums it up, such as "3 of your 4 fans make a difference". Each fan the
 - **"No part more than 1 °C warmer at 30% than at 60%."** On its own, this fan makes little difference. Several such
   fans together can still matter.
 - **"CPU got above its limit at 30%, with the other fans at 60%."** This speed was skipped.
+- **"Motherboard: VRM 5 °C and System #1 4 °C warmer at 40%."** These sensors belong to your motherboard, and have the
+  names that FanControl shows. They count from 2 °C on, because most of them only show whole degrees. A sensor that never
+  changes, or jumps by many degrees within a second, is left out: many boards list one that nothing is connected to.
+
+**"Your PC was about 3 °C warmer at the end of the test than at the start, with the same fan speeds. The results allow for
+that."** Drives, RAM and the motherboard take long to warm up, and the room can get warmer too. This is normal, and you
+don't need to do anything.
 
 **"With only 4 busy cores, as in many games, your CPU gets 5 °C hotter than with all cores busy."** Each busy core gets
 more power if the others have nothing to do. If the page adds that the new curves take that into account, their speeds
@@ -207,7 +222,8 @@ sentence above it says which parts the fan follows, and over how many seconds th
 the CPU or GPU.
 
 **A fan speeds up only for the parts that it cools**, and only as far as each of them needs it. If only your CPU is hot, a
-fan that cools your RAM and not your CPU stays quiet. From 3 °C above
+fan that cools your RAM and not your CPU stays quiet. If a fan only cooled sensors of your motherboard that have no limit,
+its text says so. To make it speed up for one of them, set a limit and check the new speeds. From 3 °C above
 a limit, every fan that may cool this part runs at 100%. If that is not enough, because a fan is broken or a load is new,
 all fans do from 5 °C above it. For a CPU or GPU, that second step looks at the average of a minute, so that a jump of a
 few seconds doesn't make every fan loud. A fan that cooled nothing in the test stays quiet until then.

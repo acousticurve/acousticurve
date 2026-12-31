@@ -409,7 +409,9 @@ class Desk:
                     f"There is no limit for {part}. There are limits for "
                     f"{listed(list(rows)) or 'no part'}."
                 )
-            if wanted > row.degrees:
+            if not row.degrees and wanted > row.highest:
+                raise RefusedError(f"The highest limit for {part} is {row.highest} °C.")
+            if 0 < row.degrees < wanted:
                 raise RefusedError(
                     f"The limit for {part} is {row.degrees} °C. A request can only "
                     "name a lower one. Only the person can raise it, on the Cooling "

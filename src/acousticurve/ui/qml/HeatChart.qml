@@ -40,6 +40,16 @@ Panel {
                 "ink": Theme.ink2,
                 "width": 1.5,
                 "dashes": [1, 2]
+            },
+            "VRM": {
+                "ink": Theme.ink2,
+                "width": 1,
+                "dashes": []
+            },
+            "Chipset": {
+                "ink": Theme.ink2,
+                "width": 1,
+                "dashes": [4, 2.5]
             }
         })
     readonly property var ends: placed()

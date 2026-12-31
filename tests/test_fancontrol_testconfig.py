@@ -17,6 +17,7 @@ from fake_fancontrol import (
     user_config,
 )
 
+from acousticurve.fancontrol.board import is_board
 from acousticurve.fancontrol.config import objects, section
 from acousticurve.fancontrol.guards import (
     highest_limit,
@@ -338,3 +339,46 @@ def test_a_hard_disk_that_says_it_can_stand_less_has_a_lower_limit() -> None:
     found = list_temperatures({}, sensors)[0]
     assert (found.limit_c, found.maximum_c) == (50, 55)
     assert highest_limit(found) == 50
+
+
+def on_board(number: int, name: str, value: float | None = 40.0) -> Sensor:
+    return Sensor(f"/lpc/x/temperature/{number}", "Temperature", name, "A Board", value)
+
+
+def maximums_of(*sensors: Sensor) -> dict[str, float | None]:
+    listed = list_temperatures(EMPTY_CONFIG, sensors)
+    assert not any(t.guarded for t in listed if is_board(t.identifier))
+    return {t.own_name: t.maximum_c for t in listed if t.own_name}
+
+
+def test_only_parts_of_the_board_with_a_data_sheet_have_a_maximum() -> None:
+    board = [
+        on_board(0, "System #1"),
+        on_board(1, "PCH"),
+        on_board(2, "CPU"),
+        on_board(4, "VRM MOS"),
+        on_board(5, "Temperature #3"),
+    ]
+    assert maximums_of(*board) == {
+        "System #1": None,
+        "PCH": None,
+        "CPU": None,
+        "VRM MOS": 105,
+        "Temperature #3": None,
+    }
+    intel = Sensor("/intelcpu/0/temperature/0", "Temperature", "CPU Package", "", 40)
+    assert maximums_of(*board, intel)["PCH"] == 105
+
+
+@pytest.mark.parametrize("value", [None, 106.0, 115.0])
+def test_a_board_sensor_that_cannot_be_right_has_no_limit(value: float | None) -> None:
+    assert maximums_of(on_board(4, "VRM MOS", value)).get("VRM MOS") is None
+
+
+def test_fancontrol_acts_on_no_board_sensor_that_the_user_does_not_use() -> None:
+    """One wrong reading would have every fan at 100% in the middle of a step."""
+    (vrm,) = list_temperatures(EMPTY_CONFIG, [on_board(4, "VRM MOS")])
+    assert highest_limit(vrm) == 97
+    assert with_limits([vrm], {vrm.identifier: 70.0}) == []
+    (used,) = with_limits([replace(vrm, guarded=True)], {vrm.identifier: 70.0})
+    assert used.limit_c == 73

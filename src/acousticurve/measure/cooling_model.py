@@ -325,6 +325,9 @@ class CoolingResult:
     up_to_limits: bool = False
     """The checked speeds let parts get as warm as their limits. False in results from
     before that, whose speeds kept every part some degrees cooler."""
+    own_names: Mapping[str, str] = field(default_factory=dict)
+    """Of the motherboard's sensors: what FanControl calls them without the board, also
+    where people gave them another name. Empty in results from before this."""
 
     def temperature(self, sensor: str, limit_c: float = 0.0) -> Temperature:
         """As FanControl's side describes one, to know which part it shows."""
@@ -333,4 +336,5 @@ class CoolingResult:
             self.names.get(sensor, sensor),
             limit_c,
             shows_gpu=bool(sensor) and sensor == self.gpu_sensor,
+            own_name=self.own_names.get(sensor, ""),
         )
