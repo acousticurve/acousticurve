@@ -395,13 +395,17 @@ def _rise(
         return _Rise(limit, limit, speeds.quiet)
     if fan not in need.helps:
         return None
-    if fan not in need.speeds:
+    at_limit = need.speeds.get(fan)
+    if not followed.heated and fan in need.cools:
+        # Nobody knows how much more it needs with a load of its own.
+        at_limit = max(needed, at_limit or 0.0)
+    if at_limit is None:
         return _Rise(limit, limit, speeds.quiet)
     usual = followed.everyday_c
     latest = limit - _NARROWEST_C
     earliest = latest if followed.hard_disk else limit - _WIDEST_C
     start = max(earliest, min(earliest if usual is None else usual, latest))
-    return _Rise(start, limit, need.speeds[fan])
+    return _Rise(start, limit, at_limit)
 
 
 def _graph(

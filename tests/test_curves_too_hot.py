@@ -113,6 +113,20 @@ def test_a_chip_that_is_hot_for_seconds_does_not_call_every_fan() -> None:
     assert max(speeds[FLOOR] for speeds in ran(made, CPU, [81.0] * 90)) == 100
 
 
+def test_a_part_without_a_load_of_its_own_has_its_fans_before_the_limit() -> None:
+    """The test shows which fans cool it, but not how warm its own load makes it. If
+    they only began at the limit, they would go to full speed and stay there."""
+    at_25 = {FRONT: {CPU: 12, RAM: 5}, REAR: {CPU: 12}}
+    measured = result({CPU: 65, RAM: 40}, at_25, {CPU: 75, RAM: 65})
+    steps = [replace(step, loads=("cpu", "gpu")) for step in measured.steps]
+    made = build_plan(SOUNDS, cooling(steps, measured.limits), {})
+    needed = {fan.identifier: fan.needed_percent for fan in made.fans}
+    assert needed[FRONT] > 25
+    at_limit = ran(made, RAM, [65.1] * 300)[-1]
+    assert at_limit[FRONT] == pytest.approx(needed[FRONT], abs=1)
+    assert at_limit[REAR] == at_limit[FLOOR] == 20
+
+
 @pytest.mark.parametrize(
     ("name", "limit", "starts", "slower_after"),
     [("Drive", 50, 45, 7), ("SSD", 70, 55, 10)],
