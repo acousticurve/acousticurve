@@ -690,8 +690,8 @@ A hysteresis of 6 °C is too little (6.2% in a room 5 °C warmer); 8 °C is as g
 **A part that no load of the test heated** (a skipped GPU load, or a drive) has other curves, as nothing is known about the
 speed that it needs. A jump over humming speeds could cool it by more than 7 °C, and the fans hunted. Fans now begin to
 speed up for it 15 °C below its limit instead of 10, reach two thirds of all their cooling 5 °C below it, and slow down
-only after 10 °C less. They never begin at a temperature that the part had in the test or in everyday use (up to 10 and
-5 °C below the limit), so neither gets louder. Simulated on 400 other PCs whose test had no GPU load; in brackets, only
+only after 10 °C less (since 9.23 only for a chip). They never begin at a temperature that the part had in the test or in
+everyday use (up to 10 and 5 °C below the limit), so neither gets louder. Simulated on 400 other PCs whose test had no GPU load; in brackets, only
 those with humming ranges:
 
 | Load | Hunts before | Hunts now | Louder |
@@ -1400,7 +1400,8 @@ quieter only by more than the level varied during the recording. Otherwise the s
 
 **Time.** A CPU core jumps within seconds and no fan prevents that, so averaging and response times stay as they were.
 Twice or half the average changed the time over the limit by about 5 s an hour. RAM and drives need 10 to 20 minutes, so their fans
-still begin 10 to 20 °C below the limit. Beginning later was quieter on simulated PCs and worse on the recording below.
+still begin 10 to 20 °C below the limit (since 9.23, 10 °C). Beginning later was quieter on simulated PCs and worse on the
+recording below.
 
 **On the real PC**, 5.7 hours of recorded temperatures, corrected for the other fan speeds with what the cooling test had
 measured (so calculated, not heard), "before" is 9.18:
@@ -1630,6 +1631,46 @@ On the real PC, the steps will still take their 10 minutes, as its drives and RA
 rounds take now is not measured.
 
 **The note about a round that ran out of time** names at most three parts, not every sensor.
+
+### 9.23 Quiet again after a load (2027-01-01)
+
+The first curves of a confirmed test that ran in FanControl on a real PC kept every limit through 18 minutes of full load.
+After it, all fans stayed at 60 to 82% for the three minutes of idle that followed. Two rules were wrong for slow parts:
+
+- *The start.* Without a recording of everyday use, a curve began 20 °C below the limit. One SSD of that PC is warmer
+  than that without any work. RAM, drives and sensors of the motherboard now begin 10 °C below it, as hard disks did. If
+  the test did not warm them, they still begin 15 °C below it, and hard disks 5 °C.
+- *The hysteresis.* A part without a load of its own had to get 10 °C cooler before a fan slowed down. These parts cool
+  down for many minutes, and to a temperature that may be only 5 °C below the start. For all but chips it is now 5 °C.
+
+The curves of the CPU and GPU, and the speeds at the limits, have not changed. A temperature from before the load would add
+nothing, as the start is never closer to the limit than these 10 °C.
+
+FanControl's own speeds in that run were calculated again from its temperatures. The simulated FanControl held 65, 82, 69,
+68, 75 and 60%, the real one 64, 82, 69, 67, 75 and 60%. It also showed that a rise of exactly the upward hysteresis is
+enough, which the simulation in the tests now does as well.
+
+154 simulated PCs, most with drives that idle 13 to 24 °C below their limit. "Quiet" is within 1 dB of the slowest
+speeds, watched for 40 minutes after 40 minutes of load. All columns but the first have the new start:
+
+| Hysteresis of slow parts | Before | 7 °C | 6 °C | **5 °C** | 4 °C |
+| --- | --- | --- | --- | --- | --- |
+| Quiet after a full load, average | 13.8 min | 9.9 min | 8.6 min | **7.0 min** | 5.5 min |
+| Not quiet after 40 minutes | 42 PCs | 24 | 18 | **10** | 5 |
+| Quiet after a game, average | 6.0 min | 3.2 min | 2.9 min | **2.7 min** | 2.4 min |
+| Seconds more than 1 °C over a limit, 40 minutes of full load | 12 | 14 | 14 | **14** | 14 |
+| The same for an hour in a room 5 °C warmer | 998 | 996 | 996 | **996** | 996 |
+| The same in a room 8 °C warmer | 1420 | 1438 | 1438 | **1438** | 1438 |
+| Hunts while RAM or a drive has its own load, of 402 runs | 0 | 0 | 1 | **3** | 5 |
+
+The averages of the limits hide differences in both directions: in the room that is 5 °C warmer, 10 PCs were over a limit
+for longer and 2 for less. The highest temperature of all PCs was the same. The three runs that hunted at 5 °C were RAM
+that the fans cool by 12 to 28 °C, and the fans turned four times in an hour. No drive did (81 PCs). 7 °C hunted
+nowhere, but in the recording of the real PC it kept the fans at up to 75% while idle. Starting 15 instead of 10 °C below
+the limit gained nothing at the limits.
+
+What the real PC does with these curves is not measured yet: the replay cannot show how much warmer slower fans leave its
+parts.
 
 ## 10. Changes from the idea document
 
