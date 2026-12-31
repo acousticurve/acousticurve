@@ -415,7 +415,8 @@ def _few_cores_note(found: OnFewCores, *, fahrenheit: bool) -> str:
     elif found.checked is False:
         text += (
             " The new speeds are only confirmed for all cores. If a few get your CPU "
-            "above its limit, the new curves run your fans faster, up to 100%."
+            "above its limit, the new curves run the fans that cool it faster, up to "
+            "100%, and then all fans if that is not enough."
         )
     return text
 

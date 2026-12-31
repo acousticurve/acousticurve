@@ -10,7 +10,7 @@ import numpy as np
 
 from ..curves.plan import CurveError, Point
 from ..fancontrol.model import FanControlError, FanLink, LongTestLink, Readings
-from ..limits import FULL_SPEED_C, TOO_WARM_C
+from ..limits import ALL_FANS_C, ALL_FANS_FROM_C, FULL_SPEED_C, TOO_WARM_C
 from ..measure.cooling import (
     OVER_LIMIT,
     CoolingProgress,
@@ -553,10 +553,11 @@ def _propose(
         )
         if fan == "demo/top":
             text = (
-                f"Hardly cooled anything in the test, so it stays at {quiet:g}% all "
-                "the time."
+                f"Hardly cooled anything in the test, so it stays at {quiet:g}% until "
+                "a part gets above its limit."
             )
-            points = [(20.0, quiet), (limit + FULL_SPEED_C, quiet)]
+            from_c, full_c = limit + ALL_FANS_FROM_C, limit + ALL_FANS_C
+            points = [(20.0, quiet), (from_c, quiet), (full_c, FULL)]
         if skips:
             text += f" Skips {skips[0][0]:g} to {skips[0][1]:g}%."
         now = () if fan == "demo/top" else _curve_now(40.0 + 5 * (i % 3))

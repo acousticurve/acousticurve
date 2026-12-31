@@ -62,8 +62,9 @@ PROPOSED = ProposedCurves(
         ),
         FanCurve(
             "Intake",
-            "Hardly cooled anything in the test, so it stays at 25% all the time.",
-            ((20.0, 25.0), (50.0, 25.0)),
+            "Hardly cooled anything in the test, so it stays at 25% until a part gets "
+            "above its limit.",
+            ((20.0, 25.0), (84.0, 25.0), (85.0, 100.0)),
             "GPU",
             80.0,
         ),

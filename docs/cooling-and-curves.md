@@ -47,7 +47,8 @@ ignore short spikes of the CPU and GPU without it too. Press **Start the test no
 
 ## Set the temperature limits
 
-**Under full load, parts can get as warm as their limits. Above a limit, the fans speed up to 100%.** The limits are the
+**Under full load, parts can get as warm as their limits. Above a limit, the fans that cool this part speed up to
+100%. If that is not enough, all fans do.** The limits are the
 only setting for the new curves. If you want cooler parts, set lower limits. If you want quieter fans, set higher ones.
 
 **How warm may your PC get?** suggests limits for the CPU and the GPU, measured from the maximum temperature of your own
@@ -206,9 +207,10 @@ sentence above it says which parts the fan follows, and over how many seconds th
 the CPU or GPU.
 
 **A fan speeds up only for the parts that it cools**, and only as far as each of them needs it. If only your CPU is hot, a
-fan that cools your RAM and not your CPU stays quiet. A fan that cooled nothing in the test keeps one quiet speed. If a
-part gets too hot all the same, every fan that cools it runs at 100% from 3 °C above its limit, or all fans if the test
-doesn't tell which do.
+fan that cools your RAM and not your CPU stays quiet. From 3 °C above
+a limit, every fan that may cool this part runs at 100%. If that is not enough, because a fan is broken or a load is new,
+all fans do from 5 °C above it. For a CPU or GPU, that second step looks at the average of a minute, so that a jump of a
+few seconds doesn't make every fan loud. A fan that cooled nothing in the test stays quiet until then.
 
 **Fewer fans that pulse together.** Two fans with almost the same tone sound like one that swells and fades. At the
 speeds that your fans have while your PC is cool, and at those that they need under load, the app looks for a way out: one
@@ -265,4 +267,4 @@ again so you can look at them once more.
 
 Run the cooling test again after you replace or move a fan, a cooler or a part that gets hot. After you change a fan,
 run the sound test again too. A much warmer room, or a program that loads your PC more than the test, can also make
-parts hotter than expected. Above a limit, the curves then speed the fans up, to 100% at 3 °C above it.
+parts hotter than expected. Above a limit, the curves then speed the fans up to 100%, first those that cool the part and then all.
