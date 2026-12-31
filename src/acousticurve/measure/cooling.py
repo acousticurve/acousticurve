@@ -2451,7 +2451,7 @@ class CoolingTest:
 
     def _may_pass(self, recording: Recording) -> bool:
         """Whether a part that looks steady can still get close to its limit: one that
-        has risen since the middle of the round, or whose sensor hides up to a degree."""
+        rose since the middle of the round, or whose sensor hides up to a degree."""
         now, risen = recording.averages(), recording.risen(self._limits)
         unseen = _SLOWEST_MIN / (recording.step_length * INTERVAL_S / 60)
         return any(
