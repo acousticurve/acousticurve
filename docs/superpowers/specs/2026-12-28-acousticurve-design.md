@@ -1446,6 +1446,63 @@ measured (so calculated, not heard), "before" is 9.18:
   16 dB: fewer fans follow the drive, so it gets above its limit, and all of those then stay at 100%.
 - *From all cores to a few*, the busy ones get hotter within seconds. That lasts 10 to 60 s and no fan speed prevents it.
 
+### 9.20 What the motherboard measures **[owner, 2026-12-31]**
+
+"We have temperatures for the mobo - we should be using them and profiling what affects them, not complaining about them
+changing." Until 0.1.0 the test recorded these sensors and only noted that they were warmer at the end.
+
+**Which part a sensor stands for** is what its own name in FanControl says, also where people gave it another one
+(`fancontrol/board.py`). The names come from LibreHardwareMonitor, which has a table for each board that it knows
+(`SuperIOHardware.cs`, `EmbeddedController.cs`):
+
+| Name | Part |
+| --- | --- |
+| VRM, MOS, VRM MOS, VSoC MOS, VREG | VRM |
+| PCH, Chipset, Southbridge, Northbridge | Chipset |
+| CPU, CPU Socket, PECI, CPUTIN, "PCH CPU" | The CPU as the board sees it. Not shown and without a limit: the CPU says it better |
+| PCIe x16, M2 #1, System #1, Motherboard | Its own name |
+| Temperature #3, Auxiliary, External #2, T Sensor, and all others | Its own name and "board sensor". Nobody guesses |
+
+**Limits.** Only what a maker publishes counts:
+
+| Part | Source | Maximum, first and highest limit |
+| --- | --- | --- |
+| VRM | Power stages: Infineon TDA21472, data sheet 2.0: recommended up to 125 °C at the chip, shuts down at 140 °C. Alpha and Omega AOZ5311NQI: warns at 150 °C. The capacitors beside them: 105 °C (Gigabyte, Ultra Durable boards). Its BIOS warns at 60 to 90 °C, as people choose | 105, 90 and 97 °C |
+| Chipset of a PC with an Intel CPU | Thermal design guides of the 7 and 8 Series: 108 °C at the chip, 104 °C at the case. The 800 Series data sheet says that the PCH turns the PC off at 110 to 125 °C, and gives no accuracy above 110 °C | 105, 90 and 97 °C |
+| Chipset of a PC with an AMD CPU | None found, neither from AMD nor from board makers | No limit |
+| All others | Nobody knows what they measure | No limit |
+
+97 °C is the highest limit of any part. People can set one of up to 97 °C for every board sensor, and remove those from
+the start. A limit makes the sensor a part like any other: the test protects it, and the curves follow it by 9.18 and 9.19.
+The sound test does not use these limits.
+
+**What cannot be right is left out:** no value, or 105 °C and more before the test (no limit); values that never change by
+0.25 °C, or that jump by more than 10 °C within a second (not in the results or curves). If one jumps up and down before
+the first step is done, the test goes on without its limit and says so. Later it keeps the limit, as a step may rely on it.
+
+**Results.** What a fan does to these sensors counts from 2 °C on, and not from 1 °C as elsewhere: most only show whole
+degrees, and there are several. A fan that only cools such a part makes a difference. If the part has no limit, the text of
+the fan on the Curves page says so.
+
+**Warmer at the end** is one sentence without a cause, from 1.5 °C on: "Your PC was about 3 °C warmer at the end of the
+test than at the start, with the same fan speeds. The results allow for that." The number is the median of the parts, as a
+CPU can have 20 sensors. The notes of 0.1.0, one for each sensor, are no longer shown. That the results allow for it is
+the work of the correction for drift, so both belong into the same version.
+
+**Tried on 120 simulated PCs**, whole quick tests with their check, each with several kinds of boards:
+
+| Board | Tests that ended early | Loudness of the new curves |
+| --- | --- | --- |
+| No sensors, tested twice | 0 | -0.5 dB by chance, 5 to 95%: -4.6 to +2.8 |
+| Sensors without a limit, compared with no sensors | 0 | +0.1 dB, which is chance |
+| VRM with 90 °C, compared with no limit | 0 | +0.1 dB, the same on 99 of 120 PCs |
+| VRM with a limit that needs faster fans | 0 | +6.8 dB, and it stays within 1.3 °C of the limit |
+| VRM that always shows 45 °C | 0 | +0.2 dB, no curve follows it |
+| VRM that shows any number from 15 to 105 °C | 5 | +0.2 dB. In 115 tests the limit was dropped. The 5 stopped at two readings far above the limit, before it had jumped up and down |
+
+On the owner's PC, the VRM is at 42 °C with all fans at 100% and at most 6 °C warmer with a slow one. A limit of 90 °C
+changes none of the six speeds. A limit of 50 °C would make five of them faster.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
