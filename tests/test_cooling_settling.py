@@ -28,6 +28,28 @@ def test_settled_below_a_tenth_of_a_degree_a_minute(
     assert filled({"cpu": ramp(per_minute, 200)}).settled() is settled
 
 
+def test_a_sensor_with_whole_degrees_is_recognised() -> None:
+    values = {
+        "whole": [59.0] * 100 + [60.0] * 100,
+        "other": [52.85] * 100 + [53.85] * 100,
+        "still": [40.0] * 200,
+        "exact": [50.0] * 100 + [50.25] * 100,
+    }
+    recording = filled(values)
+    assert [s for s in values if recording.shows_whole_degrees(s)] == [
+        "whole",
+        "other",
+        "still",
+    ]
+
+
+def test_what_a_part_has_risen_by_since_the_middle_of_a_step() -> None:
+    values = {"slow": ramp(0.2, 1200), "still": [40.0] * 1200}
+    risen = filled(values).risen(values)
+    assert risen == {"slow": pytest.approx(0.2 * 9), "still": 0}
+    assert filled({"cpu": [50.0]}).risen(["cpu"]) == {"cpu": 0}
+
+
 def test_every_temperature_must_settle() -> None:
     assert not filled({"cpu": ramp(0, 200), "ram": ramp(0.2, 200)}).settled()
 

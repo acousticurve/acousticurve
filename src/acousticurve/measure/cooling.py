@@ -195,6 +195,9 @@ _CORES_WINDOWS = 2
 of cores that jump can hide a slow rise for one window."""
 _FAR_BELOW_C = 2.0
 """A part that stays so far below its limit decides nothing in the check."""
+_HAS_RISEN_C, _GOES_ON = 0.3, 1.5
+"""A part that got this much warmer in the second half of a round can get warmer by so
+many times as much again."""
 _SLOWEST_MIN = 25.0
 """How long the slowest coolers, big water loops, take for 63% of a change. What a part
 still warms in a minute, times this, is the most that it can still warm."""
@@ -2442,7 +2445,23 @@ class CoolingTest:
             for sensor, limit in self._limits.items()
             if now[sensor] + _SLOWEST_MIN * max(rates[sensor], 0) > limit - _FAR_BELOW_C
         ]
-        return not self._still_changing(recording, close)
+        return not self._still_changing(recording, close) and not self._may_pass(
+            recording
+        )
+
+    def _may_pass(self, recording: Recording) -> bool:
+        """Whether a part that looks steady can still get close to its limit: one that has
+        risen since the middle of the round, or whose sensor hides up to a degree."""
+        now, risen = recording.averages(), recording.risen(self._limits)
+        unseen = _SLOWEST_MIN / (recording.step_length * INTERVAL_S / 60)
+        return any(
+            (
+                risen[sensor] >= _HAS_RISEN_C
+                and now[sensor] + _GOES_ON * risen[sensor] > limit - _FAR_BELOW_C
+            )
+            or (now[sensor] + unseen > limit and recording.shows_whole_degrees(sensor))
+            for sensor, limit in self._limits.items()
+        )
 
     def _still_changing(
         self, recording: Recording, sensors: Collection[str]

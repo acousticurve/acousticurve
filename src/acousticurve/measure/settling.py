@@ -26,6 +26,9 @@ _FALLS_C = 0.1
 cool as it gets."""
 _CHIP_S = 20
 """Seconds until a chip has followed its load. What still changes then is its cooler."""
+_WHOLE_C = 0.9
+"""A smaller change, and a sensor does not only show whole degrees. Some show those of
+another number, such as 52.85 and 53.85."""
 _USUAL_SLOWNESS_S = 120.0
 """How long many parts take for 63% of a change."""
 _SOONEST, _LATEST = 60, 240
@@ -128,6 +131,27 @@ class Recording:
             seen = np.array([self._values[s][-length:] for s in several], float)
             rate = 60 * float(seen.mean(axis=0) @ seconds) / float(seconds @ seconds)
             found |= dict.fromkeys(several, rate)
+        return found
+
+    def shows_whole_degrees(self, sensor: str) -> bool:
+        """As far as this step tells. Also true if it has not changed at all."""
+        changes = np.abs(np.diff(self._values[sensor][self._step_start :]))
+        return not np.any((changes > 0) & (changes < _WHOLE_C))
+
+    def risen(self, sensors: Iterable[str]) -> dict[str, float]:
+        """How much warmer each is than it was in the middle of the step. That also
+        shows a slow rise of a sensor with whole degrees, which stays at the same number
+        for many minutes."""
+        third = self.step_length // 3
+        width = min(third, WINDOW)
+        if not width:
+            return dict.fromkeys(sensors, 0.0)
+        middle = self._length - self.step_length // 2 + width // 2
+        found: dict[str, float] = {}
+        for sensor in sensors:
+            seen = self._values[sensor]
+            before, now = seen[middle - width : middle], seen[-width:]
+            found[sensor] = (sum(now) - sum(before)) / width
         return found
 
     def _seldom_per_minute(self, sensor: str, every_s: float, windows: int) -> float:

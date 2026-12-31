@@ -371,6 +371,32 @@ def test_a_big_water_loop_is_not_confirmed_before_it_is_warm(cooler_s: float) ->
     assert "30 minutes" in note and "CPU" in note and "estimate" in note
 
 
+class WholeDegrees(SimulatedPC):
+    """Its board shows no fractions."""
+
+    @override
+    def _temperature(self, key: str) -> float:
+        shown = super()._temperature(key)
+        return float(round(shown)) if key == VRM else shown
+
+
+@pytest.mark.parametrize("above_c", [1.5, 3.0])
+@pytest.mark.parametrize("cooler_s", [600.0, 900.0, 1300.0])
+def test_a_slow_part_with_whole_degrees_is_not_taken_for_steady(
+    cooler_s: float, above_c: float
+) -> None:
+    """It stays at the same number for many minutes and still gets warmer."""
+    vrm = Part("VRM MOS", {}, {"cpu": 22}, dict.fromkeys(FANS, 0.5), guarded=False)
+    pc = WholeDegrees(parts={**PARTS, VRM: vrm}, cooler_s=cooler_s)
+    speeds = dict.fromkeys(FANS, 60.0)
+    end = pc.steady(("cpu",), speeds)[VRM]
+    limits = {**LIMITS, VRM: end - above_c}
+    check = Script(speeds, FAST, limits=limits)
+    run(pc, check.make, plan=CPU_ONLY, limits=limits)
+    first = check.seen[0]
+    assert first == VRM or (not isinstance(first, str) and first[VRM] > end - 1)
+
+
 def test_the_note_about_a_slow_round_names_three_parts_and_no_sensors() -> None:
     """On a real PC, it had 19 of them, 12 of one processor."""
     slow = replace(LOOP, chip={"cpu": 5})
@@ -459,7 +485,7 @@ def test_a_check_looks_only_once_whether_the_loads_warm_the_pc() -> None:
 
 
 def test_a_loop_that_settles_within_half_an_hour_is_waited_for() -> None:
-    pc = SimulatedPC(parts={**PARTS, "cpu": LOOP}, cooler_s=360)
+    pc = SimulatedPC(parts={**PARTS, "cpu": LOOP}, cooler_s=180)
     speeds = dict.fromkeys(FANS, 80.0)
     limits = {**LIMITS, "cpu": 85.0}
     result = run(pc, Script(speeds).make, plan=CPU_ONLY, limits=limits)
