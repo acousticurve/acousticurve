@@ -7,6 +7,7 @@ from ..curves.few_cores import OnFewCores, on_few_cores
 from ..fancontrol.model import Readings
 from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import (
+    ALL_AT_FULL,
     ENDED_EARLY,
     ENDED_EARLY_0_0_1,
     LESS_LOAD,
@@ -256,11 +257,22 @@ def checked_message(
     """Of a whole test: what came of the speeds together.
 
     advice: what to do if a part came too close to its limit with them."""
+    nearest = _nearest(result, fahrenheit=fahrenheit)
+    if may_be_quieter(result):
+        return Message(
+            "unknown",
+            "The new speeds are 100% for all fans.",
+            "Slower fans may be enough. An earlier version of AcoustiCurve made this "
+            'test and tried nothing in between. "Check the new speeds" does.',
+        )
+    if result.checked and (at_full := _why_at_full(result)):
+        fact, why = split_reason(at_full)
+        return Message("unknown", fact, f"{why} {nearest}".strip())
     if result.checked:
         return Message(
             "good",
             "The new speeds were tried together under load.",
-            _nearest(result, fahrenheit=fahrenheit),
+            nearest,
         )
     # The test says itself why it could not confirm any.
     if why := why_unconfirmed(result):
@@ -280,6 +292,17 @@ def checked_message(
         "The new speeds have not been tried together yet.",
         f"That takes {left}. You can save new curves after it.",
     )
+
+
+def _why_at_full(result: CoolingResult) -> str:
+    """The test's own sentences. Empty if slower fans were confirmed, or without any."""
+    return next((n for n in result.notes if n.startswith(ALL_AT_FULL)), "")
+
+
+def may_be_quieter(result: CoolingResult) -> bool:
+    """All fans at 100%, by a version that did not try the speeds in between."""
+    at_full = min(result.checked.values(), default=0.0) >= FULL
+    return at_full and not _why_at_full(result)
 
 
 def is_unconfirmed(result: CoolingResult) -> bool:
@@ -389,7 +412,9 @@ def notes(result: CoolingResult, *, fahrenheit: bool = False) -> tuple[str, ...]
     found = [
         note
         for note in result.notes
-        if not note.startswith((ENDED_EARLY, ENDED_EARLY_0_0_1, *_UNCHECKED))
+        if not note.startswith(
+            (ENDED_EARLY, ENDED_EARLY_0_0_1, ALL_AT_FULL, *_UNCHECKED)
+        )
     ]
     less = less_load(result.load_shares)
     if less and not any(LESS_LOAD in note for note in found):

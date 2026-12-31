@@ -21,6 +21,7 @@ from .explain import (
     Faster,
     StillPulsing,
     not_heated,
+    only_warmed,
     part_of_full_load,
     runs_faster,
     still_pulses,
@@ -36,7 +37,14 @@ from .plan import (
     TemperaturePlan,
     unique_name,
 )
-from .sensors import Followed, follow, group_alike, part_name, was_heated
+from .sensors import (
+    Followed,
+    follow,
+    group_alike,
+    part_name,
+    warmed_by_others,
+    was_heated,
+)
 from .shape import curve_points, towards_full
 from .since_check import check_again, slower_since
 from .speeds import FULL, Speeds, next_from, total_level
@@ -163,11 +171,17 @@ def build_plan(
             )
         )
 
+    checked = confirmed is not None and not slower
     notes = [*basis.notes]
     if slower:
         notes.append(check_again(slower))
-    if cold := [cooling.names[s] for s in limited if not was_heated(s, cooling)]:
+    unheated = [s for s in limited if not was_heated(s, cooling)]
+    without_own = [s for s in unheated if warmed_by_others(s, cooling)]
+    if cold := [cooling.names[s] for s in unheated if s not in without_own]:
         notes.append(not_heated(cold))
+    if without_own:
+        names_of = [cooling.names[s] for s in without_own]
+        notes.append(only_warmed(names_of, confirmed=checked))
     if less := less_load(cooling.load_shares):
         notes.append(part_of_full_load(less))
     notes += _still_pulsing(cool, load, names)
@@ -179,7 +193,7 @@ def build_plan(
         curves=tuple(curves),
         savings=_savings(basis.model, basis.sensors, speeds, basis.others),
         names={sensor: cooling.names[sensor] for sensor in limited},
-        checked=confirmed is not None and not slower,
+        checked=checked,
         change_db=total_level(levels[fan][needed[fan]] for fan in fans)
         - total_level(levels[fan][FULL] for fan in fans),
         notes=tuple(notes),

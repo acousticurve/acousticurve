@@ -25,6 +25,8 @@ ENDED_EARLY = "The test did not finish."
 """How a note on that begins."""
 ENDED_EARLY_0_0_1 = "The test ended early."
 """As in the results that version 0.0.1 saved."""
+ALL_AT_FULL = "Under the load of this test, all fans have to run at 100%"
+"""How the note begins that says which part is the reason."""
 LESS_LOAD = ", so the test used "
 """In the note on a load that was too much, after the reason."""
 
@@ -52,6 +54,11 @@ def less_load(shares: Shares) -> str:
         for load, share in shares.items()
         if share < 1
     ]
+    return joined(parts)
+
+
+def joined(parts: Sequence[str]) -> str:
+    """As in a sentence. Empty without any."""
     *others, last = parts or [""]
     return f"{', '.join(others)} and {last}" if others else last
 
@@ -72,6 +79,12 @@ class SpeedCheck(Protocol):
 
     @property
     def confirmed(self) -> bool: ...
+
+    @property
+    def too_warm(self) -> Sequence[str]:
+        """The sensors that ruled out the last speeds that were not enough: those of a
+        round or, before the first one, any slower than full speed for all."""
+        ...
 
     def measured(
         self, temperatures: Mapping[str, float], percents: Mapping[str, float]

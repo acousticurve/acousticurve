@@ -30,6 +30,7 @@ from acousticurve.ui.cooling_results import (
     finding,
     finding_text,
     is_unconfirmed,
+    may_be_quieter,
     notes,
     under_load,
 )
@@ -201,6 +202,33 @@ def test_the_speeds_together_are_only_claimed_once_they_were_tried() -> None:
         "problem", note, "Do this."
     )
     assert notes(failed) == ()
+
+
+def test_new_speeds_of_100_percent_are_no_plain_good_news() -> None:
+    note = (
+        "Under the load of this test, all fans have to run at 100%. With slower fans, "
+        "the RAM came too close to its limit."
+    )
+    full = replace(CHECKED, checked=dict.fromkeys(CHECKED.checked, 100.0), notes=[note])
+    said = checked_message(full, fahrenheit=False)
+    assert said.mark == "unknown"
+    assert said.fact == "Under the load of this test, all fans have to run at 100%."
+    assert said.text.startswith(
+        "With slower fans, the RAM came too close to its limit. "
+    )
+    assert not may_be_quieter(full) and not may_be_quieter(CHECKED)
+    assert "Closest to its limit" in said.text
+    assert notes(full) == ()
+
+
+def test_an_old_result_at_100_percent_does_not_say_that_it_has_to_be() -> None:
+    """Versions before this went from the first round that was too warm to 100%."""
+    old = replace(CHECKED, checked=dict.fromkeys(CHECKED.checked, 100.0), notes=[])
+    assert may_be_quieter(old)
+    said = checked_message(old, fahrenheit=False)
+    assert said.mark == "unknown" and "have to" not in said.fact + said.text
+    assert "Slower fans may be enough" in said.text
+    assert "Check the new speeds" in said.text
 
 
 def test_the_temperatures_are_those_of_the_new_speeds_if_there_are_any() -> None:

@@ -248,6 +248,21 @@ class CoolingModel:
         added = [self.added(load, sensor, fan, percents[fan]) for fan in self.fans]
         return self.base(load, sensor) + sum(added)
 
+    def faster_than_tested(
+        self, sensor: str, tested: Mapping[str, float], percents: Mapping[str, float]
+    ) -> float:
+        """What was measured at the tested speeds, less what faster fans add to that."""
+        return max(
+            self.under_load(load, sensor, tested)
+            + sum(
+                self.added(load, sensor, fan, percents[fan])
+                - self.added(load, sensor, fan, tested[fan])
+                for fan in self.fans
+                if percents[fan] > tested[fan]
+            )
+            for load in self.constraints(sensor)
+        )
+
     def added(
         self, load: tuple[Load, ...], sensor: str, fan: str, percent: float
     ) -> float:

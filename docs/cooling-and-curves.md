@@ -156,6 +156,12 @@ get your CPU hotter, or the result is from a test without this step.
 
 **"The new speeds were tried together under load."** You can save new curves.
 
+**"Under the load of this test, all fans have to run at 100%."** This was tried too, and you can save new curves. The
+text names the parts that got too close to their limits with slower fans. With less load, the curves run your fans slower.
+
+**"The new speeds are 100% for all fans."** An earlier version made this test, and slower fans may be enough. Press
+**Check the new speeds**. Nothing else is measured again.
+
 **"The new speeds have not been tried together yet."** The test ended before that. Press **Check the new speeds**.
 Nothing else is measured again.
 

@@ -322,8 +322,12 @@ def test_the_room_of_the_last_step_is_compared_with_the_shared_speed() -> None:
             pc.room = 25
 
     pc.on_read = warm
-    notes = run(pc).notes
-    assert any("CPU was warmer at the end" in note for note in notes)
+    (note,) = [note for note in run(pc).notes if "at the end" in note]
+    assert note.endswith(
+        "were warmer at the end than at the start with the same fan speeds. The room "
+        "may have changed."
+    )
+    assert all(part in note for part in ("the CPU", "the GPU"))
 
 
 def test_a_disturbed_shared_step_is_not_built_on() -> None:

@@ -6,15 +6,16 @@ too slow.
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
 from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from .basis import find_basis
+from .effects import MATTERS_C
 from .few_cores import CONFIRMED_C as FEW_CORES_CONFIRMED_C
 from .search import quietest_speeds
-from .speeds import FULL, Speeds, at_least, next_from
+from .speeds import FULL, Speeds, at_least, next_from, total_level
 
 MOST_ROUNDS = 4
 _MOST_ON_FEW = 3
@@ -44,6 +45,8 @@ class CurveCheck:
         self._targets = dict(self._basis.targets)
         self._known = self._basis.quietest()
         self._others = dict(self._basis.others)
+        self._may_use_tested = True
+        """Whether those that were cool enough in the test are still to be tried."""
         self._few = self._basis.few_cores
         self._on_few = 0
         self._on_all_cores = self._known
@@ -51,6 +54,25 @@ class CurveCheck:
         self.rounds = 0
         self.confirmed = False
         self.over = False
+        self.too_warm = self._too_warm_if_slower()
+        """The parts that ruled out the speeds of the last round that was not enough,
+        the warmest for its limit first. Before the first round, those that rule out
+        any slower fan, if all start at full speed. Also those that made FanControl's
+        overheat protection run all fans at full speed."""
+
+    def _too_warm_if_slower(self) -> tuple[str, ...]:
+        if not _all_full(self.speeds):
+            return ()
+        model, over = self._basis.model, dict[str, float]()
+        for fan, speeds in self._choices():
+            below = max((p for p in speeds.allowed if p < FULL), default=FULL)
+            slower = {**self.speeds, fan: below}
+            for sensor, target in self._targets.items():
+                more = model.temperature(sensor, slower) - target
+                if model.slowest_safe(fan, sensor) > below:
+                    more = math.inf  # it got too warm for the slower steps
+                over[sensor] = max(more, over.get(sensor, 0.0))
+        return _warmest_first(over)
 
     @property
     def speeds(self) -> Mapping[str, float]:
@@ -65,6 +87,7 @@ class CurveCheck:
         values = {s: temperatures.get(s, math.nan) for s in self._limits}
         if not all(map(math.isfinite, values.values())):
             raise ValueError("A temperature with a limit has no value")
+        asked = self.speeds
         self._ran_at(percents)
         # Nothing is faster than full speed, so then only the limits count.
         highest = self._limits if _all_full(self.speeds) else self._confirms_below
@@ -72,23 +95,29 @@ class CurveCheck:
             self.rounds += 1
             self.confirmed = self.over = True
             self._on_all_cores = self._known
+            if _all_full(self.speeds) and not _all_full(asked):
+                # FanControl's overheat protection did that.
+                below = self._confirms_below.items()
+                self.too_warm = _warmest_first({s: values[s] - c for s, c in below})
             return
+        self.too_warm = _warmest_first(
+            {s: values[s] - most for s, most in highest.items()}
+        )
         self._go_faster(values)
 
     def too_hot(self, sensor: str) -> None:
         """This came too close to its limit, and the round was ended for that."""
-        if sensor in self._targets:
-            self._go_faster({sensor: self._limits[sensor] + _TOO_HOT_C})
-            return
-        # Such as RAM without a load of its own: nobody knows which fan cools it, or by
-        # how much.
-        self.rounds += 1
-        before = self.speeds
-        self.over = self.rounds >= MOST_ROUNDS or _all_full(before)
-        self._known = {
-            fan: FULL if self.over else next_from(speeds, (before[fan] + FULL) / 2)
-            for fan, speeds in self._basis.speeds.items()
-        }
+        self.too_warm = (sensor,)
+        targets = dict(self._targets)
+        if sensor in targets:
+            # Only a guess, so it does not count for the rounds after the next.
+            most = self._limits[sensor] + _TOO_HOT_C
+            targets[sensor] = self._corrected(sensor, most)
+            self._try_next(self._calculated(targets))
+        else:
+            # Such as RAM without a load of its own: nobody knows which fan cools it, or
+            # by how much.
+            self._try_next(None)
 
     @property
     def tries_few_cores(self) -> bool:
@@ -120,7 +149,7 @@ class CurveCheck:
         }
         self._few = replace(few, hotter_c=hotter)
         choices = {f: at_least(s, before[f]) for f, s in self._basis.speeds.items()}
-        found = self._quietest(choices)
+        found = self._quietest(choices, self._targets)
         faster = {**self._others, **found} != before
         if self._on_few >= _MOST_ON_FEW or not faster or _all_full(found):
             self._known = self._on_all_cores
@@ -128,9 +157,11 @@ class CurveCheck:
         self._known = found
         return False
 
-    def _quietest(self, choices: Mapping[str, Speeds]) -> dict[str, float]:
+    def _quietest(
+        self, choices: Mapping[str, Speeds], targets: Mapping[str, float]
+    ) -> dict[str, float]:
         searched = self._basis.searched(self._few)
-        return quietest_speeds(searched, choices, self._others, self._targets)
+        return quietest_speeds(searched, choices, self._others, targets)
 
     def _ran_at(self, percents: Mapping[str, float]) -> None:
         """Nothing is known about slower speeds than these."""
@@ -144,22 +175,91 @@ class CurveCheck:
         }
 
     def _go_faster(self, values: Mapping[str, float]) -> None:
-        self.rounds += 1
-        before, model = self.speeds, self._basis.model
         for sensor in self._targets.keys() & values.keys():
-            error = values[sensor] - model.temperature(sensor, before)
-            wanted = self._basis.targets[sensor] - max(0.0, error)
-            self._targets[sensor] = min(self._targets[sensor], wanted)
-        choices = {f: at_least(s, before[f]) for f, s in self._basis.speeds.items()}
-        found = self._quietest(choices)
+            self._targets[sensor] = self._corrected(sensor, values[sensor])
+        self._try_next(self._calculated(self._targets))
+
+    def _corrected(self, sensor: str, celsius: float) -> float:
+        """Its target, less what the model is wrong by if it got that warm."""
+        error = celsius - self._basis.model.temperature(sensor, self.speeds)
+        wanted = self._basis.targets[sensor] - max(0.0, error)
+        return min(self._targets[sensor], wanted)
+
+    def _calculated(self, targets: Mapping[str, float]) -> dict[str, float] | None:
+        """The quietest faster speeds that keep these targets. None if only full speed
+        does, or not even that."""
+        choices = {f: at_least(s, self._known[f]) for f, s in self._choices()}
+        found = self._quietest(choices, targets)
         if self._few is not None and _all_full(found):
             # What is not enough for a few cores must not cost all the quiet.
             self._few = None
-            found = self._quietest(choices)
-        self.over = self.rounds >= MOST_ROUNDS or _all_full(before)
-        if self.over or {**self._others, **found} == before:
-            found = dict.fromkeys(self._known, FULL)
-        self._known = found
+            found = self._quietest(choices, targets)
+        return None if _all_full(found) or found == self._known else found
+
+    def _choices(self) -> Iterable[tuple[str, Speeds]]:
+        return self._basis.speeds.items()
+
+    def _try_next(self, calculated: dict[str, float] | None) -> None:
+        """After a round that was too warm.
+
+        Full speed is the last to be tried, so that there is a result. Before that come
+        the calculated speeds, those that were cool enough in the test itself, or else
+        half the way to full speed.
+        """
+        self.rounds += 1
+        self.over = self.rounds >= MOST_ROUNDS or _all_full(self.speeds)
+        if self.over or self.rounds == MOST_ROUNDS - 1:
+            self._known = dict.fromkeys(self._known, FULL)
+            return
+        chosen = calculated
+        if chosen is None and self._may_use_tested:
+            # Once only: the room can be warmer than it was in the test.
+            self._may_use_tested = False
+            chosen = self._from_the_test()
+        self._known = self._half_way() if chosen is None else chosen
+
+    def _from_the_test(self) -> dict[str, float] | None:
+        """The quietest speeds at which the test kept every part cool enough, but no fan
+        slower than in the last round."""
+        model = self._basis.model
+        found: list[dict[str, float]] = []
+        for tested in model.tested_speeds():
+            # With one slow fan and the others at full speed, little is gained.
+            if max(tested[fan] for fan in self._known) >= FULL:
+                continue
+            if any(tested[fan] > p + 0.5 for fan, p in self._others.items()):
+                continue
+            faster = {
+                fan: next_from(speeds, max(tested[fan], self._known[fan]))
+                for fan, speeds in self._choices()
+            }
+            if faster == self._known or _all_full(faster):
+                continue
+            speeds = {**self._others, **faster}
+            # The model was wrong for this round, so it only makes up for a little.
+            if model.was_tested(tested) and all(
+                model.temperature(sensor, tested) <= most + MATTERS_C
+                and model.faster_than_tested(sensor, tested, speeds) <= most
+                for sensor, most in self._confirms_below.items()
+            ):
+                found.append(faster)
+        return min(found, key=self._loudness, default=None)
+
+    def _half_way(self) -> dict[str, float]:
+        return {
+            fan: next_from(speeds, (self._known[fan] + FULL) / 2)
+            for fan, speeds in self._choices()
+        }
+
+    def _loudness(self, percents: Mapping[str, float]) -> float:
+        speeds = self._basis.speeds
+        return total_level(speeds[fan].levels[p] for fan, p in percents.items())
+
+
+def _warmest_first(over: Mapping[str, float]) -> tuple[str, ...]:
+    """over: by how much each part is too warm. Those that are not are left out."""
+    warmest = sorted(over, key=lambda s: over[s], reverse=True)
+    return tuple(sensor for sensor in warmest if over[sensor] > 0)
 
 
 def _all_full(speeds: Mapping[str, float]) -> bool:

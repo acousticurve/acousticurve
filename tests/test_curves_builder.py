@@ -26,7 +26,8 @@ from test_curves_samples import (
 
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.check import CurveCheck
-from acousticurve.curves.effects import CoolingModel
+from acousticurve.curves.effects import CoolingModel, Effect
+from acousticurve.curves.explain import why
 from acousticurve.curves.plan import (
     AveragedSensor,
     CurveError,
@@ -35,6 +36,7 @@ from acousticurve.curves.plan import (
     HighestCurve,
     HottestSensor,
 )
+from acousticurve.curves.speeds import usable_speeds
 from acousticurve.dsp.arrays import Floats
 from acousticurve.measure.cooling_model import (
     CoolingResult,
@@ -736,8 +738,35 @@ def test_a_gpu_that_only_warmed_with_the_case_was_not_heated() -> None:
     steps = [replace(step, loads=("cpu", "ram")) for step in STEPS]
     fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
     made = build_plan(fans, cooling(steps, LIMITS), {})
-    (note,) = [note for note in made.notes if "did not heat" in note]
-    assert "GPU" in note and "DIMM" not in note
+    (note,) = [note for note in made.notes if "no load for GPU, only the heat" in note]
+    assert "DIMM" not in note and "it can get hotter" in note
+    assert not any("did not heat" in note for note in made.notes)
+    assert "keep it below" not in note and "not confirmed" in note
+    result = replace(
+        cooling(steps, LIMITS), checked=dict.fromkeys((FRONT, REAR, FLOOR), 100.0)
+    )
+    made = build_plan(fans, result, {})
+    (note,) = [note for note in made.notes if "no load for GPU" in note]
+    assert made.checked and "The new speeds keep it below its limit" in note
+
+
+def test_many_sensors_of_one_part_are_not_listed_one_by_one() -> None:
+    cores = [f"/amdcpu/0/temperature/{i}" for i in range(5)]
+    parts = dict.fromkeys(cores, "the CPU")
+    effects = [Effect(FRONT, core, 5.0, settled=True) for core in cores]
+    speeds = usable_speeds(sound(FRONT), 20)
+    names = {core: f"Core {i}" for i, core in enumerate(cores)}
+
+    def text(seconds: Sequence[int]) -> str:
+        averaged = dict(zip(cores, seconds, strict=False))
+        chosen = effects[: len(seconds)]
+        return why(chosen, parts, speeds, 50, None, averaged, names)
+
+    assert "of the CPU's sensors over 18 to 35 seconds, to" in text(
+        (24, 18, 35, 20, 18)
+    )
+    assert "of Core 0 over 24 seconds and of Core 1 over 18 seconds" in text((24, 18))
+    assert "of the CPU over 18 seconds" in text((18,) * 5)
 
 
 def test_a_part_without_any_temperature_in_the_test_is_protected_too() -> None:

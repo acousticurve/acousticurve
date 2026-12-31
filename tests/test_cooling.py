@@ -491,15 +491,18 @@ def test_a_step_tells_the_speed_the_guard_held() -> None:
 def test_drift_of_the_room_is_noted() -> None:
     pc = SimulatedPC()
     assert not run(pc).notes
-    pc = SimulatedPC()
+    # Two sensors of the CPU, and one part more than there is room for.
+    more = {"cpu/tdie": PARTS["cpu"], "board": replace(PARTS["ram"], name="Board")}
+    pc = SimulatedPC(parts={**PARTS, **more})
 
     def warmer_room() -> None:
         pc.room = 24
 
     later(pc, 1000, warmer_room)
-    notes = run(pc).notes
-    assert len(notes) == 3
-    assert "CPU load" in notes[0] and "warmer" in notes[0]
+    (note,) = run(pc).notes
+    assert note.startswith("CPU load: ") and note.count("the CPU") == 1
+    assert "warmer at the end" in note and "cooler" not in note
+    assert note.count(",") == 1 and note.count(" and ") == 1, "three parts"
 
 
 def test_an_early_stop_keeps_the_steps_so_far() -> None:
