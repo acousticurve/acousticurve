@@ -7,8 +7,8 @@ hum. It saves them as a new FanControl config, next to your own.
 **So far, the cooling test has run on one real PC, and nobody has used the new curves every day yet.** On that PC, version
 0.1.2 checked the new speeds under load and confirmed quieter ones after two rounds, which took 56 minutes. By
 calculation, they are about 11 dB quieter than all fans at 100%. The new curves then ran in FanControl for 48 minutes:
-no part got above its limit in 25 minutes of full load, and about 5 minutes later the fans were quiet again. With only a
-few busy cores, that CPU got above its limit of 90 °C all the same. Everything else was tested with simulated PCs and a
+no part got above its limit in 25 minutes of full load, and about 5 minutes later the fans were quiet again. A heavy load
+on only a few cores was tried with an earlier version of these curves, and got that CPU above its limit of 90 °C. Everything else was tested with simulated PCs and a
 simulated FanControl. Stay at your PC during the test, and keep an eye on the temperatures for the first days with new
 curves.
 
@@ -240,7 +240,7 @@ all fans do from 5 °C above it. For a CPU or GPU, that second step looks at the
 few seconds doesn't make every fan loud. A fan that cooled nothing in the test stays quiet until then.
 
 **After a load, the fans get quiet step by step.** RAM and drives take many minutes to cool down. A fan that runs for them
-slows down each time they are 5 °C cooler.
+slows down each time they are 5 °C cooler, or 10 °C for sensors of your motherboard.
 
 **Fewer fans that pulse together.** Two fans with almost the same tone sound like one that swells and fades. At the
 speeds that your fans have while your PC is cool, and at those that they need under load, the app looks for a way out: one

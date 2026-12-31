@@ -361,6 +361,12 @@ def test_a_higher_limit_than_that_of_the_test_leaves_it_open() -> None:
     assert not any("busy cores" in note for note in notes(result))
 
 
+def test_a_load_that_was_stopped_below_the_limit_is_not_shown_at_it() -> None:
+    about = few_cores_message(on_few_cores(84.6, too_hot=True), fahrenheit=False)
+    assert about is not None
+    assert "got to 84 °C" in about.fact and "limit of 85 °C was not tried" in about.text
+
+
 def test_a_check_with_a_higher_limit_is_only_confirmed_for_all_cores() -> None:
     result = replace(on_few_cores(78, too_hot=True), checked=CHECKED.checked)
     about = few_cores_message(result, fahrenheit=False)

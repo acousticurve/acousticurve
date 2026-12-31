@@ -1028,6 +1028,17 @@ def test_a_limit_far_away_makes_no_fan_louder() -> None:
     assert VRM not in shown[FRONT] and VRM in shown[FLOOR]
 
 
+def test_a_fan_waits_longer_before_it_slows_down_for_the_board() -> None:
+    """One fan can cool a voltage regulator by a lot, and with less the fans hunt."""
+    made = board_plan({**LIMITS, VRM: 90.0})
+    after = {
+        curve.slower_after_c
+        for curve in made.curves
+        if isinstance(curve, GraphCurve) and curve.sensor == VRM
+    }
+    assert after == {10}
+
+
 def test_only_the_fan_that_cools_the_board_gets_faster_for_it() -> None:
     before, after = (
         needed(board_plan(LIMITS)),
