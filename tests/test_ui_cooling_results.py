@@ -203,6 +203,24 @@ def test_the_speeds_together_are_only_claimed_once_they_were_tried() -> None:
     assert notes(failed) == ()
 
 
+def test_new_speeds_of_100_percent_are_no_plain_good_news() -> None:
+    note = (
+        "Under full load, all fans have to run at 100%. With slower fans, DIMM A2 came "
+        "too close to its limit."
+    )
+    full = replace(CHECKED, checked=dict.fromkeys(CHECKED.checked, 100.0), notes=[note])
+    said = checked_message(full, fahrenheit=False)
+    assert said.mark == "unknown"
+    assert said.fact == "Under full load, all fans have to run at 100%."
+    assert said.text.startswith(
+        "With slower fans, DIMM A2 came too close to its limit. "
+    )
+    assert "Closest to its limit" in said.text
+    assert notes(full) == ()
+    old = checked_message(replace(full, notes=[]), fahrenheit=False)
+    assert old.fact == said.fact and old.text.startswith("Closest")
+
+
 def test_the_temperatures_are_those_of_the_new_speeds_if_there_are_any() -> None:
     title, rows = under_load(CHECKED, fahrenheit=False)
     assert title == "How hot your PC got with the new speeds"

@@ -7,6 +7,7 @@ from ..curves.few_cores import OnFewCores, on_few_cores
 from ..fancontrol.model import Readings
 from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import (
+    ALL_AT_FULL,
     ENDED_EARLY,
     ENDED_EARLY_0_0_1,
     LESS_LOAD,
@@ -256,11 +257,16 @@ def checked_message(
     """Of a whole test: what came of the speeds together.
 
     advice: what to do if a part came too close to its limit with them."""
+    nearest = _nearest(result, fahrenheit=fahrenheit)
+    if result.checked and min(result.checked.values()) >= 100:
+        found = (n for n in result.notes if n.startswith(ALL_AT_FULL))
+        fact, why = split_reason(next(found, f"{ALL_AT_FULL}."))
+        return Message("unknown", fact, f"{why} {nearest}".strip())
     if result.checked:
         return Message(
             "good",
             "The new speeds were tried together under load.",
-            _nearest(result, fahrenheit=fahrenheit),
+            nearest,
         )
     # The test says itself why it could not confirm any.
     if why := why_unconfirmed(result):
@@ -389,7 +395,9 @@ def notes(result: CoolingResult, *, fahrenheit: bool = False) -> tuple[str, ...]
     found = [
         note
         for note in result.notes
-        if not note.startswith((ENDED_EARLY, ENDED_EARLY_0_0_1, *_UNCHECKED))
+        if not note.startswith(
+            (ENDED_EARLY, ENDED_EARLY_0_0_1, ALL_AT_FULL, *_UNCHECKED)
+        )
     ]
     less = less_load(result.load_shares)
     if less and not any(LESS_LOAD in note for note in found):

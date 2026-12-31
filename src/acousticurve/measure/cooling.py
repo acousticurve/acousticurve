@@ -46,6 +46,7 @@ from .cooling_heat import (
     power_notes,
 )
 from .cooling_model import (
+    ALL_AT_FULL,
     ENDED_EARLY,
     ENDED_EARLY_0_0_1,
     LESS_LOAD,
@@ -65,6 +66,7 @@ from .cooling_model import (
     TemperatureLog,
     WhyLeftOut,
     full_load,
+    joined,
     less_load,
     load_name,
 )
@@ -179,6 +181,8 @@ and a chip can heat up by far more than a degree in that time."""
 _BUSY_AFTER_S = 30
 """What a program does for a moment does not count."""
 _DRIFT_C = 1.5
+_MOST_NAMED = 3
+"""Parts in one note."""
 _PASSES_S = 90, 240
 """How long all fans keep a speed, at least and at most, to see whether there is room
 for the next slower one. That saves a step, which takes two or three times as long."""
@@ -1032,6 +1036,7 @@ class CoolingTest:
             _CHECKING,
             _NOT_CHECKED,
             _NOT_CONFIRMED,
+            ALL_AT_FULL,
         )
         self._notes = [
             note
@@ -2181,7 +2186,7 @@ class CoolingTest:
         self._checked.clear()
         if self._few is not None:
             self._few = replace(self._few, check=None)
-        which, nearest = 0, ""
+        which, nearest, too_warm = 0, "", ""
         while not check.over:
             which += 1
             found = self._round(which, self._tried_speeds(check))
@@ -2203,18 +2208,28 @@ class CoolingTest:
             finally:
                 self._start_clock()
             self._time.round_over(again=not check.over)
-            if check.confirmed:
+            if not check.confirmed:
+                too_warm = nearest
+            else:
                 self._checked = {fan: check.speeds[fan] for fan in self._fans}
                 # These stay if the test ends during the load on a few cores.
                 self._keep()
                 self._try_on_few_cores(check, which)
                 self._checked = {fan: check.speeds[fan] for fan in self._fans}
+                if min(self._checked.values()) >= FULL:
+                    self._note(self._why_at_full(nearest, too_warm))
             self._keep()
         if not self._checked and nearest:
             self._note(
                 f"{_NOT_CONFIRMED}: with them, {self._names[nearest]} still came too "
                 f"{NEAR_LIMIT} under load."
             )
+
+    def _why_at_full(self, nearest: str, too_warm: str) -> str:
+        """nearest: the part closest to its limit now. too_warm: the one that ended the
+        round before, if there was one."""
+        name, came = self._names[too_warm or nearest], "came" if too_warm else "comes"
+        return f"{ALL_AT_FULL}. With slower fans, {name} {came} too {NEAR_LIMIT}."
 
     def _try_on_few_cores(self, check: SpeedCheck, which: int) -> None:
         """The speeds that were just confirmed, with the CPU load on a few cores."""
@@ -2415,14 +2430,28 @@ class CoolingTest:
             )
 
     def _note_drift(self, name: str, first: CoolingStep, last: CoolingStep) -> None:
-        for sensor, before in first.temperatures.items():
-            moved = last.temperatures[sensor] - before
-            if abs(moved) > _DRIFT_C:
-                change = "warmer" if moved > 0 else "cooler"
-                self._notes.append(
-                    f"{name}: {self._names[sensor]} was {change} at the end than at "
-                    "the start with the same fan speeds. The room may have changed."
-                )
+        """One note, with the parts that changed most. Many sensors can be of one."""
+        moved = {s: last.temperatures[s] - c for s, c in first.temperatures.items()}
+        result = self._result()
+        parts: dict[str, float] = {}
+        for sensor in sorted(moved, key=lambda s: abs(moved[s]), reverse=True):
+            if abs(moved[sensor]) > _DRIFT_C:
+                part = part_of(result.temperature(sensor))
+                parts.setdefault(part.in_text, moved[sensor])
+        most = [*parts.items()][:_MOST_NAMED]
+        changes = [
+            f"{joined(those)} {'was' if len(those) == 1 else 'were'} {change}"
+            for change, those in (
+                ("warmer", [part for part, degrees in most if degrees > 0]),
+                ("cooler", [part for part, degrees in most if degrees < 0]),
+            )
+            if those
+        ]
+        if changes:
+            self._notes.append(
+                f"{name}: {' and '.join(changes)} at the end than at the start with "
+                "the same fan speeds. The room may have changed."
+            )
 
     def _set_fans(self, slower: Mapping[str, float]) -> None:
         """These at their speed, all others at 100%."""

@@ -288,6 +288,20 @@ def test_speeds_that_are_never_confirmed_are_not_called_checked() -> None:
     )
 
 
+def test_all_fans_at_full_speed_is_said_with_the_part_that_needs_it() -> None:
+    result = run(SimulatedPC(guard_band_c=None), Script(SLOW, FAST).make, limits=HOT)
+    assert result.checked == FAST
+    (note,) = result.notes
+    assert note == (
+        "Under full load, all fans have to run at 100%. With slower fans, CPU came too "
+        "close to its limit."
+    )
+    at_once = run(SimulatedPC(), Script(FAST).make)
+    (note,) = at_once.notes
+    assert "With slower fans, Graphics card comes too close" in note
+    assert not run(SimulatedPC(), Script(SLOW).make).notes
+
+
 LOOP = replace(PARTS["cpu"], cooler={"cpu": 27}, fans=dict.fromkeys(FANS, 0.9))
 """On a water cooler whose fans all matter: 69 degrees at full speed, 98 at 60%."""
 CPU_ONLY = replace(PLAN, loads=(("cpu",),))
