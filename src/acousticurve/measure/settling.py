@@ -1,7 +1,7 @@
 """Readings once a second, and whether they have stopped changing."""
 
 import math
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 
 import numpy as np
 
@@ -34,6 +34,18 @@ _PARTS = 4
 """The window's power is compared in parts, so that short spikes do not count."""
 
 
+def left_to_rise(first: float, second: float, last: float) -> float:
+    """How much warmer a part still gets, by its averages at the end of each third of
+    the time since its load began."""
+    rise, before = last - second, second - first
+    if rise <= 0:
+        return 0.0
+    if rise > _JUMPED * max(before, 0.0):
+        return rise
+    factor = min(max(rise / before, _LEAST_SLOWING), _MOST_SLOWING)
+    return rise * factor / (1 - factor)
+
+
 class Recording:
     """Values by sensor, one of each a second."""
 
@@ -41,8 +53,11 @@ class Recording:
         self,
         sensors: Iterable[str],
         read_every_s: Mapping[str, float] | None = None,
+        waits_for: Callable[[str], bool] = lambda sensor: True,
     ) -> None:
-        """read_every_s: where it is not every second."""
+        """read_every_s: where it is not every second. waits_for: whether a temperature
+        has to settle."""
+        self._waits_for = waits_for
         self._values: dict[str, list[float]] = {sensor: [] for sensor in sensors}
         self._power: dict[HeatSource, list[float]] = {"cpu": [], "gpu": []}
         self._length = 0
@@ -78,12 +93,14 @@ class Recording:
             return False
         seconds = np.arange(length) * INTERVAL_S
         seconds -= seconds.mean()
-        often = [s for s in self._values if s not in self._seldom]
+        waited = [s for s in self._values if self._waits_for(s)]
+        often = [s for s in waited if s not in self._seldom]
         seen = np.array([self._values[s][-length:] for s in often], float)
         per_minute = 60 * (seen.reshape(-1, length) @ seconds) / (seconds @ seconds)
         return bool(np.all(np.abs(per_minute) < _STEADY_PER_MINUTE)) and all(
             self._seldom_settled(sensor, every, windows)
             for sensor, every in self._seldom.items()
+            if sensor in waited
         )
 
     def _seldom_settled(self, sensor: str, every_s: float, windows: int) -> bool:
@@ -165,15 +182,8 @@ class Recording:
                     self._length,
                 )
             )
-            rise = last - second
-            if rise <= 0:
-                continue
-            before = second - first
-            if rise > _JUMPED * max(before, 0.0):
-                found[sensor] = max(last + rise, seen[-1])
-                continue
-            factor = min(max(rise / before, _LEAST_SLOWING), _MOST_SLOWING)
-            found[sensor] = max(last + rise * factor / (1 - factor), seen[-1])
+            if last > second:
+                found[sensor] = max(last + left_to_rise(first, second, last), seen[-1])
         return found
 
     def power(self) -> dict[HeatSource, float]:

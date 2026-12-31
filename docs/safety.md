@@ -358,6 +358,11 @@ created, and the results page tells you to open AcoustiCurve yourself after a re
 - **Unsaved changes in FanControl** are lost when the test starts. Save them first.
 - **A pump that you select.** The app treats it as a fan and stops it for minutes at a time.
 - **Parts that aren't monitored.** The app monitors the CPU, GPU, RAM, drives and the sensors your own curves use, as
-  long as FanControl shows them. By default, FanControl only reads drives once a minute. Other motherboard sensors are
-  not used, because there is no way to know what they measure.
+  long as FanControl shows them. By default, FanControl only reads drives once a minute. The cooling test also protects
+  every motherboard sensor that has a limit. The voltage regulators (VRM) and the chipset of an Intel board have one from
+  the start, if their sensors have names that say so. You can set one for any other motherboard sensor. Without a limit,
+  such a sensor is only measured. Many of these sensors show wrong values, so the app watches them itself, once a second,
+  and FanControl doesn't, unless your own curves use them. If a value jumps, the app waits up to 10 seconds before it
+  counts. If the sensor can't be right, the test ignores its limit and tells you. The sound test doesn't monitor
+  motherboard sensors, unless your own curves use them.
 - **Other programs that control the same fans.** Close your motherboard's fan software before you test.

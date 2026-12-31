@@ -10,6 +10,7 @@ from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
 from acousticurve.analysis import FanResult, StepResult
 from acousticurve.curves.effects import CoolingModel
 from acousticurve.curves.speeds import usable_speeds
+from acousticurve.measure.board_sensors import case_warmed_c
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingTest,
@@ -314,7 +315,7 @@ def test_a_room_that_got_warmer_does_not_end_the_test() -> None:
     assert not open_steps(PLAN, result)
 
 
-def test_the_room_of_the_last_step_is_compared_with_the_shared_speed() -> None:
+def test_the_last_step_at_the_shared_speed_shows_how_much_the_room_warmed() -> None:
     pc = SimulatedPC()
 
     def warm() -> None:
@@ -322,12 +323,9 @@ def test_the_room_of_the_last_step_is_compared_with_the_shared_speed() -> None:
             pc.room = 25
 
     pc.on_read = warm
-    (note,) = [note for note in run(pc).notes if "at the end" in note]
-    assert note.endswith(
-        "were warmer at the end than at the start with the same fan speeds. The room "
-        "may have changed."
-    )
-    assert all(part in note for part in ("the CPU", "the GPU"))
+    result = run(pc)
+    assert not any("at the end" in note for note in result.notes)
+    assert case_warmed_c(result) > 1.5
 
 
 def test_a_disturbed_shared_step_is_not_built_on() -> None:

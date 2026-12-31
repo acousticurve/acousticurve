@@ -18,6 +18,8 @@ from ..units import format_temperature
 from .pages import HeatRow
 
 _LONG_S = 600.0
+ON_BOARD = "Motherboard"
+"""The group of its sensors."""
 _BAR_ENDS_C = 100.0
 
 
@@ -58,10 +60,16 @@ def heat_rows(
                 f"{limit_words} {limit}",
                 ", ".join(t.name for t in sensors),
                 too_warm(hottest, value),
-                "" if part.known else "Others",
+                _group(part),
             )
         )
     return tuple(rows)
+
+
+def _group(part: Part) -> str:
+    if part.board is not None:
+        return ON_BOARD
+    return "" if part.known else "Others"
 
 
 def heat_text(
@@ -106,12 +114,19 @@ def obstacle(
     reading = format_temperature(_value(worst, now), fahrenheit=fahrenheit)
     below = format_temperature(starts_below_c(worst), fahrenheit=fahrenheit)
     busy = " Something is keeping the PC under load. Check Task Manager."
+    wrong = ""
+    if part.board is not None and not worst.guarded:
+        wrong = (
+            " If the sensor cannot be right, press Remove the limit beside "
+            f"{part.name} under Temperature limits."
+        )
     return Obstacle(
         f"{part.short} too hot to test",
         f"{_start(part)} is at {reading}.",
         f"The test can start below {below}.",
         ("Close games and other demanding programs, then wait a few minutes.")
-        + (busy if warm_for_s >= _LONG_S else ""),
+        + (busy if warm_for_s >= _LONG_S else "")
+        + wrong,
         f"You can start once {part.in_text} is below {below}.",
     )
 

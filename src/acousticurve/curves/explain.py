@@ -25,13 +25,15 @@ def why(
     names: Mapping[str, str],
     *,
     until: str,
+    on_board: Collection[str] = (),
 ) -> str:
     """follows: the sensors for which it speeds up. parts: what each sensor measures,
     such as "the GPU". cools_at: the speed that the PC needs of it under load, None if
     that is no more than it has in any case; needed can be faster, so that fans do not
     pulse. averaged: over how many seconds, for each sensor whose average the curves
     use. names: of the sensors. until: what makes a fan faster that
-    hardly cooled anything."""
+    hardly cooled anything. on_board: the parts of the motherboard without a limit that
+    it cools."""
     most = sorted(effects, key=lambda e: (e.too_warm, e.degrees), reverse=True)
     followed = dict.fromkeys(parts[e.sensor] for e in most if e.sensor in follows)
     if speeds.quiet >= FULL:
@@ -47,6 +49,11 @@ def why(
                 f" Uses the average temperature {listed(each)}, to smooth out short "
                 "spikes."
             )
+    elif on_board and cools_at is None:
+        text = (
+            f"Only cooled parts of your motherboard that have no limit "
+            f"({listed(on_board)}), so it stays at {speeds.quiet:g}% until {until}."
+        )
     elif cools_at is not None:
         text = (
             "Hardly cooled anything by itself in the test, but all fans together keep "

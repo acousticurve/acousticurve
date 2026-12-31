@@ -35,6 +35,7 @@ _HEATED_BY: Mapping[str, Collection[Load]] = {
     "RAM": ("ram",),
     "SSD": (),
     "Drive": (),
+    "VRM": ("cpu", "ram"),
 }
 
 

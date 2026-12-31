@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from itertools import groupby
@@ -8,6 +9,7 @@ from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
 
 from acousticurve.curves.effects import CoolingModel
 from acousticurve.fancontrol.model import FanControlError
+from acousticurve.measure.board_sensors import case_warmed_c, wrong_sensors
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingTest,
@@ -459,6 +461,207 @@ def test_a_sensor_that_nobody_guards_may_disappear() -> None:
     assert note.startswith("Board ")
 
 
+VRM = Part("VRM MOS", {}, {"cpu": 14}, {"front": 0.5}, guarded=False)
+ON_BOARD = "/lpc/x/temperature/4"
+
+
+def test_a_part_of_the_board_with_a_limit_is_protected_like_any_other() -> None:
+    parts = {**PARTS, ON_BOARD: VRM}
+    result = run(SimulatedPC(parts=parts), limits={**LIMITS, ON_BOARD: 90})
+    assert result.limits[ON_BOARD] == 90 and not result.notes
+    hot = SimulatedPC(parts=parts)
+    result = run(hot, limits={**LIMITS, ON_BOARD: 38})
+    assert any(left.sensor == ON_BOARD for left in result.left_out)
+
+
+def shown_as(pc: SimulatedPC, shows: Callable[[float], float]) -> SimulatedPC:
+    """The board's sensor shows this instead of its real temperature, once a second."""
+    show = pc._temperature
+    at: dict[float, float] = {}
+
+    def temperature(key: str) -> float:
+        if key != ON_BOARD:
+            return show(key)
+        real = show(key)
+        if pc.now not in at:
+            at.clear()
+            at[pc.now] = shows(real)
+        return at[pc.now]
+
+    vars(pc)["_temperature"] = temperature
+    return pc
+
+
+def with_vrm() -> SimulatedPC:
+    return SimulatedPC(parts={**PARTS, ON_BOARD: VRM})
+
+
+def ignores(result: CoolingResult) -> list[str]:
+    """What the notes say of limits that the test did without."""
+    return [note for note in result.notes if note.endswith("ignored its limit.")]
+
+
+VRM_LIMITS = {**LIMITS, ON_BOARD: 60.0}
+"""The real one stays below 44 °C."""
+
+
+def test_a_board_sensor_that_shows_anything_loses_its_limit() -> None:
+    any_number = np.random.default_rng(1)
+    pc = shown_as(with_vrm(), lambda real: any_number.uniform(15, 105))
+    result = run(pc, limits=VRM_LIMITS)
+    assert result.limits == LIMITS and not open_steps(result.plan, result)
+    assert ignores(result) == [
+        "VRM MOS shows values that cannot be right, so the test ignored its limit."
+    ]
+    assert wrong_sensors(result) == {ON_BOARD}
+    assert not any(ON_BOARD in step.temperatures for step in result.steps)
+    # Nor does it come back when the new speeds are checked later.
+    test = build(pc, limits=VRM_LIMITS, earlier=result)
+    assert test.run(lambda progress: None, lambda: False).limits == LIMITS
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_wrong_readings_of_a_few_seconds_never_end_a_test(seed: int) -> None:
+    chance = np.random.default_rng(seed)
+    until = 0.0
+    pc = with_vrm()
+
+    def spikes(real: float) -> float:
+        nonlocal until
+        if pc.now > until and chance.random() < 1 / 300:
+            until = pc.now + chance.integers(1, 4)
+        return 110.0 if pc.now <= until else real
+
+    result = run(shown_as(pc, spikes), limits=VRM_LIMITS)
+    assert result.limits == LIMITS and len(ignores(result)) == 1
+    assert not open_steps(result.plan, result)
+    assert not any(left.sensor for left in result.left_out)
+
+
+@pytest.mark.parametrize("ends", ["silent", "wild"])
+def test_a_limit_can_go_while_its_sensor_cools_down(ends: str) -> None:
+    """The step was already left out for it, and the test goes on without the limit."""
+    pc = with_vrm()
+    any_number = np.random.default_rng(1)
+    hot = False
+
+    def shows(real: float) -> float:
+        nonlocal hot
+        hot |= min(pc.percent.values()) < 50 and pc.active != ()
+        if not hot:
+            return real
+        if min(pc.percent.values()) >= 100 and ends == "silent":
+            pc.missing.add(ON_BOARD)
+        elif min(pc.percent.values()) >= 100:
+            return any_number.uniform(15, 105)
+        return 68.0
+
+    result = run(shown_as(pc, shows), limits=VRM_LIMITS)
+    assert result.limits == LIMITS and not open_steps(result.plan, result)
+    assert all(math.isfinite(left.reached_c) for left in result.left_out)
+
+
+def test_a_single_wrong_reading_takes_no_limit_away() -> None:
+    pc = with_vrm()
+    began = pc.now
+    result = run(
+        shown_as(pc, lambda real: 110.0 if 900 < pc.now - began < 903 else real),
+        limits=VRM_LIMITS,
+    )
+    assert result.limits == VRM_LIMITS and not result.notes
+    assert max(step.temperatures[ON_BOARD] for step in result.steps) < 50
+
+
+def test_a_board_sensor_that_wanders_loses_its_limit() -> None:
+    chance, at = np.random.default_rng(3), 45.0
+
+    def wanders(real: float) -> float:
+        nonlocal at
+        at = min(max(at + chance.normal(0, 1.0), 20), 58)
+        return round(at)
+
+    result = run(shown_as(with_vrm(), wanders), limits=VRM_LIMITS)
+    assert result.limits == LIMITS and len(ignores(result)) == 1
+
+
+def test_a_board_sensor_that_falls_silent_loses_its_limit() -> None:
+    pc = with_vrm()
+    later(pc, 800, lambda: pc.missing.add(ON_BOARD))
+    result = run(pc, limits=VRM_LIMITS)
+    assert result.limits == LIMITS and not open_steps(result.plan, result)
+    assert result.notes == (
+        "VRM MOS stopped showing a value, so the test ignored its limit.",
+    )
+
+
+@pytest.mark.parametrize(("stuck_at", "keeps"), [(82.0, False), (60.0, True)])
+def test_a_board_sensor_that_is_stuck_high_does_not_count(
+    stuck_at: float, *, keeps: bool
+) -> None:
+    pc = shown_as(with_vrm(), lambda real: stuck_at)
+    result = run(pc, limits={**LIMITS, ON_BOARD: 90})
+    assert (ON_BOARD in result.limits) is keeps
+    assert wrong_sensors(result) == {ON_BOARD}
+
+
+def test_only_sensors_of_the_board_are_doubted() -> None:
+    pc = SimulatedPC()
+    later(pc, 800, lambda: pc.missing.add("cpu"))
+    with pytest.raises(CoolingTestError, match="no longer shows a value"):
+        run(pc)
+
+
+@pytest.mark.parametrize("quickly", [2.0, 9.0, 40.0])
+def test_a_regulator_that_really_gets_hot_is_protected(quickly: float) -> None:
+    """quickly: degrees a second, once a fan runs slower. It cools at full speed."""
+    pc = with_vrm()
+    extra, most = 0.0, 0.0
+
+    def heats(real: float) -> float:
+        nonlocal extra, most
+        slow = min(pc.percent.values()) < 50 and pc.active
+        extra = min(extra + quickly, 80.0) if slow else max(extra - 9.0, 0.0)
+        most = max(most, real + extra)
+        return real + extra
+
+    result = run(shown_as(pc, heats), limits=VRM_LIMITS)
+    hot = [left for left in result.left_out if left.sensor == ON_BOARD]
+    assert result.limits == VRM_LIMITS and len(hot) >= 2
+    assert not ignores(result)
+
+
+def test_a_regulator_that_no_fan_keeps_cool_ends_the_test() -> None:
+    pc = with_vrm()
+    result = shown_as(pc, lambda real: real + (40 if len(pc.events) > 6 else 0))
+    with pytest.raises(CoolingTestError, match="VRM MOS"):
+        run(result, limits=VRM_LIMITS)
+
+
+def test_nobody_waits_for_a_slow_board_sensor_far_below_its_limit() -> None:
+    def lasts(limits: Mapping[str, float], *, slow: bool) -> float:
+        pc = with_vrm()
+        began, shown = pc.now, 25.0
+
+        def creeps(real: float) -> float:
+            nonlocal shown
+            shown += (real - shown) / 600
+            return shown
+
+        run(shown_as(pc, creeps) if slow else pc, limits=limits)
+        return pc.now - began
+
+    usual = lasts(LIMITS, slow=False)
+    assert lasts(LIMITS, slow=True) == pytest.approx(usual, abs=60)
+    far = {**LIMITS, ON_BOARD: 90.0}
+    assert lasts(far, slow=True) == pytest.approx(usual, abs=60)
+
+
+def test_a_board_sensor_without_a_value_never_stops_a_test() -> None:
+    pc = SimulatedPC(parts={**PARTS, ON_BOARD: VRM}, missing={ON_BOARD})
+    result = run(pc, limits={**LIMITS, ON_BOARD: 90})
+    assert result.limits == LIMITS and len(result.steps) == 7
+
+
 def test_fans_that_would_stay_slow_after_a_restart_are_not_taken_over() -> None:
     pc = SimulatedPC(can_cover_restart=False)
     started = pc.now
@@ -489,21 +692,18 @@ def test_a_step_tells_the_speed_the_guard_held() -> None:
     }
 
 
-def test_drift_of_the_room_is_noted() -> None:
+def test_a_room_that_warms_is_no_complaint() -> None:
     pc = SimulatedPC()
-    assert not run(pc).notes
-    # Two sensors of the CPU, and one part more than there is room for.
-    more = {"cpu/tdie": PARTS["cpu"], "board": replace(PARTS["ram"], name="Board")}
-    pc = SimulatedPC(parts={**PARTS, **more})
+    assert abs(case_warmed_c(run(pc))) < 1
+    pc = SimulatedPC()
 
     def warmer_room() -> None:
         pc.room = 24
 
     later(pc, 1000, warmer_room)
-    (note,) = run(pc).notes
-    assert note.startswith("CPU load: ") and note.count("the CPU") == 1
-    assert "warmer at the end" in note and "cooler" not in note
-    assert note.count(",") == 1 and note.count(" and ") == 1, "three parts"
+    result = run(pc)
+    assert not result.notes
+    assert case_warmed_c(result) > 1.5
 
 
 def test_an_early_stop_keeps_the_steps_so_far() -> None:

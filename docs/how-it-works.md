@@ -179,6 +179,11 @@ calculates which speeds each part needs by itself, and a fan speeds up only for 
 a part if it made a bigger difference in the test than chance does. The app gets that from steps that the test repeats
 with the same speeds.
 
+**Your PC gets warmer during the test, and no fan did that.** RAM, drives and voltage regulators may need longer than the
+first step to warm up, and the room can change too. The app finds both from the repeated steps and takes them out of every
+temperature, so it matters less whether a fan was tested early or late. On 772 simulated PCs, the typical error of what a
+fan does was 0.9 instead of 1.3 °C. The expected temperatures are for the warmest that the room was during the test.
+
 **Why the new speeds are tried together.** The estimate is never exact, because fans that share the same airflow affect
 each other. In an earlier simulation of 400 PCs, with the other fans at 100%, the calculated speeds alone would have put
 a part over its limit on 19% of them after the Quick test, by up to 12 °C. So the app runs all fans at the calculated

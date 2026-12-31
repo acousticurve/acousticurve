@@ -210,7 +210,9 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
         assert percent is not None and percent >= fan.quiet_percent
         for guard in result.limits:
             after.fake.set_value(guard, result.limits[guard] + FULL_SPEED_C)
-        most = 100.0 if any(one.matters for one in fan.effects) else percent
+        # Too far above a limit, those that may help do as well: design, 9.19.
+        helps = any(one.matters or one.times_noticeable >= 0.4 for one in fan.effects)
+        most = 100.0 if helps else percent
         assert math.isclose(after.link.read().percent[fan.identifier] or 0, most)
 
 

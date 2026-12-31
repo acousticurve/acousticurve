@@ -7,8 +7,10 @@ from types import MappingProxyType
 from typing import NamedTuple
 
 from ..fancontrol import guards
+from ..fancontrol.board import FIRST_LIMIT_C
 from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import Part, by_part, part_of, separate_gpus
+from ..limits import FULL_SPEED_C
 from ..units import format_temperature
 from .cooling_results import difference_text
 from .pages import Level, LimitRow, Option
@@ -33,6 +35,10 @@ _USUAL_C: Mapping[str, int] = {
 """Where nobody knows the maximum. Or the highest that the part allows, which is lower
 for most GPUs."""
 _LOWEST_C = 40
+_FIRST_C, _ABOVE_NOW_C = 80, 15
+"""Where a limit begins that people set for a sensor without one."""
+_NO_LIMIT = 0
+"""Only a sensor of the board can have none."""
 _NOTHING: Mapping[str, int] = MappingProxyType({})
 
 
@@ -59,6 +65,7 @@ class PartLimits:
         return dict(self._chosen)
 
     def choose(self, part: str, degrees: int) -> None:
+        """0 for no limit, where that is possible."""
         self._chosen[part] = degrees
         self._changed.add(part)
 
@@ -140,6 +147,7 @@ class PartLimits:
     ) -> tuple[LimitRow, ...]:
         rows: list[LimitRow] = []
         for part, sensors in _parts(temperatures):
+            lead = _lead(sensors)
             limit, highest = self._limit(part, sensors), _highest(sensors)
             known: list[float] = []
             if now is not None:
@@ -149,7 +157,9 @@ class PartLimits:
                 max(known, default=None), fahrenheit=fahrenheit
             )
             help_text = f"Now {reading}" if known else "No reading now"
-            maximum = _lead(sensors).maximum_c
+            maximum = lead.maximum_c
+            if part.board is not None:
+                maximum = None
             if maximum is not None:
                 shown = format_temperature(maximum, fahrenheit=fahrenheit)
                 if part.source is None:
@@ -164,9 +174,14 @@ class PartLimits:
                     limit,
                     min(_LOWEST_C, highest),
                     highest,
-                    format_temperature(limit, fahrenheit=fahrenheit),
+                    format_temperature(limit, fahrenheit=fahrenheit)
+                    if limit
+                    else "No limit",
                     help_text,
                     maximum,
+                    on_board=part.board is not None,
+                    can_be_removed=_can_have_none(part, lead),
+                    first=0 if limit else _first(max(known, default=0.0), highest),
                 )
             )
         return tuple(rows)
@@ -176,8 +191,10 @@ class PartLimits:
         could not change that limit here, so the overheat protection's own counts."""
         limits: dict[str, float] = {}
         for part, sensors in _parts(temperatures):
+            if not (own := self._limit(part, sensors)):
+                continue
             # Negative for a limit that only a known maximum allows.
-            lower = _below_protection(_lead(sensors)) - self._limit(part, sensors)
+            lower = _below_protection(_lead(sensors)) - own
             for one in sensors:
                 limit = _below_protection(one) - lower
                 limits[one.identifier] = min(
@@ -193,7 +210,8 @@ class PartLimits:
         copy = self._copy()
         for part, sensors in _parts(temperatures):
             if (wanted := limits_c.get(part.name)) is not None:
-                copy._chosen[part.name] = min(wanted, self._limit(part, sensors))
+                now = self._limit(part, sensors)
+                copy._chosen[part.name] = min(wanted, now) if now else wanted
         return copy
 
     def no_higher_than(self, limits: Mapping[str, float]) -> PartLimits:
@@ -210,7 +228,10 @@ class PartLimits:
 
     def _limit(self, part: Part, sensors: Sequence[Temperature]) -> int:
         highest = _highest(sensors)
-        wanted = min(self._wanted(part, sensors), self._most(part, _lead(sensors)))
+        wanted = self._wanted(part, sensors) or math.inf
+        wanted = min(wanted, self._most(part, _lead(sensors)))
+        if wanted == math.inf:
+            return _NO_LIMIT
         return max(math.floor(min(wanted, highest)), min(_LOWEST_C, highest))
 
     def _most(self, part: Part, one: Temperature) -> float:
@@ -219,8 +240,11 @@ class PartLimits:
         return self._at_most.get(one.identifier, math.inf)
 
     def _wanted(self, part: Part, sensors: Sequence[Temperature]) -> int:
-        if (chosen := self._chosen.get(part.name)) is not None:
+        chosen = self._chosen.get(part.name)
+        if chosen or (chosen is not None and _can_have_none(part, _lead(sensors))):
             return chosen
+        if chosen is not None and part.board is None:
+            return _LOWEST_C
         earlier = self._earlier.get(_lead(sensors).identifier)
         # Hard disks had the usual limit of an SSD at first, which nobody chose.
         if earlier is not None and (part.source or earlier <= _highest(sensors)):
@@ -229,6 +253,11 @@ class PartLimits:
 
     def _usual(self, level: Level, part: Part, sensors: Sequence[Temperature]) -> int:
         lead = _lead(sensors)
+        if part.board is not None:
+            if lead.maximum_c is not None:
+                return round(FIRST_LIMIT_C)
+            # The user's own curves follow this one, so the test protects it anyway.
+            return round(lead.limit_c - FULL_SPEED_C) if lead.guarded else _NO_LIMIT
         usual = min(_USUAL_C[part.name], _below_protection(lead))
         if part.source is None:
             return usual
@@ -241,7 +270,8 @@ class PartLimits:
 
 def highest_limit(temperature: Temperature) -> float | None:
     """What the page allows for this one. None for a part without a row there."""
-    if not part_of(temperature).known:
+    part = part_of(temperature)
+    if not part.known and part.board is None:
         return None
     return guards.highest_limit(temperature)
 
@@ -290,7 +320,19 @@ def lead_of(temperatures: Sequence[Temperature], part: str) -> Temperature | Non
 def _parts(
     temperatures: Sequence[Temperature],
 ) -> list[tuple[Part, list[Temperature]]]:
-    return [(part, found) for part, found in by_part(temperatures) if part.known]
+    return [
+        (part, found)
+        for part, found in by_part(temperatures)
+        if part.known or (part.board is not None and not part.is_hidden)
+    ]
+
+
+def _can_have_none(part: Part, lead: Temperature) -> bool:
+    return part.board is not None and not lead.guarded
+
+
+def _first(now_c: float, highest: int) -> int:
+    return min(max(_FIRST_C, math.ceil(now_c) + _ABOVE_NOW_C), highest)
 
 
 def _lead(sensors: Sequence[Temperature]) -> Temperature:

@@ -61,6 +61,10 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         if result.few_cores is None
         else _few_cores_data(result.few_cores),
         "up_to_limits": result.up_to_limits,
+        "own_names": [
+            {"identifier": sensor, "name": name}
+            for sensor, name in result.own_names.items()
+        ],
     }
     partial = path.with_name(path.name + ".tmp")
     with partial.open("w", encoding="utf-8") as file:
@@ -82,6 +86,7 @@ def load_cooling(path: Path) -> CoolingResult:
                 "maximums": None,
                 "few_cores": None,
                 "up_to_limits": False,
+                "own_names": [],
             }
         )
         version = data.integer("format_version")
@@ -126,6 +131,9 @@ def load_cooling(path: Path) -> CoolingResult:
             data.optional("maximums", lambda known: _read_pairs(known, "known")),
             data.optional("few_cores", _few_cores),
             data.flag("up_to_limits"),
+            dict(
+                data.many("own_names", lambda s: (s.text("identifier"), s.text("name")))
+            ),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error

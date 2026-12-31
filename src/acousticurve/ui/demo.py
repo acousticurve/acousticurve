@@ -28,6 +28,7 @@ from ..dsp.pulsing import Pulse
 from ..dsp.spectrum import Spectrum, compute_spectrum
 from ..dsp.thresholds import Thresholds
 from ..dsp.tones import Tone
+from ..fancontrol.guards import BOARD_MAXIMUM_C
 from ..fancontrol.model import (
     Fan,
     FanControlError,
@@ -139,6 +140,8 @@ type DemoState = Literal[
     "cooling-gpu-load",
     "cooling-gpu-ask",
     "cooling-ram-off",
+    "cooling-board",
+    "cooling-board-results",
     "cooling-high",
     "cooling-maximum",
     "cooling-maximum-entered",
@@ -231,6 +234,27 @@ _HIDDEN: Mapping[str, str] = {
 """In which states FanControl does not show which temperatures."""
 _PLUGIN = Temperature("demo/plugin/1", "Plugin sensor 1", 80, guarded=False)
 _DRIVE = Temperature("/nvme/0/temperature/0", "SSD", 80)
+_BOARD = tuple(
+    (
+        Temperature(
+            f"/lpc/demo/temperature/{number}",
+            f"Demo Board {name}",
+            80,
+            guarded=False,
+            maximum_c=BOARD_MAXIMUM_C if name == "VRM MOS" else None,
+            own_name=name,
+        ),
+        celsius,
+    )
+    for number, name, celsius in (
+        (0, "System #1", 31.0),
+        (1, "PCH", 48.0),
+        (2, "CPU", 45.0),
+        (4, "VRM MOS", 39.0),
+        (5, "Temperature #6", 35.0),
+    )
+)
+"""One of them never changes, as nothing is connected there."""
 
 _WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, _RATE)
 _MEASURING = InputDevice(1, "Measurement Mic (Umik-1  Gain: 18dB)", 1, _RATE)
@@ -921,6 +945,10 @@ class DemoSession(Session):
                 cooling.gpu = GpuFound(separate=True, runs_load=False)
             case "cooling-gpu-ask":
                 cooling.gpu = GpuFound(separate=None, runs_load=False)
+            case "cooling-board" | "cooling-board-results":
+                self._pc.temperatures += _BOARD
+                sensors = {t.identifier: (t.name, c) for t, c in self._pc.temperatures}
+                whole = example_cooling(dict(whole.fans), sensors)
             case "cooling-ram-off":
                 self._pc.findings = [_off("memory", "Memory")]
             case "curves-gpu-unseen":
@@ -929,9 +957,12 @@ class DemoSession(Session):
                 cooling.current = "AcoustiCurve quiet (28 December).json"
             case _:
                 pass
-        if state in ("cooling-unchecked", "cooling-results", "cooling-limits") or (
-            state.startswith("curves") and state != "curves-none"
-        ):
+        if state in (
+            "cooling-unchecked",
+            "cooling-results",
+            "cooling-board-results",
+            "cooling-limits",
+        ) or (state.startswith("curves") and state != "curves-none"):
             cooling.latest = SavedCooling(
                 whole, folder / "Cooling 29 December.json", datetime.now().date()
             )

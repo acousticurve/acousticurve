@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from .board import BoardKind, board_kind, is_board, own_name
 from .guards import GUARD_BAND_C, is_believable
 from .model import Temperature
 from .options import device_of, is_drive, is_integrated, is_ssd
@@ -25,6 +26,13 @@ class Part:
     known: bool = True
     source: Literal["cpu", "gpu"] | None = None
     """What a load can warm."""
+    board: BoardKind | None = None
+    """What a sensor of the motherboard stands for. None for all others."""
+
+    @property
+    def is_hidden(self) -> bool:
+        """The CPU says itself how warm it is, and more exactly than the board."""
+        return self.board == "CPU"
 
 
 _GPU = Part("GPU", "GPU", "the GPU", source="gpu")
@@ -37,7 +45,9 @@ _PARTS = (
 _SSD = Part("SSD", "SSD", "the SSD")
 _DRIVE = Part("Drive", "Drive", "the drive")
 """A hard disk, or a drive of a kind that nobody knows."""
-_ORDER = ("CPU", "GPU", "RAM", "SSD", "Drive")
+_VRM = Part("VRM", "VRM", "the VRM", board="VRM")
+_CHIPSET = Part("Chipset", "Chipset", "the chipset", board="chipset")
+_ORDER = ("CPU", "GPU", "RAM", "SSD", "Drive", "VRM", "Chipset")
 
 
 def part_of(temperature: Temperature) -> Part:
@@ -50,7 +60,32 @@ def part_of(temperature: Temperature) -> Part:
     if is_drive(temperature.identifier):
         ssd = is_ssd(temperature.identifier, temperature.device or name)
         return _SSD if ssd else _DRIVE
+    if is_board(temperature.identifier):
+        return _board_part(name, temperature.own_name)
     return Part(name, name, name, known=False)
+
+
+def _board_part(name: str, own: str) -> Part:
+    """name: with the board before it, or what people call it. own: only the sensor's.
+    Empty in older results."""
+    own = own or own_name(name)
+    kind = board_kind(own)
+    is_theirs = not name.endswith(own)
+    if is_theirs and (theirs := board_kind(name)) in ("VRM", "chipset"):
+        # Not for the CPU: "Behind the CPU" is another place.
+        kind = theirs
+    match kind:
+        case "VRM":
+            return _VRM
+        case "chipset":
+            return _CHIPSET
+        case "PCIe" | "M.2":
+            shown = f"{own} slot"
+        case _:
+            shown = f"{own} (board sensor)"
+    if is_theirs:
+        own = shown = name
+    return Part(shown, own, shown, known=False, board=kind)
 
 
 def by_part(

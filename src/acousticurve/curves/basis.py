@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from ..analysis import FanResult
 from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
 from ..limits import FITS_C
+from ..measure.board_sensors import wrong_sensors
 from ..measure.cooling_model import CoolingResult, CoolingStep, load_name
 from ..measure.few_cores import ROOM_C
 from ..profile.store import Profile
@@ -56,7 +57,7 @@ class Basis:
         self, few: FewCoresHeat | None, model: CoolingModel | None = None
     ) -> CoolingModel:
         """For the needed speeds, which have to do for a few busy cores as well."""
-        model = model or self.model
+        model = model or self.model.no_cooler_than(())
         if few is None:
             return model
         return model.with_few_cores(few.loads, few.hotter_c, few.share)
@@ -107,7 +108,7 @@ class Basis:
         )
         if self.few_cores is not None and min(found.values(), default=FULL) >= FULL:
             # Only the load on all cores may cost that much noise.
-            found = quietest_speeds(self.model, choices, held, self.targets)
+            found = quietest_speeds(self.searched(None), choices, held, self.targets)
         return {**self.idle, **found}
 
     def confirmed(self, checked: Mapping[str, float]) -> dict[str, float] | None:
@@ -139,7 +140,9 @@ def find_basis(
         )
     if not gpu_was_seen(cooling):
         raise CurveError(_unseen_gpu(cooling))
-    model = CoolingModel(cooling.steps, cooling.left_out)
+    wrong = wrong_sensors(cooling)
+    left_out = [left for left in cooling.left_out if left.sensor not in wrong]
+    model = CoolingModel(cooling.steps, left_out, cooling.load_rises)
     notes: list[str] = []
     measured = _measured_fans(profile, model, cooling, notes)
     if not measured:
@@ -154,7 +157,7 @@ def find_basis(
             "created. If the cooling test was stopped or disturbed, "
             "continue it. If it is finished, run the test again."
         )
-    limited = [s for s in cooling.limits if s in cooling.names]
+    limited = [s for s in cooling.limits if s in cooling.names and s not in wrong]
     sensors = [s for s in limited if s in model.sensors]
     if not sensors:
         raise CurveError(
@@ -186,7 +189,12 @@ def find_basis(
         for sensor in sensors
         if model.matter_together(sensor, {fan: s.quiet for fan, s in speeds.items()})
     }
-    targets = _targets(cooling, coolest, matters, notes)
+    reached = {
+        # Full speed was enough in the test, though maybe not in its warmest room.
+        sensor: degrees if (shown := model.shown(sensor, at_full)) is None else shown
+        for sensor, degrees in coolest.items()
+    }
+    targets = _targets(cooling, coolest, reached, matters, notes)
     idle = {
         fan: next_from(speeds[fan], SLOWEST_UNDER_LOAD)
         for fan in fans
@@ -386,12 +394,13 @@ def _known_fans(
 def _targets(
     cooling: CoolingResult,
     coolest: Mapping[str, float],
+    reached: Mapping[str, float],
     matters: Collection[str],
     notes: list[str],
 ) -> dict[str, float]:
     """What each temperature should stay under that fans can change, as in matters."""
     too_warm = [
-        cooling.names[s] for s in coolest if coolest[s] > cooling.limits[s] + FITS_C
+        cooling.names[s] for s in reached if reached[s] > cooling.limits[s] + FITS_C
     ]
     if too_warm:
         raise CurveError(

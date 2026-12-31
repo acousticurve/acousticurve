@@ -131,8 +131,9 @@ class Tools:
             return await self._from_result(_known_fans)
 
     async def list_temperatures(self, ctx: Context) -> Facts:
-        """The temperatures of CPU, GPU, RAM and drives now, and the limits of the
-        cooling test."""
+        """The temperatures of CPU, GPU, RAM, drives and motherboard now, and the limits
+        of the cooling test. Motherboard sensors can be without a limit (null), and
+        some boards list one that shows a wrong value."""
         try:
             return await self._ask(ctx, "temperatures")
         except NotOpenError:
@@ -246,8 +247,9 @@ class Tools:
             dict[str, int] | None,
             Field(
                 description="Lower temperature limits in Celsius by part, such as "
-                '{"CPU": 80}. They can only be lower than those of the window. Leave '
-                "it out to keep those."
+                '{"CPU": 80}. They can only be lower than those of the window. A '
+                "motherboard sensor without a limit can get one. Leave it out to keep "
+                "those of the window."
             ),
         ] = None,
     ) -> Facts:

@@ -1,13 +1,16 @@
 """The cooling test's page in every state, and what becomes of the fans."""
 
+import itertools
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import override
 
 import pytest
 from cooling_rig import CHECKED, CPU, EVERYDAY, GPU, HALF, STEP, WHOLE, CoolingRig
-from test_ui_session import EXHAUST, INTAKE
+from test_ui_session import EXHAUST, INTAKE, FakeLink
 
+from acousticurve.fancontrol.model import Readings, Temperature
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.ui.pages import Next
 
@@ -19,6 +22,7 @@ UNCONFIRMED = (
     "The new speeds are not confirmed: with them, CPU Package still came too close to "
     "its limit under load."
 )
+VRM = "/lpc/x/temperature/4"
 LOWER = {CPU: 75.0, GPU: 75.0}
 """The page of this rig allows 80 °C for the CPU."""
 
@@ -66,6 +70,7 @@ def test_before_the_test(rig: CoolingRig) -> None:
     assert [(r.part, r.text) for r in page.limits] == [
         ("CPU", "80 °C"),
         ("GPU", "75 °C"),
+        ("Board (board sensor)", "No limit"),
     ]
     assert page.fans_text == (
         "In the test: Exhaust and Intake. Not in the test: Pump. Only selected fans "
@@ -110,6 +115,54 @@ def test_the_test_gets_what_was_chosen(rig: CoolingRig) -> None:
     assert setup.limits == {CPU: 71.0, GPU: 75.0}
     assert [f.name for f in setup.sound.fans] == ["Exhaust", "Intake"]
     assert setup.earlier is None
+
+
+class VrmLink(FakeLink):
+    """The board has a sensor for its voltage regulators."""
+
+    def __init__(self, *shows: float) -> None:
+        super().__init__()
+        self._shows = itertools.cycle(shows)
+
+    @override
+    def temperatures(self) -> list[Temperature]:
+        vrm = Temperature(VRM, "VRM MOS", 90, guarded=False, maximum_c=105)
+        return [*super().temperatures(), replace(vrm, own_name="VRM MOS")]
+
+    @override
+    def read(self) -> Readings:
+        now = super().read()
+        shown = {**now.temperatures, VRM: next(self._shows)}
+        return replace(now, temperatures=shown)
+
+
+def test_a_board_sensor_that_never_moves_does_not_keep_a_test_from_starting(
+    rig: CoolingRig,
+) -> None:
+    rig.link = VrmLink(82)
+    rig.with_sound()
+    rig.session.show("cooling")
+    page = rig.session.cooling_page()
+    assert not page.next.enabled and "the VRM is below 80 °C" in page.next.note
+    assert "press Remove the limit beside VRM" in page.messages[0].text
+    rig.read(31)
+    page = rig.session.cooling_page()
+    assert page.next.enabled and "VRM" not in page.messages[0].text
+    # A limit that people set themselves counts as it is.
+    rig.session.set_limit("VRM", 88)
+    assert not rig.session.cooling_page().next.enabled
+    rig.session.set_limit("VRM", 0)
+    assert rig.session.cooling_page().next.enabled
+
+
+def test_a_hot_board_sensor_that_moves_keeps_the_test_from_starting(
+    rig: CoolingRig,
+) -> None:
+    rig.link = VrmLink(82, 82, 83)
+    rig.with_sound()
+    rig.read(40)
+    rig.session.show("cooling")
+    assert not rig.session.cooling_page().next.enabled
 
 
 def test_a_deselected_fan_is_not_in_the_test(rig: CoolingRig) -> None:

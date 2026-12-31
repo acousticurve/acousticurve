@@ -85,10 +85,15 @@ def test_the_warmest_load_counts() -> None:
 
 
 def test_repeated_steps_are_averaged_and_unsettled_ones_count_less() -> None:
-    same = model_of(step(50, 50, {CPU: 70}), step(50, 50, {CPU: 72}))
-    assert same.temperature(CPU, {FRONT: 50, REAR: 50}) == pytest.approx(71)
-    unsure = model_of(step(50, 50, {CPU: 70}), step(50, 50, {CPU: 72}, settled=False))
-    assert 70 < unsure.temperature(CPU, {FRONT: 50, REAR: 50}) < 71
+    def between(settled: bool) -> float:
+        last = step(50, 50, {CPU: 72}, settled=settled)
+        model = model_of(step(50, 50, {CPU: 70}), last)
+        return model.temperature(CPU, {FRONT: 50, REAR: 50})
+
+    # The PC may have got warmer as well, and then the last one is right.
+    assert 71 <= between(True) < 72
+    # With a rise that is left, the first one counts more.
+    assert 71 < between(False) < between(True)
 
 
 def model_of(*steps: CoolingStep) -> CoolingModel:
@@ -158,9 +163,10 @@ def test_no_fan_makes_a_part_warmer_by_running_faster() -> None:
 def test_a_later_part_of_the_test_has_its_own_room_and_its_own_shared_speed() -> None:
     later = [together(100, 65, 1), together(80, 66.5, 1), own(REAR, 80, 40, 70.25, 1)]
     model = CoolingModel([*FROM_60[:3], *later])
-    assert model.effect(FRONT, CPU, 25).degrees == pytest.approx(9)
-    assert model.effect(REAR, CPU, 25).degrees == pytest.approx(9)
-    assert model.temperature(CPU, {FRONT: 40, REAR: 40}) == pytest.approx(65 + 9)
+    assert model.effect(FRONT, CPU, 25).degrees == pytest.approx(9, abs=0.5)
+    assert model.effect(REAR, CPU, 25).degrees == pytest.approx(9, abs=0.5)
+    both = {FRONT: 40.0, REAR: 40.0}
+    assert model.temperature(CPU, both) == pytest.approx(65 + 9, abs=0.5)
 
 
 def test_a_speed_that_got_too_warm_counts_as_at_least_so_warm() -> None:

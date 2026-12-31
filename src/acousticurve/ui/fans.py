@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from ..fancontrol.board import FIRST_LIMIT_C, is_board
 from ..fancontrol.model import (
     Fan,
     FansStandStillError,
@@ -38,6 +39,7 @@ _CARD = (
 _logger = logging.getLogger(__name__)
 
 _READ_EVERY_S = 1.0
+_STUCK_AFTER_S = 30.0
 _TRY_AGAIN_S = 5.0
 """While the fans are not back after a test."""
 _BUSY_READINGS = 5
@@ -54,11 +56,17 @@ class Found:
     temperatures: list[Temperature]
     """The guarded ones: they protect the PC during a test."""
     others: list[Temperature]
-    """Only measured, as FanControl does not say what they are of."""
+    """Only measured, unless they are the board's and people set a limit."""
     findings: list[Finding]
     fahrenheit: bool
     still: str = ""
     """That a fan of the last test does not turn, as nobody was told before."""
+
+    @property
+    def with_board(self) -> list[Temperature]:
+        """Those that can have a limit in the cooling test."""
+        board = [t for t in self.others if is_board(t.identifier)]
+        return [*self.temperatures, *board]
 
 
 class Fans:
@@ -93,6 +101,8 @@ class Fans:
         self._connecting = 0
         self._next_try = 0.0
         self._warm_since: float | None = None
+        self._unchanged: dict[str, tuple[float | None, float]] = {}
+        """What each temperature shows, and since when."""
         self._usage: deque[Mapping[str, float | None]] = deque(maxlen=_BUSY_READINGS)
 
     def connect(self, *, quietly: bool = False) -> None:
@@ -221,6 +231,9 @@ class Fans:
                     format_temperature(shown, fahrenheit=False),
                     format_temperature(temperature.limit_c, fahrenheit=False),
                 )
+        for sensor, celsius in readings.temperatures.items():
+            if self._unchanged.get(sensor, (None, 0.0))[0] != celsius:
+                self._unchanged[sensor] = celsius, self._clock()
         self._usage.append(readings.usage)
         self._next_reading = self._clock() + _READ_EVERY_S
         if self.obstacle() is None:
@@ -250,13 +263,24 @@ class Fans:
             return None
         temperatures = self.found.temperatures
         if limits:
+            guarded = {t.identifier for t in temperatures}
             temperatures = [
                 replace(t, limit_c=min(t.limit_c, limits.get(t.identifier, t.limit_c)))
-                for t in temperatures
+                for t in self.found.with_board
+                if t.identifier in guarded
+                or (t.identifier in limits and not self._is_stuck(t, limits))
             ]
         since = self._warm_since
         warm_for_s = 0.0 if since is None else self._clock() - since
         return obstacle(temperatures, self.readings, self.fahrenheit, warm_for_s)
+
+    def _is_stuck(self, board: Temperature, limits: Mapping[str, float]) -> bool:
+        """It has shown one value for so long that it is no reading. The test then does
+        without the limit, unless people set that themselves."""
+        if limits[board.identifier] != FIRST_LIMIT_C:
+            return False
+        _, since = self._unchanged.get(board.identifier, (0.0, self._clock()))
+        return self._clock() - since >= _STUCK_AFTER_S
 
     @property
     def is_connecting(self) -> bool:

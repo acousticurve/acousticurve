@@ -136,7 +136,7 @@ def temperatures(session: Session) -> Facts:
             "now_c": None if now is None else now.temperatures.get(one.identifier),
             "overheat_protection_limit_in_sound_test_c": one.limit_c,
         }
-        for one in found.temperatures
+        for one in found.with_board
     ]
     return {"temperatures": listed, "cooling_test_limits": limits(session)}
 
@@ -145,9 +145,9 @@ def limits(session: Session) -> list[Facts]:
     return [
         {
             "part": row.part,
-            "limit_c": row.degrees,
+            "limit_c": row.degrees or None,
             "lowest_c": row.lowest,
-            "highest_you_can_request_c": row.degrees,
+            "highest_you_can_request_c": row.degrees or row.highest,
             "maximum_c": row.maximum_c,
         }
         for row in session.limits
@@ -282,7 +282,7 @@ def _temperatures_now(session: Session) -> list[Facts]:
         return []
     return [
         {"name": one.name, "now_c": now.temperatures.get(one.identifier)}
-        for one in found.temperatures
+        for one in found.with_board
     ]
 
 
