@@ -1,6 +1,7 @@
 """What the new curves do and why, in words for the user."""
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 
 from .effects import Effect
 from .speeds import FULL, Range, Speeds
@@ -11,13 +12,14 @@ def why(
     parts: Mapping[str, str],
     speeds: Speeds,
     needed: float,
-    slowest: float,
+    cools_at: float | None,
     averaged: Mapping[str, int],
     names: Mapping[str, str],
 ) -> str:
-    """parts: what each sensor measures, such as "the GPU". slowest: the speed that it
-    has under load in any case. averaged: over how many seconds, for each sensor whose
-    average the curves use. names: of the sensors."""
+    """parts: what each sensor measures, such as "the GPU". cools_at: the speed that the
+    PC needs of it under load, None if that is no more than it has in any case; needed
+    can be faster, so that fans do not pulse. averaged: over how many seconds, for each
+    sensor whose average the curves use. names: of the sensors."""
     most = sorted(effects, key=lambda e: (e.too_warm, e.degrees), reverse=True)
     followed = dict.fromkeys(parts[e.sensor] for e in most if e.matters)
     if speeds.quiet >= FULL:
@@ -33,10 +35,10 @@ def why(
                 f" Uses the average temperature {listed(each)}, to smooth out short "
                 "spikes."
             )
-    elif needed > max(speeds.quiet, slowest):
+    elif cools_at is not None:
         text = (
             "Hardly cooled anything by itself in the test, but all fans together keep "
-            f"your PC cool enough with this one at {needed:g}% under load."
+            f"your PC cool enough with this one at {cools_at:g}% under load."
         )
     else:
         text = (
@@ -64,6 +66,85 @@ def _averages(
         for one, seconds in times.items()
         if seconds is not None
     ]
+
+
+@dataclass(frozen=True)
+class Faster:
+    """One of the speeds at which a fan rests, if it would pulse with others there."""
+
+    before: float
+    after: float
+    others: tuple[str, ...]
+    """Their names."""
+    heard: bool
+    """False: only calculated from the tones of each."""
+
+
+def runs_faster(cool: Faster | None, load: Faster | None) -> str:
+    """cool: while the PC is cool. Empty if neither speed had to change."""
+    if cool is None and load is None:
+        return ""
+    if cool is not None and load is not None:
+        if (cool.before, cool.after) == (load.before, load.after):
+            return f" Runs at {_instead(cool)}, {_because(cool)}."
+        if cool.others == load.others and cool.heard == load.heard:
+            return (
+                f" Runs at {_instead(cool)} while your PC is cool, and at "
+                f"{_instead(load)} under load, {_because(cool)}."
+            )
+    text = ""
+    if cool is not None:
+        text += f" Runs at {_instead(cool)} while your PC is cool, {_because(cool)}."
+    if load is not None:
+        text += f" Runs at {_instead(load)} under load, {_because(load)}."
+    return text
+
+
+def _instead(change: Faster) -> str:
+    return f"{change.after:g}% instead of {change.before:g}%"
+
+
+def _because(change: Faster) -> str:
+    would = "would" if change.heard else "may"
+    return f"because it {would} pulse with {listed(change.others)}"
+
+
+@dataclass(frozen=True)
+class StillPulsing:
+    names: Sequence[str]
+    """Of the fans. Two can have the same one."""
+    percents: Sequence[float]
+    """Their speeds, in the same order."""
+    when: str
+    """They run at these speeds."""
+    heard: bool
+    most_db: float
+    """How much louder all fans may get to end it."""
+    unchecked: bool
+
+
+def still_pulses(times: Sequence[StillPulsing]) -> str:
+    """The same fans, while the PC is cool, under load or both. Heard at both or at
+    neither."""
+    first = times[0]
+    at = [
+        f"{listed(f'{percent:g}%' for percent in one.percents)} {one.when}"
+        for one in times
+    ]
+    if any(one.unchecked for one in times):
+        why = (
+            "Faster speeds would avoid that, but a part could then get warmer than in "
+            "the cooling test, so these speeds stay."
+        )
+    else:
+        why = (
+            "Nothing was found that avoids it without making your fans more than "
+            f"{first.most_db:g} dB louder or one of them hum, so these speeds stay."
+        )
+    may = "" if first.heard else "may "
+    return (
+        f"{listed(first.names)} {may}pulse together: at {', and at '.join(at)}. {why}"
+    )
 
 
 def not_heated(names: Sequence[str]) -> str:

@@ -73,6 +73,33 @@ def most_at(
     return max(speeds) if by_hand else _allowed(control, max(speeds))
 
 
+def steady_at(
+    config: Mapping[str, object],
+    fan: str,
+    coolest: Mapping[str, float],
+    warmest: Mapping[str, float],
+) -> float | None:
+    """The speed that the user's own curve gives it at all temperatures from the coolest
+    to the warmest. None if that changes, or if the config does not tell."""
+    section = section_of(config)
+    control = _control(section, fan)
+    lines = _lines_of(section, control)
+    if not lines:
+        return None
+    by_hand = control.get("ManualControl") is True
+    ends: list[float] = []
+    for temperatures, of_unknown in ((coolest, min), (warmest, max)):
+        speeds = [
+            of_unknown(percent for _, percent in line.points)
+            if degrees is None
+            else _at(line, degrees)
+            for line in lines
+            for degrees in (_hottest_behind(section, line.source, temperatures),)
+        ]
+        ends.append(max(speeds) if by_hand else _allowed(control, max(speeds)))
+    return ends[0] if ends[0] == ends[1] else None
+
+
 def _control(section: Mapping[str, object], fan: str) -> Mapping[str, object]:
     controls = {identifier(c): c for c in objects(section, "Controls")}
     return controls.get(fan, {})
