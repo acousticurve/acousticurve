@@ -206,10 +206,19 @@ _SLOWEST_TRIED = 25.0
 _WARMED_C = 5.0
 """A GPU that gets this much warmer under a load is the one that it runs on."""
 
-NEAR_LIMIT = "close to its limit"
+OVER_LIMIT = "above its limit"
 """In every text about heat that ended the test or its check, after the name of what got
 hot. What people can do about it is for the window to say, as it knows how high it lets
 them set a limit."""
+_OLDER_WORDS = "close to its limit"
+"""Of tests that ended some degrees below a limit."""
+
+
+def is_about_heat(text: str) -> bool:
+    """The words that a test ended with, also an older one."""
+    return OVER_LIMIT in text or _OLDER_WORDS in text
+
+
 _CHECKING = "Checking the new speeds together"
 _NO_CPU_LOAD = (
     " Half of the CPU load was still too much. Other programs can make your CPU hotter "
@@ -316,7 +325,7 @@ class _GpuError(_StoppedError):
 
 
 class _TooWarmError(Exception):
-    """A temperature came close to its limit while a fan ran slower."""
+    """A temperature got above its limit while a fan ran slower."""
 
     def __init__(self, sensor: str) -> None:
         super().__init__(sensor)
@@ -497,6 +506,7 @@ class CoolingTest:
         self._notes: list[str] = []
         self._checks: list[CoolingStep] = []
         self._checked: dict[str, float] = {}
+        self._up_to_limits = False
         self._few: FewCores | None = None
 
     def skip_everyday(self) -> None:
@@ -874,6 +884,7 @@ class CoolingTest:
             gpu_sensor=self._gpu_sensor.identifier if self._gpu_sensor else "",
             maximums=dict(self._maximums),
             few_cores=self._few,
+            up_to_limits=self._up_to_limits,
         )
         silent = [f"{name}{_UNMEASURED}" for name, _ in unmeasured.values()]
         return replace(result, notes=(*self._notes, *silent, *power_notes(result)))
@@ -1018,6 +1029,7 @@ class CoolingTest:
         self._left_out = [*earlier.left_out]
         self._checks = [*earlier.checks]
         self._checked = dict(earlier.checked)
+        self._up_to_limits = earlier.up_to_limits
         self._few = earlier.few_cores
         # These are made anew from the steps, and by the next check.
         old = power_notes(earlier)
@@ -1064,7 +1076,7 @@ class CoolingTest:
             if hot:
                 *others, one = dict.fromkeys(map(self._called, hot))
                 why = f"{', '.join(others)} and {one} each" if others else one
-                why += f" came {NEAR_LIMIT} even with all fans at 100%"
+                why += f" got {OVER_LIMIT} even with all fans at 100%"
                 self._why_again = f". {why}, so there is less load now"
                 self._time.load_again()
                 missing = self._begin_afresh(name, loads, missing, hot[-1])
@@ -1237,7 +1249,7 @@ class CoolingTest:
         """With the fans as they are. The caller starts the next load. which: round of
         the check.
 
-        If something comes close to its limit, that can be the heat that the load on all
+        If something gets above its limit, that can be the heat that the load on all
         cores has left in the cooler. So only a second try counts, after a cooldown."""
         speeds = dict(self._percents)
         tried = self._once_on_few_cores(stage, name, loads, shares, cores, which)
@@ -1259,7 +1271,7 @@ class CoolingTest:
         *,
         cold: bool = False,
     ) -> CoolingStep | _TooHot:
-        """It stops as soon as something comes close to its limit. The RAM load does not
+        """It stops as soon as something gets above its limit. The RAM load does not
         run meanwhile, as it keeps a third of the threads busy. cold: only once the CPU
         gets no cooler."""
         rest: Shares = {k: v for k, v in shares.items() if k not in ("cpu", "ram")}
@@ -1522,8 +1534,8 @@ class CoolingTest:
             )
         except _TooWarmError as warm:
             self._note(
-                f"{message} again: left out, because {self._names[warm.sensor]} came "
-                "close to its limit. It was cooler at the start with the same fan "
+                f"{message} again: left out, because {self._names[warm.sensor]} got "
+                f"{OVER_LIMIT}. It was cooler at the start with the same fan "
                 "speeds, so the room may have got warmer."
             )
             self._recover(warm.sensor)
@@ -1614,8 +1626,8 @@ class CoolingTest:
         first cools down, or it would be too warm again before anybody can tell."""
         self._tell(
             "find-load",
-            f"Finding a load that your PC can cool. {self._called(last)} came "
-            f"{NEAR_LIMIT} even with all fans at 100%",
+            f"Finding a load that your PC can cool. {self._called(last)} got "
+            f"{OVER_LIMIT} even with all fans at 100%",
             loads,
         )
         self._stop_load()
@@ -1689,7 +1701,7 @@ class CoolingTest:
         # Such as "CPU load, Exhaust at 25%: left out".
         self._notes = [n for n in self._notes if not n.startswith(f"{name}, ")]
         self._note(
-            f"{name}: this time {self._called(hot)} came close to its limit even with "
+            f"{name}: this time {self._called(hot)} got {OVER_LIMIT} even with "
             "all fans at 100%, so what was measured before the test was stopped no "
             "longer counts."
         )
@@ -1713,7 +1725,7 @@ class CoolingTest:
         missing = self._begin_afresh(name, loads, missing, sensor)
         rest = tuple(one for one in self._plan.loads if one != loads)
         even = (
-            f"{self._called(sensor)} came {NEAR_LIMIT} even with "
+            f"{self._called(sensor)} got {OVER_LIMIT} even with "
             f"{less_load(self._shares)} and all fans at 100%"
         )
         if self._needs_gpu and rest and not _loads_gpu(rest):
@@ -1784,9 +1796,7 @@ class CoolingTest:
             return self._measured("step", message, loads, self._new_recording(), full)
         except _TooWarmError as warm:
             part = self._names[warm.sensor]
-            self._notes.append(
-                f"{message}: left out, because {part} came close to its limit."
-            )
+            self._notes.append(f"{message}: left out, because {part} got {OVER_LIMIT}.")
             self._leave_out(loads, fan, halfway or percent, "too-warm", warm.sensor)
             self._recover(warm.sensor)
             return None
@@ -2129,7 +2139,7 @@ class CoolingTest:
             average = min(most, last) if start[hot] < last else most
             if self._is_at(hot, average, at_once=max(most, last)):
                 raise _HotError(
-                    f"{self._names[hot]} got {NEAR_LIMIT} and kept heating up with "
+                    f"{self._names[hot]} got {OVER_LIMIT} and kept heating up with "
                     "every tested fan at full speed, so the test stopped.",
                     hot,
                 )
@@ -2165,6 +2175,7 @@ class CoolingTest:
         """Until the check has confirmed some speeds, or gives up."""
         self._checks.clear()
         self._checked.clear()
+        self._up_to_limits = True
         if self._few is not None:
             self._few = replace(self._few, check=None)
         which, nearest = 0, ""
@@ -2200,8 +2211,8 @@ class CoolingTest:
             self._keep()
         if not self._checked and nearest:
             self._note(
-                f"{_NOT_CONFIRMED}: with them, {self._names[nearest]} still came too "
-                f"{NEAR_LIMIT} under load."
+                f"{_NOT_CONFIRMED}: with them, {self._names[nearest]} still got "
+                f"{OVER_LIMIT} under load."
             )
 
     def _why_at_full(self, too_warm: Sequence[str], *, tried: bool) -> str:
@@ -2210,10 +2221,10 @@ class CoolingTest:
         parts = dict.fromkeys(part_of(result.temperature(s)).in_text for s in too_warm)
         if not parts:
             return f"{ALL_AT_FULL}."
-        came = "came" if tried else "would come"
-        near = NEAR_LIMIT if len(parts) == 1 else "close to their limits"
+        got = "got" if tried else "would get"
+        over = OVER_LIMIT if len(parts) == 1 else "above their limits"
         named = joined([*parts][:_MOST_NAMED])
-        return f"{ALL_AT_FULL}. With slower fans, {named} {came} too {near}."
+        return f"{ALL_AT_FULL}. With slower fans, {named} {got} {over}."
 
     def _try_on_few_cores(self, check: SpeedCheck, which: int) -> None:
         """The speeds that were just confirmed, with the CPU load on a few cores."""
@@ -2250,7 +2261,7 @@ class CoolingTest:
         self, which: int, speeds: Mapping[str, float]
     ) -> tuple[dict[str, float], dict[str, float]] | str | None:
         """How warm each part gets under the load that warms it most, and the highest
-        speed of each fan. Or what came too close to its limit; or None if this was no
+        speed of each fan. Or what got above its limit; or None if this was no
         fair check."""
         hottest: dict[str, float] = {}
         ran = dict(speeds)
@@ -2496,7 +2507,7 @@ class CoolingTest:
             if slowed:
                 raise _TooWarmError(sensor)
             raise _HotError(
-                f"{self._names[sensor]} got {NEAR_LIMIT} with every tested fan at full "
+                f"{self._names[sensor]} got {OVER_LIMIT} with every tested fan at full "
                 "speed, so the test stopped.",
                 sensor,
             )

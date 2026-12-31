@@ -218,7 +218,7 @@ def test_a_step_that_gets_too_warm_is_left_out() -> None:
 
     pc.on_read = watch
     # 67 degrees with every fan at full speed, 74.5 with the exhaust at 25%.
-    result = run(pc, limits={**LIMITS, "cpu": 75})
+    result = run(pc, limits={**LIMITS, "cpu": 71.5})
     assert max(warm) == pytest.approx(73, abs=0.3)
     assert len(result.steps) == 6
     assert LeftOutStep(("cpu",), "rear", 25, "too-warm", "cpu") in result.left_out
@@ -233,7 +233,7 @@ QUICK = replace(PLAN, percents=(25.0,))
 def test_a_fan_that_gets_a_part_too_warm_is_tried_faster() -> None:
     """The quick test has only one slow speed, so the fan would have to stay at 100%."""
     # 67 degrees with every fan at full speed, 74.5 with the exhaust at 25%.
-    result = run(SimulatedPC(guard_band_c=None), QUICK, limits={**LIMITS, "cpu": 75})
+    result = run(SimulatedPC(guard_band_c=None), QUICK, limits={**LIMITS, "cpu": 71.5})
     assert LeftOutStep(("cpu",), "rear", 25, "too-warm", "cpu") in result.left_out
     (step,) = [s for s in result.steps if s.fan == "rear"]
     assert (step.percents["rear"], step.asked) == (62, 25)
@@ -245,7 +245,7 @@ def test_a_fan_that_gets_a_part_too_warm_is_tried_faster() -> None:
 def test_a_fan_that_is_too_slow_halfway_stays_at_full_speed() -> None:
     cpu = replace(PARTS["cpu"], fans={"rear": 0.9})
     pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, guard_band_c=None)
-    result = run(pc, QUICK, limits={**LIMITS, "cpu": 75})
+    result = run(pc, QUICK, limits={**LIMITS, "cpu": 71.5})
     assert [event for event in pc.events if event.startswith("rear")] == [
         "rear 25",
         "rear 100",
@@ -258,7 +258,7 @@ def test_a_fan_that_is_too_slow_halfway_stays_at_full_speed() -> None:
 
 
 def test_a_test_stopped_halfway_to_full_speed_tries_that_again() -> None:
-    limits = {**LIMITS, "cpu": 75.0}
+    limits = {**LIMITS, "cpu": 71.5}
     pc = SimulatedPC(guard_band_c=None)
     with pytest.raises(CoolingTestError) as caught:
         build(pc, QUICK, limits).run(lambda now: None, lambda: "rear 62" in pc.events)
@@ -286,7 +286,7 @@ def test_fans_run_at_full_speed_for_a_minute_after_a_warm_step() -> None:
             changes.append((pc.now, *now))
 
     pc.on_read = watch
-    run(pc, replace(PLAN, percents=(25.0,)), limits={**LIMITS, "cpu": 75})
+    run(pc, replace(PLAN, percents=(25.0,)), limits={**LIMITS, "cpu": 71.5})
     slow = next(i for i, change in enumerate(changes) if change[1] == 25)
     assert changes[slow + 1][1:] == (100, 100)
     assert changes[slow + 2][1:] == (62, 100), "halfway to full speed"
@@ -303,7 +303,7 @@ def test_too_warm_at_full_speed_stops_the_test() -> None:
 
     pc.on_read = heat_wave
     error = stopped(pc)
-    assert "CPU got close to its limit" in str(error)
+    assert "CPU got above its limit" in str(error)
     assert error.result is not None and len(error.result.steps) == 6
 
 
@@ -333,7 +333,7 @@ def test_the_load_stops_when_a_part_still_warms_after_a_warm_step() -> None:
 
     pc.on_read = heat_wave
     with pytest.raises(CoolingTestError, match="CPU"):
-        run(pc, limits={**LIMITS, "cpu": 75})
+        run(pc, limits={**LIMITS, "cpu": 71.5})
     assert max(warm) < 75.5
     assert pc.events[-3:] == ["rear 100", "stop", "end"]
 
@@ -419,7 +419,7 @@ def test_a_short_gap_in_a_temperature_is_bridged() -> None:
 
 def test_a_guarded_temperature_without_a_value_is_known_but_not_measured() -> None:
     result = run(SimulatedPC(missing={"ram"}), limits={"cpu": 90, "gpu": 85})
-    assert result.names["ram"] == "Memory" and result.limits["ram"] == 90
+    assert result.names["ram"] == "Memory" and result.limits["ram"] == 87
     assert all(step.temperatures.keys() == {"cpu", "gpu"} for step in result.steps)
     (note,) = result.notes
     assert note.startswith("Memory ") and "not measured" in note
@@ -429,7 +429,8 @@ def test_a_guarded_temperature_without_a_value_is_known_but_not_measured() -> No
 def test_fancontrols_limit_counts_where_the_user_gave_none() -> None:
     pc = SimulatedPC()
     result = run(pc, limits={"cpu": 80})
-    assert result.limits == {"cpu": 80, "gpu": 90, "ram": 90}
+    # All fans are at 100% at 90 °C, as in the sound test.
+    assert result.limits == {"cpu": 80, "gpu": 87, "ram": 87}
     assert pc.guard_limits == result.limits
 
 

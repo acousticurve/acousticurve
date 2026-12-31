@@ -120,8 +120,8 @@ def test_room_is_needed_for_what_one_fan_more_does() -> None:
     assert leaves_room(FULL, {"cpu": 65, "ram": 52}, limits, 60, 30)
     # One fan at 30% is expected to add three quarters of what all did.
     assert leaves_room(FULL, {"cpu": 70, "ram": 52}, limits, 60, 30)
-    assert not leaves_room(FULL, {"cpu": 71, "ram": 52}, limits, 60, 30)
-    assert not leaves_room(FULL, {"cpu": 65, "ram": 58}, limits, 60, 30)
+    assert not leaves_room(FULL, {"cpu": 73, "ram": 52}, limits, 60, 30)
+    assert not leaves_room(FULL, {"cpu": 65, "ram": 60}, limits, 60, 30)
 
 
 def test_a_part_that_no_fan_cools_may_be_close_to_its_limit() -> None:

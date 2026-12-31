@@ -124,7 +124,7 @@ def test_a_drive_that_is_seldom_read_gets_time_for_a_new_reading() -> None:
     drive = Part("Drive", {}, {"cpu": 6}, {"rear": 2}, always=20, read_every_s=300)
     pc = SimulatedPC(parts={**PARTS, "drive": drive}, cooler_s=20, guard_band_c=None)
     plan = replace(PLAN, percents=(25.0,), longest_step_s=1200)
-    result = run(pc, plan, {**LIMITS, "drive": 58})
+    result = run(pc, plan, {**LIMITS, "drive": 54.5})
     assert [left.sensor for left in result.left_out] == ["drive"]
     assert not open_steps(plan, result)
 
@@ -171,7 +171,7 @@ def test_two_speeds_that_become_the_same_are_measured_once() -> None:
 def test_the_same_speed_is_not_tried_again_if_it_got_too_warm() -> None:
     cpu = replace(PARTS["cpu"], fans={"rear": 0.8})
     pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, guard_band_c=None)
-    result = run(pc, limits={**LIMITS, "cpu": 76}, spins_from={"rear": 55})
+    result = run(pc, limits={**LIMITS, "cpu": 72.5}, spins_from={"rear": 55})
     assert [event for event in pc.events if event.startswith("rear")] == [
         "rear 55",
         "rear 100",

@@ -274,6 +274,16 @@ def test_what_was_known_of_the_maximums_is_kept(tmp_path: Path) -> None:
     assert load_cooling(path).maximums is None, "a file from before this"
 
 
+def test_whether_the_speeds_use_the_limits_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    save_cooling(replace(RESULT, up_to_limits=True), path)
+    assert load_cooling(path).up_to_limits
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["up_to_limits"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert not load_cooling(path).up_to_limits, "a file from before this"
+
+
 @pytest.mark.parametrize("has_gpu", [True, False, None])
 def test_whether_there_is_a_gpu_is_kept(tmp_path: Path, has_gpu: bool | None) -> None:
     path = tmp_path / "result.json"

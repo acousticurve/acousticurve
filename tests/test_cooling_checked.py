@@ -67,12 +67,12 @@ class Script:
     ) -> None:
         self.seen.append(temperatures)
         self.ran.append(percents)
-        if all(temperatures[s] <= limit - 1 for s, limit in self._limits.items()):
+        if all(temperatures[s] <= limit + 0.5 for s, limit in self._limits.items()):
             self.speeds = percents
             self.confirmed = self.over = True
         else:
             self.too_warm = tuple(
-                s for s, limit in self._limits.items() if temperatures[s] > limit - 1
+                s for s, limit in self._limits.items() if temperatures[s] > limit + 0.5
             )
             self._next()
 
@@ -165,19 +165,31 @@ def test_what_the_overheat_protection_made_of_the_speeds_is_what_counts() -> Non
     assert result.checked == {"front": 40.0, "rear": 35.0, "floor": 35.0}
 
 
-def test_the_protection_leaves_speeds_alone_that_keep_a_part_cool_enough() -> None:
-    """The processor gets to 5 degrees below its limit."""
-    result = run(SimulatedPC(), Script(MEDIUM).make, limits=HOT)
-    assert result.checked == MEDIUM
+@pytest.mark.parametrize("above_c", [0.0, 0.5, 1.2])
+def test_the_protection_leaves_a_part_alone_that_sits_at_its_limit(
+    above_c: float,
+) -> None:
+    """Below what ends a round, it asks for less than any speed that is tried."""
+    end = SimulatedPC().steady(("cpu",), SLOW)["cpu"]
+    limits = {**LIMITS, "cpu": end - above_c}
+    result = run(SimulatedPC(), Script(SLOW).make, limits=limits)
+    assert result.checked == SLOW
+    assert result.checks[0].temperatures["cpu"] == pytest.approx(end, abs=0.4)
 
 
-def test_the_protection_holds_fans_that_would_be_too_slow() -> None:
-    """The processor would get to its limit."""
-    pc = SimulatedPC()
-    result = run(pc, Script(SLOW).make, limits=HOT)
-    assert min(result.checked.values()) > 40
-    end = pc.steady(("cpu",), result.checked)["cpu"]
-    assert HOT["cpu"] - 4 < end < HOT["cpu"] - 2
+@pytest.mark.parametrize("jumps_c", [1.0, 2.0])
+def test_a_jumpy_reading_at_the_limit_ends_no_round(jumps_c: float) -> None:
+    end = SimulatedPC().steady(("cpu",), SLOW)["cpu"]
+    pc, check = SimulatedPC(jumps_c=jumps_c), Script(SLOW)
+    result = run(pc, check.make, limits={**LIMITS, "cpu": end})
+    assert "cpu" not in check.seen and result.checked["front"] < 45
+
+
+def test_the_protection_does_not_hide_that_fans_are_too_slow() -> None:
+    """It would hold the processor a little above its limit, with faster fans."""
+    check = Script(SLOW)
+    result = run(SimulatedPC(), check.make, limits=HOT)
+    assert check.seen == ["cpu"] and not result.checked
 
 
 def test_the_protection_of_the_test_follows_a_high_limit() -> None:
@@ -188,17 +200,6 @@ def test_the_protection_of_the_test_follows_a_high_limit() -> None:
     assert 87 < result.checks[0].temperatures["cpu"] < 90
     assert result.checked == SLOW
     assert result.maximums == {"cpu": 100.0}
-
-
-def test_a_speed_that_the_protection_raises_a_little_is_not_confirmed() -> None:
-    """A few percent decide at slow speeds, so they are no rounding."""
-    result = run(SimulatedPC(), Script(SLOW).make, limits={**LIMITS, "cpu": 79.5})
-    celsius = result.checks[0].temperatures["cpu"]
-    held = 100 * (celsius - 75.5) / 4
-    assert 31 < held < 33
-    assert result.checked["front"] == 40
-    assert result.checked["rear"] == pytest.approx(held)
-    assert result.checked["floor"] == pytest.approx(held)
 
 
 def test_a_warming_loop_that_the_protection_will_hold() -> None:
@@ -242,6 +243,15 @@ def test_a_finished_test_goes_straight_to_the_check(tested: CoolingResult) -> No
     assert pc.events[:2] == ["begin 100", "start cpu"]
 
 
+def test_a_result_says_whether_its_speeds_use_the_limits(
+    tested: CoolingResult,
+) -> None:
+    """Those of an earlier version kept every part some degrees cooler."""
+    assert run(SimulatedPC(), Script(SLOW).make, earlier=tested).up_to_limits
+    old = replace(tested, checked=SLOW, up_to_limits=False)
+    assert not run(SimulatedPC(), Script(SLOW).make, earlier=old).up_to_limits
+
+
 def test_a_checked_test_needs_nothing(tested: CoolingResult) -> None:
     pc, check = SimulatedPC(), Script(SLOW)
     result = run(pc, check.make, earlier=replace(tested, checked=SLOW))
@@ -250,7 +260,7 @@ def test_a_checked_test_needs_nothing(tested: CoolingResult) -> None:
     assert not any(event.startswith("begin") for event in pc.events)
 
 
-HOT = {**LIMITS, "cpu": 77.0}
+HOT = {**LIMITS, "cpu": 73.5}
 """The processor gets to 77 at the slow speeds, and to 67 at full speed."""
 
 
@@ -288,7 +298,7 @@ def test_speeds_that_are_never_confirmed_are_not_called_checked() -> None:
     assert check.over and not result.checked and not result.checks
     (note,) = result.notes
     assert note == (
-        "The new speeds are not confirmed: with them, CPU still came too close to its "
+        "The new speeds are not confirmed: with them, CPU still got above its "
         "limit under load."
     )
 
@@ -299,13 +309,13 @@ def test_all_fans_at_full_speed_is_said_with_the_part_that_needs_it() -> None:
     (note,) = result.notes
     assert note == (
         "Under the load of this test, all fans have to run at 100%. With slower fans, "
-        "the CPU came too close to its limit."
+        "the CPU got above its limit."
     )
     at_once = Script(FAST)
     at_once.too_warm = ("ram", "cpu")
     (note,) = run(SimulatedPC(), at_once.make).notes
     assert note.endswith(
-        "With slower fans, Memory and the CPU would come too close to their limits."
+        "With slower fans, Memory and the CPU would get above their limits."
     )
     assert not run(SimulatedPC(), Script(SLOW).make).notes
 
@@ -322,10 +332,10 @@ def test_the_part_that_forced_full_speed_need_not_be_the_closest_to_its_limit() 
             self.too_warm = ("cpu",)
 
     slow = SimulatedPC().steady(("gpu",), SLOW)["gpu"]
-    limits = {**LIMITS, "gpu": slow - 0.5}
+    limits = {**LIMITS, "gpu": slow - 1}
     pc = SimulatedPC(guard_band_c=None)
     (note,) = run(pc, OnlyCpu(SLOW, FAST, limits=limits).make).notes
-    assert "the CPU came too close" in note and "GPU" not in note
+    assert "the CPU got above" in note and "GPU" not in note
 
 
 LOOP = replace(PARTS["cpu"], cooler={"cpu": 27}, fans=dict.fromkeys(FANS, 0.9))
@@ -336,9 +346,9 @@ CPU_ONLY = replace(PLAN, loads=(("cpu",),))
 @pytest.mark.parametrize("cooler_s", [900.0, 1500.0])
 def test_a_big_water_loop_is_not_confirmed_before_it_is_warm(cooler_s: float) -> None:
     pc = SimulatedPC(parts={**PARTS, "cpu": LOOP}, cooler_s=cooler_s)
-    speeds = dict.fromkeys(FANS, 72.0)
+    speeds = dict.fromkeys(FANS, 70.0)
     end = pc.steady(("cpu",), speeds)["cpu"]
-    assert 89.2 < end < 90
+    assert 90.6 < end < 91.4
     check = Script(speeds, FAST)
     result = run(pc, check.make, plan=CPU_ONLY)
     first = check.seen[0]
@@ -479,7 +489,7 @@ def test_a_stop_during_the_check_keeps_the_test(tested: CoolingResult) -> None:
 def test_the_check_runs_under_the_same_share_of_a_load() -> None:
     cpu = replace(PARTS["cpu"], chip={"cpu": 30}, cooler={"cpu": 30})
     pc, check = SimulatedPC(parts={**PARTS, "cpu": cpu}), Script(SLOW)
-    result = run(pc, check.make, limits={**LIMITS, "cpu": 85})
+    result = run(pc, check.make, limits={**LIMITS, "cpu": 81})
     assert pc.shares == [1, 0.5, 0.5, 1, 0.5, 1]
     assert result.checked == SLOW and result.load_shares["cpu"] == 0.5
 
@@ -575,7 +585,7 @@ def test_the_real_check_confirms_speeds_that_keep_the_limits(
     assert result.checked and min(result.checked.values()) < 100
     for loads in result.plan.loads:
         for sensor, degrees in pc.steady(loads, result.checked).items():
-            assert degrees <= limits[sensor] - 0.9
+            assert degrees <= limits[sensor] + 0.9
     save_cooling(result, tmp_path / "result")
     loaded = load_cooling(tmp_path / "result")
     assert loaded.checks == list(result.checks) and loaded.checked == result.checked

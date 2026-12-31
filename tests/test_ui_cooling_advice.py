@@ -17,7 +17,7 @@ FOUND = [
     Temperature(VRM, "VRM", 80),
 ]
 """So the page allows 85 and 80 °C, and has no row for the VRM."""
-CLOSE = "{} got close to its limit with every tested fan at full speed."
+CLOSE = "{} got above its limit with every tested fan at full speed."
 
 
 @pytest.mark.parametrize(
@@ -39,6 +39,12 @@ def test_a_limit_can_only_rise_up_to_what_the_page_allows(
     assert can_rise(too_close(CLOSE.format(name), names), limits, FOUND) is can
 
 
+def test_the_words_of_an_older_version_are_known_too() -> None:
+    note = "The new speeds are not confirmed: with them, GPU Core still came too "
+    text = f"{note}close to its limit under load."
+    assert too_close(text, WHOLE.names) == (GPU,)
+
+
 def test_without_fancontrol_nobody_knows_how_high_a_limit_can_be() -> None:
     assert can_rise((CPU,), LIMITS, ()) is None
 
@@ -52,8 +58,8 @@ def test_the_longest_name_is_the_one_that_is_meant() -> None:
 
 def test_a_part_that_no_limit_can_help_says_how_hot_it_gets_at_full_speed() -> None:
     note = (
-        "The new speeds are not confirmed: with them, CPU Package still came too close "
-        "to its limit under load."
+        "The new speeds are not confirmed: with them, CPU Package still got above "
+        "its limit under load."
     )
     failed = replace(WHOLE, notes=[note])
     text = unconfirmed_advice(failed, FOUND, fahrenheit=False)

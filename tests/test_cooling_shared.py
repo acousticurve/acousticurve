@@ -118,7 +118,7 @@ def test_the_faster_speed_of_the_full_test_decides_on_the_room() -> None:
 
 
 def test_without_room_the_others_stay_at_full_speed() -> None:
-    result = run(unguarded(), cpu=75)
+    result = run(unguarded(), cpu=71.5)
     assert speeds(result.steps) == [
         (100, 100, 100),
         (80, 80, 80),
@@ -135,14 +135,14 @@ def test_a_shared_speed_that_gets_a_part_too_warm_ends_at_once() -> None:
     pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, guard_band_c=None)
     seen: list[float] = []
     pc.on_read = lambda: seen.append(pc.room + sum(pc.heat["cpu"]))
-    result = run(pc, cpu=74)
+    result = run(pc, cpu=70.5)
     assert not any(map(is_shared, result.steps))
     assert result.steps[-1].percents == dict.fromkeys(FANS, 100.0)
-    assert max(seen) < 73, "it ends 2 degrees below the limit"
+    assert max(seen) < 73, "it ends 1.5 degrees above the limit"
     assert not open_steps(PLAN, result)
 
 
-@pytest.mark.parametrize(("limit", "tried"), [(67.5, False), (68.5, True)])
+@pytest.mark.parametrize(("limit", "tried"), [(64.5, False), (65.5, True)])
 def test_all_fans_stay_at_full_speed_if_a_part_is_close_to_its_limit(
     limit: float, tried: bool
 ) -> None:
@@ -240,13 +240,13 @@ def test_no_fan_runs_slower_than_it_spins() -> None:
 
 
 def test_a_fan_that_gets_a_part_too_warm_is_tried_halfway_to_the_others() -> None:
-    cpu = replace(PARTS["cpu"], fans={"front": 0.1, "rear": 1.1})
+    cpu = replace(PARTS["cpu"], fans={"rear": 1.3})
     pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, guard_band_c=None)
-    result = run(pc, cpu=85)
+    result = run(pc, cpu=84)
     (left,) = result.left_out
     assert (left.fan, left.percent, left.sensor) == ("rear", 40, "cpu")
     assert left.percents == {"front": 80, "rear": 40, "floor": 80}
-    assert left.reached_c == 83
+    assert left.reached_c == 85.5
     (step,) = [step for step in result.steps if step.fan == "rear"]
     assert (step.percents["rear"], step.asked) == (60, 40)
     assert not open_steps(PLAN, result)
@@ -277,9 +277,9 @@ def test_a_test_that_goes_on_tries_halfway_beside_the_same_others() -> None:
 
 
 def test_too_warm_beside_slower_others_is_not_too_warm_beside_faster_ones() -> None:
-    """With the limit at 75 there is no room for others at 60 or 80% any more."""
-    assert tried(left_out(rear=30, others=60), cpu=75) == [(40, 100)]
-    assert tried(left_out(rear=40, others=100), cpu=75) == [(70, 100)]
+    """With the limit at 71.5 there is no room for others at 60 or 80% any more."""
+    assert tried(left_out(rear=30, others=60), cpu=71.5) == [(40, 100)]
+    assert tried(left_out(rear=40, others=100), cpu=71.5) == [(70, 100)]
 
 
 def test_every_load_starts_with_all_fans_at_full_speed() -> None:
@@ -307,7 +307,7 @@ def test_a_room_that_got_warmer_does_not_end_the_test() -> None:
             pc.room = 32
 
     pc.on_read = warm
-    result = run(pc, cpu=84)
+    result = run(pc, cpu=81.5)
     assert len(result.steps) == 5
     (note,) = result.notes
     assert "all fans at 60%" in note and "warmer" in note

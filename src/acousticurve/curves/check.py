@@ -19,7 +19,7 @@ from .speeds import FULL, Speeds, at_least, next_from, total_level
 MOST_ROUNDS = 4
 _MOST_ON_FEW = 3
 _TOO_HOT_C = 5.0
-"""How far over its limit a part would have got that came too close to it: a guess, as
+"""How far over its limit a part would have got that made a round end: a guess, as
 that round ended early."""
 
 
@@ -103,7 +103,7 @@ class CurveCheck:
         self._go_faster(values)
 
     def too_hot(self, sensor: str) -> None:
-        """This came too close to its limit, and the round was ended for that."""
+        """This got above its limit, and the round was ended for that."""
         self.too_warm = (sensor,)
         targets = dict(self._targets)
         if sensor in targets:
