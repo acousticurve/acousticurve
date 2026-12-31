@@ -323,9 +323,9 @@ def kept_cooler(result: CoolingResult) -> Message | None:
     return Message(
         "unknown",
         "These speeds keep every part some degrees below its limit.",
-        "An earlier version of AcoustiCurve chose them. Slower fans are enough for the "
-        'limits that you set. "Check the new speeds" on the Cooling test page finds '
-        "them.",
+        "An earlier version of AcoustiCurve chose them. Slower fans may be enough for "
+        'the limits that you set. "Check the new speeds" on the Cooling test page '
+        "tries them.",
     )
 
 

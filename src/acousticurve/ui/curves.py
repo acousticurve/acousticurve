@@ -392,6 +392,7 @@ class Curves:
                 "",
                 Next("Go to the cooling test"),
                 (Message("problem", "", proposed),),
+                can_change_limits=self._can_change_limits(cooling),
             )
         return self._ready(cooling, proposed)
 

@@ -245,7 +245,11 @@ def test_going_back_always_leads_to_the_users_own_config(
     if restarted:
         window.session.close()
         window.open()
-        window.session.show("curves")
+    else:
+        window.session.change_cooling_limits()
+        window.session.set_limit("RAM", 64)
+        window.run()
+    window.session.show("curves")
     window.until(lambda: window.session.curves_page().state == "ready")
     page = window.session.curves_page()
     used = f'FanControl is using "{first.stem}" from AcoustiCurve.'

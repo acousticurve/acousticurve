@@ -1301,7 +1301,7 @@ limit, the fans speed up to 100%."
 | 0 °C | The new curves are at the speed that the part needs | 5 °C below the maximum |
 | up to 0.5 °C | A round of the check is confirmed | |
 | 1 °C | FanControl's protection in the test config begins | |
-| 1.5 °C, average of 10 s | The test leaves out a speed, ends a round or, with all fans at 100%, lowers the load | 3.5 °C below it |
+| 1.5 °C, average of 10 s | The test leaves out a speed or ends a round. While it looks for a load, it lowers it from 0 °C | 3.5 °C below it |
 | 3 °C | The protection and the new curves have every fan at 100% | 2 °C below it |
 | 4 °C, two readings | The same as at 1.5 °C, without waiting for the average | 1 °C below it |
 
