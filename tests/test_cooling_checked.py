@@ -54,6 +54,7 @@ class Script:
         self.seen: list[Mapping[str, float] | str] = []
         self.at_full = 0
         self.ran: list[Mapping[str, float]] = []
+        self.held: list[float] = []
         self.tries_few_cores = False
         self.on_few: list[Mapping[str, float] | None] = []
         self.made_from: list[CoolingResult] = []
@@ -64,12 +65,16 @@ class Script:
         return self
 
     def measured(
-        self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+        self,
+        temperatures: Mapping[str, float],
+        percents: Mapping[str, float],
+        held: float = 0.0,
     ) -> None:
         self.seen.append(temperatures)
         self.ran.append(percents)
+        self.held.append(held)
         if all(temperatures[s] <= limit + 0.5 for s, limit in self._limits.items()):
-            self.speeds = percents
+            self.speeds = {fan: max(p, held) for fan, p in percents.items()}
             self.confirmed = self.over = True
         else:
             self.too_warm = tuple(
@@ -204,15 +209,17 @@ def test_the_protection_of_the_test_follows_a_high_limit() -> None:
 
 
 def test_a_warming_loop_that_the_protection_will_hold() -> None:
-    """The fans get faster until it is warm, so the speeds at the end count."""
-    cpu = replace(LOOP, cooler={"cpu": 27}, fans=dict.fromkeys(FANS, 0.3))
+    """The fans get faster until it is warm, so the speeds at the end count. Nobody
+    knows this processor's maximum, so the protection starts 2 °C below its limit."""
+    cpu = replace(LOOP, cooler={"cpu": 27}, fans=dict.fromkeys(FANS, 0.33))
     pc = SimulatedPC(parts={**PARTS, "cpu": cpu}, cooler_s=1500)
-    speeds = dict.fromkeys(FANS, 20.0)
+    speeds = dict.fromkeys(FANS, 25.0)
     end = pc.steady(("cpu",), speeds)["cpu"]
     result = run(pc, Script(speeds).make, plan=CPU_ONLY)
-    assert end > 88 and not result.checks[0].settled
-    assert result.checked
-    assert pc.steady(("cpu",), result.checked)["cpu"] < 87.3
+    (step,) = result.checks
+    assert 88.7 < end < 89.3 and not step.settled and step.percents == speeds
+    assert min(result.checked.values()) > 35
+    assert pc.steady(("cpu",), result.checked)["cpu"] < 88.7
 
 
 def test_all_fans_run_at_full_speed_for_a_minute_first() -> None:
@@ -327,9 +334,12 @@ def test_the_part_that_forced_full_speed_need_not_be_the_closest_to_its_limit() 
     class OnlyCpu(Script):
         @override
         def measured(
-            self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+            self,
+            temperatures: Mapping[str, float],
+            percents: Mapping[str, float],
+            held: float = 0.0,
         ) -> None:
-            super().measured(temperatures, percents)
+            super().measured(temperatures, percents, held)
             self.too_warm = ("cpu",)
 
     slow = SimulatedPC().steady(("gpu",), SLOW)["gpu"]
@@ -359,6 +369,18 @@ def test_a_big_water_loop_is_not_confirmed_before_it_is_warm(cooler_s: float) ->
     assert 80 < result.checks[0].temperatures["cpu"] < end, "what was measured"
     (note,) = [note for note in result.notes if "round 1" in note]
     assert "30 minutes" in note and "CPU" in note and "estimate" in note
+
+
+def test_only_real_speeds_count_when_a_warming_part_is_expected_over_its_limit() -> (
+    None
+):
+    """The protection would hold every fan at some speed then, but it never did."""
+    pc = SimulatedPC(parts={**PARTS, "cpu": LOOP}, cooler_s=1500)
+    speeds = dict.fromkeys(FANS, 70.0)
+    limits = {**LIMITS, "cpu": pc.steady(("cpu",), speeds)["cpu"] - 1.9}
+    check = Script(speeds, FAST, limits=limits)
+    run(pc, check.make, limits=limits, plan=CPU_ONLY)
+    assert check.ran[0] == speeds and check.held[0] > 40
 
 
 def test_a_loop_that_would_end_over_its_limit_gets_another_round() -> None:

@@ -337,7 +337,10 @@ class TooHot:
         self.speeds = dict.fromkeys(fans, 60.0)
 
     def measured(
-        self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+        self,
+        temperatures: Mapping[str, float],
+        percents: Mapping[str, float],
+        held: float,
     ) -> None:
         self.over = True
 

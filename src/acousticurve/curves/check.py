@@ -80,18 +80,23 @@ class CurveCheck:
         return {**self._others, **self._known}
 
     def measured(
-        self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+        self,
+        temperatures: Mapping[str, float],
+        percents: Mapping[str, float],
+        held: float = 0.0,
     ) -> None:
         """What the speeds led to, once it had settled. percents: what the fans really
-        ran at, as FanControl's overheat protection can make them faster."""
+        ran at, as FanControl's overheat protection can make them faster. held: the
+        least that it runs every fan at with these temperatures."""
         values = {s: temperatures.get(s, math.nan) for s in self._limits}
         if not all(map(math.isfinite, values.values())):
             raise ValueError("A temperature with a limit has no value")
         asked = self.speeds
-        self._ran_at(percents)
         cool_enough = all(values[s] <= most for s, most in self._highest.items())
         values = self._in_the_warmest_room(values)
-        if cool_enough and self._are_cool_enough(values):
+        enough = cool_enough and self._are_cool_enough(values)
+        self._ran_at({f: max(p, held if enough else 0) for f, p in percents.items()})
+        if enough:
             self.rounds += 1
             self.confirmed = self.over = True
             self._on_all_cores = self._known

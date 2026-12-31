@@ -2326,12 +2326,13 @@ class CoolingTest:
 
     def _round(
         self, which: int, speeds: Mapping[str, float]
-    ) -> tuple[dict[str, float], dict[str, float]] | str | None:
-        """How warm each part gets under the load that warms it most, and the highest
-        speed of each fan. Or what got above its limit; or None if this was no
-        fair check."""
+    ) -> tuple[dict[str, float], dict[str, float], float] | str | None:
+        """How warm each part gets under the load that warms it most, the highest speed
+        of each fan, and what the overheat protection holds them at with these
+        temperatures. Or what got above its limit; or None if this was no fair check."""
         hottest: dict[str, float] = {}
         ran = dict(speeds)
+        held = 0.0
         for loads in self._plan.loads:
             message = f"{_CHECKING} (round {which})"
             if len(self._plan.loads) > 1:
@@ -2368,19 +2369,15 @@ class CoolingTest:
             if checked is None:
                 return None
             step, temperatures = checked
-            least = self._protection_at(temperatures)
-            if least >= FULL:
-                # Only an estimate gets there, and slower speeds than that can do. So
-                # the check has to go on from what the fans really ran at.
-                least = 0.0
+            held = max(held, self._protection_at(temperatures))
             self._checks.append(step)
             self._time.check_step_finished()
             for sensor in self._real_limits():
                 degrees = temperatures[sensor]
                 hottest[sensor] = max(hottest.get(sensor, degrees), degrees)
             for fan, percent in step.percents.items():
-                ran[fan] = max(ran[fan], percent, least)
-        return hottest, ran
+                ran[fan] = max(ran[fan], percent)
+        return hottest, ran, held
 
     def _check_step(
         self, message: str, loads: tuple[Load, ...]
