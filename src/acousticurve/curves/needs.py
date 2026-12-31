@@ -88,20 +88,23 @@ class _Alone:
         cools = {fan for fan, times in most.items() if times >= 1}
         follow = {fan for fan in cools if fan in self._choices}
         wanted: set[str] = set()
-        while (speeds := self._quietest(follow)) is None:
+        # Only fans that cool it make up for what chance may hide.
+        spare = True
+        while (speeds := self._quietest(follow, spare=spare)) is None:
             # Many fans that each cool a little can still be what a part needs.
             left = [fan for fan in self._choices if fan not in follow]
             if not left:
                 speeds = {**self._joint}
                 break
             follow.add(max(left, key=most.__getitem__))
+            spare = False
         while small := [
             fan
             for fan, percent in speeds.items()
             if fan not in wanted and self._gains(fan, percent) < 1
         ]:
             least = min(small, key=lambda fan: self._gains(fan, speeds[fan]))
-            without = self._quietest(follow - {least})
+            without = self._quietest(follow - {least}, spare=spare)
             if without is None:
                 wanted.add(least)
             else:
@@ -125,19 +128,37 @@ class _Alone:
             self._model, self._allowed, fan, self._quiet[fan], percent
         )
 
-    def _quietest(self, follow: Collection[str]) -> dict[str, float] | None:
-        """None if these fans are not enough, with all others at their quiet speeds."""
+    def _quietest(
+        self, follow: Collection[str], *, spare: bool
+    ) -> dict[str, float] | None:
+        """None if these fans are not enough, with all others at their quiet speeds.
+
+        spare: each of the others may cool it a bit more than was measured, by chance.
+        These fans make up for that, as far as the joint speeds go."""
         others = {f: p for f, p in self._quiet.items() if f not in follow}
         held = {**self._held, **others}
         choices = {fan: self._choices[fan] for fan in self._choices if fan in follow}
-        found = quietest_speeds(self._model, choices, held, self._allowed)
-        everything = {**held, **found}
-        kept = all(
-            self._model.temperature(sensor, everything) <= most + _ROUNDING
+        fastest = {fan: self._joint[fan] for fan in choices}
+        if not self._cool_enough({**held, **fastest}):
+            return None
+        slower = sum(percent < self._joint[fan] for fan, percent in others.items())
+        times = math.sqrt(slower) if spare else 0.0
+        allowed = {
+            sensor: most - times * self._model.noticeable_c(sensor)
+            for sensor, most in self._allowed.items()
+        }
+        found = quietest_speeds(self._model, choices, held, allowed)
+        enough = self._cool_enough({**held, **found}, times)
+        capped = all(percent <= fastest[fan] for fan, percent in found.items())
+        return found if enough and capped else fastest
+
+    def _cool_enough(self, percents: Mapping[str, float], times: float = 0) -> bool:
+        """By this many times what is noticeable."""
+        return all(
+            self._model.temperature(sensor, percents)
+            <= most - times * self._model.noticeable_c(sensor) + _ROUNDING
             for sensor, most in self._allowed.items()
         )
-        capped = all(percent <= self._joint[fan] for fan, percent in found.items())
-        return found if kept and capped else None
 
 
 def _up_to(

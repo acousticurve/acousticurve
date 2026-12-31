@@ -100,6 +100,28 @@ def test_many_fans_that_each_cool_a_little_are_still_used_if_nothing_else_is() -
     assert model.temperature(CPU, everything) <= 80.01
 
 
+def test_the_fans_left_slow_may_have_cooled_a_part_more_than_was_measured() -> None:
+    slow = [f"/chip/control/{number}" for number in range(10, 14)]
+    model = measured(
+        {CPU: 60, GPU: 60, RAM: 55},
+        {FRONT: {CPU: 24, GPU: 60}} | {fan: {CPU: 0.3, RAM: 6} for fan in slow},
+    )
+    joint = {FRONT: 80.0} | dict.fromkeys(slow, 60.0)
+    found, _ = needs(model, {CPU: 80, GPU: 70, RAM: 60}, joint)
+    assert found[CPU,].cools == {FRONT}
+    alone = {**dict.fromkeys(slow, 20.0), **found[CPU,].speeds}
+    # What four fans are off by chance adds up to twice as much as for one.
+    most = 80 - 2 * model.noticeable_c(CPU)
+    assert most - 3 < model.temperature(CPU, alone) <= most
+
+
+def test_what_chance_may_hide_calls_no_fan_that_does_not_cool_the_part() -> None:
+    model = measured({CPU: 70, RAM: 50}, {FRONT: {CPU: 24}, FLOOR: {CPU: 0.4, RAM: 18}})
+    joint = {FRONT: 50.0, FLOOR: 60.0}
+    found, _ = needs(model, {CPU: 79, RAM: 60}, joint)
+    assert found[CPU,] == Need({FRONT: 50}, frozenset({FRONT}))
+
+
 def test_a_part_without_a_target_has_no_answer() -> None:
     model = measured({CPU: 70, RAM: 40}, {FRONT: {CPU: 24}})
     found, _ = needs(model, {CPU: 80})
