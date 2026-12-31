@@ -1683,8 +1683,13 @@ Before the rest in the first column, the fans ran at 100% for 12 minutes, so its
 the bursts jumps over its humming speeds. By calculation, that changes the loudness of all fans by 0.5 dB at most, as the
 front intakes are louder. The CPU gets to 80 instead of 70 °C in the bursts, since the fans start slower.
 
-A load on a few cores was tried with the curves of before: 4 cores (139 W) held the CPU at its limit of 90 °C, with peaks
-of up to 98 °C at one sensor for 2 to 3 seconds. 6 cores (159 W) got it to 91.5 °C within 26 seconds.
+A load on a few cores was only tried with the curves of before: 4 cores (139 W) held the CPU at its limit of 90 °C, with
+peaks of 95 °C for 2 to 3 seconds, and of 98 °C at one sensor. 6 cores (159 W) got it to 91.5 °C within 26 seconds.
+
+**Sensors of the motherboard slow a fan down after 10 °C (review of 2027-01-01).** With 5 °C, they caused most of the new
+hunting on 234 other simulated PCs that had a limit for one: 129 PCs if the VRM got hotter than in the test, 77 before, and
+17 with 10 °C. In a room 8 °C warmer it was 12, 6 and 1. It took 1.99 instead of 1.95 minutes until the fans were quiet.
+In the same review, 7 of 205 PCs hunted while their RAM had its own load (1 before), and 4 of 212 with a drive (0 before).
 
 ## 10. Changes from the idea document
 

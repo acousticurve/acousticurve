@@ -77,8 +77,11 @@ _UNKNOWN_SLOWER_AFTER_C = 10.0
 """For a chip of which nobody knows how much the fans cool it. A jump over humming
 speeds can cool more than the other one allows for."""
 _SLOW_PART_SLOWER_AFTER_C = 5.0
-"""For all but chips. After a load they cool down for many minutes, to a temperature not
-far below the start of their curve."""
+"""For RAM and drives. After a load they cool down for many minutes, to a temperature
+not far below the start of their curve."""
+_BOARD_SLOWER_AFTER_C = 10.0
+"""One fan can cool a voltage regulator by a lot. It is seldom near its limit, so this
+keeps no fan fast after a load."""
 
 _COLD_C, _COOL_C = 20.0, 50.0
 """Between these a PC counts as cool: every curve is at its quiet speed there."""
@@ -448,7 +451,9 @@ def _graph(
     taken: set[str],
 ) -> GraphCurve:
     up, down = (_UP_S, _DOWN_S) if one.sudden else (_SLOW_UP_S, _SLOW_DOWN_S)
-    if not one.chip:
+    if is_board(one.sensors[0]):
+        slower_after = _BOARD_SLOWER_AFTER_C
+    elif not one.chip:
         slower_after = _SLOW_PART_SLOWER_AFTER_C
     elif one.heated:
         slower_after = _SLOWER_AFTER_C

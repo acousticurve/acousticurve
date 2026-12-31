@@ -1,5 +1,6 @@
 """A cooling test's result as answers: which fan keeps which part cool."""
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
@@ -420,6 +421,8 @@ def few_cores_message(result: CoolingResult, *, fahrenheit: bool) -> Message | N
         return None
     reached = format_temperature(found.reached_c, fahrenheit=fahrenheit)
     if found.room == "unknown":
+        # Rounded up, it could look like the limit that it did not get to.
+        reached = format_temperature(math.floor(found.reached_c), fahrenheit=fahrenheit)
         limit = format_temperature(found.limit_c, fahrenheit=fahrenheit)
         confirmed = "" if found.checked is None else f"{_ONLY_ALL_CORES} "
         return Message(
