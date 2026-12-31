@@ -6,6 +6,7 @@ from typing import Literal
 
 from ..limits import FITS_C
 from ..measure.cooling_model import CoolingResult, CoolingStep, FewCores, Load
+from ..measure.drift import Drift
 from ..measure.few_cores import ROOM_C, has_more_room, whole_load
 from .effects import CoolingModel
 from .speeds import FULL
@@ -109,10 +110,12 @@ def few_cores_heat(cooling: CoolingResult) -> FewCoresHeat | None:
     few = cooling.few_cores
     if few is None:
         return None
+    drift = Drift.of(cooling.steps, cooling.load_rises)
     pairs = [
-        (whole, step)
+        (warm, drift.right_after(whole, step))
         for step in few.steps
         if (whole := whole_load(cooling.steps, step)) is not None
+        and (warm := whole_load(drift.corrected(), step)) is not None
     ]
     if not pairs or pairs[0][1].asked < FULL:
         return None

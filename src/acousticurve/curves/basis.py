@@ -139,7 +139,7 @@ def find_basis(
         )
     if not gpu_was_seen(cooling):
         raise CurveError(_unseen_gpu(cooling))
-    model = CoolingModel(cooling.steps, cooling.left_out)
+    model = CoolingModel(cooling.steps, cooling.left_out, cooling.load_rises)
     notes: list[str] = []
     measured = _measured_fans(profile, model, cooling, notes)
     if not measured:
@@ -186,7 +186,12 @@ def find_basis(
         for sensor in sensors
         if model.matter_together(sensor, {fan: s.quiet for fan, s in speeds.items()})
     }
-    targets = _targets(cooling, coolest, matters, notes)
+    reached = {
+        # Full speed was enough in the test, though maybe not in its warmest room.
+        sensor: degrees if (shown := model.shown(sensor, at_full)) is None else shown
+        for sensor, degrees in coolest.items()
+    }
+    targets = _targets(cooling, coolest, reached, matters, notes)
     idle = {
         fan: next_from(speeds[fan], SLOWEST_UNDER_LOAD)
         for fan in fans
@@ -386,12 +391,13 @@ def _known_fans(
 def _targets(
     cooling: CoolingResult,
     coolest: Mapping[str, float],
+    reached: Mapping[str, float],
     matters: Collection[str],
     notes: list[str],
 ) -> dict[str, float]:
     """What each temperature should stay under that fans can change, as in matters."""
     too_warm = [
-        cooling.names[s] for s in coolest if coolest[s] > cooling.limits[s] + FITS_C
+        cooling.names[s] for s in reached if reached[s] > cooling.limits[s] + FITS_C
     ]
     if too_warm:
         raise CurveError(

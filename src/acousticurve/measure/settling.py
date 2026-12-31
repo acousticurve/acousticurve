@@ -34,6 +34,18 @@ _PARTS = 4
 """The window's power is compared in parts, so that short spikes do not count."""
 
 
+def left_to_rise(first: float, second: float, last: float) -> float:
+    """How much warmer a part still gets, by its averages at the end of each third of
+    the time since its load began."""
+    rise, before = last - second, second - first
+    if rise <= 0:
+        return 0.0
+    if rise > _JUMPED * max(before, 0.0):
+        return rise
+    factor = min(max(rise / before, _LEAST_SLOWING), _MOST_SLOWING)
+    return rise * factor / (1 - factor)
+
+
 class Recording:
     """Values by sensor, one of each a second."""
 
@@ -165,15 +177,8 @@ class Recording:
                     self._length,
                 )
             )
-            rise = last - second
-            if rise <= 0:
-                continue
-            before = second - first
-            if rise > _JUMPED * max(before, 0.0):
-                found[sensor] = max(last + rise, seen[-1])
-                continue
-            factor = min(max(rise / before, _LEAST_SLOWING), _MOST_SLOWING)
-            found[sensor] = max(last + rise * factor / (1 - factor), seen[-1])
+            if last > second:
+                found[sensor] = max(last + left_to_rise(first, second, last), seen[-1])
         return found
 
     def power(self) -> dict[HeatSource, float]:

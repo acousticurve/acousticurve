@@ -19,6 +19,7 @@ from ..measure.cooling_model import (
 from ..measure.cooling_resume import FULL, open_steps
 from ..measure.cooling_time import estimate_range
 from ..measure.cooling_together import compared_with, is_shared
+from ..measure.drift import Drift
 from ..profile.store import Profile
 from ..units import format_temperature
 from .heat import heat_rows
@@ -109,13 +110,14 @@ def is_whole(result: CoolingResult) -> bool:
 def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFinding:
     """spins_at: the slowest speed at which it surely spins. The test runs it no slower,
     but a speed that it left out is noted as it was planned."""
-    steps = [s for s in result.steps if s.fan == fan]
+    everything = Drift.of(result.steps, result.load_rises).corrected()
+    steps = [s for s in everything if s.fan == fan]
     good = [s for s in steps if s.power_change != "disturbed"]
     names = _part_names(result)
     most: dict[str, Warmer] = {}
     for loads in dict.fromkeys(s.loads for s in good):
         slowest = min((s for s in good if s.loads == loads), key=lambda s: s.asked)
-        before = compared_with(result.steps, slowest)
+        before = compared_with(everything, slowest)
         if before is None:
             continue
         # The overheat protection may have held it faster than asked.

@@ -9,6 +9,7 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
+from ..limits import FITS_C
 from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from .basis import find_basis
@@ -88,7 +89,9 @@ class CurveCheck:
             raise ValueError("A temperature with a limit has no value")
         asked = self.speeds
         self._ran_at(percents)
-        if all(values[sensor] <= most for sensor, most in self._highest.items()):
+        cool_enough = all(values[s] <= most for s, most in self._highest.items())
+        values = self._in_the_warmest_room(values)
+        if cool_enough and self._are_cool_enough(values):
             self.rounds += 1
             self.confirmed = self.over = True
             self._on_all_cores = self._known
@@ -136,8 +139,8 @@ class CurveCheck:
         if temperatures is None:
             got = {s: self._limits[s] + _TOO_HOT_C for s in few.hotter_c}
         else:
-            got = {s: temperatures[s] for s in few.hotter_c}
-        if all(got[s] <= self._highest[s] for s in got):
+            got = self._in_the_warmest_room({s: temperatures[s] for s in few.hotter_c})
+        if self._are_cool_enough(got):
             return True
         model = self._basis.model
         hotter = {
@@ -153,6 +156,20 @@ class CurveCheck:
             return True
         self._known = found
         return False
+
+    def _in_the_warmest_room(self, values: Mapping[str, float]) -> dict[str, float]:
+        """The check runs right after the test. If the room got cooler meanwhile, the
+        same speeds are too slow once it is as warm again."""
+        drift = self._basis.model.drift
+        return {s: celsius + drift.since_then(s) for s, celsius in values.items()}
+
+    def _are_cool_enough(self, values: Mapping[str, float]) -> bool:
+        """Full speed always is: more is not possible."""
+        coolest = self._basis.coolest
+        return all(
+            celsius <= max(self._highest[s], coolest[s] + FITS_C)
+            for s, celsius in values.items()
+        )
 
     def _quietest(
         self, choices: Mapping[str, Speeds], targets: Mapping[str, float]
