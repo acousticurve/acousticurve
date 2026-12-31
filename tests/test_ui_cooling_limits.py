@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from acousticurve.fancontrol.guards import cap_for
+from acousticurve.fancontrol.guards import full_speed_at
 from acousticurve.fancontrol.model import Readings, Temperature
 from acousticurve.ui.cooling_limits import Level, PartLimits, too_high
 
@@ -124,9 +124,9 @@ def test_the_protection_is_always_above_a_limit_and_below_the_maximum(
         if one is WATER:
             continue
         limit = found[one.identifier]
-        protection = cap_for(one, limit)
-        assert limit < protection
-        assert protection <= one.limit_c or protection < (one.maximum_c or 0)
+        protection = full_speed_at(one, limit)
+        assert protection == limit + 3
+        assert protection <= one.limit_c or protection <= (one.maximum_c or 0) - 2
 
 
 def test_the_sensors_of_an_intel_cpu_share_its_limit() -> None:
@@ -195,7 +195,7 @@ def test_a_cpu_that_may_not_get_hot_has_sensible_limits(
         assert says == (
             degrees_c == maximum - {"low": 15, "medium": 10, "high": 5}[level]
         )
-        assert degrees_c < cap_for(old, degrees_c) <= maximum - 2
+        assert full_speed_at(old, degrees_c) == degrees_c + 3 <= maximum - 2
 
 
 def test_the_options_do_not_promise_more_where_no_maximum_is_known() -> None:

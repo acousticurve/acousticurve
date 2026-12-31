@@ -149,13 +149,11 @@ class CoolingModel:
         loads: tuple[Load, ...],
         hotter_c: Mapping[str, float],
         share: float,
-        closer_c: float,
     ) -> CoolingModel:
         """Also with the CPU load on a few cores, for a search of speeds.
 
         loads: those with which that is compared. hotter_c: by how much each of these
-        gets hotter then, with all fans at 100%. share: of what fans do. closer_c: to
-        the limit that it may get, compared with the other loads."""
+        gets hotter then, with all fans at 100%. share: of what fans do."""
         model = copy.copy(self)
         model._fits = dict(self._fits)
         model.loads = (*self.loads, FEW_CORES)
@@ -163,9 +161,7 @@ class CoolingModel:
             whole = self._fits[loads, sensor]
             fastest = whole.base + sum(r.at(FULL) for r in whole.responses.values())
             parts = {fan: _Part(r, share) for fan, r in whole.responses.items()}
-            model._fits[FEW_CORES, sensor] = _Fit(
-                fastest + hotter - closer_c, parts, {}
-            )
+            model._fits[FEW_CORES, sensor] = _Fit(fastest + hotter, parts, {})
         return model
 
     def slowest(self, fan: str) -> float:

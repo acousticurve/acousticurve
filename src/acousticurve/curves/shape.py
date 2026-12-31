@@ -4,6 +4,7 @@ import math
 from collections.abc import Sequence
 from itertools import pairwise
 
+from ..limits import FULL_SPEED_C
 from .plan import Point
 from .speeds import FULL, Gap
 
@@ -21,20 +22,20 @@ def curve_points(
     quiet: float,
     needed: float,
     start_c: float,
-    needed_c: float,
     limit_c: float,
     gaps: Sequence[Gap],
 ) -> tuple[Point, ...]:
-    """Quiet up to start_c, the needed speed at needed_c, full speed at the limit.
+    """Quiet up to start_c, the needed speed at the limit, and full speed a little above
+    it.
 
     None of the three speeds may be inside a gap.
     """
     corners = [
         (COLDEST_C, quiet),
         (max(start_c, COLDEST_C + _GRID_C), quiet),
-        (needed_c, needed),
-        *_steep(needed, needed_c, limit_c),
-        (limit_c, FULL),
+        (limit_c, needed),
+        *_steep(needed, limit_c),
+        (limit_c + FULL_SPEED_C, FULL),
     ]
     for gap in gaps:
         if quiet <= gap.low and gap.high <= FULL:
@@ -55,7 +56,7 @@ def curve_points(
     return _in_order(corners)
 
 
-def _steep(needed: float, needed_c: float, limit_c: float) -> list[Point]:
+def _steep(needed: float, limit_c: float) -> list[Point]:
     """Slowly at first, then ever faster.
 
     A fan cools about as 1/speed, so it gains most while it is slow. On a straight line
@@ -65,7 +66,7 @@ def _steep(needed: float, needed_c: float, limit_c: float) -> list[Point]:
     shares = [step / _STEEP_POINTS for step in range(1, _STEEP_POINTS)]
     return [
         (
-            needed_c + (limit_c - needed_c) * share,
+            limit_c + FULL_SPEED_C * share,
             round(towards_full(needed, share), 1),
         )
         for share in shares

@@ -17,7 +17,7 @@ their cooler gets less warm, and this brings it closer to that."""
 TRY_S = 70.0
 """How long they work. The spot of a core is hot within seconds, and where the cooler
 ends up can be worked out from how slow it is."""
-ROOM_C = 5.0
+ROOM_C = 2.0
 """So far below its limit the CPU has to stay with all fans at 100%. With less, the
 fans would run at nearly 100% under every load, for a few degrees."""
 SETTLES_S = 60.0
@@ -31,7 +31,7 @@ it ends up. A CPU that draws more power for a minute has also stopped with that.
 BOOSTS_S = 60.0
 """Before a try counts, if the CPU draws more power at first."""
 JUMPS_IN_S = 10.0
-"""For that spot. Until then, one reading close to a limit is enough to stop."""
+"""For that spot. Until then, one reading far enough above a limit is enough to stop."""
 _CHIP_S = 12
 """Readings, one a second, until only the cooler still changes."""
 _BOOST_C = 2.0
@@ -59,11 +59,12 @@ def in_which(loads: Iterable[tuple[Load, ...]]) -> tuple[Load, ...] | None:
 
 
 def has_more_room(few: FewCores, limits: Mapping[str, float]) -> bool:
-    """It was stopped near a limit that has been raised since, so nobody knows how hot
-    it gets."""
+    """It was stopped below the limit of now, so nobody knows whether it gets hotter
+    than that. The limit was lower then, or the test is an older one, which stopped
+    before a limit."""
     if not few.too_hot or few.too_hot not in limits:
         return False
-    return few.reached_c <= limits[few.too_hot] - ROOM_C
+    return few.reached_c < limits[few.too_hot]
 
 
 def after_boost(rise: Floats) -> Floats | None:

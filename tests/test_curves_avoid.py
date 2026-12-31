@@ -31,7 +31,7 @@ from acousticurve.pairs import ListenedPair, Pulsing, pulsing
 from acousticurve.profile.store import Profile
 
 ALL = (FRONT, REAR, FLOOR)
-LIMITS = {CPU: 85.0, GPU: 80.0, RAM: 55.0}
+LIMITS = {CPU: 80.0, GPU: 75.0, RAM: 50.0}
 
 
 @dataclass
@@ -263,12 +263,10 @@ def test_a_later_quiet_speed_leaves_the_ranges_below_it() -> None:
     assert [gap.low for gap in after.gaps] == [55]
 
 
-def made(
-    limits: Mapping[str, float] = LIMITS, cooler_c: float = 0, *, checked: bool = False
-) -> CurvePlan:
+def made(limits: Mapping[str, float] = LIMITS, *, checked: bool = False) -> CurvePlan:
     fans = profile(sound(FRONT), sound(REAR, loud=-50), sound(FLOOR, loud=-55))
     result = checked_result() if checked else cooling(STEPS, limits)
-    return build_plan(fans, result, {}, cooler_c)
+    return build_plan(fans, result, {})
 
 
 STEPS = one_at_a_time(with_floor, ALL)
@@ -300,17 +298,18 @@ def test_the_quiet_speeds_of_a_plan_do_not_pulse(tones: Tones) -> None:
     assert after.notes == before.notes
 
 
+@pytest.mark.parametrize("lower_c", [0, 2])
 @pytest.mark.parametrize("checked", [True, False])
-@pytest.mark.parametrize("cooler_c", [0, 5, 10])
 def test_the_needed_speeds_do_not_pulse_and_stay_as_cool(
-    tones: Tones, cooler_c: float, *, checked: bool
+    tones: Tones, lower_c: float, *, checked: bool
 ) -> None:
-    before = made(cooler_c=cooler_c, checked=checked)
+    limits = {sensor: limit - lower_c for sensor, limit in LIMITS.items()}
+    before = made(limits, checked=checked)
     needed = needed_of(before)
     # Alike under load, and far apart while the PC is cool.
     apart = 8 * needed[FRONT] - 4 * needed[REAR]
     tones({FRONT: 8, REAR: 4}, more_hz={REAR: apart})
-    after = made(cooler_c=cooler_c, checked=checked)
+    after = made(limits, checked=checked)
     assert quiet_of(after) == quiet_of(before)
     faster = {f: p for f, p in needed_of(after).items() if p != needed[f]}
     assert len(faster) == 1 and all(p > needed[f] for f, p in faster.items())

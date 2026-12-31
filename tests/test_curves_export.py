@@ -238,7 +238,7 @@ def test_a_graph_curve_as_fancontrol_stores_it() -> None:
         },
     }
     assert isinstance(points, list)
-    assert points[0] == "20,20" and points[-1] == "80,100"
+    assert points[0] == "20,20" and points[-1] == "83,100"
     assert all(isinstance(p, str) and p.count(",") == 1 for p in points)
 
 

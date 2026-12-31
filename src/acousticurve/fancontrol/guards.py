@@ -7,6 +7,7 @@ from dataclasses import replace
 from functools import partial
 from types import MappingProxyType
 
+from ..limits import FASTER_FROM_C, FULL_SPEED_C
 from .card_limit import Card
 from .config import objects, section, text
 from .maximum import by_cards, entered_for, find_maximums, name_of
@@ -15,10 +16,10 @@ from .options import DRIVE, device_of, drives_read_every_s, is_drive, is_nvidia
 from .rpc import Sensor
 
 GUARD_BAND_C = 10.0
-"""A guard starts this far below its limit."""
-LONG_TEST_BAND_C = 4.0
-"""In the cooling test, which measures slow fans under load. A guard that starts further
-from the limit would speed them up in most of its steps."""
+"""A guard starts this far below where it has every fan at 100%."""
+LONG_TEST_BAND_C = FULL_SPEED_C - FASTER_FROM_C
+"""In the cooling test, which measures slow fans under load. There it only starts above
+the limit, as a part may stay at that."""
 
 _CPU = re.compile(r"(amd|intel)cpu", re.IGNORECASE)
 _WHOLE_CPU = re.compile(r"CPU Package|Core \(T")
@@ -47,7 +48,9 @@ the device heats up."""
 _DEVICE_LIMIT = re.compile(r"CPU Temperature Limit|Warning Temperature", re.IGNORECASE)
 _BELOW_DEVICE_LIMIT_C = 5.0
 _NEAREST_C = 2.0
-"""No limit of a cooling test counts any closer to the maximum than this."""
+"""Every fan is at 100% at least this far below the maximum."""
+_HIGHEST_C = 100.0 - FULL_SPEED_C
+"""No limit is higher, as the curves of FanControl end at 100 degrees."""
 LIMIT_BELOW_C = 5.0
 """The highest limit is this far below a known maximum, or else below the limit of the
 overheat protection in the sound test."""
@@ -58,23 +61,18 @@ def highest_limit(temperature: Temperature) -> float:
     """The highest one that people can set for the cooling test and the curves."""
     known = temperature.maximum_c
     top = temperature.limit_c if known is None else max(temperature.limit_c, known)
-    return float(math.floor(top - LIMIT_BELOW_C))
+    return min(float(math.floor(top - LIMIT_BELOW_C)), _HIGHEST_C)
 
 
-def cap_for(temperature: Temperature, limit_c: float) -> float:
-    """The highest temperature at which the overheat protection of a cooling test may
-    have every fan at 100%, for a part with this limit. It has them there at the limit
-    itself if that is lower, as every limit is that people can set.
+def full_speed_at(temperature: Temperature, limit_c: float) -> float:
+    """Where the overheat protection of a cooling test has every fan at 100%, for a part
+    with this limit: a little above it, as the part may stay at the limit itself.
 
-    Only higher than in the sound test if the limit is, and never if nobody knows the
-    maximum."""
+    Never close to the maximum, and never higher than in the sound test if nobody knows
+    that one."""
     maximum = temperature.maximum_c
-    if maximum is None or not limit_c > temperature.limit_c - LIMIT_BELOW_C:
-        return temperature.limit_c
-    usual = maximum - _BELOW_DEVICE_LIMIT_C
-    if limit_c <= usual - LIMIT_BELOW_C:
-        return usual
-    return maximum - _NEAREST_C
+    most = temperature.limit_c if maximum is None else maximum - _NEAREST_C
+    return min(most, limit_c + FULL_SPEED_C)
 
 
 def guard_percent(celsius: float, limit_c: float, band_c: float) -> float:
@@ -204,9 +202,9 @@ def list_temperatures(
 def with_limits(
     temperatures: Sequence[Temperature], limits: Mapping[str, float]
 ) -> list[Temperature]:
-    """The guards of a test, which have every fan at 100% at the user's own limits. One
-    that is higher than the guard's counts as far as the maximum of the part allows
-    it.
+    """The guards of a test, which have every fan at 100% a little above the user's own
+    limits. One that is higher than the guard's counts as far as the maximum of the part
+    allows it.
 
     A lower limit also adds a guard. One that is not lower adds none, as the cooling
     test can pass one for every temperature. But it heats the memory, so that gets one.
@@ -219,7 +217,7 @@ def with_limits(
     lowered = [
         t
         if (limit := limits.get(t.identifier)) is None
-        else replace(t, limit_c=min(cap_for(t, limit), limit))
+        else replace(t, limit_c=full_speed_at(t, limit))
         for t in temperatures
     ]
     return [

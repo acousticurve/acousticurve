@@ -27,8 +27,6 @@ _BOOST_LASTS_S = 150.0
 _BOOST_C = 2.0
 """A CPU that cools down by this much under its load drew more power at first."""
 
-_ROOM_C = 5.0
-"""So far below the limit a part has to stay while the fans do not react yet."""
 _WARMER_START_C = 10.0
 """Everyday use may be this much warmer than the test was before the load started."""
 _HOT_ROOM_C = 5.0
@@ -126,7 +124,7 @@ def _is_safe(
         return False
     return all(
         _warmest(seconds, _readings(rise, sensor), rise.interval_s, everyday, faster)
-        <= limit_c - _ROOM_C
+        <= limit_c
         for rise in load_rises
         if len(_readings(rise, sensor))
     )

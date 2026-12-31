@@ -7,7 +7,6 @@ from types import MappingProxyType
 from typing import NamedTuple
 
 from ..fancontrol import guards
-from ..fancontrol.guards import cap_for
 from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import Part, by_part, part_of, separate_gpus
 from ..units import format_temperature
@@ -258,7 +257,7 @@ def too_high(
         if limit is None or not part.known:
             continue
         if one.maximum_c is not None:
-            if limit >= cap_for(one, limit):
+            if limit > guards.highest_limit(one):
                 lower.append(part.name)
         elif part.source is not None:
             highest = guards.highest_limit(one)

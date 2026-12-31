@@ -10,7 +10,7 @@ from test_fancontrol_link import Setup
 from acousticurve.fancontrol.config import objects, section
 from acousticurve.fancontrol.guards import (
     LONG_TEST_BAND_C,
-    cap_for,
+    full_speed_at,
     highest_limit,
     with_limits,
 )
@@ -40,22 +40,21 @@ def test_a_limit_can_come_as_close_as_5_degrees_to_a_known_maximum(
 ) -> None:
     assert part.maximum_c is not None
     highest = highest_limit(part)
-    assert highest == part.maximum_c - 5
+    assert highest == min(part.maximum_c - 5, 97)
     for degrees in range(40, int(highest) + 1):
-        protection = cap_for(part, degrees)
-        assert degrees < protection < part.maximum_c
         (guard,) = with_limits([part], {part.identifier: degrees})
-        assert guard.limit_c == degrees
+        assert guard.limit_c == full_speed_at(part, degrees) == degrees + 3
+        assert guard.limit_c - LONG_TEST_BAND_C > degrees, "none acts at the limit"
+        assert guard.limit_c <= part.maximum_c - 2
 
 
 @pytest.mark.parametrize("part", KNOWN, ids=lambda t: f"{t.maximum_c:g}")
-def test_the_protection_only_comes_closer_if_a_limit_asks_for_it(
+def test_no_limit_brings_the_protection_close_to_the_maximum(
     part: Temperature,
 ) -> None:
     assert part.maximum_c is not None
-    assert cap_for(part, part.limit_c - 5) == part.limit_c
-    assert cap_for(part, part.maximum_c - 10) == part.maximum_c - 5
-    assert cap_for(part, part.maximum_c - 9) == part.maximum_c - 2
+    for degrees in (part.maximum_c - 4, part.maximum_c, part.maximum_c + 9):
+        assert full_speed_at(part, degrees) == part.maximum_c - 2
     # As in the sound test, which has no limits of people's own.
     assert with_limits([part], {}) == [part]
 
@@ -66,7 +65,7 @@ def test_without_a_known_maximum_nothing_comes_closer_than_before(
 ) -> None:
     assert highest_limit(part) == part.limit_c - 5
     for degrees in (part.limit_c - 5, part.limit_c, 95.0, 1000.0, math.inf):
-        assert cap_for(part, degrees) == part.limit_c
+        assert full_speed_at(part, degrees) <= part.limit_c
         (guard,) = with_limits([part], {part.identifier: degrees})
         assert guard.limit_c <= part.limit_c
 
@@ -79,13 +78,13 @@ def test_a_limit_that_the_page_never_gives_still_ends_below_the_maximum(
     assert guard.limit_c <= 93
 
 
-def test_the_tests_own_config_has_every_fan_at_full_speed_at_the_limit(
+def test_the_tests_own_config_lets_a_part_stay_at_its_limit(
     tmp_path: Path,
 ) -> None:
-    guards = with_limits([CPU_100], {"cpu": 95.0})
+    guards = with_limits([CPU_100], {"cpu": 85.0})
     made = make_test_config({}, ["fan"], guards, tmp_path, band_c=LONG_TEST_BAND_C)
     curves = objects(section(made.config, "FanControl")["FanCurves"])
-    assert curves[0]["Points"] == ["91,0", "95,100"]
+    assert curves[0]["Points"] == ["86,0", "88,100"]
 
 
 @pytest.fixture
@@ -109,11 +108,11 @@ def test_only_a_cooling_test_that_asks_for_it_lets_a_part_get_closer(
     setup: Setup,
 ) -> None:
     setup.link.begin([EXHAUST], 0, {RYZEN: 95.0})
-    assert [speed_at(setup, c) for c in (91, 93, 95)] == [0, 50, 100]
+    assert [speed_at(setup, c) for c in (95, 96, 97, 98)] == [0, 0, 50, 100]
     setup.link.end()
     speed_at(setup, 50)
     setup.link.begin([EXHAUST], 0, {RYZEN: 85.0})
-    assert [speed_at(setup, c) for c in (81, 83, 85)] == [0, 50, 100]
+    assert [speed_at(setup, c) for c in (85, 86, 87, 88)] == [0, 0, 50, 100]
     setup.link.end()
     speed_at(setup, 50)
     # Fans stand still in a sound test.
