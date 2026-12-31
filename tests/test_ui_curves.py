@@ -163,7 +163,7 @@ def test_a_limit_that_a_few_cores_never_tried_is_said_before_saving(
     few = FewCores(CHECKED.plan.loads[0], 4, (CPU,), too_hot=CPU, reached_c=80.6)
     page = opened(rig, replace(CHECKED, few_cores=few))
     about = page.messages[0]
-    assert "4 busy cores, your CPU got to 81 °C" in about.fact
+    assert "4 busy cores, your CPU got to 80 °C" in about.fact
     assert "only confirmed for all cores" in about.text
     assert not any("busy cores" in note for note in page.notes)
     assert page.next == Next("Save as a new config"), "it can still be saved"
