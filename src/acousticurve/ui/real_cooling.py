@@ -61,11 +61,11 @@ def real_cooling(
         return configs.look(own_config())
 
     def propose_curves(
-        link: FanLink, sound: Profile, cooling: CoolingResult, cooler_c: float
+        link: FanLink, sound: Profile, cooling: CoolingResult
     ) -> ProposedCurves:
         found = used()
         config = read_config(found.base)
-        plan = build_plan(sound, cooling, config, cooler_c)
+        plan = build_plan(sound, cooling, config)
         proposed = propose(plan, config, link, read_config(own_config()))
         return replace(proposed, ours=found.ours, own=found.own)
 

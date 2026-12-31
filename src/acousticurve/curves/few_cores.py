@@ -4,16 +4,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from ..limits import FITS_C
 from ..measure.cooling_model import CoolingResult, CoolingStep, FewCores, Load
 from ..measure.few_cores import ROOM_C, has_more_room, whole_load
 from .effects import CoolingModel
 from .speeds import FULL
 
-MARGIN_C = 3.0
-"""The needed speeds keep it this far below its limit. That is closer than under the
-load on all cores: the curves get faster there, up to 100% at the limit, and find the
-speed that is enough. But the check needs some room, as it ends 2 degrees below."""
-CONFIRMED_C = 2.0
 _USUAL_SHARE = 0.85
 """Of what fans do under the load on all cores, where nobody knows the power."""
 _TRUST_C2 = 25.0
@@ -52,11 +48,11 @@ class OnFewCores:
     """With all fans at 100%."""
     limit_c: float
     hotter_c: float | None
-    """Than with all cores busy. None if it was stopped before that showed, as it came
-    too close to its limit. It would have got hotter still."""
+    """Than with all cores busy. None if it was stopped before that showed, as it got
+    above its limit. It would have got hotter still."""
     checked: bool | None
-    """The new speeds kept the CPU below its limit then as well. None if no speeds were
-    confirmed yet."""
+    """The new speeds kept the CPU at or below its limit then as well. None if no speeds
+    were confirmed yet."""
     room: Room
     """Between reached_c and the limit, for slower fans. Unknown if it was stopped near
     a limit that was lower than the one now."""
@@ -84,7 +80,7 @@ def on_few_cores(cooling: CoolingResult) -> OnFewCores | None:
     sensor = min(rooms, key=rooms.__getitem__)
     room = "enough"
     if rooms[sensor] < ROOM_C:
-        room = "none" if rooms[sensor] <= CONFIRMED_C else "little"
+        room = "none" if rooms[sensor] <= 0 else "little"
     return OnFewCores(
         few.cores,
         sensor,
@@ -102,7 +98,7 @@ def _is_checked(cooling: CoolingResult, few: FewCores) -> bool:
         return False
     found = few.check.temperatures
     return all(
-        found[sensor] <= cooling.limits[sensor] - CONFIRMED_C
+        found[sensor] <= cooling.limits[sensor] + FITS_C
         for sensor in few.sensors
         if sensor in found and sensor in cooling.limits
     )

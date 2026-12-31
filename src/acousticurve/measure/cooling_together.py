@@ -18,10 +18,7 @@ does more may get a part too warm, and is then tried halfway."""
 _ENOUGH = 0.5
 """How much more a slower fan has to do than at the others' speed."""
 _ROUNDED_BY = 1e-6
-MARGIN_C = 2.0
-"""Below a limit, where a step ends at once."""
-
-_LEAST_ROOM_C = 4.0
+_LEAST_ROOM_C = 1.0
 """Closer to a limit with all fans at 100%, slowing them all gained little on simulated
 PCs, and some more tests ended for heat."""
 
@@ -87,7 +84,7 @@ def leaves_room(
     speed, which led to the temperatures of now."""
     more = ALONE * (_heat(slowest) - _heat(shared)) / _heat(shared)
     return all(
-        now[sensor] + more * max(now[sensor] - before, 0.0) <= limits[sensor] - MARGIN_C
+        now[sensor] + more * max(now[sensor] - before, 0.0) <= limits[sensor]
         for sensor, before in full.temperatures.items()
         if sensor in limits and sensor in now
     )

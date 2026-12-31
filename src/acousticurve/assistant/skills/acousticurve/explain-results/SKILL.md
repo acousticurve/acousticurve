@@ -37,10 +37,10 @@ The test measures sound. It does not tell whether a fan is worn out, or which on
   degrees of two results if any of the three numbers differs. A fan that cannot run much slower than the others was
   measured at 100% instead: then the second number is 100 and the third is 60 or 80. A fan that makes no part warmer can
   run slowly.
-- `too_close_to_the_limit` means that a part got too warm with this fan at `at_percent` and the other fans at
+- `above_the_limit` means that a part got too warm with this fan at `at_percent` and the other fans at
   `with_the_other_fans_at_percent`. With the others faster, the fan may do at this speed.
 - `new_speeds_tried_together` false means that nobody has tried these speeds together yet. Do not call them safe.
-- `load_percent` below 100 means that a part got close to its limit at full load with all fans at 100%, so the test used less.
+- `load_percent` below 100 means that a part got above its limit at full load with all fans at 100%, so the test used less.
   A load of 0 was left out. More load than that, as in a demanding game, was not measured. Say so.
 - `a_few_busy_cores` is about the CPU load on only a few cores, as many games use the CPU. On some CPUs that is hotter than
   a load on all cores. If `text` is not empty, the CPU gets to its limit then even with all fans at 100%. No fan or curve
@@ -54,6 +54,8 @@ The test measures sound. It does not tell whether a fan is worn out, or which on
   other temperatures. A part without a prediction is not covered: name it.
 - The change in dB is **calculated**, against all fans at full speed. It is dB, not dB(A), and says nothing about today's
   curves.
-- `tried_together_under_load` true is the strongest reason for an option.
+- Under full load, a part can get as warm as its limit: that is what a limit means. Above it, the fans speed up to 100%.
+  For cooler parts, the person sets lower limits in the window, and the new speeds are checked again.
+- `tried_together_under_load` false means that the person cannot save these curves yet: the speeds have to be checked first.
 
 For real temperatures, the person uses the PC as usual, and you read `list_temperatures` meanwhile.

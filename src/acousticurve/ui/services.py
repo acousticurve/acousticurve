@@ -188,9 +188,8 @@ class CoolingServices:
     save: Callable[[CoolingResult, Path | None], Path]
     """Like Services.save_profile. Called on the thread of the test, while it runs."""
     load_latest: Callable[[], SavedCooling | None]
-    propose_curves: Callable[[FanLink, Profile, CoolingResult, float], ProposedCurves]
-    """The last one: how many degrees the parts are to stay further below their limits.
-    Raises CurveError with a text for the user."""
+    propose_curves: Callable[[FanLink, Profile, CoolingResult], ProposedCurves]
+    """Raises CurveError with a text for the user."""
     save_curves: Callable[[FanLink, ProposedCurves], SavedCurves]
     """As a new config beside the user's own, which does not change. Raises CurveError
     or OSError."""

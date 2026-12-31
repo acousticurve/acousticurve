@@ -12,7 +12,7 @@ from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.ui.pages import Next
 
 CLOSE = (
-    "CPU Package got close to its limit with every tested fan at full speed, so the "
+    "CPU Package got above its limit with every tested fan at full speed, so the "
     "test stopped."
 )
 UNCONFIRMED = (

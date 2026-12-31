@@ -140,8 +140,8 @@ def test_the_average_may_be_longer_where_the_load_leaves_room() -> None:
 
 def test_everyday_use_that_is_warm_leaves_less_room() -> None:
     warms = [rise(slow_c=25)]
-    cool = choose_averaging(CPU, NOTHING, warms, 105).seconds
-    warm = choose_averaging(CPU, log(np.full(3600, 65.0)), warms, 105).seconds
+    cool = choose_averaging(CPU, NOTHING, warms, 100).seconds
+    warm = choose_averaging(CPU, log(np.full(3600, 65.0)), warms, 100).seconds
     assert cool is not None and warm is not None
     assert warm < cool
 

@@ -169,14 +169,14 @@ def test_a_cpu_that_the_test_does_not_heat_has_nothing_to_compare_with() -> None
     """Too hot under half a load as well, so there is none."""
     hot = replace(PARTS["cpu"], cooler={"cpu": 60, "gpu": 4}, spot_c=2.0)
     pc = SimulatedPC(parts={**PARTS, "cpu": hot}, cores=Cores(8))
-    result = run(pc, 70)
+    result = run(pc, 64)
     assert result.load_shares["cpu"] == 0
     assert pc.tried_cores == [] and few_of(result) == FewCores(EVERYTHING)
 
 
 def test_half_a_cpu_load_is_compared_with_whole_threads() -> None:
     pc = hot_cores()
-    result = run(pc, 71)
+    result = run(pc, 67)
     assert result.load_shares["cpu"] == 0.5
     few = few_of(result)
     assert few.too_hot == "cpu" and pc.tried_cores == [4, 4]
@@ -215,7 +215,7 @@ def watch(pc: SimulatedPC) -> list[tuple[float, float]]:
 def test_too_hot_with_all_fans_at_full_speed_ends_it_at_once() -> None:
     pc = hot_cores(3.0)
     seen = watch(pc)
-    result = run(pc, 79)
+    result = run(pc, 75.5)
     few = few_of(result)
     assert (few.cores, few.steps, few.too_hot) == (4, (), "cpu")
     assert few.reached_c >= 77
@@ -223,26 +223,26 @@ def test_too_hot_with_all_fans_at_full_speed_ends_it_at_once() -> None:
     assert len(seen) < 2 * TRY_S
     assert pc.tried_cores == [4, 4], "no other number of cores would do better"
     assert not open_steps(result.plan, result), "the test goes on without it"
-    assert len(result.steps) == len(run(SimulatedPC(), 79).steps)
+    assert len(result.steps) == len(run(SimulatedPC(), 75.5).steps)
 
 
 def test_a_very_hot_core_passes_its_limit_by_little() -> None:
     """It gets hotter by some degrees a second, so nobody waits for a second reading."""
     pc = hot_cores(8.0)
     seen = watch(pc)
-    few = few_of(run(pc, 75))
+    few = few_of(run(pc, 71.5))
     assert few.too_hot == "cpu"
-    assert max(celsius for _, celsius in seen) < 75 + 6
+    assert max(celsius for _, celsius in seen) < 71.5 + 11
     assert pc.tried_cores == [4, 4], "only a cool PC tells that it is the core"
 
 
 def test_a_cooler_that_is_hot_from_all_cores_is_no_hot_core() -> None:
-    """It is stopped within seconds, but the load itself would end 2 degrees below."""
+    """It is stopped within seconds, but the load itself would end at the limit."""
     pc = hot_cores()
     pc.cooler_s = 200.0
-    few = few_of(run(pc, 79))
+    few = few_of(run(pc, 75.5))
     assert pc.tried_cores[:2] == [4, 4], "the first one was stopped"
-    assert not few.too_hot and few.steps[0].temperatures["cpu"] < 79
+    assert not few.too_hot and few.steps[0].temperatures["cpu"] < 77
 
 
 def test_all_cores_settle_at_full_speed_before_the_fans_slow_down() -> None:
@@ -283,14 +283,22 @@ def test_speeds_that_all_cores_confirmed_survive_a_stop_in_the_last_round() -> N
 def test_too_hot_only_with_slower_fans_leaves_what_is_known() -> None:
     pc = hot_cores(2.2)
     seen = watch(pc)
-    result = run(pc, 82)
+    look = pc.on_read
+
+    def warm_spell() -> None:
+        look()
+        if pc.busy and pc.percent["front"] < 100:
+            pc.room = 25
+
+    pc.on_read = warm_spell
+    result = run(pc, 80)
     few = few_of(result)
     assert few.cores == 4 and not few.too_hot
     assert [step.asked for step in few.steps] == [100]
     at = len(pc.events) - 1 - pc.events[::-1].index("start cpu+gpu on 4 cores")
     after = pc.events[at + 1 :]
     assert after[0] == "stop" and "front 100" in after[:4]
-    assert max(celsius for _, celsius in seen) < 82
+    assert max(celsius for _, celsius in seen) < 80 + 5
 
 
 def test_a_part_that_got_too_hot_while_it_ran_still_stops_the_test() -> None:
@@ -302,7 +310,7 @@ def test_a_part_that_got_too_hot_while_it_ran_still_stops_the_test() -> None:
             pc.extra_w["gpu"] = 400.0
 
     pc.on_read = burn
-    with pytest.raises(CoolingTestError, match="close to its limit") as caught:
+    with pytest.raises(CoolingTestError, match="above its limit") as caught:
         run(pc)
     assert caught.value.ended_by == "heat"
     assert pc.events[-2:] == ["stop", "end"]

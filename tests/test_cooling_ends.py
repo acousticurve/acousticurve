@@ -289,7 +289,7 @@ def test_a_drive_that_stays_hot_makes_the_fans_faster() -> None:
     def heat() -> None:
         if pc.percent["rear"] == 25 and not hot:
             hot.append(pc.now)
-            pc.stuck["drive"] = 69.0
+            pc.stuck["drive"] = 72.0
         elif hot and pc.percent["rear"] == 100 and pc.stuck:
             hot.append(pc.now)
             pc.stuck.clear()
@@ -361,7 +361,7 @@ def test_the_next_fan_gets_slower_only_when_there_is_room(cooler_s: float) -> No
 
     pc.on_read = watch
     run(pc, AT_ONCE, {**LIMITS, "cpu": 79})
-    assert begins.keys() == FANS.keys() and max(begins.values()) < 74.1
+    assert begins.keys() == FANS.keys() and max(begins.values()) < 77.6
 
 
 def test_a_part_that_full_speed_cannot_cool_that_far_is_not_waited_for() -> None:
@@ -562,8 +562,7 @@ def test_a_part_that_goes_on_heating_up_still_ends_the_test() -> None:
     pc.on_read = burn
     error = ends(pc, AT_ONCE)
     assert (
-        "close to its limit and kept heating up" in str(error)
-        and error.ended_by == "heat"
+        "above its limit and kept heating up" in str(error) and error.ended_by == "heat"
     )
     assert pc.stuck["cpu"] < 93
 

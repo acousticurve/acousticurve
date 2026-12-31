@@ -55,7 +55,7 @@ GIVEN: Mapping[str, dict[str, object]] = {
     "read_guide": {"name": "fix-setup"},
     "request_sound_test": {"fans": ["demo/rear"]},
     "request_cooling_test": {"kind": "quick", "fans": ["demo/rear"]},
-    "request_save_curves": {"option": "balanced"},
+    "request_save_curves": {},
     "request_switch_config": {"to": "own"},
 }
 
@@ -231,7 +231,7 @@ def test_wrong_arguments_are_refused_with_a_reason(rig: Rig) -> None:
     rig.open("before")
     assert rig.refused("request_sound_test", fans=["demo/none"])
     assert "fans" in rig.refused("request_sound_test", fans=[])
-    assert "option" in rig.refused("request_save_curves", option="silent")
+    assert "to" in rig.refused("request_switch_config", to="both")
     assert "no saved result" in rig.refused("get_sound_result", name="../settings")
 
 

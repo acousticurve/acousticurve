@@ -84,7 +84,7 @@ def test_a_part_without_a_temperature_or_a_load_is_told(pc: RunningPC) -> None:
     proposed = real_cooling.propose(plan, config, pc.link, config)
     heat = {one.name: (one.celsius is None, one.heated) for one in proposed.expected}
     assert heat["CPU"] == (False, True)
-    assert heat["Drive"] == (False, False)
+    assert heat["SSD"] == (False, False)
     assert heat["VRM"][0], "it was never measured"
     (curve,) = proposed.fans
     assert (curve.name, curve.part, curve.limit_c) == (name_of(pc, fan), "CPU", 85)
@@ -100,7 +100,7 @@ def test_curves_are_not_saved_over_a_config_that_changed(
     )
     fan = pc.pc.fans[0]
     known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
-    proposed = services.propose_curves(pc.link, profile(known), measured(pc), 0)
+    proposed = services.propose_curves(pc.link, profile(known), measured(pc))
     own = pc.link.user_config()
     before = own.read_bytes()
     content = json.loads(before.decode("utf-8-sig"))
@@ -130,7 +130,7 @@ def test_going_back_loads_the_config_that_the_curves_were_made_for(
         services.use_own_config(pc.link, own.stem)
     fan = pc.pc.fans[0]
     known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
-    proposed = services.propose_curves(pc.link, profile(known), measured(pc), 0)
+    proposed = services.propose_curves(pc.link, profile(known), measured(pc))
     saved = services.save_curves(pc.link, proposed)
     services.use_curves(pc.link, saved)
     assert pc.link.user_config() == saved.path

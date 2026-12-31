@@ -59,10 +59,10 @@ noise.
 
 ## Quieter fan curves
 
-After the sound test, you can go on with the cooling test. It puts the PC under load and slows your fans down, together
-and one at a time, to measure which part gets warmer. You choose how warm your PC may get. The app then calculates the
-quietest speeds that keep every part below its limit, skips the speeds that hum, and tries the new speeds together under
-load.
+After the sound test, you can go on with the cooling test. It puts the PC under load and slows your fans down,
+together and one at a time, to measure which part gets warmer. You set how warm each part may get. The app then
+calculates the quietest speeds with which no part gets warmer than its limit, skips the speeds that hum, and tries the
+new speeds together under load.
 
 The curves are saved as a new FanControl config. You can switch to it from the app, and go back by loading your own
 config in FanControl. The cooling test takes longer than an hour, and the app shows how long before you start.
@@ -85,7 +85,7 @@ always need your OK in the window. [AI assistants](docs/mcp.md) has the setup.
 - Your FanControl config is never changed. The tests use a copy, and new curves are saved as a separate config.
 - The test doesn't start if the PC is too hot or if there is no valid CPU temperature. During the test, FanControl
   speeds the fans up if a part gets too hot, even if AcoustiCurve has crashed.
-- In the cooling test, all tested fans go to 100% as soon as a part gets close to its limit. When the test ends, the
+- In the cooling test, all tested fans go to 100% as soon as a part gets above its limit. When the test ends, the
   load stops before your fan settings are restored.
 - You can stop at any time. Your fan settings are restored when you stop, when the test ends and when you close the app.
   If the app crashes, a small helper program restores them. If Windows restarts, they are restored after you sign in.

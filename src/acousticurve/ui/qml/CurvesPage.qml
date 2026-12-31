@@ -20,16 +20,28 @@ PageFrame {
     note: curves.next?.note ?? ""
     opening: title
 
-    footer: Push {
-        anchors.verticalCenter: parent?.verticalCenter
-        enabled: page.curves.next?.enabled ?? false
-        look: "primary"
-        text: page.curves.next?.label ?? ""
-        visible: page.curves.next ? true : false
+    footer: Row {
+        spacing: Theme.px(16)
 
-        onClicked: {
-            page.actions.show_next();
-            page.toTitle();
+        Push {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Change the limits"
+            visible: page.curves.can_change_limits
+
+            onClicked: page.actions.change_cooling_limits()
+        }
+
+        Push {
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: page.curves.next?.enabled ?? false
+            look: "primary"
+            text: page.curves.next?.label ?? ""
+            visible: page.curves.next ? true : false
+
+            onClicked: {
+                page.actions.show_next();
+                page.toTitle();
+            }
         }
     }
 
@@ -57,20 +69,12 @@ PageFrame {
         width: parent.width
     }
 
-    Column {
-        visible: page.curves.options.length > 0
+    HeatPanel {
+        heat: page.curves.heat
+        text: "Under full load, parts can get as warm as their limits. Above a limit, the fans speed up to 100%. " + page.curves.loudness
+        title: "Your limits and what to expect under load"
+        visible: page.curves.heat.length > 0
         width: parent.width
-
-        Gap {}
-
-        OptionCards {
-            enabled: !["saving", "switching"].includes(page.curves.state)
-            name: "How cool"
-            options: page.curves.options
-            width: parent.width
-
-            onChosen: key => page.actions.choose_curves(key)
-        }
     }
 
     Column {
@@ -108,13 +112,6 @@ PageFrame {
                 }
             }
         }
-    }
-
-    HeatPanel {
-        heat: page.curves.heat
-        title: "What to expect under load"
-        visible: page.curves.heat.length > 0
-        width: parent.width
     }
 
     Column {

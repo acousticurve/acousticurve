@@ -584,9 +584,9 @@ def test_the_guard_uses_the_users_own_limits(setup: Setup) -> None:
     drive = "/nvme/0/temperature/0"
     setup.fake.add(Sensor(drive, "Temperature", "Composite", "Disk", 40.0))
     setup.link.begin([EXHAUST], 10, {DIMM: 60.0, drive: 55.0})
-    setup.fake.set_value(DIMM, 58.0)
+    setup.fake.set_value(DIMM, 62.0)
     assert setup.link.read().percent[EXHAUST] == 50.0
-    setup.fake.set_value(drive, 54.0)
+    setup.fake.set_value(drive, 57.5)
     assert setup.link.read().percent[EXHAUST] == 75.0
     setup.link.end()
     setup.fake.set_value(DIMM, 45.0)
@@ -595,13 +595,13 @@ def test_the_guard_uses_the_users_own_limits(setup: Setup) -> None:
 
 
 @pytest.mark.parametrize(
-    ("limits", "starts_below"), [(None, 10), ({}, 4), ({CPU: 95.0}, 4)]
+    ("limits", "starts_below"), [(None, 10), ({}, 2), ({CPU: 95.0}, 2)]
 )
 def test_the_guard_of_a_long_test_starts_later(
     setup: Setup, limits: dict[str, float] | None, starts_below: float
 ) -> None:
-    """The cooling test measures slow fans under load, close to the limits. Every test
-    has its fans at full speed at the limit."""
+    """The cooling test measures slow fans under load, with parts at their limits. But
+    without a known maximum, every test has its fans at full speed at 90 °C."""
     setup.link.begin([EXHAUST], 0, limits)
     for below, percent in ((starts_below, 0), (starts_below / 2, 50), (0, 100)):
         setup.fake.set_value(CPU, 90.0 - below)

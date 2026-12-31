@@ -80,7 +80,7 @@ def test_without_the_effect_the_curves_are_as_before(few: FewCores | None) -> No
 
 def test_the_needed_speeds_do_for_a_few_cores_too() -> None:
     result = with_heat(12)
-    limits = {**result.limits, "cpu": 90.0}
+    limits = {**result.limits, "cpu": 87.0}
     result = replace(result, limits=limits)
     before, now = plan(replace(result, few_cores=None)), plan(result)
     assert sum(needed(now).values()) > sum(needed(before).values())
@@ -93,7 +93,7 @@ def test_the_needed_speeds_do_for_a_few_cores_too() -> None:
     assert slower > 87 >= faster - 0.01
 
 
-@pytest.mark.parametrize("room_c", [4.0, 1.0, -6.0])
+@pytest.mark.parametrize("room_c", [1.5, 0.0, -6.0])
 def test_a_few_degrees_that_fans_cannot_bring_cost_no_noise(room_c: float) -> None:
     result = with_heat(10)
     reached = few_of(result).steps[0].temperatures["cpu"]
@@ -102,15 +102,15 @@ def test_a_few_degrees_that_fans_cannot_bring_cost_no_noise(room_c: float) -> No
     assert needed(now) == needed(before)
     found = on_few_cores(result)
     assert found is not None
-    assert found.room == ("little" if room_c == 4 else "none")
+    assert found.room == ("little" if room_c == 1.5 else "none")
 
 
 @pytest.mark.parametrize("hotter_c", [5.0, 12.0, 20.0])
-def test_every_curve_still_reaches_full_speed_at_the_limit(hotter_c: float) -> None:
+def test_every_curve_still_reaches_full_speed_above_the_limit(hotter_c: float) -> None:
     result = with_heat(hotter_c)
     for curve in plan(result).curves:
         if isinstance(curve, GraphCurve) and "CPU" in curve.name:
-            assert curve.points[-1] == (result.limits["cpu"], 100.0)
+            assert curve.points[-1] == (result.limits["cpu"] + 3, 100.0)
 
 
 def test_the_average_is_no_longer_than_a_few_hot_cores_allow() -> None:
@@ -126,7 +126,7 @@ def test_the_average_is_no_longer_than_a_few_hot_cores_allow() -> None:
 
 def check_of(hotter_c: float) -> tuple[CurveCheck, CoolingResult]:
     result = replace(with_heat(hotter_c), checked={}, checks=())
-    result = replace(result, limits={**result.limits, "cpu": 90.0})
+    result = replace(result, limits={**result.limits, "cpu": 87.0})
     return CurveCheck(SOUNDS, result), result
 
 

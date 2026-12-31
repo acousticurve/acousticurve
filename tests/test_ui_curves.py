@@ -18,7 +18,7 @@ from cooling_rig import (
 from acousticurve.curves.plan import CurveError
 from acousticurve.measure.cooling_model import CoolingResult, FewCores
 from acousticurve.ui.pages import CurvesPage, Next, Page
-from acousticurve.ui.services import ExpectedHeat, ProposedCurves
+from acousticurve.ui.services import ExpectedHeat
 
 
 @pytest.fixture
@@ -56,37 +56,63 @@ def test_nor_after_half_of_one(rig: CoolingRig) -> None:
 def test_the_text_claims_a_check_only_after_one(rig: CoolingRig) -> None:
     page = opened(rig)
     assert page.text.startswith(
-        "These speeds, or slower ones, were tried together under load, and every part "
-        "stayed below its limit."
+        "These speeds, or slower ones, were tried together under load, and no part "
+        "got warmer than its limit."
     )
 
 
 def test_nor_does_it_claim_one_without(rig: CoolingRig) -> None:
     text = opened(rig, WHOLE).text
-    assert text.startswith("They are calculated to keep every part below")
+    assert text.startswith("They are calculated so that no part gets warmer than")
     assert "tried" not in text
 
 
-def test_three_choices_with_what_each_costs(rig: CoolingRig) -> None:
-    def proposed(cooler_c: float) -> ProposedCurves:
-        expected = [ExpectedHeat("GPU", "GPU", 80, 76 - cooler_c, heated=True)]
-        change = -7.2 + cooler_c * 0.7
-        return replace(PROPOSED, change_db=change, expected=tuple(expected))
-
-    rig.proposed = proposed
-    page = opened(rig)
-    assert [(o.name, o.chosen, o.facts) for o in page.options] == [
-        ("Quietest", False, ("7 dB quieter than at full speed", _hot(76))),
-        ("Balanced", True, ("4 dB quieter than at full speed", _hot(71))),
-        ("Coolest", False, ("About as loud as at full speed", _hot(66))),
-    ]
-    assert "5 °C further below" in page.options[1].text
-    rig.session.choose_curves("coolest")
-    assert rig.session.curves_page().options[2].chosen
+@pytest.mark.parametrize(
+    ("change_db", "text"),
+    [
+        (-7.2, "Your fans are then about 7 dB quieter than at full speed."),
+        (-0.3, "Your fans are then about as loud as at full speed."),
+    ],
+)
+def test_it_says_how_loud_the_fans_are_then(
+    rig: CoolingRig, change_db: float, text: str
+) -> None:
+    rig.proposed = lambda: replace(PROPOSED, change_db=change_db)
+    assert opened(rig).loudness == text
 
 
-def _hot(celsius: int) -> str:
-    return f"GPU about {celsius} °C under load"
+def test_the_limits_can_be_changed_from_here(rig: CoolingRig) -> None:
+    """They are the only thing that decides how cool the parts stay."""
+    assert opened(rig).can_change_limits
+    session = rig.session
+    session.change_cooling_limits()
+    assert session.page == "cooling"
+    page = session.cooling_page()
+    assert page.title == "Change your temperature limits"
+    assert [level.key for level in page.levels if level.tag] == ["medium"]
+    session.set_limit("CPU", 80)
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].earlier == replace(CHECKED, checks=(), checked={})
+    assert rig.setups[0].limits[CPU] == 80
+
+
+def test_a_part_at_its_limit_is_no_warning(rig: CoolingRig) -> None:
+    """People let it get that warm."""
+    heats = [ExpectedHeat("CPU", "CPU", 85, c, heated=True) for c in (85.0, 86.0)]
+    rig.proposed = lambda: replace(PROPOSED, expected=tuple(heats))
+    assert [row.warm for row in opened(rig).heat] == [False, True]
+
+
+def test_speeds_that_an_earlier_version_confirmed_can_be_saved_or_looked_for_again(
+    rig: CoolingRig,
+) -> None:
+    page = opened(rig, replace(CHECKED, up_to_limits=False))
+    assert page.next == Next("Save as a new config")
+    (said,) = [m for m in page.messages if "earlier version" in m.text]
+    assert "Check the new speeds" in said.text
+    rig.session.show("cooling")
+    assert rig.session.cooling_page().next.label == "Check the new speeds"
 
 
 def test_each_fan_has_a_chart_and_the_sentence_of_the_plan(rig: CoolingRig) -> None:
@@ -108,15 +134,8 @@ def test_a_part_that_the_test_tells_nothing_about_says_so(rig: CoolingRig) -> No
         ("CPU", "About 79 °C", "Limit 85 °C"),
         ("GPU", "About 76 °C", "Limit 80 °C"),
         ("RAM", "Not known", "The test did not measure it. Limit 65 °C"),
-        ("Drive", "Not known", "The test did not heat it. Limit 70 °C"),
+        ("SSD", "Not known", "The test did not heat it. Limit 70 °C"),
     ]
-    assert page.options[0].facts[1] == "GPU about 76 °C under load"
-
-
-def test_without_any_expected_temperature_the_choice_says_so(rig: CoolingRig) -> None:
-    unknown = (ExpectedHeat("Drive", "Drive", 70, None, heated=False),)
-    rig.proposed = lambda cooler_c: replace(PROPOSED, expected=unknown)
-    assert opened(rig).options[0].facts[1] == "No expected temperature"
 
 
 def test_in_fahrenheit(rig: CoolingRig) -> None:
@@ -127,15 +146,14 @@ def test_in_fahrenheit(rig: CoolingRig) -> None:
     page = rig.session.curves_page()
     chart = page.fans[0]
     assert (chart.unit, chart.limit, chart.ends) == ("°F", 185.0, (60.0, 200.0))
-    assert "9 °F further below" in page.options[1].text
 
 
 def test_what_no_curve_can_prevent_is_said_before_saving(rig: CoolingRig) -> None:
-    few = FewCores(CHECKED.plan.loads[0], 4, (CPU,), too_hot=CPU, reached_c=83.0)
+    few = FewCores(CHECKED.plan.loads[0], 4, (CPU,), too_hot=CPU, reached_c=87.0)
     page = opened(rig, replace(CHECKED, few_cores=few))
     about = page.messages[0]
     assert about.mark == "unknown"
-    assert "4 busy cores, your CPU reaches at least 83 °C" in about.fact
+    assert "4 busy cores, your CPU reaches at least 87 °C" in about.fact
     assert page.next == Next("Save as a new config"), "it can still be saved"
 
 
@@ -155,7 +173,7 @@ def test_speeds_that_were_not_tried_together_cannot_be_saved(rig: CoolingRig) ->
 def test_a_plan_that_goes_below_the_checked_speeds_cannot_be_saved(
     rig: CoolingRig,
 ) -> None:
-    rig.proposed = lambda cooler_c: replace(PROPOSED, checked=False)
+    rig.proposed = lambda: replace(PROPOSED, checked=False)
     page = opened(rig)
     assert page.next is not None and page.next.label == "Check them now"
 
@@ -182,15 +200,6 @@ def test_saving_and_switching(rig: CoolingRig) -> None:
     page = session.curves_page()
     assert page.next is None and page.title == "Your new curves are in use"
     assert "To go back, load Mine" in page.messages[0].text
-
-
-def test_another_choice_after_saving_can_be_saved_too(rig: CoolingRig) -> None:
-    opened(rig)
-    rig.session.show_next()
-    rig.until(lambda: rig.session.curves_page().state == "saved")
-    rig.session.choose_curves("quietest")
-    page = rig.session.curves_page()
-    assert page.state == "ready" and page.next == Next("Save as a new config")
 
 
 def test_a_failed_save_says_why_and_calculates_again(rig: CoolingRig) -> None:
@@ -227,15 +236,7 @@ def test_curves_that_cannot_be_created_say_why(rig: CoolingRig) -> None:
     assert page.title == "The curves could not be created"
     assert page.messages[0].text == "No fan was measured well enough."
     assert page.next == Next("Go to the cooling test")
-
-
-def test_one_choice_that_is_not_possible_leaves_the_others(rig: CoolingRig) -> None:
-    rig.proposed = lambda cooler_c: no_curves(cooler_c) if cooler_c > 5 else PROPOSED
-    page = opened(rig)
-    assert page.options[2].facts == ("Not possible",) and page.fans
-    rig.session.choose_curves("coolest")
-    page = rig.session.curves_page()
-    assert page.next is not None and not page.next.enabled and not page.fans
+    assert page.can_change_limits, "a higher one may be all that is needed"
 
 
 @pytest.mark.parametrize("by_way_of", ["settings", "live"])

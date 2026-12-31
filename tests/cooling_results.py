@@ -78,6 +78,7 @@ CHECKED = replace(
         CoolingStep(EVERYTHING, {"a": 55.0, "b": 30.0}, {CPU: 82.0, GPU: 70.0}, True)
     ],
     checked={"a": 55.0, "b": 30.0},
+    up_to_limits=True,
 )
 HALF = result_of(full(), EXHAUST, notes=["The test did not finish. Something."])
 CALM = TemperatureLog(1.0, {CPU: np.full(60, 45.0)})

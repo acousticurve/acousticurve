@@ -44,7 +44,12 @@ This part describes the sound test. In the copied config, each tested fan follow
 | GPU | 85 °C. With an NVIDIA GPU, 5 °C below the maximum that its driver reports |
 | GPU hot spot and memory, if one of your curves uses them | 100 °C |
 | RAM | 70 °C |
-| Drives, and any other sensor your curves use | 80 °C |
+| Drives | 55 °C. If FanControl shows that the drive is an SSD, 80 °C |
+| Any other sensor your curves use | 80 °C |
+
+**Hard disks** may get up to 60 °C, by the data sheets of their manufacturers. FanControl doesn't always show whether a
+drive is a hard disk or an SSD. The app calls it an SSD if FanControl lists it as one or as NVMe, or if its name says
+so. Every other drive has the limits of a hard disk, so some SATA SSDs have them too.
 
 If the maximum temperature of a device is known and that maximum minus 5 °C is lower, the lower value is used. The
 maximum comes from the device, from [a list in the
@@ -124,54 +129,58 @@ without an RPM reading. GPU fans are not checked, because the GPU stops them by 
 ## The cooling test
 
 The cooling test heats the PC on purpose, to measure how much each fan cools. You set a temperature limit for the CPU,
-GPU, RAM and drives. The highest you can set for a CPU or GPU is 5 °C below its maximum temperature. For RAM and drives,
-and if the maximum isn't known, it is 5 °C below the limits in the table above.
+GPU, RAM and drives. The highest you can set for a CPU or GPU is 5 °C below its maximum temperature, and never above
+97 °C. For RAM and SSDs, and if the maximum isn't known, it is 5 °C below the limits in the table above. For other
+drives it is 55 °C, and 50 °C until you change it.
 
-**In the cooling test, the overheat protection runs all fans in the test at 100% at your limit.** So with the highest limit
-that you can set, that is 5 °C below the maximum. The test config never puts it higher than 2 °C below the maximum of a CPU
-or GPU, whatever limit it is given. If the maximum isn't known, it is never higher than in the table above.
+**A part may get as warm as its limit, so everything that protects it is above the limit and below the maximum.** The
+overheat protection of the test runs all fans in the test at 100% at 3 °C above your limit. With the highest limit
+that you can set, that is 2 °C below the maximum of a CPU or GPU, and the test config never puts it higher than that.
+If the maximum isn't known, it is never higher than in the table above.
 
 **An AI assistant can't raise a limit.** It can ask for a test with lower limits than those in the window, and they count
 for that test only, even if you continue it after you restart the app. Only you can raise them. It can't choose between
 low, medium and high limits, and it can't enter a maximum temperature.
 
 **How slow the fans get.** All fans in the test start at 100%. Then they run at 80% and at 60% together, but only as
-long as every part stays far enough below its limit to slow one more fan down. From there, one at a time runs slower: at
-30 to 40% in the Quick test, at 25% and at 38 to 50% in the Full test. If there is no room to slow all fans down, or a
-part is less than 4 °C below its limit with all fans at 100%, the others stay at 100%. At the end, the app tries the
-calculated speeds of all fans together. No fan in the test is set below 25%, or below the slowest speed at which the
-sound test found it spinning. Fans that aren't in the test follow your own curves. A fan or pump that follows a tested
-fan never runs slower than it did when the test began.
+long as every part has enough room below its limit to slow one more fan down. From there, one at a time runs slower:
+at 30 to 40% in the Quick test, at 25% and at 38 to 50% in the Full test. If there is no room to slow all fans down,
+or a part is less than 1 °C below its limit with all fans at 100%, the others stay at 100%. At the end, the app tries
+the calculated speeds of all fans together. No fan in the test is set below 25%, or below the slowest speed at which
+the sound test found it spinning. Fans that aren't in the test follow your own curves. A fan or pump that follows a
+tested fan never runs slower than it did when the test began.
 
 **What happens when a part gets hot**, from the first step to the last:
 
-1. **From 4 °C below a limit**, FanControl speeds up all fans in the test, up to 100% at the limit. This overheat
-   protection is part of the test config, so it also works without AcoustiCurve. It starts closer to the limit than in the sound test, because it would otherwise speed the fans up in most
-   steps under load.
-2. **From 2 °C below a limit**, the app sets all fans in the test to 100% and skips the speed that was too slow. Two new
-   readings in a row have to be that high, because a single one can be wrong. For a sensor that FanControl reads only
-   now and then, such as a drive once a minute, the first one is enough, unless it jumped by 10 °C or more. The fans
-   stay at 100% until every part is 5 °C below its limit, for 10 minutes at most. If 100% can't cool a part that far,
-   the app waits until it stops getting cooler. If a part is always that close to its limit, it is enough that it gets
-   as cool as it was with all fans at the speed they share.
+1. **From 1 °C above a limit**, FanControl speeds up all fans in the test, up to 100% at 3 °C above it. This overheat
+   protection is part of the test config, so it also works without AcoustiCurve. It starts later than in the sound
+   test, because it would otherwise speed the fans up while a part is at its limit.
+2. **At 1.5 °C above a limit**, the app sets all fans in the test to 100% and skips the speed that was too slow. The
+   average of 10 seconds has to be that high, because the readings of a CPU jump. At 4 °C above the limit, two new
+   readings in a row are enough. One isn't, because a CPU at its limit can show 4 °C more for a moment. FanControl's
+   overheat protection already runs all fans in the test at 100% by then. For a sensor that FanControl reads only now
+   and then, such as a drive once a minute, the first one is enough, unless it jumped by 10 °C or more. The fans stay
+   at 100% until every part is 1.5 °C below its limit, for 10 minutes at most. If 100% can't cool a part that far, the
+   app waits until it stops getting cooler. If a part is always that close to its limit, it is enough that it gets as
+   cool as it was with all fans at the speed they share.
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
-**Each load starts with all fans at 100%.** If a part then gets too close to its limit, there is no room to slow a fan
-down. The app then lowers the load on that part until every part stays cool enough: the GPU and RAM loads to 70%, then
-50%, then 35%, and the CPU load to 50%. If half the CPU load is still too much, the test runs without one, because a CPU
-with less to do doesn't always get cooler. Too close is 5 °C for the CPU and drives, and 2 °C for a separate GPU, which speeds up its own fans as it gets warmer. For RAM it is
-8 °C. RAM can go without a load of its own, because the CPU and the GPU warm it too, and then it can get as close as 2 °C. If a part still gets too hot, the app
-lowers the other loads one at a time and measures which of them heats that part. Then the PC cools down once, and the
-test starts again with the load it found. If nothing is left to lower, it leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
+**Each load starts with all fans at 100%.** If a part then gets above its limit, there is no room to slow a fan down.
+The app then lowers the load on that part until every part stays cool enough: the GPU and RAM loads to 70%, then 50%,
+then 35%, and the CPU load to 50%. If half the CPU load is still too much, the test runs without one, because a CPU
+with less to do doesn't always get cooler. RAM can go without a load of its own, because the CPU and the GPU warm it
+too. If a part still gets too hot, the app lowers the other loads one at a time and measures which of them heats that
+part. Then the PC cools down once, and the test starts again with the load it found. If nothing is left to lower, it
+leaves this load out. When the calculated speeds are tried, the load is as high as it was in the test.
 
 **With only a few busy cores**, a CPU can get hotter than with all of them, as each busy core then gets more power. So
 the CPU load also runs on half and on a quarter of the cores, for 70 seconds each, with all fans at 100%. If that is
 hotter, it runs once more at the speed that all fans share, and once at the calculated speeds. All limits and the
-overheat protection apply as in every other step. A single core heats up within seconds, so in the first 10 seconds one
-reading 2 °C below the limit is enough. The load then ends at once, and all fans run at 100% until the PC has cooled
-down. The CPU can still pass your limit by a few degrees for a second or two. As your limit is at least 5 °C below the
-CPU's maximum if that is known, there is room for it. If the CPU gets there with all fans at 100%, the test goes on
-without this load.
+overheat protection apply as in every other step. A single core heats up within seconds, so in the first 10 seconds
+one reading 3 °C above the limit is enough. The load then ends at once, and all fans run at 100% until the PC has
+cooled down. A core that heats up very quickly can still get a few degrees hotter for a second or two. At its maximum,
+a CPU protects itself by running slower. If the CPU gets there with all fans at 100%, the test goes on without this
+load.
 
 **The load always stops first.** When the test ends, for whatever reason, the app ends the load and then restores your
 fan settings. The load runs in separate programs, and they also end by themselves. The CPU and RAM loads have a low
@@ -196,8 +205,8 @@ If the app can't end a load, the page tells you to restart the PC.
   applies. The sound test still works in all these cases, because it doesn't heat the GPU.
 - if you [selected a sensor for your GPU temperature](fancontrol-settings.md#if-another-program-reads-your-gpu) and it
   doesn't get at least 3 °C warmer during that short load.
-- if a part gets this close to its limit even with the lowest load that the test tries and all fans at 100%, and the
-  test then has no load left that heats a separate GPU.
+- if a part gets above its limit even with the lowest load that the test tries and all fans at 100%, and the test then
+  has no load left that heats a separate GPU.
 - if Windows can't be set to [restore your settings after a restart](#after-a-restart-or-if-fancontrol-was-closed). The
   sound test starts anyway and tells you, but this test takes much longer.
 - if a laptop runs on battery when you want to start.
@@ -213,13 +222,13 @@ at the calculated speeds. The overheat protection stays active. Open AcoustiCurv
 **While normal use is recorded**, which is optional, your fans are on your own config and the app only reads
 temperatures.
 
-**New curves** are only offered for saving after their speeds were tried together, with the load on all cores, and every
-part stayed at least 1 °C below its limit. With only a few busy cores, the CPU can still get closer to it: the curves then
-speed the fans up, to 100% at the limit. If your PC has a separate GPU, they also need a test in which the GPU was under
-load and got warmer. This
-includes results from older versions. Each new curve reaches 100% at the limit of every part. Your own config isn't
-changed, and you can load it again in FanControl at any time. The new curves don't include the overheat protection of the
-test, and nothing monitors your PC after you have switched: FanControl follows the curves, as it does with your own.
+**New curves** are only offered for saving after their speeds were tried together, with the load on all cores, and no
+part settled above its limit, with half a degree allowed for the measurement. With only a few busy cores, the CPU can
+still get above it: the curves then speed the fans up, to 100% at 3 °C above the limit. If your PC has a separate GPU,
+they also need a test in which the GPU was under load and got warmer. This includes results from older versions. Each
+new curve reaches 100% at 3 °C above the limit of every part. Your own config isn't changed, and you can load it again
+in FanControl at any time. The new curves don't include the overheat protection of the test, and nothing monitors your
+PC after you have switched: FanControl follows the curves, as it does with your own.
 
 **Leave the GPU source in FanControl on after you switch.** If FanControl no longer shows your GPU's temperature, the new
 curves may not react when it gets hot. What FanControl does with such a curve hasn't been tested. If another program
@@ -340,6 +349,9 @@ created, and the results page tells you to open AcoustiCurve yourself after a re
 
 ## What it doesn't protect against
 
+- **A few busy cores right after a long full load.** With only a few busy cores, a CPU can get far above its limit for a
+  short time, even with all fans at 100%. The cooler is still hot then, and fans can't cool it quickly enough. CPUs slow
+  themselves down at their maximum temperature. If you want more distance to it, set a lower limit.
 - **Unsaved changes in FanControl** are lost when the test starts. Save them first.
 - **A pump that you select.** The app treats it as a fan and stops it for minutes at a time.
 - **Parts that aren't monitored.** The app monitors the CPU, GPU, RAM, drives and the sensors your own curves use, as

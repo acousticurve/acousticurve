@@ -171,13 +171,13 @@ In a simulation of 600 PCs, the estimated temperatures at quiet speeds were typi
 longer. On about a third of those PCs there was no room to slow all fans down.
 
 From these steps, it estimates every temperature for any combination of fan speeds, and looks for the quietest
-combination that keeps each part below its limit. The loudness comes from the sound test. Speeds that hum are left out:
-the new curves jump over them.
+combination with which no part gets warmer than its limit. The loudness comes from the sound test. Speeds that hum are
+left out: the new curves jump over them.
 
 **Why the new speeds are tried together.** The estimate is never exact, because fans that share the same airflow affect
 each other. In an earlier simulation of 400 PCs, with the other fans at 100%, the calculated speeds alone would have put
 a part over its limit on 19% of them after the Quick test, by up to 12 °C. So the app runs all fans at the calculated
-speeds, under the same load, before you can save anything. If a part gets too close to its limit, the app calculates
+speeds, under the same load, before you can save anything. If a part gets warmer than its limit, the app calculates
 again, and from round to round fans only get faster. If it can't calculate speeds that are cool enough, it goes back to
 speeds that were cool enough in the test, then halfway to 100%, and only then to 100%. After this check, none of the
 simulated PCs was over a limit.

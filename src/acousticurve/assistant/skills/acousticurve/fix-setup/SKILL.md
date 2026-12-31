@@ -25,7 +25,7 @@ Call `get_status`. The reason is in `fancontrol`, `waits_for`, `open_questions` 
 | Fans are barely louder than the background noise | Microphone about 30 cm beside the case, out of the airflow. Turn off noise suppression and automatic gain. Do not use a virtual microphone or a Bluetooth headset. Turning up the microphone does not help |
 | A part is too hot to start | Close demanding programs and wait until `waits_for` is empty |
 | A part got too hot during the sound test | The same, then test the remaining fans. If it happens again with nothing running: dust filters, coolers, a cooler room |
-| A part got close to its limit in the cooling test, or the new speeds are not confirmed | Clean filters and coolers, check that coolers are mounted firmly, use a cooler room. The person can change a limit in the window, up to what it allows |
+| A part got above its limit in the cooling test, or the new speeds are not confirmed | Clean filters and coolers, check that coolers are mounted firmly, use a cooler room. The person can change a limit in the window, up to what it allows |
 | A fan or pump that was not selected stopped | It shares a header with a tested fan. Test fewer fans at a time, and leave that one out |
 | The load does not stop | Restart the PC |
 

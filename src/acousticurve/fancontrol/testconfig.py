@@ -33,7 +33,7 @@ def make_test_config(
     held: other fans, which get the higher of the user's own curve and a floor.
     Everything else stays as it was. The folder must be an absolute path.
 
-    band_c: how far below its limit a guard starts. At the limit it asks for 100%.
+    band_c: how far below its own limit a guard starts. There it asks for 100%.
     """
     inner = section(config, "FanControl")
     prefix = _free_prefix(inner)

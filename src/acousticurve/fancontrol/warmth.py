@@ -7,7 +7,7 @@ from typing import Literal
 
 from .guards import GUARD_BAND_C, is_believable
 from .model import Temperature
-from .options import DRIVE, device_of, is_integrated
+from .options import device_of, is_drive, is_integrated, is_ssd
 
 NO_CPU_HELP = (
     "The test slows your fans down, so it needs to monitor the "
@@ -33,9 +33,11 @@ _PARTS = (
     # Not a file, which shows what some program once wrote into it.
     (r"^(?!File/).*cpu", Part("CPU", "CPU", "the CPU", source="cpu")),
     (r"memory|dimm", Part("RAM", "RAM", "the RAM")),
-    (f"^{DRIVE.pattern}", Part("Drive", "Drive", "the drive")),
 )
-_ORDER = ("CPU", "GPU", "RAM", "Drive")
+_SSD = Part("SSD", "SSD", "the SSD")
+_DRIVE = Part("Drive", "Drive", "the drive")
+"""A hard disk, or a drive of a kind that nobody knows."""
+_ORDER = ("CPU", "GPU", "RAM", "SSD", "Drive")
 
 
 def part_of(temperature: Temperature) -> Part:
@@ -45,6 +47,9 @@ def part_of(temperature: Temperature) -> Part:
         if re.search(pattern, temperature.identifier, re.IGNORECASE):
             return part
     name = temperature.name
+    if is_drive(temperature.identifier):
+        ssd = is_ssd(temperature.identifier, temperature.device or name)
+        return _SSD if ssd else _DRIVE
     return Part(name, name, name, known=False)
 
 

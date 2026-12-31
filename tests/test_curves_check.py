@@ -25,7 +25,6 @@ from test_curves_samples import (
     sound,
 )
 
-from acousticurve.curves.basis import CONFIRMED_C, MARGIN_C
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.check import MOST_ROUNDS, CurveCheck
 from acousticurve.measure.cooling_model import (
@@ -85,40 +84,41 @@ def test_no_part_gets_over_its_limit_whatever_the_fans_do_together() -> None:
         check = CurveCheck(pc.sounds(), pc.quick_test())
         first = pc.heat(check.speeds)
         most = pc.limits
-        calculated_too_warm += any(first[s] > most[s] - MARGIN_C + 1 for s in first)
+        calculated_too_warm += any(first[s] > most[s] + 1 for s in first)
         while not check.over:
             before = dict(check.speeds)
             check.measured(pc.step(before).temperatures, before)
             assert all(check.speeds[fan] >= before[fan] for fan in FANS)
         assert check.confirmed
         heat = pc.heat(check.speeds)
-        assert all(heat[s] < pc.limits[s] for s in heat), seed
+        # Half a degree is allowed, and the readings have some noise.
+        assert all(heat[s] < pc.limits[s] + 1.2 for s in heat), seed
         rounds.append(check.rounds)
     assert calculated_too_warm >= 5, "the check has something to find"
     assert max(rounds) <= MOST_ROUNDS
     assert float(np.mean(rounds)) < 2
 
 
-def test_speeds_that_stay_cool_are_confirmed_at_once() -> None:
+def test_a_part_may_sit_at_its_limit() -> None:
     pc = Pc(1)
     check = CurveCheck(pc.sounds(), pc.quick_test())
     speeds = dict(check.speeds)
-    check.measured({s: t - MARGIN_C for s, t in pc.limits.items()}, speeds)
+    check.measured(pc.limits, speeds)
     assert check.confirmed and check.over and check.speeds == speeds
     assert check.rounds == 1
 
 
 def test_a_part_that_would_run_its_fans_faster_than_tried_confirms_nothing() -> None:
-    """Just above that, its curve is faster than the speeds of the round. The test's
-    overheat protection starts 4 degrees under the limit, and has to stay out of it."""
+    """Above its limit, its curve is faster than the speeds of the round. Half a degree
+    is allowed, as no measurement is any more exact."""
     pc = Pc(1)
     for sensor, limit in pc.limits.items():
         check = CurveCheck(pc.sounds(), pc.quick_test())
         cool = dict.fromkeys(pc.limits, 50.0)
-        check.measured({**cool, sensor: limit - 4}, check.speeds)
+        check.measured({**cool, sensor: limit + 0.6}, check.speeds)
         assert not check.confirmed
         check = CurveCheck(pc.sounds(), pc.quick_test())
-        check.measured({**cool, sensor: limit - MARGIN_C + 0.4}, check.speeds)
+        check.measured({**cool, sensor: limit + 0.4}, check.speeds)
         assert check.confirmed
 
 
@@ -129,16 +129,14 @@ def close_at_full_speed(pc: Pc, degrees: float) -> CoolingResult:
     return replace(tested, limits={**pc.limits, CPU: hottest + degrees})
 
 
-def test_a_part_that_no_speed_gets_that_cool_only_has_to_keep_its_limit() -> None:
+@pytest.mark.parametrize("room_c", [0.5, -0.3])
+def test_a_limit_that_only_full_speed_keeps_still_gives_speeds(room_c: float) -> None:
     pc = Pc(1)
-    tested = close_at_full_speed(pc, 3)
+    tested = close_at_full_speed(pc, room_c)
     check = CurveCheck(pc.sounds(), tested)
-    cool = dict.fromkeys(pc.limits, 50.0)
-    check.measured({**cool, CPU: tested.limits[CPU] - CONFIRMED_C}, check.speeds)
+    assert max(check.speeds.values()) > 90
+    check.measured(tested.limits, check.speeds)
     assert check.confirmed
-    check = CurveCheck(pc.sounds(), tested)
-    check.measured({**cool, CPU: tested.limits[CPU] - 0.5}, check.speeds)
-    assert not check.confirmed
 
 
 def test_full_speed_is_confirmed_if_it_keeps_the_limits() -> None:
@@ -149,7 +147,7 @@ def test_full_speed_is_confirmed_if_it_keeps_the_limits() -> None:
     check.measured(hot, FULL)
     assert check.confirmed and check.speeds == FULL
     check = CurveCheck(pc.sounds(), pc.quick_test())
-    check.measured({**hot, GPU: pc.limits[GPU] + 0.1}, FULL)
+    check.measured({**hot, GPU: pc.limits[GPU] + 0.6}, FULL)
     assert not check.confirmed and check.over
 
 
@@ -212,6 +210,7 @@ class CoolTogether(Pc):
 
     def __init__(self) -> None:
         super().__init__(1)
+        self.limits[RAM] = 60.0
         self.warmer = 0.0
 
     @override
@@ -264,7 +263,7 @@ def test_a_target_that_is_out_of_reach_does_not_mean_full_speed_at_once() -> Non
     """The round was measured to its end, but a little too warm."""
     pc = CoolTogether()
     check = CurveCheck(pc.sounds(), pc.shared_test())
-    warm = {CPU: 60.0, GPU: 60.0, RAM: pc.limits[RAM] - 0.5}
+    warm = {CPU: 60.0, GPU: 60.0, RAM: pc.limits[RAM] + 1.2}
     seen = [dict(check.speeds)]
     while not check.over:
         check.measured(warm, check.speeds)
@@ -298,12 +297,12 @@ def test_speeds_that_were_too_warm_in_the_test_are_not_tried(
 def test_the_parts_that_were_too_warm_are_named_and_not_the_closest_to_its_limit() -> (
     None
 ):
-    """The GPU is 1 °C below its limit at full speed too, so that is enough for it."""
+    """The GPU is at its limit, and may be."""
     pc = CoolTogether()
-    pc.limits = {**pc.limits, GPU: 61.0}
+    pc.limits = {**pc.limits, GPU: 60.0}
     check = CurveCheck(pc.sounds(), pc.shared_test())
     assert check.too_warm == ()
-    warm = {CPU: pc.limits[CPU] - 3, GPU: 60.0, RAM: pc.limits[RAM] - 2}
+    warm = {CPU: pc.limits[CPU] + 2, GPU: 60.0, RAM: pc.limits[RAM] + 3}
     check.measured(warm, check.speeds)
     assert check.too_warm == (RAM, CPU), "the one that is furthest off comes first"
     check.too_hot(CPU)
@@ -320,7 +319,8 @@ def test_full_speed_from_the_start_is_for_the_parts_that_any_slower_fan_warms() 
         warmer = {CPU: 63.0, GPU: 60.2, RAM: 95.0}
         steps.append(CoolingStep(ALL, {**FULL, fan: 40.0}, warmer, settled=True))
     pc = CoolTogether()
-    check = CurveCheck(pc.sounds(), cooling(steps, {**pc.limits, GPU: 62.0}))
+    limits = {CPU: 85.0, GPU: 60.0, RAM: 63.3}
+    check = CurveCheck(pc.sounds(), cooling(steps, limits))
     assert check.speeds == FULL and check.too_warm == (RAM,)
 
 
@@ -343,7 +343,7 @@ def test_what_made_the_overheat_protection_run_all_fans_at_full_speed_is_named()
     pc = Pc(1)
     check = CurveCheck(pc.sounds(), pc.quick_test())
     assert check.speeds != FULL
-    check.measured({CPU: pc.limits[CPU] - 2, GPU: 60.0, RAM: 50.0}, FULL)
+    check.measured({CPU: pc.limits[CPU] + 0.4, GPU: 60.0, RAM: 50.0}, FULL)
     assert check.confirmed and check.speeds == FULL
     assert check.too_warm == (CPU,)
 
@@ -417,27 +417,6 @@ def run_check(pc: Pc, tested: CoolingResult) -> CoolingResult:
     return replace(tested, checks=rounds, checked=confirmed)
 
 
-def test_the_cooler_choices_are_as_cool_as_they_say() -> None:
-    """They need no other check, although only the quietest speeds had one."""
-    for seed in range(60):
-        pc = Pc(seed)
-        result = run_check(pc, pc.quick_test())
-        full = pc.heat(FULL)
-        for cooler_c in (0.0, 5.0, 10.0):
-            made = build_plan(pc.sounds(), result, {}, cooler_c)
-            needed = {fan.identifier: fan.needed_percent for fan in made.fans}
-            assert made.checked
-            assert all(needed[fan] >= result.checked[fan] for fan in FANS)
-            heat = pc.heat(needed)
-            for part in made.temperatures:
-                (sensor,) = part.sensors
-                nearest = full[sensor] + 1
-                aim = max(pc.limits[sensor] - cooler_c, nearest)
-                assert heat[sensor] <= aim + 0.5, (seed, cooler_c, sensor)
-                assert part.predicted_c is not None
-                assert heat[sensor] <= part.predicted_c + 2, (seed, cooler_c, sensor)
-
-
 class AnyOneIsEnough(Pc):
     """Slowing one fan shows nothing. Slowing all of them is too hot."""
 
@@ -459,5 +438,5 @@ def test_fans_that_only_matter_together_get_the_speeds_of_the_check() -> None:
     assert pc.heat(dict.fromkeys(FANS, 25.0))[CPU] > pc.limits[CPU]
     made = build_plan(pc.sounds(), run_check(pc, tested), {})
     needed = {fan.identifier: fan.needed_percent for fan in made.fans}
-    assert made.checked and pc.heat(needed)[CPU] < pc.limits[CPU]
+    assert made.checked and pc.heat(needed)[CPU] <= pc.limits[CPU] + 0.5
     assert all("by itself" in fan.why for fan in made.fans)

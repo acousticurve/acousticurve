@@ -23,7 +23,10 @@ _PREDICTED = (
     "Calculated from the tests, not measured. A heavier load or a warmer room gives "
     "other temperatures."
 )
-_CHOICES = ("quietest", "balanced", "coolest")
+_LIMITS = (
+    "Under full load, parts can get as warm as their limits. Above a limit, the fans "
+    "speed up to 100%. For cooler parts, only the person can set lower limits."
+)
 
 
 def status(session: Session) -> Facts:
@@ -155,29 +158,25 @@ def curves(session: Session, *, points: bool) -> Facts:
     session.calculate_curves()
     proposed = session.proposed_curves()
     page = session.curves_page()
-    options: list[Facts] = []
-    for key in _CHOICES:
-        one = next((p for k, p in proposed.items() if k == key), None)
-        if one is None:
-            continue
-        if isinstance(one, str):
-            options.append({"option": key, "possible": False, "why_not": one})
-        else:
-            options.append({"option": key, **_option(one, points=points)})
+    plan: Facts | None = None
+    if isinstance(proposed, str):
+        plan = {"possible": False, "why_not": proposed}
+    elif proposed is not None:
+        plan = _plan(proposed, points=points)
     saved = session.saved_curves()
     return {
         "state": page.state,
         "text": f"{page.title}. {page.text}".strip(),
         "messages": [said(m) for m in page.messages],
-        "selected_in_window": next((o.key for o in page.options if o.chosen), None),
-        "options": options,
+        "new_curves": plan,
+        "about_limits": _LIMITS,
         "saved_as": None if saved is None else saved.name,
         "own_config_to_go_back_to": session.own_config or None,
         "notes": list(page.notes),
     }
 
 
-def _option(one: ProposedCurves, *, points: bool) -> Facts:
+def _plan(one: ProposedCurves, *, points: bool) -> Facts:
     expected: list[Facts] = [
         {
             "part": heat.name,
@@ -361,6 +360,6 @@ def _curves(session: Session) -> Facts:
     saved = session.saved_curves()
     return {
         "saved_as": None if saved is None else saved.name,
-        "waits_for_before_saving": session.why_not_save("balanced"),
+        "waits_for_before_saving": session.why_not_save(),
         "own_config_to_go_back_to": session.own_config or None,
     }

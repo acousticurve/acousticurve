@@ -47,8 +47,11 @@ ignore short spikes of the CPU and GPU without it too. Press **Start the test no
 
 ## Set the temperature limits
 
-The test and the new curves keep each part below its limit. **How warm may your PC get?** sets the limits of the CPU and
-the GPU, measured from the maximum temperature of your own parts:
+**Under full load, parts can get as warm as their limits. Above a limit, the fans speed up to 100%.** The limits are the
+only setting for the new curves. If you want cooler parts, set lower limits. If you want quieter fans, set higher ones.
+
+**How warm may your PC get?** suggests limits for the CPU and the GPU, measured from the maximum temperature of your own
+parts:
 
 | | Limit of the CPU and GPU | With a CPU maximum of 95 °C and a GPU maximum of 93 °C |
 | --- | --- | --- |
@@ -56,7 +59,9 @@ the GPU, measured from the maximum temperature of your own parts:
 | **Medium limits** (recommended) | 10 °C below the maximum | 85 °C and 83 °C |
 | **High limits** | 5 °C below the maximum. Warmer parts allow slower, quieter fans | 90 °C and 88 °C |
 
-RAM starts at 65 °C and drives at 70 °C with all three, or lower if a drive reports that it can stand less.
+RAM starts at 65 °C, SSDs at 70 °C and other drives at 50 °C with all three, or lower if a drive reports that it can
+stand less. "Drive" stands for hard disks, and for drives that FanControl doesn't show as an SSD. Hard disks may get up
+to 60 °C, so the highest limit for these drives is 55 °C.
 
 You can also change the limit of a single part. The highest you can set for a CPU or GPU is 5 °C below its maximum. The
 choice then shows what you changed. If you choose again, the limits of the CPU and GPU follow the new choice, and those
@@ -106,19 +111,19 @@ either. If only the source for your RAM or drives is turned off in FanControl, t
    cores busy, and on some CPUs these get hotter than all cores do together. If yours does, the test repeats that after
    step 4 and at the end of step 5.
 2. All fans run slower together: at 80%, then at 60%. Fans at 100% can make up for one that runs slower, so its step
-   would show little. If a part gets too close to its limit for the next steps, the fans go back to 80% or 100%. If a
-   part is less than 4 °C below its limit even with all fans at 100%, they stay there.
+   would show little. If that leaves a part no room below its limit for the next steps, the fans go back to 80% or
+   100%. If a part is less than 1 °C below its limit even with all fans at 100%, they stay there.
 3. One fan at a time runs slower than the others, which stay at that speed. What gets warmer is what this fan cools.
 4. All fans run at the speed of step 2 once more, to see whether anything else has changed. If the power draw did, all
    fans also run at 100% once more.
-5. The app calculates new speeds and **tries them together** under the same load. If a part gets too close to its limit,
+5. The app calculates new speeds and **tries them together** under the same load. If a part gets warmer than its limit,
    it calculates faster speeds and tries again.
 6. Your fan settings are restored.
 
-If a part gets too close to its limit at a slower speed, all fans go to 100% until every part has cooled down enough,
-which can take up to 10 minutes. The test skips that speed and continues. If a part gets too hot even with all fans at
-100%, the test puts less load on that part, or none on the CPU if half a load doesn't help. The results say how much. [How your fans are
-protected](safety.md#the-cooling-test) explains the rest.
+If a part gets above its limit at a slower speed, all fans go to 100% until every part has cooled down enough, which
+can take up to 10 minutes. The test skips that speed and continues. If a part gets above its limit even with all fans
+at 100%, the test puts less load on that part, or none on the CPU if half a load doesn't help. The results say how
+much. [How your fans are protected](safety.md#the-cooling-test) explains the rest.
 
 ## Stop and continue
 
@@ -141,26 +146,30 @@ The title sums it up, such as "3 of your 4 fans make a difference". Each fan the
   the others stayed at 60%.
 - **"No part more than 1 °C warmer at 30% than at 60%."** On its own, this fan makes little difference. Several such
   fans together can still matter.
-- **"CPU got close to its limit at 30%, with the other fans at 60%."** This speed was skipped.
+- **"CPU got above its limit at 30%, with the other fans at 60%."** This speed was skipped.
 
 **"With only 4 busy cores, as in many games, your CPU gets 5 °C hotter than with all cores busy."** Each busy core gets
 more power if the others have nothing to do. If the page adds that the new curves take that into account, their speeds
 were tried like this too. If it says that they are only confirmed for all cores, your fans run faster when a few cores get
-the CPU close to its limit.
+the CPU above its limit.
 
-**"With only 4 busy cores, your CPU reaches 84 °C even with all fans at 100%."** Faster fans can't prevent that, because
-the heat can't leave these few cores quickly enough. The curves are made for the load on all cores, so your PC stays quiet
-when it can. In a game that gets the CPU this hot, your fans can run at 100%. Many games don't. If that is too loud,
-choose a higher limit for the CPU under **Change the limits**, if yours isn't the highest yet. If neither sentence is there, a few cores don't
-get your CPU hotter, or the result is from a test without this step.
+**"With only 4 busy cores, your CPU reaches 84 °C even with all fans at 100%."** Faster fans can't prevent that,
+because the heat can't leave these few cores quickly enough. The curves are made for the load on all cores, so your PC
+stays quiet when it can. In a game that gets the CPU this hot, your fans can run at 100%. Many games don't. If that is
+too loud, choose a higher limit for the CPU under **Change the limits**, if yours isn't the highest yet. If neither
+sentence is there, a few cores don't get your CPU hotter, or the result is from a test without this step.
 
 **"The new speeds were tried together under load."** You can save new curves.
 
 **"Under the load of this test, all fans have to run at 100%."** This was tried too, and you can save new curves. The
-text names the parts that got too close to their limits with slower fans. With less load, the curves run your fans slower.
+text names the parts that got above their limits with slower fans. With less load, the curves run your fans slower.
 
 **"The new speeds are 100% for all fans."** An earlier version made this test, and slower fans may be enough. Press
 **Check the new speeds**. Nothing else is measured again.
+
+**"These speeds keep every part some degrees below its limit."** An earlier version made this test. It chose faster fans
+than your limits need. You can use its curves, or press **Check the new speeds** to find slower ones. Nothing else is
+measured again.
 
 **"The new speeds have not been tried together yet."** The test ended before that. Press **Check the new speeds**.
 Nothing else is measured again.
@@ -173,7 +182,7 @@ to go back to your own config.
 **"The limit of your GPU is too high as long as its maximum is not known."** You removed the maximum that you had entered,
 or the GPU's driver doesn't report it any more. Enter it again, or check the new speeds with a lower limit.
 
-**"The new speeds are not confirmed ..."** The part named there got too close to its limit with all speeds that were
+**"The new speeds are not confirmed ..."** The part named there got above its limit with all speeds that were
 tried. If its limit can still be raised, and the part allows it, press **Change the limits**. The steps that were
 measured are kept, and only the new speeds are calculated and tried again. If the limit is already the highest that you
 can set, the page also shows how hot the part got with all fans at 100%. If that is close to the limit, no curve can
@@ -182,20 +191,20 @@ room. **Check again** repeats only the check. After you have changed anything in
 
 ## Create the curves
 
-**Create curves** leads to the Curves page. It has three options:
+**Create curves** leads to the Curves page. **Your limits and what to expect under load** lists every part with its limit
+and the temperature that the app expects under the load of the test, and how much quieter all fans together are then than
+at full speed. The loudness is calculated from the sound test. "Not known" means that the test didn't heat or measure the
+part, so there is nothing to calculate from. The fans still speed up as it gets warmer, and run at 100% from 3 °C above
+its limit. If FanControl showed no temperature for your RAM or drives, the page says that the curves can't take them
+into account.
 
-| | How hot parts may get under the load of the test |
-| --- | --- |
-| **Quietest** | Up to your limits |
-| **Balanced** | 5 °C less |
-| **Coolest** | 10 °C less |
+**To make your PC cooler or quieter, press Change the limits.** What was measured of each fan stays. Only the new speeds
+are calculated and tried together again.
 
-Each option shows how much quieter all fans together are than at full speed, and the expected temperature of the part
-that gets closest to its limit. The loudness is calculated from the sound test.
-
-Each fan has a chart with its new curve, your current curve in grey, and the speeds that the new one skips. The sentence
-above it says which parts the fan follows, and over how many seconds the curve averages the temperature of the CPU or
-GPU. Every new curve reaches 100% at the limit of each part, even for a fan that hardly cooled anything in the test.
+Each fan has a chart with its new curve, your current curve in grey, and the speeds that the new one skips. The
+sentence above it says which parts the fan follows, and over how many seconds the curve averages the temperature of
+the CPU or GPU. Every new curve reaches 100% at 3 °C above the limit of each part, even for a fan that hardly cooled
+anything in the test.
 
 **Fewer fans that pulse together.** Two fans with almost the same tone sound like one that swells and fades. At the
 speeds that your fans have while your PC is cool, and at those that they need under load, the app looks for a way out: one
@@ -211,10 +220,6 @@ their speed for as many seconds as the average covers before FanControl notices.
 test could not put under its full load, that gets close to its limit even with all fans at 100%, or that draws
 more power for a while when a load starts.
 
-**What to expect under load** lists every part with a limit. "Not known" means that the test didn't heat or measure the
-part, so there is nothing to calculate from. The fans still speed up when it gets close to its limit. If FanControl
-showed no temperature for your RAM or drives, the page says that the curves can't take them into account.
-
 **"No curves from this test"** means that the test didn't measure a separate GPU under load, or that it is from an
 earlier version, which didn't ask for one. Run a new cooling test.
 
@@ -228,7 +233,7 @@ You can't edit curves here. Save them, then change them in FanControl.
 2. **Switch to it now** loads the new config in FanControl. Unsaved changes in FanControl are lost.
 3. **To go back**, load your own config in FanControl. The page shows its name.
 
-You can save curves for another option, or after a new test, while FanControl is using a config from AcoustiCurve. The
+You can save curves after a new test or with other limits while FanControl is using a config from AcoustiCurve. The
 new ones are then made for the config that you had before, and leave out changes that you have made to the one in use.
 The page still shows the name of your own config, also after AcoustiCurve was closed. If the app doesn't know which one
 it was, because the `data` folder is new or your own config is gone, the page says so. The new curves are then made for
@@ -256,4 +261,4 @@ again so you can look at them once more.
 
 Run the cooling test again after you replace or move a fan, a cooler or a part that gets hot. After you change a fan,
 run the sound test again too. A much warmer room, or a program that loads your PC more than the test, can also make
-parts hotter than expected. The curves then speed the fans up, to 100% at the limit.
+parts hotter than expected. Above a limit, the curves then speed the fans up, to 100% at 3 °C above it.

@@ -17,7 +17,7 @@ import numpy as np
 from ..dsp.arrays import Floats
 from ..fancontrol.guards import (
     LONG_TEST_BAND_C,
-    cap_for,
+    full_speed_at,
     guard_percent,
     is_believable,
     is_memory,
@@ -32,6 +32,7 @@ from ..fancontrol.model import (
     TooWarmError,
 )
 from ..fancontrol.warmth import part_of, separate_gpus, starts_below_c
+from ..limits import AT_ONCE_C, FULL_SPEED_C, TOO_WARM_C
 from ..profile.store import HeatAtEnd
 from . import system
 from .cooling_fans import SpeedRecord, number
@@ -81,7 +82,6 @@ from .cooling_time import (
     steps_with_all,
 )
 from .cooling_together import (
-    MARGIN_C,
     expected_at,
     is_shared,
     leaves_room,
@@ -135,7 +135,6 @@ does not run. An earlier test, to go on with, did not have the GPU under load. O
 temperature was lost during the test."""
 type MakeCheck = Callable[[CoolingResult], SpeedCheck]
 
-_MARGIN_C = MARGIN_C
 _TAKES_OVER_S = 3
 """Until a chip shows the lowered load, not the one before."""
 _RISES_IN_S, _RISES_BY_C = 20, 1.0
@@ -148,14 +147,6 @@ slow cooler ends up."""
 _COOLS_FOR_TRY_C, _COOLS_FOR_TRY_S = 12.0, 240.0
 """How far a part cools down before a try that shows which load heats it, and how long
 that takes at most."""
-_ROOM_C = 5.0
-"""With all fans at full speed, a processor or drive has to stay this far below its
-limit. Else hardly a slower fan could be measured. More room would need less load, and
-many processors only run at a higher clock then, and get no cooler. A graphics card
-needs none: its own fans get faster as it warms."""
-_RAM_ROOM_C = 8.0
-"""For RAM with a load of its own, which can go without. The others' heat it has to
-take, so then it needs no room either."""
 _STILL_RISING_C = 1.0
 """Warmer than this in the minute at full speed, and the fans do not help."""
 _NEW_READING_S = 10.0
@@ -163,7 +154,7 @@ _NEW_READING_S = 10.0
 _LONGEST_READING_S = 600.0
 _JUMP_C = 10.0
 """More than a drive heats up between two readings, as no load of the test uses it."""
-_COOL_ENOUGH_C = 5.0
+_COOL_ENOUGH_C = 1.5
 """So far below its limit every part has to be before a fan gets slower. Under a slow
 cooler it would else be too warm again at once, whatever that fan does."""
 _NEARLY_C = 1.0
@@ -215,10 +206,19 @@ _SLOWEST_TRIED = 25.0
 _WARMED_C = 5.0
 """A GPU that gets this much warmer under a load is the one that it runs on."""
 
-NEAR_LIMIT = "close to its limit"
+OVER_LIMIT = "above its limit"
 """In every text about heat that ended the test or its check, after the name of what got
 hot. What people can do about it is for the window to say, as it knows how high it lets
 them set a limit."""
+_OLDER_WORDS = "close to its limit"
+"""Of tests that ended some degrees below a limit."""
+
+
+def is_about_heat(text: str) -> bool:
+    """The words that a test ended with, also an older one."""
+    return OVER_LIMIT in text or _OLDER_WORDS in text
+
+
 _CHECKING = "Checking the new speeds together"
 _NO_CPU_LOAD = (
     " Half of the CPU load was still too much. Other programs can make your CPU hotter "
@@ -325,7 +325,7 @@ class _GpuError(_StoppedError):
 
 
 class _TooWarmError(Exception):
-    """A temperature came close to its limit while a fan ran slower."""
+    """A temperature got above its limit while a fan ran slower."""
 
     def __init__(self, sensor: str) -> None:
         super().__init__(sensor)
@@ -506,6 +506,7 @@ class CoolingTest:
         self._notes: list[str] = []
         self._checks: list[CoolingStep] = []
         self._checked: dict[str, float] = {}
+        self._up_to_limits = False
         self._few: FewCores | None = None
 
     def skip_everyday(self) -> None:
@@ -883,6 +884,7 @@ class CoolingTest:
             gpu_sensor=self._gpu_sensor.identifier if self._gpu_sensor else "",
             maximums=dict(self._maximums),
             few_cores=self._few,
+            up_to_limits=self._up_to_limits,
         )
         silent = [f"{name}{_UNMEASURED}" for name, _ in unmeasured.values()]
         return replace(result, notes=(*self._notes, *silent, *power_notes(result)))
@@ -938,15 +940,15 @@ class CoolingTest:
                 self._read_at[sensor] = self._clock()
                 self._read_every_s[sensor] = temperature.read_every_s
                 if temperature.guarded or is_memory(sensor):
-                    self._limits.setdefault(sensor, temperature.limit_c)
-                    self._guard_limits[sensor] = cap_for(
-                        temperature, self._limits[sensor]
-                    )
+                    usual = temperature.limit_c - FULL_SPEED_C
+                    limit = self._limits.setdefault(sensor, usual)
+                    self._guard_limits[sensor] = full_speed_at(temperature, limit)
                     if source is not None:
                         self._heated_by[sensor] = source
             else:
                 if temperature.guarded:
-                    limit = self._limits.get(sensor, temperature.limit_c)
+                    usual = temperature.limit_c - FULL_SPEED_C
+                    limit = self._limits.get(sensor, usual)
                     self._unmeasured[sensor] = temperature.name, limit
                 if source == "gpu":
                     # Asleep. FanControl's side ends the test if it wakes up too warm.
@@ -1027,6 +1029,7 @@ class CoolingTest:
         self._left_out = [*earlier.left_out]
         self._checks = [*earlier.checks]
         self._checked = dict(earlier.checked)
+        self._up_to_limits = earlier.up_to_limits
         self._few = earlier.few_cores
         # These are made anew from the steps, and by the next check.
         old = power_notes(earlier)
@@ -1073,7 +1076,7 @@ class CoolingTest:
             if hot:
                 *others, one = dict.fromkeys(map(self._called, hot))
                 why = f"{', '.join(others)} and {one} each" if others else one
-                why += f" came {NEAR_LIMIT} even with all fans at 100%"
+                why += f" got {OVER_LIMIT} even with all fans at 100%"
                 self._why_again = f". {why}, so there is less load now"
                 self._time.load_again()
                 missing = self._begin_afresh(name, loads, missing, hot[-1])
@@ -1246,7 +1249,7 @@ class CoolingTest:
         """With the fans as they are. The caller starts the next load. which: round of
         the check.
 
-        If something comes close to its limit, that can be the heat that the load on all
+        If something gets above its limit, that can be the heat that the load on all
         cores has left in the cooler. So only a second try counts, after a cooldown."""
         speeds = dict(self._percents)
         tried = self._once_on_few_cores(stage, name, loads, shares, cores, which)
@@ -1268,7 +1271,7 @@ class CoolingTest:
         *,
         cold: bool = False,
     ) -> CoolingStep | _TooHot:
-        """It stops as soon as something comes close to its limit. The RAM load does not
+        """It stops as soon as something gets above its limit. The RAM load does not
         run meanwhile, as it keeps a third of the threads busy. cold: only once the CPU
         gets no cooler."""
         rest: Shares = {k: v for k, v in shares.items() if k not in ("cpu", "ram")}
@@ -1347,12 +1350,12 @@ class CoolingTest:
         return rise[round(BEFORE_LOAD_S / INTERVAL_S) :]
 
     def _check_the_jump(self, recording: Recording) -> None:
-        """A core is as hot as it gets within seconds, too soon for a second reading."""
+        """A core is as hot as it gets within seconds, too soon for an average."""
         if recording.step_length > JUMPS_IN_S / INTERVAL_S:
             return
         for sensor in self._cpus():
             latest = self._latest[sensor]
-            if latest >= self._limits[sensor] - _MARGIN_C > self._before[sensor]:
+            if latest >= self._limits[sensor] + FULL_SPEED_C > self._before[sensor]:
                 raise _TooWarmError(sensor)
 
     def _cpus(self) -> list[str]:
@@ -1531,8 +1534,8 @@ class CoolingTest:
             )
         except _TooWarmError as warm:
             self._note(
-                f"{message} again: left out, because {self._names[warm.sensor]} came "
-                "close to its limit. It was cooler at the start with the same fan "
+                f"{message} again: left out, because {self._names[warm.sensor]} got "
+                f"{OVER_LIMIT}. It was cooler at the start with the same fan "
                 "speeds, so the room may have got warmer."
             )
             self._recover(warm.sensor)
@@ -1568,9 +1571,8 @@ class CoolingTest:
         self._time.load_started()
         self._warm_to = self._room = {
             # What was warm before is not the load's doing.
-            sensor: limit - (room if self._lately(sensor) < limit - room else _MARGIN_C)
+            sensor: limit + (0.0 if self._lately(sensor) < limit else TOO_WARM_C)
             for sensor, limit in self._limits.items()
-            for room in (self._room_for(sensor, shares),)
         }
         rise.start_step()
         rises = len(self._rises)
@@ -1624,19 +1626,16 @@ class CoolingTest:
         first cools down, or it would be too warm again before anybody can tell."""
         self._tell(
             "find-load",
-            f"Finding a load that your PC can cool. {self._called(last)} came "
-            f"{NEAR_LIMIT} even with all fans at 100%",
+            f"Finding a load that your PC can cool. {self._called(last)} got "
+            f"{OVER_LIMIT} even with all fans at 100%",
             loads,
         )
         self._stop_load()
         for _ in range(_SHOWN_LATE_S):
             # Else the heat of the load before would count against this one.
             self._read_into(self._new_recording())
-        if self._lately(last) >= self._limits[last] - _MARGIN_C:
+        if self._lately(last) >= self._limits[last] + TOO_WARM_C:
             self._recover(last)
-        if not shares.get("ram"):
-            for sensor in filter(is_memory, self._room):
-                self._room[sensor] = self._limits[sensor] - _MARGIN_C
         if compares:
             self._cool_for_try(last)
         self._start(loads, shares, 1)
@@ -1650,7 +1649,7 @@ class CoolingTest:
             warm = [s for s in self._limits if self._lately(s) >= self._room[s]]
             unknown = compares and recording.step_length < _FOUND_AFTER_S
             for sensor in warm:
-                most = self._limits[sensor] - (0 if late else _MARGIN_C)
+                most = self._limits[sensor] + (AT_ONCE_C if late else TOO_WARM_C)
                 if self._lately(sensor) >= most:
                     return sensor, recording.about_ends_at(sensor)
                 if not (unknown and sensor == last) and _stays_warm(
@@ -1676,14 +1675,9 @@ class CoolingTest:
         ):
             self._read_into(recording)
             self._check_that_it_cools(start)
-        hot = [s for s, c in self._limits.items() if self._lately(s) >= c - _MARGIN_C]
+        hot = [s for s, c in self._limits.items() if self._lately(s) >= c + TOO_WARM_C]
         if hot:
             self._recover(hot[0])
-
-    def _room_for(self, sensor: str, shares: Shares) -> float:
-        if is_memory(sensor):
-            return _RAM_ROOM_C if shares.get("ram") else _MARGIN_C
-        return _MARGIN_C if sensor in self._cards else _ROOM_C
 
     def _load_that_heats(self, sensor: str) -> Load | None:
         if is_memory(sensor):
@@ -1707,7 +1701,7 @@ class CoolingTest:
         # Such as "CPU load, Exhaust at 25%: left out".
         self._notes = [n for n in self._notes if not n.startswith(f"{name}, ")]
         self._note(
-            f"{name}: this time {self._called(hot)} came close to its limit even with "
+            f"{name}: this time {self._called(hot)} got {OVER_LIMIT} even with "
             "all fans at 100%, so what was measured before the test was stopped no "
             "longer counts."
         )
@@ -1731,7 +1725,7 @@ class CoolingTest:
         missing = self._begin_afresh(name, loads, missing, sensor)
         rest = tuple(one for one in self._plan.loads if one != loads)
         even = (
-            f"{self._called(sensor)} came {NEAR_LIMIT} even with "
+            f"{self._called(sensor)} got {OVER_LIMIT} even with "
             f"{less_load(self._shares)} and all fans at 100%"
         )
         if self._needs_gpu and rest and not _loads_gpu(rest):
@@ -1802,9 +1796,7 @@ class CoolingTest:
             return self._measured("step", message, loads, self._new_recording(), full)
         except _TooWarmError as warm:
             part = self._names[warm.sensor]
-            self._notes.append(
-                f"{message}: left out, because {part} came close to its limit."
-            )
+            self._notes.append(f"{message}: left out, because {part} got {OVER_LIMIT}.")
             self._leave_out(loads, fan, halfway or percent, "too-warm", warm.sensor)
             self._recover(warm.sensor)
             return None
@@ -1864,7 +1856,7 @@ class CoolingTest:
     ) -> None:
         left = LeftOutStep(loads, fan, percent, why, sensor, part=self._part)
         if sensor is not None:
-            reached_c = self._limits[sensor] - _MARGIN_C
+            reached_c = self._limits[sensor] + TOO_WARM_C
             speeds = dict(self._percents)
             left = replace(left, percents=speeds, reached_c=reached_c)
         self._left_out.append(left)
@@ -2105,8 +2097,8 @@ class CoolingTest:
             percent=None,
         )
         self._report()
-        close = [s for s, c in self._limits.items() if self._latest[s] >= c - _MARGIN_C]
-        self._make_room(self._recovery_s(close))
+        hot = [s for s, c in self._limits.items() if self._latest[s] >= c + TOO_WARM_C]
+        self._make_room(self._recovery_s(hot))
 
     def _make_room(self, seconds: float = 0.0) -> None:
         """All fans at full speed for so long, and until every part is cool enough to
@@ -2134,21 +2126,20 @@ class CoolingTest:
         self._check_limits()
 
     def _warmth(self) -> dict[str, float]:
-        """What each part may be at before it counts as close to its limit, or is at
-        already."""
+        """What each part may be at before it counts as too warm, or is at already."""
         return {
-            s: max(self._latest[s], limit - _MARGIN_C)
+            s: max(self._latest[s], limit + TOO_WARM_C)
             for s, limit in self._limits.items()
         }
 
     def _check_that_it_cools(self, start: Mapping[str, float]) -> None:
         """With all fans at full speed. start: the temperatures it began with."""
         for hot, limit in self._limits.items():
-            most = start[hot] + _STILL_RISING_C
-            average = min(most, limit) if start[hot] < limit else most
-            if self._is_at(hot, average, at_once=max(most, limit)):
+            most, last = start[hot] + _STILL_RISING_C, limit + AT_ONCE_C
+            average = min(most, last) if start[hot] < last else most
+            if self._is_at(hot, average, at_once=max(most, last)):
                 raise _HotError(
-                    f"{self._names[hot]} got {NEAR_LIMIT} and kept heating up with "
+                    f"{self._names[hot]} got {OVER_LIMIT} and kept heating up with "
                     "every tested fan at full speed, so the test stopped.",
                     hot,
                 )
@@ -2184,6 +2175,7 @@ class CoolingTest:
         """Until the check has confirmed some speeds, or gives up."""
         self._checks.clear()
         self._checked.clear()
+        self._up_to_limits = True
         if self._few is not None:
             self._few = replace(self._few, check=None)
         which, nearest = 0, ""
@@ -2219,8 +2211,8 @@ class CoolingTest:
             self._keep()
         if not self._checked and nearest:
             self._note(
-                f"{_NOT_CONFIRMED}: with them, {self._names[nearest]} still came too "
-                f"{NEAR_LIMIT} under load."
+                f"{_NOT_CONFIRMED}: with them, {self._names[nearest]} still got "
+                f"{OVER_LIMIT} under load."
             )
 
     def _why_at_full(self, too_warm: Sequence[str], *, tried: bool) -> str:
@@ -2229,10 +2221,10 @@ class CoolingTest:
         parts = dict.fromkeys(part_of(result.temperature(s)).in_text for s in too_warm)
         if not parts:
             return f"{ALL_AT_FULL}."
-        came = "came" if tried else "would come"
-        near = NEAR_LIMIT if len(parts) == 1 else "close to their limits"
+        got = "got" if tried else "would get"
+        over = OVER_LIMIT if len(parts) == 1 else "above their limits"
         named = joined([*parts][:_MOST_NAMED])
-        return f"{ALL_AT_FULL}. With slower fans, {named} {came} too {near}."
+        return f"{ALL_AT_FULL}. With slower fans, {named} {got} {over}."
 
     def _try_on_few_cores(self, check: SpeedCheck, which: int) -> None:
         """The speeds that were just confirmed, with the CPU load on a few cores."""
@@ -2269,7 +2261,7 @@ class CoolingTest:
         self, which: int, speeds: Mapping[str, float]
     ) -> tuple[dict[str, float], dict[str, float]] | str | None:
         """How warm each part gets under the load that warms it most, and the highest
-        speed of each fan. Or what came too close to its limit; or None if this was no
+        speed of each fan. Or what got above its limit; or None if this was no
         fair check."""
         hottest: dict[str, float] = {}
         ran = dict(speeds)
@@ -2360,7 +2352,7 @@ class CoolingTest:
             (
                 guard_percent(
                     temperatures[sensor],
-                    min(limit, self._guard_limits.get(sensor, limit)),
+                    self._guard_limits.get(sensor, limit + FULL_SPEED_C),
                     LONG_TEST_BAND_C,
                 )
                 for sensor, limit in self._limits.items()
@@ -2480,7 +2472,7 @@ class CoolingTest:
     def _may_be_hot(self) -> bool:
         """The latest reading was, and only the next one tells whether it was right."""
         return any(
-            self._latest[sensor] >= self._warm_to.get(sensor, limit - _MARGIN_C)
+            self._latest[sensor] >= self._warm_to.get(sensor, limit + TOO_WARM_C)
             for sensor, limit in self._limits.items()
         )
 
@@ -2492,11 +2484,12 @@ class CoolingTest:
         latest = self._recent[sensor]
         return sum(latest) / len(latest)
 
-    def _is_at(self, sensor: str, celsius: float, *, at_once: float) -> bool:
-        """For fans at full speed, where nothing but the end of the test is left to do.
-        So the peaks of a jumpy reading do not count, unless they get to at_once or the
-        reading only ever rises."""
-        lately = self._lately(sensor)
+    def _is_at(
+        self, sensor: str, celsius: float, *, at_once: float, slowed: bool = False
+    ) -> bool:
+        """The peaks of a jumpy reading do not count, unless they get to at_once or the
+        reading only ever rises. slowed: a fan runs slower than it can."""
+        lately = self._reached(sensor) if slowed else self._lately(sensor)
         if lately < celsius or lately >= at_once:
             return lately >= at_once
         latest = [*self._recent[sensor]][-_RISES_FOR:]
@@ -2506,17 +2499,15 @@ class CoolingTest:
     def _check_limits(self) -> None:
         for sensor, limit in self._limits.items():
             slowed = min(self._percents.values()) < FULL
-            now = self._reached(sensor) if slowed else self._lately(sensor)
-            if now < self._warm_to.get(sensor, limit - _MARGIN_C):
+            most = self._warm_to.get(sensor, limit + TOO_WARM_C)
+            if not self._is_at(sensor, most, at_once=limit + AT_ONCE_C, slowed=slowed):
                 continue
             if self._warm_to:
                 raise _LoadTooHotError(sensor)
             if slowed:
                 raise _TooWarmError(sensor)
-            if not self._is_at(sensor, limit - _MARGIN_C, at_once=limit):
-                continue
             raise _HotError(
-                f"{self._names[sensor]} got {NEAR_LIMIT} with every tested fan at full "
+                f"{self._names[sensor]} got {OVER_LIMIT} with every tested fan at full "
                 "speed, so the test stopped.",
                 sensor,
             )
