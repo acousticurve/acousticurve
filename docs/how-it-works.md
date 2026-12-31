@@ -174,6 +174,11 @@ From these steps, it estimates every temperature for any combination of fan spee
 combination that keeps each part below its limit. The loudness comes from the sound test. Speeds that hum are left out:
 the new curves jump over them.
 
+**Each part gets only the fans that help it.** In the test, all parts are hot at once. In use that is rare, so the app also
+calculates which speeds each part needs by itself, and a fan speeds up only for the parts that it cools. A fan counts for
+a part if it made a bigger difference in the test than chance does. The app gets that from steps that the test repeats
+with the same speeds.
+
 **Why the new speeds are tried together.** The estimate is never exact, because fans that share the same airflow affect
 each other. In an earlier simulation of 400 PCs, with the other fans at 100%, the calculated speeds alone would have put
 a part over its limit on 19% of them after the Quick test, by up to 12 °C. So the app runs all fans at the calculated

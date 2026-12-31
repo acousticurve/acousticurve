@@ -711,7 +711,8 @@ That is the time FanControl takes to react.
 `SpeedCheck` from the result; an earlier, complete result without a confirmed check goes straight to it.
 
 **Rulings after the audit of 2026-12-29:** every curve reaches 100% at the limit of every limited part, also for a fan that
-cooled nothing in the test, because a load that the test does not have can still heat a part. If a part comes within 8 °C of
+cooled nothing in the test, because a load that the test does not have can still heat a part (changed on 2026-12-31: only
+for the parts that a fan cools, see 9.18). If a part comes within 8 °C of
 its limit with all fans at 100%, the test lowers the load (to 70, 50, then 35%) and starts that load again: many CPUs are made
 to run at 95 °C under full load, and there would be nothing to measure. The result says how much load it was.
 

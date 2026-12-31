@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from ..limits import FULL_SPEED_C
 from ..measure.cooling_model import CoolingResult, less_load
 from ..pairs import Pulses
 from ..profile.store import Profile
@@ -54,9 +55,6 @@ from .speeds import FULL, Speeds, next_from, total_level
 _NARROWEST_C = 10.0
 """Steeper curves make a fan swing."""
 _WIDEST_C = 20.0
-_SLOW_NARROWEST_C, _SLOW_WIDEST_C = 5.0, 10.0
-"""For memory and drives, which take minutes to get warmer. Their fans are fast enough
-long before the limit all the same, and stay quiet for what is over by then."""
 _CLOSE_C = 5.0
 """Everyday use may come this near to the limit of a part that the test did not heat."""
 
@@ -146,7 +144,9 @@ def build_plan(
                 named.append((at, graph))
         if not named:
             # Nothing gets cooler by it, so no temperature may change its speed.
-            named = [(0, _always(result.name, followed[0], needed[fan], taken_now))]
+            first, limit = followed[0], cooling.limits[followed[0].sensors[0]]
+            always = _always(result.name, first, limit, needed[fan], taken_now)
+            named = [(0, always)]
         graphs = [graph for _, graph in named]
         curves += graphs
         own = graphs[0].name
@@ -378,12 +378,7 @@ def _rise(
     if fan not in need.speeds:
         return _Rise(limit, limit, speeds.quiet)
     usual = followed.everyday_c
-    narrowest, widest = (
-        (_NARROWEST_C, _WIDEST_C)
-        if followed.sudden
-        else (_SLOW_NARROWEST_C, _SLOW_WIDEST_C)
-    )
-    latest, earliest = limit - narrowest, limit - widest
+    latest, earliest = limit - _NARROWEST_C, limit - _WIDEST_C
     start = max(earliest, min(earliest if usual is None else usual, latest))
     return _Rise(start, limit, need.speeds[fan])
 
@@ -409,8 +404,10 @@ def _graph(
     )
 
 
-def _always(fan: str, one: Followed, percent: float, taken: set[str]) -> GraphCurve:
-    points = ((COLDEST_C, percent), (_COOL_C, percent))
+def _always(
+    fan: str, one: Followed, limit: float, percent: float, taken: set[str]
+) -> GraphCurve:
+    points = ((COLDEST_C, percent), (limit + FULL_SPEED_C, percent))
     name = unique_name(f"{fan} (constant)", taken)
     return GraphCurve(name, one.sensors[0], points, _UP_S, _DOWN_S, _SLOWER_AFTER_C)
 

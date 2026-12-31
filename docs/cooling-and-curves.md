@@ -195,7 +195,11 @@ that gets closest to its limit. The loudness is calculated from the sound test.
 
 Each fan has a chart with its new curve, your current curve in grey, and the speeds that the new one skips. The sentence
 above it says which parts the fan follows, and over how many seconds the curve averages the temperature of the CPU or
-GPU. Every new curve reaches 100% at the limit of each part, even for a fan that hardly cooled anything in the test.
+GPU.
+
+**A fan speeds up only for the parts that it cools**, and only as far as each of them needs it. If only your CPU is hot, a
+fan that cools your RAM and not your CPU stays quiet. A fan that cooled nothing in the test keeps one quiet speed. If a
+part gets too hot all the same, every fan that cools it runs at 100%, or all fans if the test doesn't tell which do.
 
 **Fewer fans that pulse together.** Two fans with almost the same tone sound like one that swells and fades. At the
 speeds that your fans have while your PC is cool, and at those that they need under load, the app looks for a way out: one

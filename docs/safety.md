@@ -217,9 +217,10 @@ temperatures.
 part stayed at least 1 °C below its limit. With only a few busy cores, the CPU can still get closer to it: the curves then
 speed the fans up, to 100% at the limit. If your PC has a separate GPU, they also need a test in which the GPU was under
 load and got warmer. This
-includes results from older versions. Each new curve reaches 100% at the limit of every part. Your own config isn't
-changed, and you can load it again in FanControl at any time. The new curves don't include the overheat protection of the
-test, and nothing monitors your PC after you have switched: FanControl follows the curves, as it does with your own.
+includes results from older versions. If a part gets too hot, every fan that cools it runs at 100%. If the test doesn't
+tell which fans do, all of them with a new curve run at 100%. Your own config isn't changed, and you can load it again in
+FanControl at any time. The new curves don't include the overheat protection of the test, and nothing monitors your PC
+after you have switched: FanControl follows the curves, as it does with your own.
 
 **Leave the GPU source in FanControl on after you switch.** If FanControl no longer shows your GPU's temperature, the new
 curves may not react when it gets hot. What FanControl does with such a curve hasn't been tested. If another program

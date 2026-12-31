@@ -857,13 +857,6 @@ def test_no_fan_is_planned_slower_than_it_was_checked() -> None:
     assert not any(t.estimate for t in made.temperatures), "measured together"
 
 
-def test_memory_gets_faster_fans_later_than_a_chip() -> None:
-    made = plan()
-    for part, limit, width in (("CPU", 85, 20), ("DIMM #1", 55, 10)):
-        curve = graph(made, f"Exhaust from {part}")
-        assert value(curve, limit - width) == 20 < value(curve, limit - width + 1)
-
-
 def test_a_checked_speed_that_hums_is_replaced_by_a_faster_one() -> None:
     """The sound test was run again since."""
     fans = profile(sound(FRONT, bad=[(65, 75)]), sound(REAR), sound(FLOOR))
