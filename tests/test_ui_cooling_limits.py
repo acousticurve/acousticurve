@@ -11,6 +11,7 @@ GPU = Temperature("/gpu-nvidia/0/temperature/0", "GPU Core", 85)
 HOT_SPOT = Temperature("/gpu-nvidia/0/temperature/2", "GPU Hot Spot", 100)
 RAM = Temperature("/memory/dimm/0", "DIMM #1", 70)
 DRIVE = Temperature("/nvme/0/temperature/0", "Composite Temperature", 80)
+HARD_DISK = Temperature("/hdd/0/temperature/0", "Temperature", 55, maximum_c=60)
 WATER = Temperature("/lpc/x/temperature/3", "Water", 80)
 ALL = [CPU, GPU, HOT_SPOT, RAM, DRIVE, WATER]
 NOW = Readings({}, {}, {CPU.identifier: 45.0, GPU.identifier: 40.0})
@@ -22,7 +23,7 @@ def test_each_part_has_a_row_with_its_usual_limit() -> None:
         ("CPU", "85 °C", 85, "Now 45 °C"),
         ("GPU", "80 °C", 80, "Now 40 °C"),
         ("RAM", "65 °C", 65, "No reading now"),
-        ("Drive", "70 °C", 75, "No reading now"),
+        ("SSD", "70 °C", 75, "No reading now"),
     ]
     assert PartLimits().rows(ALL, NOW, fahrenheit=True)[0].text == "185 °F"
 
@@ -32,7 +33,7 @@ def test_no_limit_comes_closer_than_5_degrees_to_the_overheat_protection(
     wanted: int,
 ) -> None:
     limits = PartLimits()
-    for part in ("CPU", "GPU", "RAM", "Drive"):
+    for part in ("CPU", "GPU", "RAM", "SSD"):
         limits.choose(part, wanted)
     found = limits.by_sensor(ALL)
     assert set(found) == {t.identifier for t in ALL if t is not WATER}
@@ -259,3 +260,34 @@ def test_a_saved_limit_may_be_too_high_for_a_maximum_that_is_known_now() -> None
     assert too_high({CPU.identifier: 85.0}, now).maximum_is_lower == ()
     assert too_high({CPU.identifier: 87.0}, now).maximum_is_lower == ("CPU",)
     assert too_high({"gone": 99.0}, [CPU]) == ((), ())
+
+
+def test_a_hard_disk_has_lower_limits_than_an_ssd() -> None:
+    limits = PartLimits()
+    now = Readings({}, {}, {DRIVE.identifier: 60.0, HARD_DISK.identifier: 38.0})
+    rows = limits.rows([DRIVE, HARD_DISK], now, fahrenheit=False)
+    assert [(r.part, r.degrees, r.highest, r.reading) for r in rows] == [
+        ("SSD", 70, 75, "Now 60 °C"),
+        # It may be an SSD, so this is not its own maximum.
+        ("Drive", 50, 55, "Now 38 °C, hard disks allow up to 60 °C"),
+    ]
+    assert rows[1].maximum_c is None
+    limits.choose("Drive", 75)
+    found = limits.by_sensor([DRIVE, HARD_DISK])
+    assert found == {DRIVE.identifier: 70, HARD_DISK.identifier: 55}
+    assert full_speed_at(HARD_DISK, 55) == 58
+
+
+def test_the_usual_limit_of_an_older_test_is_not_that_of_a_hard_disk() -> None:
+    limits = PartLimits()
+    limits.remember({HARD_DISK.identifier: 70.0})
+    assert limits.by_sensor([HARD_DISK]) == {HARD_DISK.identifier: 50}
+    limits.remember({HARD_DISK.identifier: 45.0})
+    assert limits.by_sensor([HARD_DISK]) == {HARD_DISK.identifier: 45}
+
+
+def test_an_older_limit_for_a_hard_disk_needs_a_new_check() -> None:
+    saved = {HARD_DISK.identifier: 70.0, DRIVE.identifier: 70.0}
+    found = too_high(saved, [HARD_DISK, DRIVE])
+    assert found.maximum_is_lower == ("Drive",)
+    assert too_high({HARD_DISK.identifier: 55.0}, [HARD_DISK]) == ((), ())

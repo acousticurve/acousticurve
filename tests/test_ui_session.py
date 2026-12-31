@@ -531,7 +531,7 @@ def test_a_drive_that_is_watched_needs_no_advice(
     monkeypatch.setattr(rig.link, "temperatures", lambda: shown)
     rig.connected()
     assert "copy" not in rig.session.test_page().text
-    assert [row.name for row in rig.session.fans_page().heat][-1] == "Drive"
+    assert [row.name for row in rig.session.fans_page().heat][-1] == "SSD"
 
 
 def test_a_short_burst_is_not_busy(rig: Rig) -> None:

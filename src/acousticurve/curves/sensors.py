@@ -32,6 +32,7 @@ _HEATED_BY: Mapping[str, Collection[Load]] = {
     "CPU": ("cpu", "ram"),
     "GPU": ("gpu",),
     "RAM": ("ram",),
+    "SSD": (),
     "Drive": (),
 }
 

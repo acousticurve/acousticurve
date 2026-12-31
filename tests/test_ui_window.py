@@ -889,14 +889,14 @@ def test_the_limits_can_be_changed_with_the_keyboard_alone(opened: Open) -> None
     window.tab_to("Change the limits")
     window.press(Qt.Key.Key_Return)
     assert window.focused() == "Change your temperature limits"
-    window.tab_to("Drive limit, 70 °C")
+    window.tab_to("SSD limit, 70 °C")
     window.press(Qt.Key.Key_Down)
     window.refresh()
-    assert window.focused() == "Drive limit, 69 °C"
+    assert window.focused() == "SSD limit, 69 °C"
     for _ in range(3):
         window.press(Qt.Key.Key_Up)
     window.refresh()
-    assert window.focused() == "Drive limit, 72 °C"
+    assert window.focused() == "SSD limit, 72 °C"
     assert {"CPU limit, 85 °C", "Check the new speeds"} <= {*window.names()}
     assert not any(name.startswith("Record normal use") for name in window.names())
 

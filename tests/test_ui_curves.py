@@ -134,7 +134,7 @@ def test_a_part_that_the_test_tells_nothing_about_says_so(rig: CoolingRig) -> No
         ("CPU", "About 79 °C", "Limit 85 °C"),
         ("GPU", "About 76 °C", "Limit 80 °C"),
         ("RAM", "Not known", "The test did not measure it. Limit 65 °C"),
-        ("Drive", "Not known", "The test did not heat it. Limit 70 °C"),
+        ("SSD", "Not known", "The test did not heat it. Limit 70 °C"),
     ]
 
 

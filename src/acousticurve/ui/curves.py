@@ -57,7 +57,7 @@ def _keep_running(sensor: str) -> Message:
     )
 
 
-_OTHERS = {"RAM": "the RAM", "Drive": "the drives"}
+_OTHERS = {"the RAM": {"RAM"}, "the drives": {"SSD", "Drive"}}
 """Parts that a test can do without."""
 
 type _State = Literal["", "saving", "saved", "switching", "in-use"]
@@ -589,7 +589,7 @@ def _parts_known(cooling: CoolingResult) -> set[str]:
 
 def _not_known(cooling: CoolingResult) -> tuple[str, ...]:
     known = _parts_known(cooling)
-    parts = [text for part, text in _OTHERS.items() if part not in known]
+    parts = [text for text, names in _OTHERS.items() if not names & known]
     if not parts:
         return ()
     them = "it" if parts == ["the RAM"] else "them"

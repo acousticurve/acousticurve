@@ -488,7 +488,7 @@ USB_PUMP = Sensor("/usb/cooler/fan/0", "Rpm", "Pump", "Some Cooler", 2500.0)
     ("fault", "said"),
     [
         ("processor", "no longer shows a valid CPU temperature"),
-        ("drive", "no longer shows the temperature of the drive"),
+        ("drive", "no longer shows the temperature of the SSD"),
         ("pump", "Some Cooler Pump stopped"),
         ("frozen", "FanControl stopped updating"),
         ("gone", "is not answering"),

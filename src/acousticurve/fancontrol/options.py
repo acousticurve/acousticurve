@@ -34,6 +34,8 @@ _INTEGRATED = re.compile(
 Graphics" and "Radeon 780M" are one, "Radeon RX 7800 XT" is a card."""
 _NVAPI = re.compile(r"nvapi", re.IGNORECASE)
 DRIVE = re.compile(r"/(nvme|ata|ssd|hdd|scsi|sas|ahci|raid|usb|sd|mmc|disk)/")
+_SSD = re.compile(r"^/(nvme|ssd)/")
+_CALLED_SSD = re.compile(r"SSD|NVMe")
 _TIME_SPAN = re.compile(r"(?:(\d+)\.)?(\d+):(\d+):(\d+(?:\.\d+)?)")
 _USUAL_DRIVES_S = 60.0
 
@@ -72,6 +74,17 @@ def is_integrated(identifier: str, name: str) -> bool:
 
 def is_drive(identifier: str) -> bool:
     return DRIVE.match(identifier) is not None
+
+
+def is_ssd(identifier: str, name: str) -> bool:
+    """name: of the drive itself, not one that people gave it.
+
+    FanControl does not always tell. Its older versions list some SSDs as /hdd/, and the
+    newer ones only say how a drive is connected. All that is not surely an SSD may be a
+    hard disk, which stands less heat."""
+    if _SSD.match(identifier):
+        return True
+    return _CALLED_SSD.search(name) is not None and "HDD" not in name
 
 
 def drives_read_every_s(config: Mapping[str, object]) -> float:

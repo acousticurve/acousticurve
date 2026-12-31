@@ -2,6 +2,7 @@ import copy
 import json
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,10 +18,16 @@ from fake_fancontrol import (
 )
 
 from acousticurve.fancontrol.config import objects, section
-from acousticurve.fancontrol.guards import limit_for, list_temperatures, with_limits
+from acousticurve.fancontrol.guards import (
+    highest_limit,
+    limit_for,
+    list_temperatures,
+    with_limits,
+)
 from acousticurve.fancontrol.model import FanControlError, Temperature
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.fancontrol.testconfig import make_test_config
+from acousticurve.fancontrol.warmth import part_of
 
 EMPTY_CONFIG: dict[str, object] = {"FanControl": {"FanCurves": []}}
 DRIVE = "/nvme/0/temperature/0"
@@ -288,8 +295,46 @@ def test_a_device_may_have_a_lower_limit(
         ("NVApiWrapper/0/temperature/0", 85.0),
         ("/memory/dimm/1/temperature/0", 70.0),
         ("/nvme/0/temperature/0", 80.0),
+        ("/hdd/0/temperature/0", 55.0),
         ("Some Plugin/virtual/1", 80.0),
     ],
 )
 def test_limits(identifier: str, limit: float) -> None:
     assert limit_for(identifier) == limit
+
+
+@pytest.mark.parametrize(
+    ("identifier", "device", "part", "limit"),
+    [
+        ("/nvme/0", "", "SSD", 80),
+        ("/ssd/0", "KINGSTON SA400S37240G", "SSD", 80),
+        ("/ata/0", "Samsung SSD 870 EVO 1TB", "SSD", 80),
+        ("/hdd/1", "CT1000MX500SSD1", "SSD", 80),
+        ("/ata/0", "ST2000DM008-2FR102", "Drive", 55),
+        ("/ata/0", "ST2000DX002 SSHD", "Drive", 55),
+        ("/usb/0", "SSD/HDD Dock", "Drive", 55),
+        ("/hdd/0", "KINGSTON SA400S37240G", "Drive", 55),
+        ("/raid/0", "", "Drive", 55),
+    ],
+)
+def test_a_drive_counts_as_a_hard_disk_unless_it_surely_is_an_ssd(
+    identifier: str, device: str, part: str, limit: float
+) -> None:
+    shown = f"{identifier}/temperature/0"
+    sensors = [Sensor(shown, "Temperature", "Temperature", device, 35.0)]
+    (found,) = list_temperatures({}, sensors)
+    assert (part_of(found).name, found.limit_c) == (part, limit)
+    assert found.maximum_c == (None if part == "SSD" else 60)
+    # A name that people gave it decides nothing.
+    renamed = replace(found, name="My SSD, or HDD")
+    assert part_of(renamed).name == part
+
+
+def test_a_hard_disk_that_says_it_can_stand_less_has_a_lower_limit() -> None:
+    sensors = [
+        Sensor("/ata/0/temperature/0", "Temperature", "Temperature", "Disk", 35.0),
+        Sensor("/ata/0/temperature/10", "Temperature", "Warning Temperature", "", 55.0),
+    ]
+    found = list_temperatures({}, sensors)[0]
+    assert (found.limit_c, found.maximum_c) == (50, 55)
+    assert highest_limit(found) == 50

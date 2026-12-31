@@ -864,10 +864,11 @@ class Cooling:
         found = too_high(result.limits, self._shown, result.maximums)
         messages: list[Message] = []
         if parts := found.maximum_is_lower:
+            named = listed(["drive" if p == "Drive" else p for p in parts])
             messages.append(
                 Message(
                     "problem",
-                    f"The limit of your {listed(parts)} was too high in this test.",
+                    f"The limit of your {named} was too high in this test.",
                     "The maximum temperature is lower than AcoustiCurve knew then. The "
                     "new speeds have to be checked again with a lower limit.",
                 )

@@ -121,7 +121,7 @@ class Temperature:
     """People said that it shows their separate GPU, as nothing in FanControl does."""
     maximum_c: float | None = None
     """How hot this part of a CPU or GPU may get by its manufacturer. None if nobody
-    knows."""
+    knows. For a drive that may be a hard disk: how hot those may get."""
     entered_c: float | None = None
     """What people entered as the maximum, if that counts. maximum_c can be lower."""
     entered_for: str = ""

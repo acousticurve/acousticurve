@@ -31,6 +31,11 @@ Panel {
                 "width": 1.5,
                 "dashes": [4, 2.5]
             },
+            "SSD": {
+                "ink": Theme.ink2,
+                "width": 1.5,
+                "dashes": [6, 2, 1, 2]
+            },
             "Drive": {
                 "ink": Theme.ink2,
                 "width": 1.5,

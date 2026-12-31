@@ -84,7 +84,7 @@ def test_a_part_without_a_temperature_or_a_load_is_told(pc: RunningPC) -> None:
     proposed = real_cooling.propose(plan, config, pc.link, config)
     heat = {one.name: (one.celsius is None, one.heated) for one in proposed.expected}
     assert heat["CPU"] == (False, True)
-    assert heat["Drive"] == (False, False)
+    assert heat["SSD"] == (False, False)
     assert heat["VRM"][0], "it was never measured"
     (curve,) = proposed.fans
     assert (curve.name, curve.part, curve.limit_c) == (name_of(pc, fan), "CPU", 85)

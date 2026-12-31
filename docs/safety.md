@@ -44,7 +44,12 @@ This part describes the sound test. In the copied config, each tested fan follow
 | GPU | 85 °C. With an NVIDIA GPU, 5 °C below the maximum that its driver reports |
 | GPU hot spot and memory, if one of your curves uses them | 100 °C |
 | RAM | 70 °C |
-| Drives, and any other sensor your curves use | 80 °C |
+| Drives | 55 °C. If FanControl shows that the drive is an SSD, 80 °C |
+| Any other sensor your curves use | 80 °C |
+
+**Hard disks** may get up to 60 °C, by the data sheets of their manufacturers. FanControl doesn't always show whether a
+drive is a hard disk or an SSD. The app calls it an SSD if FanControl lists it as one or as NVMe, or if its name says
+so. Every other drive has the limits of a hard disk, so some SATA SSDs have them too.
 
 If the maximum temperature of a device is known and that maximum minus 5 °C is lower, the lower value is used. The
 maximum comes from the device, from [a list in the
@@ -125,7 +130,8 @@ without an RPM reading. GPU fans are not checked, because the GPU stops them by 
 
 The cooling test heats the PC on purpose, to measure how much each fan cools. You set a temperature limit for the CPU,
 GPU, RAM and drives. The highest you can set for a CPU or GPU is 5 °C below its maximum temperature, and never above
-97 °C. For RAM and drives, and if the maximum isn't known, it is 5 °C below the limits in the table above.
+97 °C. For RAM and SSDs, and if the maximum isn't known, it is 5 °C below the limits in the table above. For other
+drives it is 55 °C, and 50 °C until you change it.
 
 **A part may get as warm as its limit, so everything that protects it is above the limit and below the maximum.** The
 overheat protection of the test runs all fans in the test at 100% at 3 °C above your limit. With the highest limit
@@ -151,11 +157,12 @@ tested fan never runs slower than it did when the test began.
    test, because it would otherwise speed the fans up while a part is at its limit.
 2. **At 1.5 °C above a limit**, the app sets all fans in the test to 100% and skips the speed that was too slow. The
    average of 10 seconds has to be that high, because the readings of a CPU jump. At 4 °C above the limit, two new
-   readings in a row are enough. For a sensor that FanControl reads only now and then, such as a drive once a minute,
-   the first one is enough, unless it jumped by 10 °C or more. The fans stay at 100% until every part is 1.5 °C below
-   its limit, for 10 minutes at most. If 100% can't cool a part that far, the app waits until it stops getting cooler.
-   If a part is always that close to its limit, it is enough that it gets as cool as it was with all fans at the speed
-   they share.
+   readings in a row are enough. One isn't, because a CPU at its limit can show 4 °C more for a moment. FanControl's
+   overheat protection already runs all fans in the test at 100% by then. For a sensor that FanControl reads only now
+   and then, such as a drive once a minute, the first one is enough, unless it jumped by 10 °C or more. The fans stay
+   at 100% until every part is 1.5 °C below its limit, for 10 minutes at most. If 100% can't cool a part that far, the
+   app waits until it stops getting cooler. If a part is always that close to its limit, it is enough that it gets as
+   cool as it was with all fans at the speed they share.
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
 
 **Each load starts with all fans at 100%.** If a part then gets above its limit, there is no room to slow a fan down.
@@ -342,6 +349,9 @@ created, and the results page tells you to open AcoustiCurve yourself after a re
 
 ## What it doesn't protect against
 
+- **A few busy cores right after a long full load.** With only a few busy cores, a CPU can get far above its limit for a
+  short time, even with all fans at 100%. The cooler is still hot then, and fans can't cool it quickly enough. CPUs slow
+  themselves down at their maximum temperature. If you want more distance to it, set a lower limit.
 - **Unsaved changes in FanControl** are lost when the test starts. Save them first.
 - **A pump that you select.** The app treats it as a fan and stops it for minutes at a time.
 - **Parts that aren't monitored.** The app monitors the CPU, GPU, RAM, drives and the sensors your own curves use, as
