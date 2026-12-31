@@ -126,6 +126,8 @@ class Temperature:
     """What people entered as the maximum, if that counts. maximum_c can be lower."""
     entered_for: str = ""
     """What such a maximum is kept for, in Told.maximums."""
+    own_name: str = field(default="", compare=False)
+    """Of a sensor of the motherboard: what FanControl calls it, without the board."""
 
 
 @dataclass(frozen=True)

@@ -20,7 +20,7 @@ from acousticurve.fancontrol.warmth import (
         ("/gpu-nvidia/0/temperature/0", "GPU"),
         ("NvApi/0/temperature", "GPU"),
         ("/memory/dimm/1/temperature/0", "RAM"),
-        ("/lpc/it8689e/0/temperature/3", "PCIe x16"),
+        ("/lpc/it8689e/0/temperature/3", "PCIe x16 slot"),
     ],
 )
 def test_plain_names(identifier: str, name: str) -> None:

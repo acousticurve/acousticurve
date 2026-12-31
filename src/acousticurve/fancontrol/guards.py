@@ -8,6 +8,7 @@ from functools import partial
 from types import MappingProxyType
 
 from ..limits import FASTER_FROM_C, FULL_SPEED_C
+from .board import board_kind, is_board
 from .card_limit import Card
 from .config import objects, section, text
 from .maximum import by_cards, entered_for, find_maximums, name_of
@@ -47,6 +48,9 @@ _LIMITS_C = (
 _OTHER_LIMIT_C = 80.0
 HARD_DISK_MAXIMUM_C = 60.0
 """By the data sheets of Seagate, Western Digital and Toshiba for those of a PC."""
+BOARD_MAXIMUM_C = 105.0
+"""Of voltage regulators, by the capacitors beside them, and of Intel's chipsets. The
+design has the data sheets. AMD tells nothing about its chipsets."""
 _HOTTEST_POSSIBLE_C = 120.0
 _NOT_MEASURED = re.compile(
     r"\blimit\b|warning temperature|critical temperature|resolution|distance to",
@@ -69,6 +73,9 @@ _NOTHING: Mapping[str, float] = MappingProxyType({})
 def highest_limit(temperature: Temperature) -> float:
     """The highest one that people can set for the cooling test and the curves."""
     known = temperature.maximum_c
+    if known is None and is_board(temperature.identifier):
+        # It had no limit before, so any is safer.
+        return _HIGHEST_C
     top = temperature.limit_c if known is None else max(temperature.limit_c, known)
     return min(float(math.floor(top - LIMIT_BELOW_C)), _HIGHEST_C)
 
@@ -80,6 +87,8 @@ def full_speed_at(temperature: Temperature, limit_c: float) -> float:
     Never close to the maximum, and never higher than in the sound test if nobody knows
     that one."""
     maximum = temperature.maximum_c
+    if maximum is None and is_board(temperature.identifier):
+        return limit_c + FULL_SPEED_C
     most = temperature.limit_c if maximum is None else maximum - _NEAREST_C
     return min(most, limit_c + FULL_SPEED_C)
 
@@ -98,6 +107,16 @@ def is_believable(value: float | None) -> bool:
 def is_memory(identifier: str) -> bool:
     """The PC's own, not that of a graphics card."""
     return bool(_MEMORY.search(identifier)) and not _GPU.search(identifier)
+
+
+def _board_maximum(sensor: Sensor, *, by_intel: bool) -> float | None:
+    """None if nobody says how hot this part may get. Or if it shows nothing, or more
+    than that before any test: then nothing is connected there."""
+    kind = board_kind(sensor.name)
+    known = kind == "VRM" or (kind == "chipset" and by_intel)
+    if not known or sensor.value is None or sensor.value >= BOARD_MAXIMUM_C:
+        return None
+    return BOARD_MAXIMUM_C
 
 
 def limit_for(identifier: str, name: str = "", device: str = "") -> float:
@@ -121,7 +140,7 @@ def list_temperatures(
 ) -> list[Temperature]:
     """The guarded ones first: the whole processor's, the graphics card's, those under
     the user's curves, and the memory's and drives' where they can be right. Then all
-    others, only to be measured: nobody knows what a board's own sensors stand for.
+    others, only to be measured, such as those of the board.
 
     One that FanControl does not have is left out if only a curve that drives no fan
     names it: that is often hardware long gone.
@@ -168,6 +187,7 @@ def list_temperatures(
     )
     maximums, without = find(said), find()
     of_cards = by_cards(temperatures, gpu_sensor, cards, only_nvidia=only_nvidia)
+    by_intel = any(s.identifier.startswith("/intelcpu/") for s in temperatures)
 
     def usual_limit(identifier: str, name: str, device: str) -> float:
         limit = limit_for(identifier, name, device)
@@ -195,6 +215,9 @@ def list_temperatures(
         counts = maximum != without.get(identifier)
         if is_drive(identifier) and not is_ssd(identifier, device):
             maximum = min(HARD_DISK_MAXIMUM_C, by_device + _BELOW_DEVICE_LIMIT_C)
+        own_name = ""
+        if sensor is not None and is_board(identifier):
+            own_name, maximum = name, _board_maximum(sensor, by_intel=by_intel)
         return Temperature(
             identifier,
             nicknames.get(identifier) or full_name,
@@ -210,6 +233,7 @@ def list_temperatures(
             maximum,
             said.get(kept_for) if counts else None,
             kept_for,
+            own_name,
         )
 
     return [describe(i) for i in dict.fromkeys([*guarded, *measured])]
@@ -223,7 +247,8 @@ def with_limits(
     allows it.
 
     A lower limit also adds a guard. One that is not lower adds none, as the cooling
-    test can pass one for every temperature. But it heats the memory, so that gets one.
+    test can pass one for every temperature. But it heats the memory, so that gets one,
+    and so does a sensor of the board, which has none without a limit.
     """
     if limits.keys() - {t.identifier for t in temperatures}:
         raise FanControlError(
@@ -241,7 +266,10 @@ def with_limits(
         for old, new in zip(temperatures, lowered, strict=True)
         if old.guarded
         or new.limit_c < old.limit_c
-        or (is_memory(old.identifier) and old.identifier in limits)
+        or (
+            (is_memory(old.identifier) or is_board(old.identifier))
+            and old.identifier in limits
+        )
     ]
 
 
