@@ -197,13 +197,102 @@ def test_a_part_that_the_model_does_not_know_does_not_mean_full_speed_at_once() 
         check.too_hot("/memory/dimm/7/temperature/0")
         seen.append(dict(check.speeds))
     assert len(seen) == MOST_ROUNDS + 1 and seen[-1] == FULL
-    for before, after in pairwise(seen):
+    for before, after in pairwise(seen[:-1]):
         assert sum(after.values()) > sum(before.values())
         assert all(after[fan] >= before[fan] for fan in FANS)
     assert seen[1] != FULL and seen[2] != FULL
     for speeds in seen:
         for fan, percent in speeds.items():
             assert not pc.hums[fan] <= percent <= pc.hums[fan] + 5
+
+
+class CoolTogether(Pc):
+    """As on a real PC: all fans at 80% kept the RAM cool enough, twice. The calculated
+    speeds, with some fans faster and some slower than that, did not."""
+
+    def __init__(self) -> None:
+        super().__init__(1)
+        self.warmer = 0.0
+
+    @override
+    def heat(self, percents: Mapping[str, float]) -> dict[str, float]:
+        slow = {fan: 100 / percents[fan] - 1 for fan in FANS}
+        ram = 56 + 2.4 * sum(slow.values()) + 14 * max(0.0, max(slow.values()) - 0.3)
+        return {CPU: 60.0, GPU: 60.0, RAM: ram + self.warmer}
+
+    def shared_test(self) -> CoolingResult:
+        settings = [FULL, dict.fromkeys(FANS, 80.0)]
+        settings += [{**FULL, fan: 40.0} for fan in FANS]
+        steps = [CoolingStep(ALL, s, self.heat(s), settled=True) for s in settings]
+        # Slowing one fan shows less than slowing several.
+        steps[2:] = [
+            replace(s, temperatures={**s.temperatures, RAM: 58.6}) for s in steps[2:]
+        ]
+        return cooling(steps, self.limits)
+
+
+def test_after_a_part_got_too_hot_come_the_speeds_of_the_test() -> None:
+    """Not full speed for all: that is 5 dB louder, and nobody needs it."""
+    pc = CoolTogether()
+    check = CurveCheck(pc.sounds(), pc.shared_test())
+    first = dict(check.speeds)
+    assert min(first.values()) < 80
+    check.too_hot(RAM)
+    second = dict(check.speeds)
+    assert second == {fan: max(first[fan], 80.0) for fan in FANS}
+    check.measured(pc.heat(second), second)
+    assert check.confirmed and check.rounds == 2
+
+
+def test_the_speeds_of_the_test_are_confirmed_like_any_other() -> None:
+    """The room can be warmer by now. Then there is something between them and 100%."""
+    pc = CoolTogether()
+    check = CurveCheck(pc.sounds(), pc.shared_test())
+    check.too_hot(RAM)
+    second = dict(check.speeds)
+    check.too_hot(RAM)
+    third = dict(check.speeds)
+    assert not check.over and third != FULL
+    assert all(second[fan] < third[fan] < 100 for fan in FANS)
+    check.too_hot(RAM)
+    assert not check.over and check.speeds == FULL
+    check.measured({CPU: 60.0, GPU: 60.0, RAM: 60.0}, FULL)
+    assert check.confirmed and check.rounds == MOST_ROUNDS
+
+
+def test_a_target_that_is_out_of_reach_does_not_mean_full_speed_at_once() -> None:
+    """The round was measured to its end, but a little too warm."""
+    pc = CoolTogether()
+    check = CurveCheck(pc.sounds(), pc.shared_test())
+    warm = {CPU: 60.0, GPU: 60.0, RAM: pc.limits[RAM] - 0.5}
+    seen = [dict(check.speeds)]
+    while not check.over:
+        check.measured(warm, check.speeds)
+        seen.append(dict(check.speeds))
+    assert [speeds == FULL for speeds in seen] == [False, False, False, True, True]
+
+
+@pytest.mark.parametrize(
+    ("warmest", "tried"), [(60.0, True), (60.7, True), (62, False)]
+)
+def test_speeds_that_were_too_warm_in_the_test_are_not_tried(
+    warmest: float, tried: bool
+) -> None:
+    """Up to 60.5 °C confirms them, and faster fans make up for a little. The
+    model was just wrong, so it is not trusted with more."""
+    pc = CoolTogether()
+    full, shared, *others = pc.shared_test().steps
+    shared = replace(shared, temperatures={**shared.temperatures, RAM: warmest})
+    tested = cooling([full, shared, *others], pc.limits)
+    check = CurveCheck(pc.sounds(), tested)
+    first = dict(check.speeds)
+    check.too_hot(RAM)
+    assert check.speeds != FULL
+    as_tested = {fan: max(first[fan], 80.0) for fan in FANS}
+    assert (check.speeds == as_tested) == tried
+    if not tried:
+        halves = {fan: (first[fan] + 100) / 2 for fan in FANS}
+        assert all(check.speeds[fan] >= halves[fan] for fan in FANS)
 
 
 def test_after_the_last_round_all_fans_run_at_full_speed_unconfirmed() -> None:

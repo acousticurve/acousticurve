@@ -623,7 +623,9 @@ anything is saved:
    these speeds; half a degree is allowed for the measurement. A part that is warmer than that even with all fans at 100%
    only has to stay 1 °C below its limit, and if all fans run at 100% already, keeping the limits is enough.
 3. Otherwise subtract the error (measured minus calculated) from that part's target and search again, **with every fan
-   at its current speed or faster**. If that changes nothing, use full speed. At most four rounds.
+   at its current speed or faster**. A round that was ended because a part got too hot counts as 5 °C over the limit, but
+   only for the next search. If nothing is found: once, speeds at which the test itself kept every part cool enough, then
+   half the way to full speed. The fourth and last round is at full speed.
 4. A part within 2 °C of its limit ends the round at once, as in the test. All fans go to full speed for a minute first.
 
 **Fans only ever get faster from round to round.** Feeding the check into the model as another measurement and searching
@@ -641,6 +643,19 @@ Simulated on 400 PCs with four fans whose effects multiply, 0.25 °C of noise, a
 
 The check took two rounds at most. 25% makes the curves louder, because the straight line down to it overestimates the
 heat at medium speeds. 40% is as quiet as the full test. These are made-up PCs; real ones come next.
+
+**What follows a round that was too warm (2026-12-31).** Before, full speed was next as soon as the search found nothing. A
+real PC ended there, although all fans at 80%, 4.6 dB quieter, had kept its RAM at 59 and 60 °C with a limit of 65 °C.
+Whole tests on made-up PCs, each with both rules:
+
+| PCs | All fans end at 100%, before | After | Quieter than full speed, before | After | Check, before | After |
+| --- | --- | --- | --- | --- | --- | --- |
+| 389 | 5.9% | 1.8% | 15.6 dB | 15.7 dB | 20 min | 21 min |
+| 386 with hot cores | 6.0% | 1.0% | 15.1 dB | 15.3 dB | 21 min | 21 min |
+| 321 in a room that gets 3 °C warmer | 17.4% | 8.1% | 15.0 dB | 15.4 dB | 27 min | 30 min |
+
+With the confirmed speeds, no part settled over its limit. In the warming room, 2 of the 321 PCs that were confirmed before
+no longer are: they are less than 3 °C below a limit even at full speed, and the longer check gave the room more time.
 
 **How far below the limit the steep part of a curve begins (2026-12-29).** A curve goes from the needed speed to 100% in
 the last degrees below the limit. That was a straight line over 3 °C, and fans hunted there at a constant load: a slow fan

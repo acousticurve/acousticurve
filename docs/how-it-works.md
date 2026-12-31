@@ -173,7 +173,9 @@ the new curves jump over them.
 each other. In an earlier simulation of 400 PCs, with the other fans at 100%, the calculated speeds alone would have put
 a part over its limit on 19% of them after the Quick test, by up to 12 °C. So the app runs all fans at the calculated
 speeds, under the same load, before you can save anything. If a part gets too close to its limit, the app calculates
-again, and from round to round fans only get faster. After this check, none of the simulated PCs was over a limit.
+again, and from round to round fans only get faster. If it can't calculate speeds that are cool enough, it goes back to
+speeds that were cool enough in the test, then halfway to 100%, and only then to 100%. After this check, none of the
+simulated PCs was over a limit.
 
 **Why a few busy cores are tried too.** If only a few cores work, each of them gets more power, and on some CPUs such a
 core gets hotter than with all of them busy. Many games use a CPU like that. In a simulation of 300 PCs, half of them had
