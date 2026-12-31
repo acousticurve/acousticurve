@@ -14,7 +14,7 @@ from .avoid import (
     most_louder_db,
     none_moved,
 )
-from .basis import MARGIN_C, SLOWEST_UNDER_LOAD, Basis, find_basis
+from .basis import SLOWEST_UNDER_LOAD, Basis, find_basis
 from .current import steady_at
 from .effects import MATTERS_C, CoolingModel, Effect
 from .explain import (
@@ -57,9 +57,10 @@ _CLOSE_C = 5.0
 
 _UNKNOWN_C = 15.0
 """So far below its limit, fans begin to speed up for a part that the test did not
-heat."""
+heat. Nobody knows which speed it needs, and that is not a lower limit: at its limit it
+still has a third of all the cooling left."""
 _UNKNOWN_SHARE = 2 / 3
-"""Of all the cooling up to full speed, that such a part has before the steep end."""
+"""Of all the cooling up to full speed, that such a part has at its limit."""
 _SLOWER_AFTER_C = 7.0
 """More than a curve's steepest part cools at once, or the fans would hunt there."""
 _UNKNOWN_SLOWER_AFTER_C = 10.0
@@ -78,23 +79,14 @@ _SLOW_UP_S, _SLOW_DOWN_S = 5.0, 30.0
 
 
 def build_plan(
-    profile: Profile,
-    cooling: CoolingResult,
-    config: Mapping[str, object],
-    cooler_c: float = 0.0,
+    profile: Profile, cooling: CoolingResult, config: Mapping[str, object]
 ) -> CurvePlan:
-    """config: the user's own, in which a fitting averaged sensor may already exist.
-
-    cooler_c: how much further below their limits the temperatures should stay under
-    load. No fan gets slower by it, so what was checked stays safe.
-    """
+    """config: the user's own, in which a fitting averaged sensor may already exist."""
     basis = find_basis(profile, cooling, config)
     fans, effects = basis.fans, basis.effects
     confirmed = basis.confirmed(cooling.checked)
     needed = confirmed or basis.quietest()
     model = basis.model.corrected(cooling.checks) if confirmed else basis.model
-    if cooler_c > 0:
-        needed = basis.cooler(model, needed, cooler_c)
     cool, load = _keep_apart(profile, cooling, config, basis, model, needed)
     speeds = {f: from_quiet(s, cool.percents[f]) for f, s in basis.speeds.items()}
     names = {fan.identifier: fan.name for fan in profile.fans if fan.identifier}
@@ -343,9 +335,7 @@ def _graphs(
             GraphCurve(
                 name,
                 one.source,
-                curve_points(
-                    speeds.quiet, at_top, start, limit - MARGIN_C, limit, speeds.gaps
-                ),
+                curve_points(speeds.quiet, at_top, start, limit, speeds.gaps),
                 # Averaging already holds back short spikes.
                 0.0 if one.averaging.seconds is not None else up,
                 down,
@@ -358,14 +348,13 @@ def _graphs(
 def _rise(
     followed: Followed, limit: float, needed: float, speeds: Speeds, *, cools: bool
 ) -> tuple[float, float]:
-    """Where a curve leaves the quiet speed, and its speed just under the limit."""
-    top = limit - MARGIN_C
+    """Where a curve leaves the quiet speed, and its speed at the limit."""
     usual = followed.everyday_c
     if cools:
-        latest, earliest = top - _NARROWEST_C, top - _WIDEST_C
+        latest, earliest = limit - _NARROWEST_C, limit - _WIDEST_C
         return max(earliest, min(earliest if usual is None else usual, latest)), needed
     # Faster would only be louder: the test had this part under load.
-    return top if needed <= speeds.quiet else top - _NARROWEST_C, needed
+    return limit if needed <= speeds.quiet else limit - _NARROWEST_C, needed
 
 
 def _rise_for_unknown(

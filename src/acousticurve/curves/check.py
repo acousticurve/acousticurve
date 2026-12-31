@@ -13,7 +13,6 @@ from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from .basis import find_basis
 from .effects import MATTERS_C
-from .few_cores import CONFIRMED_C as FEW_CORES_CONFIRMED_C
 from .search import quietest_speeds
 from .speeds import FULL, Speeds, at_least, next_from, total_level
 
@@ -41,7 +40,7 @@ class CurveCheck:
         below its Start % or that the user skips, and gets a faster one in its curve."""
         self._basis = find_basis(profile, cooling, config)
         self._limits = {s: cooling.limits[s] for s in self._basis.sensors}
-        self._confirms_below = self._basis.confirms_below()
+        self._highest = self._basis.confirms_below()
         self._targets = dict(self._basis.targets)
         self._known = self._basis.quietest()
         self._others = dict(self._basis.others)
@@ -89,19 +88,17 @@ class CurveCheck:
             raise ValueError("A temperature with a limit has no value")
         asked = self.speeds
         self._ran_at(percents)
-        # Nothing is faster than full speed, so then only the limits count.
-        highest = self._limits if _all_full(self.speeds) else self._confirms_below
-        if all(values[sensor] <= most for sensor, most in highest.items()):
+        if all(values[sensor] <= most for sensor, most in self._highest.items()):
             self.rounds += 1
             self.confirmed = self.over = True
             self._on_all_cores = self._known
             if _all_full(self.speeds) and not _all_full(asked):
                 # FanControl's overheat protection did that.
-                below = self._confirms_below.items()
-                self.too_warm = _warmest_first({s: values[s] - c for s, c in below})
+                limits = self._limits.items()
+                self.too_warm = _warmest_first({s: values[s] - c for s, c in limits})
             return
         self.too_warm = _warmest_first(
-            {s: values[s] - most for s, most in highest.items()}
+            {s: values[s] - most for s, most in self._highest.items()}
         )
         self._go_faster(values)
 
@@ -140,7 +137,7 @@ class CurveCheck:
             got = {s: self._limits[s] + _TOO_HOT_C for s in few.hotter_c}
         else:
             got = {s: temperatures[s] for s in few.hotter_c}
-        if all(got[s] <= self._limits[s] - FEW_CORES_CONFIRMED_C for s in got):
+        if all(got[s] <= self._highest[s] for s in got):
             return True
         model = self._basis.model
         hotter = {
@@ -240,7 +237,7 @@ class CurveCheck:
             if model.was_tested(tested) and all(
                 model.temperature(sensor, tested) <= most + MATTERS_C
                 and model.faster_than_tested(sensor, tested, speeds) <= most
-                for sensor, most in self._confirms_below.items()
+                for sensor, most in self._highest.items()
             ):
                 found.append(faster)
         return min(found, key=self._loudness, default=None)

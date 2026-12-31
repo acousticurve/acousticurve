@@ -6,27 +6,20 @@ from dataclasses import dataclass, replace
 
 from ..analysis import FanResult
 from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
+from ..limits import FITS_C
 from ..measure.cooling_model import CoolingResult, load_name
 from ..measure.few_cores import ROOM_C
 from ..profile.store import Profile
 from .config import identifier, number, objects, section_of
-from .effects import MATTERS_C, CoolingModel, Effect
-from .few_cores import MARGIN_C as FEW_CORES_MARGIN_C
+from .effects import CoolingModel, Effect
 from .few_cores import FewCoresHeat, few_cores_heat
 from .plan import CurveError
 from .search import quietest_speeds
 from .sensors import gpu_was_seen
 from .speeds import FULL, Range, Speeds, at_least, next_from, usable_speeds
 
-MARGIN_C = 5.0
-"""The needed speed keeps temperatures this far under their limits, where the last part
-of the curves begins. The check has to stay this cool too, and with less it would reach
-the test's overheat protection, which is to start 4 degrees under a limit. How often
-fans hunt with each margin is in the design, 9.12."""
-CONFIRMED_C = 1.0
-"""Where even full speed gets no part that far down, this has to be enough."""
-TOLERANCE_C = 0.5
-"""A measured temperature may differ this much from the calculated one."""
+CLOSE_C = 2.0
+"""A part that is this far below its limit at full speed leaves little for its fans."""
 SLOWEST_UNDER_LOAD = 25.0
 """Percent. Fans may only be slower while the PC is cool."""
 _LONGEST_INTERVAL_S = 60.0
@@ -62,8 +55,7 @@ class Basis:
         """For the needed speeds, which have to do for a few busy cores as well."""
         if few is None:
             return self.model
-        closer_c = MARGIN_C - FEW_CORES_MARGIN_C
-        return self.model.with_few_cores(few.loads, few.hotter_c, few.share, closer_c)
+        return self.model.with_few_cores(few.loads, few.hotter_c, few.share)
 
     def quietest(self) -> dict[str, float]:
         """Of the known fans: the least noise that keeps every target, as calculated."""
@@ -90,43 +82,10 @@ class Basis:
             return None
         return {fan: next_from(one, checked[fan]) for fan, one in self.speeds.items()}
 
-    def cooler(
-        self, model: CoolingModel, slowest: Mapping[str, float], cooler_c: float
-    ) -> dict[str, float]:
-        """The least noise that keeps every part this much further under its limit, or
-        as near to that as the fans can get. No fan gets slower than slowest."""
-        at_slowest = {**self.others, **slowest}
-        targets = {
-            sensor: target_c(coolest, self.limits[sensor], cooler_c)
-            for sensor, coolest in self.coolest.items()
-            if model.temperature(sensor, at_slowest) - coolest >= MATTERS_C
-        }
-        choices = {f: at_least(one, slowest[f]) for f, one in self.speeds.items()}
-        return quietest_speeds(model, choices, self.others, targets)
-
     def confirms_below(self) -> dict[str, float]:
-        """How warm each part may be for its fans to keep the needed speed.
-
-        Its curve is at that speed up to MARGIN_C below the limit, so a part that got
-        warmer would run its fans faster than the speeds that were tried.
-        """
-        return {
-            sensor: limit
-            - (
-                CONFIRMED_C
-                if target_c(coolest, limit) > limit - MARGIN_C
-                else MARGIN_C - TOLERANCE_C
-            )
-            for sensor, coolest in self.coolest.items()
-            for limit in (self.limits[sensor],)
-        }
-
-
-def target_c(coolest: float, limit: float, cooler_c: float = 0.0) -> float:
-    """What a temperature should stay under that is this at full speed."""
-    # The last degree would cost a lot of noise and is within measuring error.
-    nearly = min(coolest + MATTERS_C, (coolest + limit) / 2)
-    return max(limit - MARGIN_C - cooler_c, nearly)
+        """How warm each part may get at the new speeds. Its curve gets faster above the
+        limit, so a part that settles there is as warm as people allow it."""
+        return {sensor: self.limits[sensor] + FITS_C for sensor in self.sensors}
 
 
 def find_basis(
@@ -384,7 +343,9 @@ def _targets(
     notes: list[str],
 ) -> dict[str, float]:
     """What each temperature that fans can change should stay under."""
-    too_warm = [cooling.names[s] for s in coolest if coolest[s] >= cooling.limits[s]]
+    too_warm = [
+        cooling.names[s] for s in coolest if coolest[s] > cooling.limits[s] + FITS_C
+    ]
     if too_warm:
         raise CurveError(
             "Even with every fan at full speed, these exceed the limit "
@@ -394,7 +355,7 @@ def _targets(
     targets: dict[str, float] = {}
     for sensor, degrees in coolest.items():
         name, limit = cooling.names[sensor], cooling.limits[sensor]
-        close = degrees > limit - MARGIN_C
+        close = degrees > limit - CLOSE_C
         if not any(
             e.matters for es in effects.values() for e in es if e.sensor == sensor
         ):
@@ -408,5 +369,6 @@ def _targets(
             notes.append(
                 f"{name} gets close to its limit even with the fans at full speed."
             )
-        targets[sensor] = target_c(degrees, limit)
+        # Full speed may be only just enough, and no measurement is exact.
+        targets[sensor] = max(limit, degrees)
     return targets

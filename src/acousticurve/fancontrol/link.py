@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
@@ -308,7 +309,12 @@ class FanControlLink:
             guards = with_limits(setup.temperatures, limits or {})
             values = self._rpc.values([t.identifier for t in guards])
             usual = {t.identifier: t.limit_c for t in setup.temperatures}
-            _refuse_unless_safe(guards, values, usual, setup.fahrenheit)
+            _refuse_unless_safe(
+                [_at_limit(guard, limits or {}) for guard in guards],
+                values,
+                usual,
+                setup.fahrenheit,
+            )
             # Nobody knows what a guard on a sensor without a value does.
             asleep = [t for t in guards if values.get(t.identifier) is None]
             awake = [t for t in guards if t not in asleep]
@@ -652,6 +658,13 @@ def _own_curve(fan: Fan) -> str:
     if fan.maybe_pump:
         return f"Give {fan.name} {own}"
     return f"Select {fan.name} too, or give it {own}"
+
+
+def _at_limit(guard: Temperature, limits: Mapping[str, float]) -> Temperature:
+    """As if it had all fans at 100% at the user's own limit, and not above that: a test
+    starts with a cool PC."""
+    limit = limits.get(guard.identifier, math.inf)
+    return replace(guard, limit_c=min(guard.limit_c, limit))
 
 
 def _refuse_unless_safe(
