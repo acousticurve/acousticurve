@@ -54,6 +54,23 @@ class CurveCheck:
         self.rounds = 0
         self.confirmed = False
         self.over = False
+        self.too_warm = self._too_warm_if_slower()
+        """The parts that ruled out the speeds of the last round that was not enough,
+        the warmest for its limit first. Before the first round, those that rule out
+        any slower fan, if all start at full speed."""
+
+    def _too_warm_if_slower(self) -> tuple[str, ...]:
+        if not _all_full(self.speeds):
+            return ()
+        model, over = self._basis.model, dict[str, float]()
+        for fan, speeds in self._choices():
+            below = max((p for p in speeds.allowed if p < FULL), default=FULL)
+            slower = {**self.speeds, fan: below}
+            for sensor, target in self._targets.items():
+                more = model.temperature(sensor, slower) - target
+                if more > 0:
+                    over[sensor] = max(more, over.get(sensor, 0.0))
+        return tuple(sorted(over, key=lambda s: over[s], reverse=True))
 
     @property
     def speeds(self) -> Mapping[str, float]:
@@ -76,10 +93,14 @@ class CurveCheck:
             self.confirmed = self.over = True
             self._on_all_cores = self._known
             return
+        over = {s: values[s] - most for s, most in highest.items()}
+        warmest = sorted(over, key=lambda s: over[s], reverse=True)
+        self.too_warm = tuple(s for s in warmest if over[s] > 0)
         self._go_faster(values)
 
     def too_hot(self, sensor: str) -> None:
         """This came too close to its limit, and the round was ended for that."""
+        self.too_warm = (sensor,)
         targets = dict(self._targets)
         if sensor in targets:
             # Only a guess, so it does not count for the rounds after the next.

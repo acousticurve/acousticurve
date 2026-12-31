@@ -2186,7 +2186,7 @@ class CoolingTest:
         self._checked.clear()
         if self._few is not None:
             self._few = replace(self._few, check=None)
-        which, nearest, too_warm = 0, "", ""
+        which, nearest = 0, ""
         while not check.over:
             which += 1
             found = self._round(which, self._tried_speeds(check))
@@ -2208,16 +2208,14 @@ class CoolingTest:
             finally:
                 self._start_clock()
             self._time.round_over(again=not check.over)
-            if not check.confirmed:
-                too_warm = nearest
-            else:
+            if check.confirmed:
                 self._checked = {fan: check.speeds[fan] for fan in self._fans}
                 # These stay if the test ends during the load on a few cores.
                 self._keep()
                 self._try_on_few_cores(check, which)
                 self._checked = {fan: check.speeds[fan] for fan in self._fans}
                 if min(self._checked.values()) >= FULL:
-                    self._note(self._why_at_full(nearest, too_warm))
+                    self._note(self._why_at_full(check.too_warm, tried=which > 1))
             self._keep()
         if not self._checked and nearest:
             self._note(
@@ -2225,11 +2223,16 @@ class CoolingTest:
                 f"{NEAR_LIMIT} under load."
             )
 
-    def _why_at_full(self, nearest: str, too_warm: str) -> str:
-        """nearest: the part closest to its limit now. too_warm: the one that ended the
-        round before, if there was one."""
-        name, came = self._names[too_warm or nearest], "came" if too_warm else "comes"
-        return f"{ALL_AT_FULL}. With slower fans, {name} {came} too {NEAR_LIMIT}."
+    def _why_at_full(self, too_warm: Sequence[str], *, tried: bool) -> str:
+        """too_warm: as the check says. tried: not only calculated."""
+        result = self._result()
+        parts = dict.fromkeys(part_of(result.temperature(s)).in_text for s in too_warm)
+        if not parts:
+            return f"{ALL_AT_FULL}."
+        came = "came" if tried else "would come"
+        near = NEAR_LIMIT if len(parts) == 1 else "close to their limits"
+        named = joined([*parts][:_MOST_NAMED])
+        return f"{ALL_AT_FULL}. With slower fans, {named} {came} too {near}."
 
     def _try_on_few_cores(self, check: SpeedCheck, which: int) -> None:
         """The speeds that were just confirmed, with the CPU load on a few cores."""

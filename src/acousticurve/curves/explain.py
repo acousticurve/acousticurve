@@ -162,15 +162,20 @@ def not_heated(names: Sequence[str]) -> str:
     )
 
 
-def only_warmed(names: Sequence[str]) -> str:
-    """By the heat of other parts."""
+def only_warmed(names: Sequence[str], *, confirmed: bool) -> str:
+    """By the heat of other parts. confirmed: the new speeds, tried together."""
     if len(names) == 1:
         it, they, limit, own = "it", "it", "its limit", "its own"
     else:
         it, they, limit, own = "them", "they", "their limits", "their own"
+    keep = (
+        f"The new speeds keep {it} below {limit} with that heat."
+        if confirmed
+        else f"That the new speeds are enough for {it} is not confirmed."
+    )
     return (
-        f"The test had no load for {listed(names)}, only the heat of other parts. The "
-        f"new speeds keep {it} below {limit} with that heat. With a load of {own}, "
+        f"The test had no load for {listed(names)}, only the heat of other parts. "
+        f"{keep} With a load of {own}, "
         f"{they} can get hotter. All fans with a new curve then speed up close to "
         f"{limit} and run at 100% there."
     )

@@ -258,9 +258,15 @@ def checked_message(
 
     advice: what to do if a part came too close to its limit with them."""
     nearest = _nearest(result, fahrenheit=fahrenheit)
-    if result.checked and min(result.checked.values()) >= 100:
-        found = (n for n in result.notes if n.startswith(ALL_AT_FULL))
-        fact, why = split_reason(next(found, f"{ALL_AT_FULL}."))
+    if may_be_quieter(result):
+        return Message(
+            "unknown",
+            "The new speeds are 100% for all fans.",
+            "Slower fans may be enough. An earlier version of AcoustiCurve made this "
+            'test and tried nothing in between. "Check the new speeds" does.',
+        )
+    if result.checked and (at_full := _why_at_full(result)):
+        fact, why = split_reason(at_full)
         return Message("unknown", fact, f"{why} {nearest}".strip())
     if result.checked:
         return Message(
@@ -286,6 +292,17 @@ def checked_message(
         "The new speeds have not been tried together yet.",
         f"That takes {left}. You can save new curves after it.",
     )
+
+
+def _why_at_full(result: CoolingResult) -> str:
+    """The test's own sentences. Empty if slower fans were confirmed, or without any."""
+    return next((n for n in result.notes if n.startswith(ALL_AT_FULL)), "")
+
+
+def may_be_quieter(result: CoolingResult) -> bool:
+    """All fans at 100%, by a version that did not try the speeds in between."""
+    at_full = min(result.checked.values(), default=0.0) >= FULL
+    return at_full and not _why_at_full(result)
 
 
 def is_unconfirmed(result: CoolingResult) -> bool:

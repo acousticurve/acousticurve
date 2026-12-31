@@ -45,6 +45,7 @@ from .cooling_results import (
     few_cores_message,
     is_unconfirmed,
     is_whole,
+    may_be_quieter,
     notes,
     spins_from,
     under_load,
@@ -940,6 +941,8 @@ class Cooling:
         if self.too_high(result):
             return self._way_to_go_on(result)
         if whole and result.checked:
+            if may_be_quieter(result) and self._fans.why_not_ready() is None:
+                return self._way_to_go_on(result)
             return Way(Next("Create curves"), "curves")
         if (why := self._fans.why_not_ready()) is not None:
             return Way(Next("Go to the Start page", why), "start")

@@ -56,6 +56,7 @@ class Script:
         self.tries_few_cores = False
         self.on_few: list[Mapping[str, float] | None] = []
         self.made_from: list[CoolingResult] = []
+        self.too_warm: tuple[str, ...] = ()
 
     def make(self, result: CoolingResult) -> SpeedCheck:
         self.made_from.append(result)
@@ -70,10 +71,14 @@ class Script:
             self.speeds = percents
             self.confirmed = self.over = True
         else:
+            self.too_warm = tuple(
+                s for s, limit in self._limits.items() if temperatures[s] > limit - 1
+            )
             self._next()
 
     def too_hot(self, sensor: str) -> None:
         self.seen.append(sensor)
+        self.too_warm = (sensor,)
         self._next()
 
     def on_few_cores(self, temperatures: Mapping[str, float] | None) -> bool:
@@ -293,13 +298,34 @@ def test_all_fans_at_full_speed_is_said_with_the_part_that_needs_it() -> None:
     assert result.checked == FAST
     (note,) = result.notes
     assert note == (
-        "Under full load, all fans have to run at 100%. With slower fans, CPU came too "
-        "close to its limit."
+        "Under the load of this test, all fans have to run at 100%. With slower fans, "
+        "the CPU came too close to its limit."
     )
-    at_once = run(SimulatedPC(), Script(FAST).make)
-    (note,) = at_once.notes
-    assert "With slower fans, Graphics card comes too close" in note
+    at_once = Script(FAST)
+    at_once.too_warm = ("ram", "cpu")
+    (note,) = run(SimulatedPC(), at_once.make).notes
+    assert note.endswith(
+        "With slower fans, Memory and the CPU would come too close to their limits."
+    )
     assert not run(SimulatedPC(), Script(SLOW).make).notes
+
+
+def test_the_part_that_forced_full_speed_need_not_be_the_closest_to_its_limit() -> None:
+    """The check knows it. The GPU is closer to its limit here, and may be."""
+
+    class OnlyCpu(Script):
+        @override
+        def measured(
+            self, temperatures: Mapping[str, float], percents: Mapping[str, float]
+        ) -> None:
+            super().measured(temperatures, percents)
+            self.too_warm = ("cpu",)
+
+    slow = SimulatedPC().steady(("gpu",), SLOW)["gpu"]
+    limits = {**LIMITS, "gpu": slow - 0.5}
+    pc = SimulatedPC(guard_band_c=None)
+    (note,) = run(pc, OnlyCpu(SLOW, FAST, limits=limits).make).notes
+    assert "the CPU came too close" in note and "GPU" not in note
 
 
 LOOP = replace(PARTS["cpu"], cooler={"cpu": 27}, fans=dict.fromkeys(FANS, 0.9))

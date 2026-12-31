@@ -381,6 +381,20 @@ def test_speeds_that_were_not_tried_can_be_checked_alone(rig: CoolingRig) -> Non
     assert rig.setups[0].earlier == WHOLE
 
 
+def test_an_old_result_at_100_percent_can_be_checked_again(rig: CoolingRig) -> None:
+    old = replace(CHECKED, checked=dict.fromkeys(CHECKED.checked, 100.0), notes=[])
+    rig.with_cooling(old)
+    rig.session.show("cooling")
+    page = rig.session.cooling_page()
+    assert page.next.label == "Check the new speeds"
+    assert any("Slower fans may be enough" in m.text for m in page.messages)
+    rig.session.show_next()
+    rig.until(lambda: bool(rig.setups))
+    earlier = rig.setups[0].earlier
+    assert earlier is not None and not earlier.checked
+    assert earlier.steps == old.steps, "nothing is measured again"
+
+
 def test_limits_that_cannot_be_kept_are_changed_first(rig: CoolingRig) -> None:
     failed = replace(CHECKED, checked={}, notes=[UNCONFIRMED], limits=LOWER)
     rig.with_cooling(failed)

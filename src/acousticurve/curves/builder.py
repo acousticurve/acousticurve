@@ -171,6 +171,7 @@ def build_plan(
             )
         )
 
+    checked = confirmed is not None and not slower
     notes = [*basis.notes]
     if slower:
         notes.append(check_again(slower))
@@ -179,7 +180,8 @@ def build_plan(
     if cold := [cooling.names[s] for s in unheated if s not in without_own]:
         notes.append(not_heated(cold))
     if without_own:
-        notes.append(only_warmed([cooling.names[s] for s in without_own]))
+        names_of = [cooling.names[s] for s in without_own]
+        notes.append(only_warmed(names_of, confirmed=checked))
     if less := less_load(cooling.load_shares):
         notes.append(part_of_full_load(less))
     notes += _still_pulsing(cool, load, names)
@@ -191,7 +193,7 @@ def build_plan(
         curves=tuple(curves),
         savings=_savings(basis.model, basis.sensors, speeds, basis.others),
         names={sensor: cooling.names[sensor] for sensor in limited},
-        checked=confirmed is not None and not slower,
+        checked=checked,
         change_db=total_level(levels[fan][needed[fan]] for fan in fans)
         - total_level(levels[fan][FULL] for fan in fans),
         notes=tuple(notes),

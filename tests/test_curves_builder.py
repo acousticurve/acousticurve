@@ -741,6 +741,13 @@ def test_a_gpu_that_only_warmed_with_the_case_was_not_heated() -> None:
     (note,) = [note for note in made.notes if "no load for GPU, only the heat" in note]
     assert "DIMM" not in note and "it can get hotter" in note
     assert not any("did not heat" in note for note in made.notes)
+    assert "keep it below" not in note and "not confirmed" in note
+    result = replace(
+        cooling(steps, LIMITS), checked=dict.fromkeys((FRONT, REAR, FLOOR), 100.0)
+    )
+    made = build_plan(fans, result, {})
+    (note,) = [note for note in made.notes if "no load for GPU" in note]
+    assert made.checked and "The new speeds keep it below its limit" in note
 
 
 def test_many_sensors_of_one_part_are_not_listed_one_by_one() -> None:

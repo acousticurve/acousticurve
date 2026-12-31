@@ -295,6 +295,35 @@ def test_speeds_that_were_too_warm_in_the_test_are_not_tried(
         assert all(check.speeds[fan] >= halves[fan] for fan in FANS)
 
 
+def test_the_parts_that_were_too_warm_are_named_and_not_the_closest_to_its_limit() -> (
+    None
+):
+    """The GPU is 1 °C below its limit at full speed too, so that is enough for it."""
+    pc = CoolTogether()
+    pc.limits = {**pc.limits, GPU: 61.0}
+    check = CurveCheck(pc.sounds(), pc.shared_test())
+    assert check.too_warm == ()
+    warm = {CPU: pc.limits[CPU] - 3, GPU: 60.0, RAM: pc.limits[RAM] - 2}
+    check.measured(warm, check.speeds)
+    assert check.too_warm == (RAM, CPU), "the one that is furthest off comes first"
+    check.too_hot(CPU)
+    assert check.too_warm == (CPU,)
+    while not check.over:
+        cool = {CPU: 60.0, GPU: 60.0, RAM: 56.0}
+        check.measured(cool, check.speeds)
+    assert check.confirmed and check.too_warm == (CPU,)
+
+
+def test_full_speed_from_the_start_is_for_the_parts_that_any_slower_fan_warms() -> None:
+    steps = [CoolingStep(ALL, FULL, {CPU: 60.0, GPU: 60.0, RAM: 63.5}, settled=True)]
+    for fan in FANS:
+        warmer = {CPU: 63.0, GPU: 60.2, RAM: 95.0}
+        steps.append(CoolingStep(ALL, {**FULL, fan: 40.0}, warmer, settled=True))
+    pc = CoolTogether()
+    check = CurveCheck(pc.sounds(), cooling(steps, {**pc.limits, GPU: 62.0}))
+    assert check.speeds == FULL and check.too_warm == (RAM,)
+
+
 def test_after_the_last_round_all_fans_run_at_full_speed_unconfirmed() -> None:
     pc = Pc(3)
     check = CurveCheck(pc.sounds(), pc.quick_test())
