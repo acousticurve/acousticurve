@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from cooling_pc import FANS, PARTS, FakeMeter, SimulatedPC
+from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
 from test_curves_samples import FRONT, profile, sound
 
 from acousticurve.curves.check import CurveCheck
@@ -29,6 +29,7 @@ from acousticurve.measure.cooling_resume import open_steps
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 from acousticurve.measure.cooling_time import estimate_range, estimate_seconds
 
+VRM = "/lpc/x/temperature/4"
 LIMITS = {"cpu": 90.0, "gpu": 85.0, "ram": 80.0}
 LOADS: tuple[tuple[Load, ...], ...] = (("cpu",), ("gpu",))
 PLAN = CoolingTestPlan(tuple(FANS), LOADS, (40.0,), everyday_s=0)
@@ -590,6 +591,23 @@ def test_the_real_check_confirms_speeds_that_keep_the_limits(
     loaded = load_cooling(tmp_path / "result")
     assert loaded.checks == list(result.checks) and loaded.checked == result.checked
     assert estimate_seconds(loaded.plan, loaded) == 0
+
+
+@pytest.mark.parametrize("goes_after", [30, 200])
+def test_a_check_begins_again_without_a_limit_that_was_wrong(goes_after: int) -> None:
+    vrm = Part("VRM MOS", {}, {"cpu": 14}, {"front": 0.5}, guarded=False)
+    pc = SimulatedPC(parts={**PARTS, VRM: vrm})
+    seen: list[CoolingResult] = []
+
+    def make(result: CoolingResult) -> SpeedCheck:
+        seen.append(result)
+        if len(seen) == 1:
+            pc.at[pc.now + goes_after] = lambda: pc.missing.add(VRM)
+        return CurveCheck(SOUNDS, result)
+
+    result = run(pc, make, limits={**LIMITS, VRM: 60.0})
+    assert [VRM in one.limits for one in seen] == [True, False]
+    assert result.checked and result.limits == LIMITS
 
 
 def test_speeds() -> None:

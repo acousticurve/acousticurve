@@ -67,9 +67,10 @@ to 60 °C, so the highest limit for these drives is 55 °C.
 **Sensors of your motherboard** have their own list. Only parts whose maximum is published start with a limit: the
 voltage regulators (VRM) and, on boards for Intel CPUs, the chipset, both 90 °C. Both are usually far below that, and
 then make no fan faster. AMD publishes no maximum for its chipsets. For every other sensor, press **Set a limit** if you
-know what it measures. **Remove** takes a limit away, for example of a sensor that shows a wrong value. A sensor without a
-limit is measured too, but no fan speeds up for it. The board's own reading of the CPU isn't listed, because the CPU
-reports its temperature itself.
+know what it measures. **Remove the limit** is for a sensor that shows a wrong value. A sensor without a limit is measured
+too, but no fan speeds up for it. The board's own reading of the CPU isn't listed, because the CPU reports its temperature
+itself. If a sensor turns out to be wrong during the test, the test ignores its limit and the results say so, as in "VRM
+MOS shows values that cannot be right, so the test ignored its limit."
 
 You can also change the limit of a single part. The highest you can set for a CPU or GPU is 5 °C below its maximum. The
 choice then shows what you changed. If you choose again, the limits of the CPU and GPU follow the new choice, and those

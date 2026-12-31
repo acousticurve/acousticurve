@@ -17,6 +17,7 @@ import numpy as np
 from ..dsp.arrays import Floats
 from ..fancontrol.board import is_board
 from ..fancontrol.guards import (
+    GUARD_BAND_C,
     LONG_TEST_BAND_C,
     full_speed_at,
     guard_percent,
@@ -36,7 +37,7 @@ from ..fancontrol.warmth import part_of, separate_gpus, starts_below_c
 from ..limits import AT_ONCE_C, FULL_SPEED_C, TOO_WARM_C
 from ..profile.store import HeatAtEnd
 from . import system
-from .board_sensors import JUMPS_C, wrong_sensors
+from .board_sensors import BoardSensor, without, wrong_sensors
 from .cooling_fans import SpeedRecord, number
 from .cooling_heat import (
     SOURCE_NAMES,
@@ -154,6 +155,12 @@ _STILL_RISING_C = 1.0
 _NEW_READING_S = 10.0
 """How late a sensor that is seldom read can be."""
 _LONGEST_READING_S = 600.0
+_LOOKS_FOR = 30
+"""Readings of the board's sensors before the test."""
+_NOT_WITHOUT_LOAD_C = 80.0
+"""No part of the board is that hot before the test, and also stays exactly there."""
+_MATTERS_BELOW_C = 15.0
+"""So far below its limit, a sensor of the board needs no exact value."""
 _JUMP_C = 10.0
 """More than a drive heats up between two readings, as no load of the test uses it."""
 _COOL_ENOUGH_C = 1.5
@@ -454,12 +461,16 @@ class CoolingTest:
         """The protection in the test's config has every fan at 100% at the limit, or
         here if that is lower."""
         self._maximums: dict[str, float] = {}
-        self._own_names: dict[str, str] = {}
-        self._jumped: dict[str, float] = {}
-        """The last large jump of a sensor of the board, up or down."""
-        self._wild: set[str] = set()
-        """Those that jump up and down, so nothing relies on them."""
         """Of the parts for which one is known."""
+        self._own_names: dict[str, str] = {}
+        self._board: dict[str, BoardSensor] = {}
+        """The sensors of the motherboard, without those under the user's own curves.
+        FanControl does not protect them, as any of them can be wrong."""
+        self._wrong: set[str] = set()
+        """Those of them that nothing relies on any more. The limit is infinite, as
+        some of what runs then may still ask for it."""
+        self._new_check = False
+        """One was found wrong, so the check has to be made again without it."""
         self._heated_by: dict[str, HeatSource] = {}
         """The guarded temperatures of the processor and graphics cards."""
         self._gpus: set[str] = set()
@@ -621,7 +632,7 @@ class CoolingTest:
             latest[why.temperature.identifier] = why.celsius
         return [
             HeatAtEnd(sensor, self._names[sensor], latest[sensor], limit)
-            for sensor, limit in self._limits.items()
+            for sensor, limit in self._real_limits().items()
             if sensor in latest and sensor in self._names
         ]
 
@@ -653,6 +664,8 @@ class CoolingTest:
         )
         if not self._loads.few_cores():
             self._time.few_cores_finished(0)
+        if missing or make_check:
+            self._look_at_the_board()
         check: SpeedCheck | None = None
         if not missing:
             # The fans need not be touched if there is nothing to try.
@@ -673,7 +686,22 @@ class CoolingTest:
         if missing:
             check = self._made(make_check)
         if check is not None:
-            self._try_together(check)
+            self._try_together(check, make_check)
+
+    def _look_at_the_board(self) -> None:
+        """Before anything relies on the limit of one of its sensors."""
+        limits = {s: c for s, c in self._real_limits().items() if s in self._board}
+        if not limits:
+            return
+        self._tell("checking", "Checking the sensors of your motherboard")
+        self._start_clock()
+        spare = self._new_recording()
+        while spare.step_length < _LOOKS_FOR:
+            self._read_into(spare)
+        for sensor, limit in limits.items():
+            hot = max(limit - GUARD_BAND_C, _NOT_WITHOUT_LOAD_C)
+            if self._latest[sensor] >= hot and not self._board[sensor].has_moved:
+                self._do_without(sensor, "always shows the same high value")
 
     def _take_over(self, *, patient: bool) -> None:
         """patient: a warm PC may cool down first, on the user's own curves."""
@@ -683,6 +711,7 @@ class CoolingTest:
                 raise warm
             self._wait_until_cooler(warm.temperature, until)
         self._percents = dict.fromkeys(self._plan.fans, FULL)
+        self._something_changed()
         self._start_clock()
         if not self._link.restart_covered:
             raise _StoppedError(
@@ -703,7 +732,7 @@ class CoolingTest:
             self._link.begin(
                 self._plan.fans,
                 FULL,
-                {**self._given_limits, **self._limits},
+                {**self._limits_for_fancontrol(), **self._real_limits()},
                 air_cooled=self._air_cooled,
                 cancelled=_AsEvent(self._cancelled),
             )
@@ -715,6 +744,13 @@ class CoolingTest:
         finally:
             self._end_wake()
         return None
+
+    def _limits_for_fancontrol(self) -> dict[str, float]:
+        """Also of what showed nothing at the start."""
+        return {s: c for s, c in self._given_limits.items() if s not in self._limits}
+
+    def _real_limits(self) -> dict[str, float]:
+        return {s: c for s, c in self._limits.items() if s not in self._wrong}
 
     def _wait_until_cooler(self, temperature: Temperature, until: float) -> None:
         self._tell("cool-down", "Letting the PC cool down")
@@ -893,6 +929,7 @@ class CoolingTest:
             up_to_limits=self._up_to_limits,
             own_names=self._own_names,
         )
+        result = without(result, self._wrong)
         silent = [f"{name}{_UNMEASURED}" for name, _ in unmeasured.values()]
         return replace(result, notes=(*self._notes, *silent, *power_notes(result)))
 
@@ -947,6 +984,8 @@ class CoolingTest:
                 self._recent[sensor] = deque([value], maxlen=_PEAK_S)
                 self._read_at[sensor] = self._clock()
                 self._read_every_s[sensor] = temperature.read_every_s
+                if is_board(sensor) and not temperature.guarded:
+                    self._board[sensor] = BoardSensor(value)
                 if temperature.guarded or is_memory(sensor):
                     usual = temperature.limit_c - FULL_SPEED_C
                     limit = self._limits.setdefault(sensor, usual)
@@ -1020,9 +1059,9 @@ class CoolingTest:
             names={s: name for s, name in earlier.names.items() if s not in never},
             limits={s: limit for s, limit in earlier.limits.items() if s not in never},
         )
-        self._wild |= wrong_sensors(earlier)
-        for sensor in [s for s in self._limits if is_board(s)]:
-            if sensor not in earlier.names or sensor in self._wild:
+        self._wrong |= wrong_sensors(earlier) & self._board.keys()
+        for sensor in self._limits.keys() & self._board.keys():
+            if sensor not in earlier.names or sensor in self._wrong:
                 del self._limits[sensor]
         changed = what_changed(
             earlier, self._plan, self._fans, self._names, self._limits.keys()
@@ -1140,7 +1179,9 @@ class CoolingTest:
                     self._total += 1
                     self._time.steps += 1
                     self._try_halfway(name, loads, fan, [percent, *same][-1], compared)
-                if step is not None and _changed_nothing(compared, step):
+                if step is not None and _changed_nothing(
+                    compared, step, self._has_to_settle
+                ):
                     # The guard may have held the fan at a higher speed than asked.
                     held = step.percents[fan]
                     for percent in to_do:
@@ -1869,7 +1910,9 @@ class CoolingTest:
     ) -> None:
         left = LeftOutStep(loads, fan, percent, why, sensor, part=self._part)
         if sensor is not None:
-            reached_c = self._limits[sensor] + TOO_WARM_C
+            # It can have turned out to be wrong meanwhile.
+            limit = self._real_limits().get(sensor, self._latest[sensor])
+            reached_c = limit + TOO_WARM_C
             speeds = dict(self._percents)
             left = replace(left, percents=speeds, reached_c=reached_c)
         self._left_out.append(left)
@@ -1993,6 +2036,7 @@ class CoolingTest:
         except OSError as error:
             raise _StoppedError("The heat load could not start.") from error
         self._active = tuple(loads)
+        self._something_changed()
         self._shares, self._tries = shares, tries
         for sensor, source in self._heated_by.items():
             if source == "gpu":
@@ -2007,6 +2051,7 @@ class CoolingTest:
 
     def _stop_load(self) -> None:
         self._active = ()
+        self._something_changed()
         try:
             self._loads.stop()
         except OSError as error:
@@ -2147,7 +2192,7 @@ class CoolingTest:
 
     def _check_that_it_cools(self, start: Mapping[str, float]) -> None:
         """With all fans at full speed. start: the temperatures it began with."""
-        for hot, limit in self._limits.items():
+        for hot, limit in self._real_limits().items():
             most, last = start[hot] + _STILL_RISING_C, limit + AT_ONCE_C
             average = min(most, last) if start[hot] < last else most
             if self._is_at(hot, average, at_once=max(most, last)):
@@ -2184,8 +2229,9 @@ class CoolingTest:
         finally:
             self._start_clock()
 
-    def _try_together(self, check: SpeedCheck) -> None:
+    def _try_together(self, check: SpeedCheck, make_check: MakeCheck | None) -> None:
         """Until the check has confirmed some speeds, or gives up."""
+        self._new_check = False
         self._checks.clear()
         self._checked.clear()
         self._up_to_limits = True
@@ -2197,6 +2243,14 @@ class CoolingTest:
             found = self._round(which, self._tried_speeds(check))
             if found is None:
                 return
+            if self._new_check:
+                self._new_check = False
+                self._checks.clear()
+                nearest, again = "", self._made(make_check)
+                if again is None:
+                    return
+                check = again
+                continue
             try:
                 if isinstance(found, str):
                     nearest = found
@@ -2321,7 +2375,7 @@ class CoolingTest:
                 least = 0.0
             self._checks.append(step)
             self._time.check_step_finished()
-            for sensor in self._limits:
+            for sensor in self._real_limits():
                 degrees = temperatures[sensor]
                 hottest[sensor] = max(hottest.get(sensor, degrees), degrees)
             for fan, percent in step.percents.items():
@@ -2369,6 +2423,7 @@ class CoolingTest:
                     LONG_TEST_BAND_C,
                 )
                 for sensor, limit in self._limits.items()
+                if sensor not in self._board
             ),
             default=0.0,
         )
@@ -2378,7 +2433,7 @@ class CoolingTest:
     ) -> None:
         warming = [
             self._names[sensor]
-            for sensor in self._limits
+            for sensor in self._real_limits()
             if ends_at[sensor] - step.temperatures[sensor] >= _STILL_WARMS_C
         ]
         minutes = f"{CHECK_LASTS_S / 60:.0f} minutes"
@@ -2446,6 +2501,7 @@ class CoolingTest:
                 self._link.set_percent(fan, wanted[fan])
                 self._percents[fan] = wanted[fan]
                 self._moved = True
+                self._something_changed()
 
     def _lately(self, sensor: str) -> float:
         """What both of the last two readings reached: a single one can be wrong."""
@@ -2528,7 +2584,8 @@ class CoolingTest:
                 self._missed[sensor] = 0
                 if not self._is_new(sensor, value):
                     continue
-                self._look_for_a_wrong_sensor(sensor, name, value)
+                if not self._can_be_right(sensor, value):
+                    continue
                 self._read_at[sensor] = self._clock()
                 self._before[sensor] = self._latest[sensor]
                 self._latest[sensor] = value
@@ -2536,9 +2593,11 @@ class CoolingTest:
                 self._look_for_the_busy_card(sensor)
                 continue
             self._missed[sensor] += 1
-            if self._missed[sensor] <= _LONGEST_GAP_S:
+            if self._missed[sensor] <= _LONGEST_GAP_S or sensor in self._wrong:
                 continue
-            if self._can_sleep(sensor):
+            if sensor in self._board and sensor in self._limits:
+                self._do_without(sensor, "stopped showing a value")
+            elif self._can_sleep(sensor):
                 # A card that sleeps is not hot. The link ends the test if this one
                 # does not sleep.
                 if self._active:
@@ -2570,22 +2629,32 @@ class CoolingTest:
         self._report()
         return readings
 
-    def _look_for_a_wrong_sensor(self, sensor: str, name: str, value: float) -> None:
-        """Only until the first step is done, as later ones rely on its limit. Up and
-        down again: a part that gets hot may not lose its limit."""
-        if self._steps or not is_board(sensor) or sensor in self._wild:
+    def _can_be_right(self, sensor: str, value: float) -> bool:
+        """Whether this reading counts. Only those of the board are doubted."""
+        board = self._board.get(sensor)
+        if board is None or sensor in self._wrong:
+            return True
+        counts = board.counts(value)
+        # On the user's own curves, the load and the fans can change at any time.
+        if board.is_wrong and (self._percents or self._now.stage == "checking"):
+            self._do_without(sensor, "shows values that cannot be right")
+        return counts
+
+    def _something_changed(self) -> None:
+        for board in self._board.values():
+            board.start_again()
+
+    def _do_without(self, sensor: str, why: str) -> None:
+        """A sensor of the board. The other parts keep their limits, so the test can go
+        on as if this one had never had any."""
+        self._wrong.add(sensor)
+        if sensor not in self._limits:
             return
-        jump = value - self._latest[sensor]
-        if abs(jump) <= JUMPS_C:
-            return
-        if self._jumped.setdefault(sensor, jump) * jump > 0:
-            return
-        self._wild.add(sensor)
-        if self._limits.pop(sensor, None) is not None:
-            self._note(
-                f"{name} jumps up and down by many degrees within a second, so it "
-                "cannot be right. The test continued without its limit."
-            )
+        for limits in (self._limits, self._warm_to, self._room):
+            if sensor in limits:
+                limits[sensor] = math.inf
+        self._new_check = True
+        self._note(f"{self._names[sensor]} {why}, so the test ignored its limit.")
 
     def _check_gpu_sensor(self) -> None:
         said = self._gpu_sensor
@@ -2669,8 +2738,14 @@ class CoolingTest:
             self._sleep(min(left, _NAP_S))
 
     def _new_recording(self) -> Recording:
-        names = [sensor for sensor in self._names if sensor not in self._wild]
-        return Recording(names, self._read_every_s)
+        return Recording(self._names, self._read_every_s, self._has_to_settle)
+
+    def _has_to_settle(self, sensor: str) -> bool:
+        """The board's take long to warm up, and only matter close to a limit."""
+        if sensor not in self._board:
+            return True
+        limit = self._limits.get(sensor, math.inf)
+        return self._latest[sensor] >= limit - _MATTERS_BELOW_C
 
     def _note(self, text: str) -> None:
         if text not in self._notes:
@@ -2738,8 +2813,11 @@ def _temperatures(tried: CoolingStep | _TooHot) -> Mapping[str, float] | None:
     return tried.temperatures if isinstance(tried, CoolingStep) else None
 
 
-def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:
-    """An unsettled first step only makes a change look larger than it is."""
+def _changed_nothing(
+    full: CoolingStep, slower: CoolingStep, counts: Callable[[str], bool]
+) -> bool:
+    """An unsettled first step only makes a change look larger than it is. counts: not
+    a sensor that nobody waited for, which can still warm up from the load."""
     return (
         full.steady
         and slower.steady
@@ -2748,6 +2826,7 @@ def _changed_nothing(full: CoolingStep, slower: CoolingStep) -> bool:
         and all(
             abs(degrees - full.temperatures[sensor]) < MATTERS_C
             for sensor, degrees in slower.temperatures.items()
+            if counts(sensor)
         )
     )
 

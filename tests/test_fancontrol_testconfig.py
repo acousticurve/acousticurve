@@ -375,12 +375,10 @@ def test_a_board_sensor_that_cannot_be_right_has_no_limit(value: float | None) -
     assert maximums_of(on_board(4, "VRM MOS", value)).get("VRM MOS") is None
 
 
-def test_a_limit_on_the_board_is_always_a_guard() -> None:
+def test_fancontrol_acts_on_no_board_sensor_that_the_user_does_not_use() -> None:
+    """One wrong reading would have every fan at 100% in the middle of a step."""
     (vrm,) = list_temperatures(EMPTY_CONFIG, [on_board(4, "VRM MOS")])
     assert highest_limit(vrm) == 97
-    (guard,) = with_limits([vrm], {vrm.identifier: 90.0})
-    assert guard.guarded and guard.limit_c == 93
-    assert with_limits([vrm], {}) == []
-    (free,) = list_temperatures(EMPTY_CONFIG, [on_board(0, "System #1")])
-    (guard,) = with_limits([free], {free.identifier: 85.0})
-    assert guard.limit_c == 88
+    assert with_limits([vrm], {vrm.identifier: 70.0}) == []
+    (used,) = with_limits([replace(vrm, guarded=True)], {vrm.identifier: 70.0})
+    assert used.limit_c == 73

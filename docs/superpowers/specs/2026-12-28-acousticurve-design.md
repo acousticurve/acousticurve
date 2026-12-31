@@ -1457,7 +1457,7 @@ changing." Until 0.1.0 the test recorded these sensors and only noted that they 
 
 | Name | Part |
 | --- | --- |
-| VRM, MOS, VRM MOS, VSoC MOS, VREG | VRM |
+| VRM, MOS, VRM MOS, VSoC MOS, VREG, also as in "VRM1" and "CPU_VRM" | VRM |
 | PCH, Chipset, Southbridge, Northbridge | Chipset |
 | CPU, CPU Socket, PECI, CPUTIN, "PCH CPU" | The CPU as the board sees it. Not shown and without a limit: the CPU says it better |
 | PCIe x16, M2 #1, System #1, Motherboard | Its own name |
@@ -1477,8 +1477,25 @@ the start. A limit makes the sensor a part like any other: the test protects it,
 The sound test does not use these limits.
 
 **What cannot be right is left out:** no value, or 105 °C and more before the test (no limit); values that never change by
-0.25 °C, or that jump by more than 10 °C within a second (not in the results or curves). If one jumps up and down before
-the first step is done, the test goes on without its limit and says so. Later it keeps the limit, as a step may rely on it.
+0.25 °C, or that jump by more than 10 °C within a second (not in the results or curves).
+
+**A wrong sensor of the board never ends a test**, as there was none in 0.1.0 (`BoardSensor` in
+`measure/board_sensors.py`). Sensors of the CPU, GPU, RAM and drives are never doubted, nor is one of the board that the
+user's own curves follow.
+
+- A jump of more than 10 °C does not count for its first 10 seconds. A regulator that really gets hot is then protected 10
+  seconds later at most, and at once if it rises by 10 °C a second or less.
+- The test goes on without the limit, and says so in one sentence, if the sensor jumped and came back 3 times, went up and
+  down by 5 °C while neither the load nor a fan changed, or showed nothing for more than 10 seconds.
+- The test first looks at these sensors for 30 seconds. One that stays at exactly the same value, 80 °C or more and at
+  most 10 °C below its limit, loses it. The page only waits for such a sensor if people chose the limit, and then says
+  how to remove it.
+- If a limit goes during the check, the check begins again without it.
+- FanControl has no guard for these sensors during the test: one wrong value would have every fan at 100%, and no speeds
+  could be confirmed. Only the test itself watches them, once a second. If the app hangs or crashes meanwhile, FanControl
+  still protects all other parts, and the watchdog gives the fans back.
+- No step waits until such a sensor has settled, unless it is less than 15 °C below its limit. A slow one had made each
+  step longer.
 
 **Results.** What a fan does to these sensors counts from 2 °C on, and not from 1 °C as elsewhere: most only show whole
 degrees, and there are several. A fan that only cools such a part makes a difference. If the part has no limit, the text of
@@ -1498,7 +1515,12 @@ the work of the correction for drift, so both belong into the same version.
 | VRM with 90 °C, compared with no limit | 0 | +0.1 dB, the same on 99 of 120 PCs |
 | VRM with a limit that needs faster fans | 0 | +6.8 dB, and it stays within 1.3 °C of the limit |
 | VRM that always shows 45 °C | 0 | +0.2 dB, no curve follows it |
-| VRM that shows any number from 15 to 105 °C | 5 | +0.2 dB. In 115 tests the limit was dropped. The 5 stopped at two readings far above the limit, before it had jumped up and down |
+
+**A wrong sensor**, on 140 other simulated PCs whose VRM has a limit of 90 °C. It showed 110 °C for 1 to 3 seconds now and
+then, nothing for 20 seconds, any number from 15 to 105 °C, a number that wanders slowly or quickly, or always 82 °C. In
+each of these six cases, 11 tests ended early, all of them because of RAM or a drive. With a right sensor the same 11
+did, and without any sensor 13. The other tests lost the limit, unless they were over before the sensor failed, and 128
+of 140 had their speeds confirmed. The new curves were as loud as without a sensor, within 0.3 dB.
 
 On the owner's PC, the VRM is at 42 °C with all fans at 100% and at most 6 °C warmer with a slow one. A limit of 90 °C
 changes none of the six speeds. A limit of 50 °C would make five of them faster.

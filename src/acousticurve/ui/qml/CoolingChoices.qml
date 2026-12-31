@@ -335,7 +335,7 @@ Column {
                         LinkButton {
                             Accessible.name: `${text}: ${row.limit.part}`
                             anchors.verticalCenter: parent.verticalCenter
-                            text: row.limit.degrees ? "Remove" : "Set a limit"
+                            text: row.limit.degrees ? "Remove the limit" : "Set a limit"
                             visible: row.limit.can_be_removed || !row.limit.degrees
 
                             onClicked: choices.actions.set_limit(row.limit.part, row.limit.degrees ? 0 : row.limit.first)

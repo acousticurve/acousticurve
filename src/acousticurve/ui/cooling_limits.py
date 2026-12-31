@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import NamedTuple
 
 from ..fancontrol import guards
+from ..fancontrol.board import FIRST_LIMIT_C
 from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import Part, by_part, part_of, separate_gpus
 from ..limits import FULL_SPEED_C
@@ -34,9 +35,6 @@ _USUAL_C: Mapping[str, int] = {
 """Where nobody knows the maximum. Or the highest that the part allows, which is lower
 for most GPUs."""
 _LOWEST_C = 40
-_ON_BOARD_C = 90
-"""Of a part of the board whose maximum is known. The most that the BIOS of a Gigabyte
-board warns about for its voltage regulators."""
 _FIRST_C, _ABOVE_NOW_C = 80, 15
 """Where a limit begins that people set for a sensor without one."""
 _NO_LIMIT = 0
@@ -257,7 +255,7 @@ class PartLimits:
         lead = _lead(sensors)
         if part.board is not None:
             if lead.maximum_c is not None:
-                return _ON_BOARD_C
+                return round(FIRST_LIMIT_C)
             # The user's own curves follow this one, so the test protects it anyway.
             return round(lead.limit_c - FULL_SPEED_C) if lead.guarded else _NO_LIMIT
         usual = min(_USUAL_C[part.name], _below_protection(lead))

@@ -1,7 +1,7 @@
 """Readings once a second, and whether they have stopped changing."""
 
 import math
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 
 import numpy as np
 
@@ -41,8 +41,11 @@ class Recording:
         self,
         sensors: Iterable[str],
         read_every_s: Mapping[str, float] | None = None,
+        waits_for: Callable[[str], bool] = lambda sensor: True,
     ) -> None:
-        """read_every_s: where it is not every second."""
+        """read_every_s: where it is not every second. waits_for: whether a temperature
+        has to settle."""
+        self._waits_for = waits_for
         self._values: dict[str, list[float]] = {sensor: [] for sensor in sensors}
         self._power: dict[HeatSource, list[float]] = {"cpu": [], "gpu": []}
         self._length = 0
@@ -78,12 +81,14 @@ class Recording:
             return False
         seconds = np.arange(length) * INTERVAL_S
         seconds -= seconds.mean()
-        often = [s for s in self._values if s not in self._seldom]
+        waited = [s for s in self._values if self._waits_for(s)]
+        often = [s for s in waited if s not in self._seldom]
         seen = np.array([self._values[s][-length:] for s in often], float)
         per_minute = 60 * (seen.reshape(-1, length) @ seconds) / (seconds @ seconds)
         return bool(np.all(np.abs(per_minute) < _STEADY_PER_MINUTE)) and all(
             self._seldom_settled(sensor, every, windows)
             for sensor, every in self._seldom.items()
+            if sensor in waited
         )
 
     def _seldom_settled(self, sensor: str, every_s: float, windows: int) -> bool:

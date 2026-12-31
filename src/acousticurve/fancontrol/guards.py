@@ -247,8 +247,11 @@ def with_limits(
     allows it.
 
     A lower limit also adds a guard. One that is not lower adds none, as the cooling
-    test can pass one for every temperature. But it heats the memory, so that gets one,
-    and so does a sensor of the board, which has none without a limit.
+    test can pass one for every temperature. But it heats the memory, so that gets one.
+
+    A sensor of the board gets none, unless the user's own curves follow it. It can be
+    one that shows anything, and FanControl would act on that. The cooling test looks at
+    its limit itself.
     """
     if limits.keys() - {t.identifier for t in temperatures}:
         raise FanControlError(
@@ -265,11 +268,8 @@ def with_limits(
         replace(new, guarded=True)
         for old, new in zip(temperatures, lowered, strict=True)
         if old.guarded
-        or new.limit_c < old.limit_c
-        or (
-            (is_memory(old.identifier) or is_board(old.identifier))
-            and old.identifier in limits
-        )
+        or (new.limit_c < old.limit_c and not is_board(old.identifier))
+        or (is_memory(old.identifier) and old.identifier in limits)
     ]
 
 
