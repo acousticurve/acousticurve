@@ -4,8 +4,8 @@ The sound test finds the speeds at which your fans hum. The cooling test measure
 results, AcoustiCurve calculates new fan curves: as quiet as your temperature limits allow, and without the speeds that
 hum. It saves them as a new FanControl config, next to your own.
 
-**So far, the cooling test and the curves have only run in simulation**, with simulated PCs and a simulated FanControl.
-Stay at your PC during the test, and keep an eye on the temperatures for the first days with new curves.
+**So far, the cooling test has run on one real PC, and nobody has used the new curves on a real one yet.** Everything else
+was tested with simulated PCs and a simulated FanControl. Stay at your PC during the test, and keep an eye on the temperatures for the first days with new curves.
 
 ## Before you start
 

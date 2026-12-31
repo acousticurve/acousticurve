@@ -193,7 +193,8 @@ this effect. The curves that take it into account let the CPU pass its limit les
 17 instead of 31 of the 120 PCs whose fans have enough room to help. In return, their fans are about 1 dB louder under
 full load.
 
-Those are simulated PCs. The cooling test hasn't run on a real one yet. [Cooling test and new
+Those are simulated PCs. So far the cooling test has run on one real one, and there 6 of 12 busy cores took the CPU to its
+limit of 85 °C even with all fans at 100%, while all 12 together stayed at about 70 °C. [Cooling test and new
 curves](cooling-and-curves.md) explains how to use it.
 
 ## Further reading

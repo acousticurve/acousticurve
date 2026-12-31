@@ -12,8 +12,9 @@ on your PC.
 
 <!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
-**Status:** This is an early version. So far the sound test has been tested with simulated fans and on one real PC. The
-cooling test and the new curves have only run in simulation. Expect rough edges and stay at the PC during a test. [Try
+**Status:** This is an early version. So far it has been tested with simulated PCs and on one real one. The
+cooling test has run on that PC, but nobody has used the new curves on a real PC yet. Expect rough edges and stay at the
+PC during a test. [Try
 an early version](docs/testing-0.0.1.md) walks you through it.
 
 ## What you need

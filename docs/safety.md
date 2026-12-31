@@ -9,7 +9,8 @@ both the app and its helper and then reopening the app. In a separate check, Fan
 high temperature after the program controlling that fan had been ended. Closing FanControl during a test has not been
 tried with real fans. Full sound tests have only been run on that one PC, so stay at yours while a test runs.
 
-**The cooling test has only run in simulation so far.** It works differently: the PC is under load, and no fan has to
+**The cooling test has only run on one real PC so far**, with an earlier version of its protection. There, the fan settings
+were also restored within seconds when the test was ended from outside. It works differently from the sound test: the PC is under load, and no fan has to
 stop. Most of this page applies to both tests. [The cooling test](#the-cooling-test) lists what is different.
 
 ## Before the test
