@@ -1239,6 +1239,9 @@ change grows with the watts: from 60 to 40% they cost 4.3 Â°C at 154 W and 3.0 Â
   if there is no power reading.
 - *The needed speeds* let the CPU get as warm as its limit under this load too (9.18).
 - *No room.* If the CPU gets to its limit with all fans at 100%, the curves are made for the full load only.
+- *A higher limit after such a stop.* The check doesn't repeat this load, as nothing was measured that could correct the
+  speeds for it. The pages say that the new limit was not tried with it, and that the speeds are only confirmed for all
+  cores. A new test tries it.
 - *The check* only makes fans faster for this load, at most twice. If that is not enough, the speeds that the full load
   confirmed stay.
 

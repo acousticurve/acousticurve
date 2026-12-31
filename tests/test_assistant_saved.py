@@ -119,6 +119,11 @@ def test_a_few_busy_cores_are_told_with_their_numbers(tmp_path: Path) -> None:
     assert isinstance(hot, dict)
     assert hot["stopped_before_it_was_as_hot_as_it_gets"] is True
     assert "can't prevent that" in str(hot["text"])
+    lower = result.limits[sensor] - 4
+    raised = told(FewCores(few.loads, 4, few.sensors, too_hot=sensor, reached_c=lower))
+    assert isinstance(raised, dict)
+    assert raised["new_speeds_confirmed_for_this"] is False
+    assert "only confirmed for all cores" in str(raised["text"])
     assert "does not get hotter" in str(told(FewCores(few.loads)))
     assert told(None) == "Not tested."
 
