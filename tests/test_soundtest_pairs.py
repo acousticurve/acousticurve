@@ -3,7 +3,7 @@
 import threading
 from collections.abc import Sequence
 from dataclasses import replace
-from itertools import pairwise
+from itertools import combinations, pairwise
 from queue import SimpleQueue
 from typing import override
 
@@ -14,6 +14,7 @@ from test_soundtest import PC
 
 from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.arrays import Floats
+from acousticurve.fancontrol.model import Readings
 from acousticurve.measure.model import Progress, SoundTestError, Wish
 from acousticurve.measure.soundtest import (
     estimate_range,
@@ -315,6 +316,100 @@ def test_a_fan_without_rpm_at_another_speed_is_not_cleared(faster: float) -> Non
 
     pairs = pc.sound_test(None).run(drift, pc.cancelled).profile.pairs
     assert all(pair.rate_hz is not None for pair in pairs)
+
+
+def test_every_pair_has_its_turn_although_some_give_no_answer() -> None:
+    def like_fans() -> PC:
+        fans = [simulated_fan(f"Fan {i}") for i in range(5)]
+        for i, one in enumerate(fans):
+            one.hums_at, one.full_rpm = (0, 100), 1450 + 12 * i
+        return PC(fans, PERCENTS)
+
+    result = like_fans().run()
+    told: list[set[str]] = []
+    for _ in range(3):
+        pc = like_fans()
+        pc.plan = replace(pc.plan, earlier=result, most_pairs=9)
+
+        def stand_still(progress: Progress, pc: PC = pc) -> None:
+            if progress.stage == "pair":
+                message = progress.message.removeprefix("Listening to ")
+                told.append({*message.removesuffix(" together").split(" and ")})
+                pc.link.simulated["/fan 0"].stuck_rpm = 0
+                pc.link.simulated["/fan 1"].stuck_rpm = 0
+
+        result = pc.sound_test(None).run(stand_still, pc.cancelled)
+    assert {frozenset(pair) for pair in told} == {
+        frozenset(pair) for pair in combinations([f"Fan {i}" for i in range(5)], 2)
+    }
+    profile = result.profile
+    assert len(profile.pairs) == 3 and len(profile.undecided_pairs) == 7
+
+
+@pytest.mark.parametrize("rate_hz", [0.45, 0.65, 2.5])
+def test_a_slow_sound_of_the_room_is_not_taken_for_two_fans(rate_hz: float) -> None:
+    """A short recording would not show that it goes on."""
+    pc = three_fans()
+    hums = threading.Event()
+
+    class Room(FakeMicrophone):
+        @override
+        def record(self, seconds: float) -> tuple[Floats, int]:
+            begin = pc.clock.now
+            samples, rate = super().record(seconds)
+            if hums.is_set():
+                t = begin + np.arange(len(samples)) / rate
+                own = self.heard[-1]["/front"] / 60 * 9
+                for pitch in (own, own + rate_hz):
+                    samples = samples + 0.01 * np.sin(2 * np.pi * pitch * t)
+            return samples, rate
+
+    def begin(progress: Progress) -> None:
+        if progress.stage == "pair":
+            hums.set()
+            pc.link.simulated["/middle"].blades = 7
+
+    result = pc.sound_test(None, Room(pc.link, pc.clock)).run(begin, pc.cancelled)
+    assert not any(pair.rate_hz for pair in result.profile.pairs)
+
+
+@pytest.mark.parametrize("pitch_off", [0.985, 1.015])
+def test_a_pitch_that_is_a_little_off_does_not_clear_a_pair(
+    pitch_off: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They swell then, but at another rate than the readings tell."""
+    pc = three_fans()
+    read = pc.link.read
+    off: list[bool] = []
+
+    def wrong() -> Readings:
+        now = read()
+        rpm = now.rpm.get("/middle")
+        if not off or rpm is None:
+            return now
+        return replace(now, rpm={**now.rpm, "/middle": rpm * pitch_off})
+
+    monkeypatch.setattr(pc.link, "read", wrong)
+
+    def begin(progress: Progress) -> None:
+        if progress.stage == "pair":
+            off.append(True)
+
+    pairs = pc.sound_test(None).run(begin, pc.cancelled).profile.pairs
+    assert all(pair.rate_hz is not None for pair in pairs)
+
+
+def test_no_pair_is_cleared_by_a_single_recording() -> None:
+    pc = three_fans()
+    before: list[int] = []
+
+    def mute(progress: Progress) -> None:
+        if progress.stage == "pair":
+            before.append(pc.microphone.takes)
+            pc.link.simulated["/middle"].blades = 7
+
+    (pair,) = pc.sound_test(None).run(mute, pc.cancelled).profile.pairs
+    assert pair.rate_hz is None and pc.microphone.takes - before[0] >= 2
 
 
 def test_an_unexpected_error_costs_no_fan(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1093,8 +1093,11 @@ The detector of 8.3 reported only the first of these, so it misses real ones. At
    On the owner's PC, the first run of the listening step found three of four pairs, with swells of 2.0 to 2.7 dB, and
    took 53 to 106 seconds a pair. Two waits followed each other there that can go on together. Now a pair follows on
    another with the same fan at the same speed where that is about as good, a recording of one fan without the other
-   serves for the next pair as well, and one take is enough for a plain swell or for none at all. In a simulated PC, a
-   pair takes 22 to 36 seconds instead of 30 to 56.
+   serves for the next pair as well, and one take is enough for a plain swell. In a simulated PC, a pair that pulses takes
+   30 to 36 seconds instead of 54 to 56, and one that does not about 33. Two takes without a swell clear
+   a pair, and only if nothing swells at another rate either: an RPM reading can be 1% off while a fan takes up its
+   speed, which cleared 5 of 105 simulated pairs before, and none of 103 since. Pairs that gave no answer are kept in
+   Profile.undecided_pairs and come last the next time.
    A swell under 3 dB is only a remark on Results: the curves leave it alone, and nobody is told to do something about
    it. The depth includes swells at up to 0.6 Hz from the rate, as fans stray: in the recordings at about 1080 rpm it is
    3.9 instead of 2.9 dB, at 930 rpm 2.4 instead of 1.7.

@@ -313,7 +313,7 @@ def _faint_pairs(profile: Profile, fan: str | None = None) -> list[Message]:
 
 def not_together(profile: Profile) -> list[str]:
     """The pairs of fans that could pulse and were not listened to, or without a clear
-    answer, the likeliest first. It takes a moment to find them."""
+    answer, in the order of listening. It takes a moment to find them."""
     names = {f.identifier: f.name for f in profile.fans if f.identifier is not None}
     meetings = Pulses(profile).meetings(list(names))
     return [

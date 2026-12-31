@@ -144,6 +144,11 @@ class Pulses:
         self._th = th or Thresholds()
         self._fans = {f.identifier: _FanSound(f) for f in profile.fans if f.identifier}
         self._listened = {frozenset(pair.fans): pair for pair in profile.pairs}
+        self._tried = {
+            frozenset(fans): number
+            for number, fans in enumerate(profile.undecided_pairs, 1)
+        }
+        """The pairs without an answer so far, in the order of listening."""
         self._found: dict[tuple[str, str, float], list[tuple[float, Meeting]]] = {}
         """Where to listen, for each speed of the first fan."""
         self._close: dict[
@@ -187,6 +192,7 @@ class Pulses:
         """Where to listen to each pair of these fans whose tones can come close, those
         first that are most likely to be heard. Without the pairs that were listened
         to. Nothing is left out for being too faint, as fans can be louder together.
+        Those without an answer come last, so that they do not keep others waiting.
 
         Among pairs that are about as likely, one follows on another with the same fan
         at the same speed, as that saves the time to change it."""
@@ -200,10 +206,13 @@ class Pulses:
         now: dict[str, float] = {}
         used: dict[str, set[float]] = {}
         while clearest:
-            least = max(clearest.values()) - _AS_GOOD_DB
+            turns = {pair: self._tried.get(frozenset(pair), 0) for pair in clearest}
+            first = min(turns.values())
+            waiting = {p: c for p, c in clearest.items() if turns[p] == first}
+            least = max(waiting.values()) - _AS_GOOD_DB
             options = [
                 self._meeting(pair, now, used)
-                for pair, clear in clearest.items()
+                for pair, clear in waiting.items()
                 if clear >= least
             ]
             *_, meeting = max(options, key=lambda option: option[:3])

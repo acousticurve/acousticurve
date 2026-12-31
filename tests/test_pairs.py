@@ -368,3 +368,12 @@ def test_a_fan_keeps_its_speed_from_one_pair_to_the_next() -> None:
         for a, b in pairwise(meetings)
     ]
     assert sum(kept) >= 4
+
+
+def test_pairs_without_an_answer_come_last_the_latest_at_the_end() -> None:
+    fans = [fan(f"/chip/control/{i}", top_rpm=1500 + 10 * i) for i in range(4)]
+    names = [f.identifier or "" for f in fans]
+    first, second, *_ = Pulses(profile(*fans)).meetings(names)
+    tried = replace(profile(*fans), undecided_pairs=[second.fans, first.fans])
+    order = [meeting.fans for meeting in Pulses(tried).meetings(names)]
+    assert len(order) == 6 and order[-2:] == [second.fans, first.fans]

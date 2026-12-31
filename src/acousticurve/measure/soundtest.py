@@ -192,9 +192,13 @@ _ONLY_PAIRS_MOST_S = 300.0
 _PAIR_S = 40.0
 """For one pair: to take up its speeds, and one to three recordings."""
 _PAIR_RECORD_S = 11.0
+_EASY_RATES_HZ = 1.8, 4.0
+"""Swells a second that a short recording shows well. For any other, the speed of one
+fan is set once more, by what the fans really do."""
 _GOOD_RATES_HZ = 0.8, 6.0
-"""Swells a second that a recording shows well. For any other, the speed of one fan is
-set once more, by what the fans really do."""
+"""Those that a recording must show, or the two do not pulse."""
+_SLOWEST_SEEN_HZ = 0.4
+"""Four swells in a recording."""
 _MOST_MOVED = 8.0
 """Percent, for that."""
 _RATE_OFF_HZ, _RATE_OFF = 0.6, 0.0025
@@ -206,6 +210,8 @@ _PLAIN = 2.0
 """So many times what a swell needs at least, and it is not a chance, even while
 something else is heard as well."""
 _CONTROL_LEAST_S = 5.0
+_CONTROL_SWELLS = 5
+"""In a recording shorter than these take, a slow swell cannot be seen."""
 _ALONE_FOR_S = 300.0
 """How long a recording of one fan without the other stands for the room."""
 _APART_HZ = 14.0
@@ -213,8 +219,6 @@ _APART_HZ = 14.0
 another sound in the room."""
 _MOST_OF_IT = 0.7
 """Of that, and the recording can begin."""
-_NOTHING = 3.0
-"""Times the noise. No swell at all: one take is enough."""
 _REGULAR = 6.0
 """In recordings on a real PC the swells of two fans stood 6.7 times above the noise."""
 
@@ -483,6 +487,7 @@ class SoundTest:
         self._room_db: float | None = None
         self._finished: list[FanResult] = []
         self._pairs: list[ListenedPair] = []
+        self._undecided: list[tuple[str, str]] = []
         self._alone: dict[str | None, _Alone] = {}
         """The latest of each fan."""
         self._listened_s = 0.0
@@ -633,6 +638,7 @@ class SoundTest:
             heat=self._heat_at_end(why),
             temperatures=self._heat,
             pairs=list(self._pairs),
+            undecided_pairs=list(self._undecided),
         )
         if earlier is None:
             return SoundTestResult(profile, dict(self._spectra))
@@ -1106,6 +1112,8 @@ class SoundTest:
                 heard = self._hear_pair(meeting, fans, which)
                 if heard is not None:
                     self._pairs.append(heard)
+                else:
+                    self._undecided.append(meeting.fans)
                 self._done += 1
         except _SkippedError:
             _logger.info("The rest of the pairs was skipped")
@@ -1165,7 +1173,7 @@ class SoundTest:
         mover = self._bring_together(pair, percents)
         freqs = self._tones_now(meeting, pair)
         apart = freqs[mover] - freqs[1 - mover]
-        if None not in meeting.rpms and not _swells_well(apart):
+        if None not in meeting.rpms and not _is_within(apart, _EASY_RATES_HZ):
             wanted = freqs[1 - mover] + math.copysign(AIM_HZ, apart)
             moved = percents[mover] * (wanted / freqs[mover] - 1)
             moved = min(max(moved, -_MOST_MOVED), _MOST_MOVED)
@@ -1197,11 +1205,19 @@ class SoundTest:
                 continue
             if not is_unspoiled(taken.recording, self._th):
                 continue
-            if None in meeting.rpms or not _swells_well(freqs[0] - freqs[1]):
+            middle, apart = sum(freqs) / 2, abs(freqs[0] - freqs[1])
+            # The two could swell too slowly to see, for all that the readings tell.
+            slow = apart - _rate_off_hz(middle) < _SLOWEST_SEEN_HZ
+            if None in meeting.rpms or slow or not _is_within(apart, _GOOD_RATES_HZ):
                 # One of them may run at another speed than in the sweep.
                 raise _UndecidedError("no swell, but the speeds may be wrong for one")
+            other_rate = self._swell_at(middle, 0.0, FASTEST_HZ)
+            if other_rate is not None and _is_clear(other_rate):
+                # They may still be on the way to their speeds.
+                self._settle(pair)
+                continue
             silent += 1
-            if silent == _SILENT_TAKES or found.regular <= _NOTHING:
+            if silent == _SILENT_TAKES:
                 return _listened(pair, percents, freqs[meeting.louder], None)
         raise _UndecidedError("something else was heard as well")
 
@@ -1298,8 +1314,9 @@ class SoundTest:
         off = _rate_off_hz(middle)
         rates = heard.rate_hz - off, heard.rate_hz + off
         # As long as it takes for this swell to show plainly. Shorter for a strong one.
-        seconds = _PAIR_RECORD_S * _PLAIN * _REGULAR / heard.regular
-        seconds = min(max(seconds, _CONTROL_LEAST_S), _PAIR_RECORD_S)
+        strong_s = _PAIR_RECORD_S * _PLAIN * _REGULAR / heard.regular
+        slow_s = _CONTROL_SWELLS / max(rates[0], 0.1)
+        seconds = min(max(strong_s, slow_s, _CONTROL_LEAST_S), _PAIR_RECORD_S)
         stays = [1 - mover, mover]
         known = [
             n for n in stays if self._was_silent(pair[n], freqs[n], rates, seconds)
@@ -1387,7 +1404,9 @@ class SoundTest:
             taken = self._record(pair, seconds)
             self._speeds += 1
             found = self._swell_at(freq_hz, *rates)
-            if found is not None and _is_clear(found):
+            if found is None:
+                raise _UndecidedError("the two swell too slowly to tell")
+            if _is_clear(found):
                 raise _UndecidedError("the swell goes on without one of them")
             if disturbance(taken.around, None) is None and is_unspoiled(
                 taken.recording, self._th
@@ -2003,8 +2022,8 @@ def _ended_by(why: Exception | None) -> str | None:
             return "stop" if str(why) == STOPPED else "fault"
 
 
-def _swells_well(apart_hz: float) -> bool:
-    slowest, fastest = _GOOD_RATES_HZ
+def _is_within(apart_hz: float, rates_hz: tuple[float, float]) -> bool:
+    slowest, fastest = rates_hz
     return slowest <= abs(apart_hz) <= fastest
 
 
@@ -2110,7 +2129,16 @@ def _joined(earlier: Profile, later: Profile) -> Profile:
         heat=earlier.heat if only_pairs else later.heat,
         temperatures=joined(earlier.temperatures, later.temperatures),
         pairs=[*earlier.pairs, *later.pairs],
+        undecided_pairs=_undecided(earlier, later),
     )
+
+
+def _undecided(earlier: Profile, later: Profile) -> list[tuple[str, str]]:
+    """Those that were tried last at the end."""
+    settled = {frozenset(pair.fans) for pair in later.pairs}
+    settled |= {frozenset(pair) for pair in later.undecided_pairs}
+    before = [p for p in earlier.undecided_pairs if frozenset(p) not in settled]
+    return [*before, *later.undecided_pairs]
 
 
 def _with_later[T](earlier: Mapping[str, T], later: Mapping[str, T]) -> dict[str, T]:
