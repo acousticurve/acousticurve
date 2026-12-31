@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from .effects import Effect
 from .speeds import FULL, Range, Speeds
 
+_MOST_SENSORS = 3
+"""Of one part, to be named one by one."""
+
 
 def why(
     effects: Sequence[Effect],
@@ -56,11 +59,14 @@ def _averages(
     averaged: Mapping[str, int],
     names: Mapping[str, str],
 ) -> list[str]:
-    """A part can have several sensors, such as the hot spot of a GPU. Each is named if
-    they are not all averaged over the same time."""
+    """A part can have several sensors, such as the hot spot of a GPU. A few are named
+    if they are not all averaged over the same time."""
     times = {sensor: averaged.get(sensor) for sensor in sensors}
     if len({*times.values()}) == 1:
         times = {part: times[sensors[0]]}
+    known = sorted(seconds for seconds in times.values() if seconds is not None)
+    if len(known) > _MOST_SENSORS:
+        return [f"of {part}'s sensors over {known[0]} to {known[-1]} seconds"]
     return [
         f"of {names.get(one, one)} over {seconds} seconds"
         for one, seconds in times.items()
@@ -153,6 +159,20 @@ def not_heated(names: Sequence[str]) -> str:
         f"The test did not heat {listed(names)}, so how well your fans cool {them} is "
         f"not known. All fans with a new curve speed up close to {limit} and run at "
         "100% there."
+    )
+
+
+def only_warmed(names: Sequence[str]) -> str:
+    """By the heat of other parts."""
+    if len(names) == 1:
+        it, they, limit, own = "it", "it", "its limit", "its own"
+    else:
+        it, they, limit, own = "them", "they", "their limits", "their own"
+    return (
+        f"The test had no load for {listed(names)}, only the heat of other parts. The "
+        f"new speeds keep {it} below {limit} with that heat. With a load of {own}, "
+        f"{they} can get hotter. All fans with a new curve then speed up close to "
+        f"{limit} and run at 100% there."
     )
 
 

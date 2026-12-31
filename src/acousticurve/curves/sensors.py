@@ -62,8 +62,16 @@ def was_heated(sensor: str, result: CoolingResult) -> bool:
     """Whether the test shows how warm it gets under a load of its own."""
     ran = {load for step in result.steps for load in loads_that_ran(step)}
     own = _HEATED_BY.get(part_name(sensor, result).name, ran)
-    if ran.isdisjoint(own):
-        return False
+    return not ran.isdisjoint(own) and _got_warm(sensor, result)
+
+
+def warmed_by_others(sensor: str, result: CoolingResult) -> bool:
+    """Whether the test shows how warm it gets from the heat of other parts, but not
+    under a load of its own."""
+    return not was_heated(sensor, result) and _got_warm(sensor, result)
+
+
+def _got_warm(sensor: str, result: CoolingResult) -> bool:
     rises = [
         float(values[-1] - values[0])
         for log in result.load_rises
