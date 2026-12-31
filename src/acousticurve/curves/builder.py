@@ -60,6 +60,8 @@ from .speeds import FULL, Speeds, next_from, total_level
 _NARROWEST_C = 10.0
 """Steeper curves make a fan swing."""
 _WIDEST_C = 20.0
+"""Only for a chip. RAM and drives can be so warm without any work, and would never let
+the fans be quiet."""
 _CLOSE_C = 5.0
 """Everyday use may come this near to the limit of a part that the test did not heat."""
 
@@ -72,8 +74,11 @@ _UNKNOWN_SHARE = 2 / 3
 _SLOWER_AFTER_C = 7.0
 """More than a curve's steepest part cools at once, or the fans would hunt there."""
 _UNKNOWN_SLOWER_AFTER_C = 10.0
-"""Where nobody knows how much the fans cool. A jump over humming speeds can cool more
-than the other one allows for."""
+"""For a chip of which nobody knows how much the fans cool it. A jump over humming
+speeds can cool more than the other one allows for."""
+_SLOW_PART_SLOWER_AFTER_C = 5.0
+"""For all but chips. After a load they cool down for many minutes, to a temperature not
+far below the start of their curve."""
 
 _COLD_C, _COOL_C = 20.0, 50.0
 """Between these a PC counts as cool: every curve is at its quiet speed there."""
@@ -430,7 +435,7 @@ def _rise(
         return _Rise(limit, limit, speeds.quiet)
     usual = followed.everyday_c
     latest = limit - _NARROWEST_C
-    earliest = latest if followed.hard_disk else limit - _WIDEST_C
+    earliest = limit - _WIDEST_C if followed.chip else latest
     start = max(earliest, min(earliest if usual is None else usual, latest))
     return _Rise(start, limit, at_limit)
 
@@ -443,6 +448,12 @@ def _graph(
     taken: set[str],
 ) -> GraphCurve:
     up, down = (_UP_S, _DOWN_S) if one.sudden else (_SLOW_UP_S, _SLOW_DOWN_S)
+    if not one.chip:
+        slower_after = _SLOW_PART_SLOWER_AFTER_C
+    elif one.heated:
+        slower_after = _SLOWER_AFTER_C
+    else:
+        slower_after = _UNKNOWN_SLOWER_AFTER_C
     return GraphCurve(
         unique_name(f"{fan} from {one.name}", taken),
         one.source,
@@ -452,7 +463,7 @@ def _graph(
         # Averaging already holds back short spikes.
         0.0 if one.averaging.seconds is not None else up,
         down,
-        _SLOWER_AFTER_C if one.heated or one.hard_disk else _UNKNOWN_SLOWER_AFTER_C,
+        slower_after,
     )
 
 
