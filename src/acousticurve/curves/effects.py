@@ -36,10 +36,12 @@ class Effect:
     """False: the temperature was still changing in the steps this rests on."""
     too_warm: bool = False
     """The quiet speed is slower than any that kept this cool enough in the test."""
+    times_noticeable: float = math.inf
+    """The difference at the speeds of the test. From 1 on it is more than chance."""
 
     @property
     def matters(self) -> bool:
-        return self.too_warm or self.degrees >= MATTERS_C
+        return self.too_warm or self.times_noticeable >= 1
 
 
 @dataclass(frozen=True, eq=False)
@@ -121,12 +123,14 @@ class CoolingModel:
         self._missing: Mapping[str, float] = {}
         """Degrees for each percent that a fan is below full speed."""
 
-    def corrected(self, checks: Sequence[CoolingStep]) -> CoolingModel:
+    def corrected(
+        self, checks: Sequence[CoolingStep], *, only_warmer: bool = False
+    ) -> CoolingModel:
         """For speeds between those of the last check and full speed.
 
         Fans that share an airflow do more together than the sum says. The difference
-        is spread over them by how much each was slowed. Never search slower speeds with
-        this: it makes them look good.
+        is spread over them by how much each was slowed. Slower speeds may only be
+        searched with only_warmer, as the rest makes them look good.
         """
         if not checks or not checks[-1].percents.keys() >= {*self.fans}:
             return self
@@ -138,9 +142,13 @@ class CoolingModel:
         model = copy.copy(self)
         model._checked = speeds
         model._missing = {
-            sensor: (measured - self.temperature(sensor, speeds)) / slowed
+            sensor: missing / slowed
             for sensor in self.sensors
             if (measured := max(_values(last, sensor), default=None)) is not None
+            and (
+                (missing := measured - self.temperature(sensor, speeds)) > 0
+                or not only_warmer
+            )
         }
         return model
 
@@ -297,7 +305,35 @@ class CoolingModel:
             fan, sensor, 100
         )
         too_warm = quiet < self.slowest_safe(fan, sensor)
-        return Effect(fan, sensor, most, settled, too_warm)
+        # What is estimated for slower speeds would only make chance look bigger.
+        slowest = max(quiet, self.slowest_measured(fan))
+        times = self.times_noticeable(fan, sensor, slowest, FULL)
+        return Effect(fan, sensor, most, settled, too_warm, times)
+
+    def times_noticeable(
+        self, fan: str, sensor: str, slow: float, fast: float
+    ) -> float:
+        """How much cooler this gets with the fan at the faster speed. From 1 on it is
+        more than chance."""
+        return max(
+            self.added(load, sensor, fan, slow) - self.added(load, sensor, fan, fast)
+            for load in self.constraints(sensor)
+        ) / self.noticeable_c(sensor)
+
+    def matter_together(self, sensor: str, quiet: Mapping[str, float]) -> bool:
+        """Whether these fans cool it noticeably with each other. Each may do too little
+        for that by itself."""
+        slowest = {f: max(p, self.slowest_measured(f)) for f, p in quiet.items()}
+        most = max(
+            sum(
+                self.added(load, sensor, fan, percent)
+                - self.added(load, sensor, fan, FULL)
+                for fan, percent in slowest.items()
+            )
+            for load in self.constraints(sensor)
+        )
+        # What each of them is off by chance adds up like this.
+        return most >= self.noticeable_c(sensor) * math.sqrt(max(len(quiet), 1))
 
     def _speeds(self, fan: str, loads: tuple[Load, ...]) -> list[float]:
         return [step.percents[fan] for step in self._steps if step.loads == loads]

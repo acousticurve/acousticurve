@@ -157,8 +157,14 @@ class CurveCheck:
     def _quietest(
         self, choices: Mapping[str, Speeds], targets: Mapping[str, float]
     ) -> dict[str, float]:
+        """A fan that cools nothing would only get louder, so it is left as it is, as
+        long as the others are enough."""
+        idle = {fan: self._known[fan] for fan in self._basis.idle}
+        useful = {fan: one for fan, one in choices.items() if fan not in idle}
         searched = self._basis.searched(self._few)
-        return quietest_speeds(searched, choices, self._others, targets)
+        held = {**self._others, **idle}
+        found = quietest_speeds(searched, useful, held, targets)
+        return dict.fromkeys(choices, FULL) if _all_full(found) else {**idle, **found}
 
     def _ran_at(self, percents: Mapping[str, float]) -> None:
         """Nothing is known about slower speeds than these."""
@@ -243,10 +249,14 @@ class CurveCheck:
         return min(found, key=self._loudness, default=None)
 
     def _half_way(self) -> dict[str, float]:
-        return {
+        idle = {fan: self._known[fan] for fan in self._basis.idle}
+        faster = {
             fan: next_from(speeds, (self._known[fan] + FULL) / 2)
             for fan, speeds in self._choices()
         }
+        # Those that cool nothing only have to help once the others can do no more.
+        enough = any(p < FULL for fan, p in self._known.items() if fan not in idle)
+        return {**faster, **idle} if enough else faster
 
     def _loudness(self, percents: Mapping[str, float]) -> float:
         speeds = self._basis.speeds

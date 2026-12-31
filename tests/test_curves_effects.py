@@ -209,3 +209,18 @@ def test_a_warmer_room_later_in_the_test_is_no_noise() -> None:
     later = [replace(s, temperatures={CPU: 73.0}, part=1) for s in ONE_AT_A_TIME[:1]]
     model = CoolingModel([*ONE_AT_A_TIME, *later * 4])
     assert model.noticeable_c(CPU) < 1
+
+
+def test_fans_that_each_do_too_little_can_matter_together() -> None:
+    def warmer(per_fan: float) -> CoolingModel:
+        slow = [
+            step(40, 100, {CPU: 70 + per_fan}),
+            step(100, 40, {CPU: 70 + per_fan}),
+        ]
+        return CoolingModel([step(100, 100, {CPU: 70}), *slow])
+
+    slowest = {FRONT: 40.0, REAR: 40.0}
+    for degrees, together in ((0.8, True), (0.6, False)):
+        model = warmer(degrees)
+        assert not model.effect(FRONT, CPU, 40).matters
+        assert model.matter_together(CPU, slowest) is together

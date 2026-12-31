@@ -111,17 +111,19 @@ class _Alone:
         return Need(faster, frozenset(cools | faster.keys()))
 
     def _most(self, fan: str) -> float:
-        if any(
-            self._quiet[fan] < self._model.slowest_safe(fan, sensor)
+        """1 or more if it cools this part noticeably."""
+        effects = [
+            self._model.effect(fan, sensor, self._quiet[fan])
             for sensor in self._allowed
-        ):
+        ]
+        if any(effect.too_warm for effect in effects):
             return math.inf
-        # What is estimated for slower speeds would only make chance look bigger.
-        slowest = max(self._quiet[fan], self._model.slowest_measured(fan))
-        return _times_noise(self._model, self._allowed, fan, slowest, FULL)
+        return max(effect.times_noticeable for effect in effects)
 
     def _gains(self, fan: str, percent: float) -> float:
-        return _times_noise(self._model, self._allowed, fan, self._quiet[fan], percent)
+        return _times_noticeable(
+            self._model, self._allowed, fan, self._quiet[fan], percent
+        )
 
     def _quietest(self, follow: Collection[str]) -> dict[str, float] | None:
         """None if these fans are not enough, with all others at their quiet speeds."""
@@ -148,29 +150,28 @@ def _up_to(
     that. A fan that no part needs so fast by itself does so for the one that gains
     most."""
     for fan, percent in joint.items():
-        cooled = [part for part, need in found.items() if fan in need.cools]
-        reached = [found[part].speeds.get(fan, quiet[fan]) for part in cooled]
-        if not cooled or max(reached) >= percent:
+        reached = [need.speeds.get(fan, quiet[fan]) for need in found.values()]
+        fastest = max(reached, default=percent)
+        if fastest >= percent:
             continue
+        # Without any that it cools noticeably, only a check can have asked for this.
+        cooled = [part for part, need in found.items() if fan in need.cools] or found
         most = max(
-            cooled, key=lambda part: _times_noise(model, part, fan, max(reached), FULL)
+            cooled,
+            key=lambda part: _times_noticeable(model, part, fan, fastest, percent),
         )
         need = found[most]
-        found[most] = replace(need, speeds={**need.speeds, fan: percent})
+        found[most] = Need({**need.speeds, fan: percent}, need.cools | {fan})
     return found
 
 
-def _times_noise(
+def _times_noticeable(
     model: CoolingModel, sensors: Collection[str], fan: str, slow: float, fast: float
 ) -> float:
-    """How much cooler any of these gets with this fan at the faster speed, compared
-    with the smallest difference that the test can tell from chance."""
     return max(
-        (model.added(load, sensor, fan, slow) - model.added(load, sensor, fan, fast))
-        / model.noticeable_c(sensor)
+        model.times_noticeable(fan, sensor, slow, fast)
         for sensor in sensors
         if sensor in model.sensors
-        for load in model.constraints(sensor)
     )
 
 

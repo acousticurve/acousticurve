@@ -84,8 +84,8 @@ def test_chance_is_no_cooling_even_if_the_quiet_speed_was_never_tested() -> None
         fan: usable_speeds(sound(FRONT, percents=(10, 25, 50, 75, 100)), 10)
         for fan in model.fans
     }
-    full = dict.fromkeys(model.fans, 100.0)
-    found, _ = needs(model, {CPU: 80}, full, speeds=much_slower)
+    joint = {FRONT: 100.0, FLOOR: 10.0}
+    found, _ = needs(model, {CPU: 80}, joint, speeds=much_slower)
     assert found[CPU,].cools == {FRONT}
 
 

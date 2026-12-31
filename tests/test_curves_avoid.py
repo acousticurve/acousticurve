@@ -287,7 +287,7 @@ def test_the_quiet_speeds_of_a_plan_do_not_pulse(tones: Tones) -> None:
     after = made()
     assert quiet_of(after) == {FRONT: 20, REAR: 25, FLOOR: 20}
     assert needed_of(after) == needed_of(before)
-    for part in ("CPU", "GPU", "DIMM #1"):
+    for part in ("CPU", "DIMM #1"):
         assert value(graph(after, f"Exhaust from {part}"), 20) == 25
     front, rear, _ = after.fans
     assert "Runs at" not in front.why
@@ -464,9 +464,10 @@ def test_a_faster_quiet_speed_must_not_pulse_under_load(tones: Tones) -> None:
 
 def test_a_speed_against_pulsing_is_not_needed_to_cool() -> None:
     fan = usable_speeds(sound(FRONT), 20)
-    text = why([], {}, fan, 45, 40, {}, {})
+    text = why([], (), {}, fan, 45, 40, {}, {}, constant=False)
     assert "cool enough with this one at 40% under load." in text
-    assert "stays at 20 to 45%" in why([], {}, fan, 45, None, {}, {})
+    text = why([], (), {}, fan, 45, None, {}, {}, constant=True)
+    assert "stays at 20% all the time" in text
 
 
 def test_a_faster_quiet_speed_counts_under_load_too(tones: Tones) -> None:

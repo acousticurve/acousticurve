@@ -150,7 +150,7 @@ def test_a_speed_that_got_too_warm_is_too_slow(protected: bool) -> None:
     stays_cool(plan, SLOWEST_TOO_WARM)
     needed = {fan.identifier: fan.needed_percent for fan in plan.fans}
     assert needed["front"] >= 50 and needed["rear"] >= 50
-    assert needed["floor"] == 25
+    assert needed["floor"] == 20, "it cools nothing"
 
 
 def test_fans_finished_before_the_stop_get_curves() -> None:
@@ -218,7 +218,7 @@ def test_every_choice_of_limits_keeps_each_part_below_its_maximum(below: int) ->
     stays_cool(plan, limits, room + 3)
     cool = dict.fromkeys(limits, 30.0)
     for fan in plan.fans:
-        for sensor in maximums:
+        for sensor in (e.sensor for e in fan.effects if e.matters):
             warm = cool | {sensor: limits[sensor] + FULL_SPEED_C}
             assert planned(plan, fan.curve, warm) == FULL, (fan.name, sensor)
 
