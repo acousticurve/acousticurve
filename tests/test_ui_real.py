@@ -57,8 +57,9 @@ def test_gives_fans_back_from_a_crash_before_connecting(
         return False
 
     def connect(
-        folder: Path, told: Told, only_nvidia: Callable[[], bool]
+        folder: Path, told: Told, only_nvidia: Callable[[], bool], recorder: object
     ) -> link_module.FanControlLink:
+        assert recorder is not None
         assert told == Told("some/sensor", {"A CPU": 95})
         assert only_nvidia is graphics_load.has_only_an_nvidia_card
         calls.append(("connect", folder))
