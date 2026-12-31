@@ -1,5 +1,6 @@
 """What the fans do for a part that gets hotter than its limit."""
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
@@ -26,7 +27,7 @@ from acousticurve.curves.basis import find_basis
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.export import export_config
 from acousticurve.curves.plan import CurvePlan, GraphCurve
-from acousticurve.measure.cooling_model import CoolingResult
+from acousticurve.measure.cooling_model import CoolingResult, Load, TemperatureLog
 
 ALL = (FRONT, REAR, FLOOR)
 PARTS = (CPU, GPU, RAM)
@@ -127,9 +128,26 @@ def test_a_part_without_a_load_of_its_own_has_its_fans_before_the_limit() -> Non
     assert at_limit[REAR] == at_limit[FLOOR] == 20
 
 
+@pytest.mark.parametrize("loads", [("cpu", "gpu"), ("cpu", "gpu", "ram")])
+def test_fans_get_quiet_again_after_a_load(loads: tuple[Load, ...]) -> None:
+    """RAM and drives are warm when they do nothing, and take long to cool down. A quick
+    test records no everyday use, so nobody knows how warm."""
+    at_25 = {FRONT: {CPU: 12, RAM: 5}, REAR: {CPU: 12}}
+    measured = result({CPU: 65, RAM: 55}, at_25, {CPU: 75, RAM: 65})
+    steps = [replace(step, loads=loads) for step in measured.steps]
+    without = TemperatureLog(1, {})
+    measured = replace(cooling(steps, measured.limits), everyday=without)
+    made = build_plan(SOUNDS, measured, {})
+    cools_down = [50 + 14 * math.exp(-t / 400) for t in range(1800)]
+    speeds = ran(made, RAM, [50.0] * 300 + [64.0] * 1800 + cools_down)
+    assert speeds[299] == dict.fromkeys(ALL, 20)
+    assert speeds[2000][FRONT] > 20, "the load needs a faster fan"
+    assert speeds[2100 + 900] == dict.fromkeys(ALL, 20), "15 minutes later"
+
+
 @pytest.mark.parametrize(
     ("name", "limit", "starts", "slower_after"),
-    [("Drive", 50, 45, 7), ("SSD", 70, 55, 10)],
+    [("Drive", 50, 45, 5), ("SSD", 70, 55, 5)],
 )
 def test_a_hard_disk_is_not_far_below_its_limit_when_it_does_nothing(
     name: str, limit: float, starts: float, slower_after: float

@@ -237,6 +237,9 @@ a limit, every fan that may cool this part runs at 100%. If that is not enough, 
 all fans do from 5 °C above it. For a CPU or GPU, that second step looks at the average of a minute, so that a jump of a
 few seconds doesn't make every fan loud. A fan that cooled nothing in the test stays quiet until then.
 
+**After a load, the fans get quiet step by step.** RAM and drives take many minutes to cool down. A fan that runs for them
+slows down each time they are 5 °C cooler.
+
 **Fewer fans that pulse together.** Two fans with almost the same tone sound like one that swells and fades. At the
 speeds that your fans have while your PC is cool, and at those that they need under load, the app looks for a way out: one
 of them then runs a little faster, and its sentence says so, as in "Runs at 45% instead of 40% under load, because it

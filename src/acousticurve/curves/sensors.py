@@ -54,6 +54,8 @@ class Followed:
     """Seldom warmer than this in everyday use."""
     heated: bool
     """By a load of the test, all of them."""
+    chip: bool
+    """A CPU or GPU, which its own load can heat in seconds. All others are slow."""
     hard_disk: bool
     """Or a drive that may be one. Its limit is only a little above what it has without
     any work."""
@@ -176,6 +178,7 @@ def follow(
         heats_suddenly(key, rises),
         _usual(everyday, key, averaging),
         all(was_heated(sensor, result) for sensor in group),
+        part_name(key, result).source is not None,
         part_name(key, result).name == "Drive",
     )
 
@@ -185,8 +188,7 @@ def over_a_minute(
 ) -> tuple[str, tuple[Sensor, ...]]:
     """What to follow if a jump of some seconds must not count, and the sensors that it
     needs beside those of its own."""
-    is_chip = part_name(one.sensors[0], result).source is not None
-    if not is_chip or (one.averaging.seconds or 0) >= _NEARLY_A_MINUTE_S:
+    if not one.chip or (one.averaging.seconds or 0) >= _NEARLY_A_MINUTE_S:
         return one.source, ()
     names = [_new_name(f"{result.names[s]} (minute)", taken) for s in one.sensors]
     averages = [

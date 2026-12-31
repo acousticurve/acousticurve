@@ -3,6 +3,7 @@
 FanControl was watched on version 288: once the response time has passed it applies the
 reading from that long ago, also when a spike is over by then. It ignores changes within
 the hysteresis band, and limits how fast each fan changes. It updates once a second.
+A replay of a recorded run gave the speeds of the real one within some percent.
 """
 
 from collections import deque
@@ -113,7 +114,7 @@ class Graph:
         before = self.past[max(0, len(self.past) - 1 - self.up)]
         long_before = self.past[max(0, len(self.past) - 1 - self.down)]
         lowest, highest = self.degrees[0], self.degrees[-1]
-        if before > self.applied + self.band_up or before >= highest > self.applied:
+        if before >= self.applied + self.band_up or before >= highest > self.applied:
             self.applied = before
         elif reading < self.applied and (
             long_before < self.applied - self.band_down
