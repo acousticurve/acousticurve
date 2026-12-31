@@ -753,6 +753,19 @@ def test_fans_speed_up_early_for_a_part_that_stayed_cool_in_the_test() -> None:
     assert graph(with_gpu(45), "Front intakes from CPU").slower_after_c == 7
 
 
+def test_a_part_that_other_parts_warmed_speeds_up_only_the_fans_that_cool_it() -> None:
+    """The test shows which those are, but not how hot its own load makes it."""
+    steps = [replace(step, loads=("cpu", "gpu")) for step in STEPS]
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    made = build_plan(fans, cooling(steps, LIMITS), {})
+    (ram,) = [t for t in made.temperatures if t.sensors == (RAM,)]
+    assert not ram.heated
+    names = {name for name in curves(made) if "DIMM" in name}
+    assert names == {"Exhaust from DIMM #1"}
+    assert value(graph(made, "Exhaust from DIMM #1"), 55) == made.fans[1].needed_percent
+    assert made.fans[1].why.startswith("Follows the RAM and the CPU.")
+
+
 def test_a_gpu_that_only_warmed_with_the_case_was_not_heated() -> None:
     steps = [replace(step, loads=("cpu", "ram")) for step in STEPS]
     fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
@@ -842,6 +855,13 @@ def test_no_fan_is_planned_slower_than_it_was_checked() -> None:
     measured = {NAMES[s]: t for s, t in result.checks[0].temperatures.items()}
     assert expected == pytest.approx(measured)
     assert not any(t.estimate for t in made.temperatures), "measured together"
+
+
+def test_memory_gets_faster_fans_later_than_a_chip() -> None:
+    made = plan()
+    for part, limit, width in (("CPU", 85, 20), ("DIMM #1", 55, 10)):
+        curve = graph(made, f"Exhaust from {part}")
+        assert value(curve, limit - width) == 20 < value(curve, limit - width + 1)
 
 
 def test_a_checked_speed_that_hums_is_replaced_by_a_faster_one() -> None:

@@ -211,6 +211,23 @@ def test_a_warmer_room_later_in_the_test_is_no_noise() -> None:
     assert model.noticeable_c(CPU) < 1
 
 
+def test_slower_speeds_are_searched_with_the_warmest_round_of_a_check() -> None:
+    model = CoolingModel(ONE_AT_A_TIME)
+    both = {FRONT: 25.0, REAR: 25.0}
+    estimated = model.temperature(CPU, both)
+
+    def round_of(percent: float, degrees: float) -> CoolingStep:
+        speeds = {FRONT: percent, REAR: percent}
+        return step(percent, percent, {CPU: model.temperature(CPU, speeds) + degrees})
+
+    # 40 and 60% slower in sum, so 0.05 degrees for each percent count and not 0.02.
+    checks = [round_of(80, 2), round_of(70, 1.2)]
+    found = model.no_cooler_than(checks).temperature(CPU, both)
+    assert found == pytest.approx(estimated + 150 * 0.05)
+    cooler = model.no_cooler_than([round_of(80, -2)])
+    assert cooler.temperature(CPU, both) == pytest.approx(estimated)
+
+
 def test_fans_that_each_do_too_little_can_matter_together() -> None:
     def warmer(per_fan: float) -> CoolingModel:
         slow = [

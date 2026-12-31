@@ -54,6 +54,9 @@ from .speeds import FULL, Speeds, next_from, total_level
 _NARROWEST_C = 10.0
 """Steeper curves make a fan swing."""
 _WIDEST_C = 20.0
+_SLOW_NARROWEST_C, _SLOW_WIDEST_C = 5.0, 10.0
+"""For memory and drives, which take minutes to get warmer. Their fans are fast enough
+long before the limit all the same, and stay quiet for what is over by then."""
 _CLOSE_C = 5.0
 """Everyday use may come this near to the limit of a part that the test did not heat."""
 
@@ -108,10 +111,10 @@ def build_plan(
     ]
     temperatures = [_predict(one, model, cooling, everything) for one in followed]
     needs = basis.needs(
-        cooling.checks if confirmed else (),
+        cooling.checks if confirmed else None,
         speeds,
         needed,
-        [one.sensors for one in followed if one.heated],
+        [one.sensors for one in followed],
     )
     parts = {sensor: part_name(sensor, cooling).in_text for sensor in limited}
     averaged = {
@@ -135,6 +138,7 @@ def build_plan(
                 speeds[fan],
                 needs.get(one.sensors),
                 expected.predicted_c,
+                warmed=any(warmed_by_others(s, cooling) for s in one.sensors),
             )
             if rise is not None:
                 graph = _graph(result.name, one, speeds[fan], rise, taken_now)
@@ -354,13 +358,16 @@ def _rise(
     speeds: Speeds,
     need: Need | None,
     expected_c: float | None,
+    *,
+    warmed: bool,
 ) -> _Rise | None:
     """How one part speeds up this fan. None if the fan does not cool it.
 
     needed: with every part hot. need: what this part needs by itself. expected_c: how
-    warm it gets under the load of the test.
+    warm it gets under the load of the test. warmed: by the heat of other parts, which
+    shows as well what each fan does for it.
     """
-    if not followed.heated:
+    if not followed.heated and (need is None or not warmed):
         start, at_limit = _rise_for_unknown(followed, limit, needed, speeds, expected_c)
         return _Rise(start, limit, at_limit)
     if need is None:
@@ -371,7 +378,12 @@ def _rise(
     if fan not in need.speeds:
         return _Rise(limit, limit, speeds.quiet)
     usual = followed.everyday_c
-    latest, earliest = limit - _NARROWEST_C, limit - _WIDEST_C
+    narrowest, widest = (
+        (_NARROWEST_C, _WIDEST_C)
+        if followed.sudden
+        else (_SLOW_NARROWEST_C, _SLOW_WIDEST_C)
+    )
+    latest, earliest = limit - narrowest, limit - widest
     start = max(earliest, min(earliest if usual is None else usual, latest))
     return _Rise(start, limit, need.speeds[fan])
 

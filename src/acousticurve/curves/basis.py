@@ -63,22 +63,29 @@ class Basis:
 
     def needs(
         self,
-        checks: Sequence[CoolingStep],
+        checks: Sequence[CoolingStep] | None,
         speeds: Mapping[str, Speeds],
         needed: Mapping[str, float],
         parts: Sequence[Part],
     ) -> dict[Part, Need]:
-        """Of each part by itself. checks: of the needed speeds, empty if they are only
-        calculated. speeds: from the quiet one of each fan up."""
+        """Of each part by itself. checks: what the rounds of the check led to, None if
+        the needed speeds are only calculated. speeds: from the quiet one of each fan
+        up."""
+        if checks is not None and not checks:
+            # Nobody knows which part the confirmed speeds are for.
+            every = Need(needed, frozenset(needed))
+            return {
+                part: every
+                for part in parts
+                if not self.targets.keys().isdisjoint(part)
+            }
         choices = {
             fan: at_least(one, max(SLOWEST_UNDER_LOAD, self.model.slowest_safe(fan)))
             for fan, one in speeds.items()
             if fan not in self.idle
         }
         return find_needs(
-            self.searched(
-                self.few_cores, self.model.corrected(checks, only_warmer=True)
-            ),
+            self.searched(self.few_cores, self.model.no_cooler_than(checks or ())),
             choices,
             {fan: one.quiet for fan, one in speeds.items()},
             self.others,

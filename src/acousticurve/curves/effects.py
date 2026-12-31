@@ -123,34 +123,49 @@ class CoolingModel:
         self._missing: Mapping[str, float] = {}
         """Degrees for each percent that a fan is below full speed."""
 
-    def corrected(
-        self, checks: Sequence[CoolingStep], *, only_warmer: bool = False
-    ) -> CoolingModel:
+    def corrected(self, checks: Sequence[CoolingStep]) -> CoolingModel:
         """For speeds between those of the last check and full speed.
 
         Fans that share an airflow do more together than the sum says. The difference
-        is spread over them by how much each was slowed. Slower speeds may only be
-        searched with only_warmer, as the rest makes them look good.
+        is spread over them by how much each was slowed. Never search slower speeds with
+        this: it makes them look good.
         """
         if not checks or not checks[-1].percents.keys() >= {*self.fans}:
             return self
         speeds = checks[-1].percents
-        last = [step for step in checks if step.percents == speeds]
-        slowed = sum(FULL - speeds[fan] for fan in self.fans)
-        if slowed <= 0:
+        missing = self._missing_at(speeds, checks)
+        if not missing:
             return self
         model = copy.copy(self)
         model._checked = speeds
-        model._missing = {
-            sensor: missing / slowed
-            for sensor in self.sensors
-            if (measured := max(_values(last, sensor), default=None)) is not None
-            and (
-                (missing := measured - self.temperature(sensor, speeds)) > 0
-                or not only_warmer
-            )
-        }
+        model._missing = missing
         return model
+
+    def no_cooler_than(self, checks: Sequence[CoolingStep]) -> CoolingModel:
+        """To search slower speeds than those of the checks. Where any of them was
+        warmer than the sum says, also of those that were not enough."""
+        model = copy.copy(self)
+        model._missing = {}
+        for step in checks:
+            if step.percents.keys() >= {*self.fans}:
+                for sensor, degrees in self._missing_at(step.percents, checks).items():
+                    most = max(degrees, model._missing.get(sensor, 0.0))
+                    model._missing = {**model._missing, sensor: most}
+        return model
+
+    def _missing_at(
+        self, speeds: Mapping[str, float], checks: Sequence[CoolingStep]
+    ) -> dict[str, float]:
+        """Degrees for each percent below full speed, by the checks at these speeds."""
+        there = [step for step in checks if step.percents == speeds]
+        slowed = sum(FULL - speeds[fan] for fan in self.fans)
+        if slowed <= 0:
+            return {}
+        return {
+            sensor: (measured - self.temperature(sensor, speeds)) / slowed
+            for sensor in self.sensors
+            if (measured := max(_values(there, sensor), default=None)) is not None
+        }
 
     def with_few_cores(
         self,

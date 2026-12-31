@@ -154,14 +154,17 @@ def _up_to(
         fastest = max(reached, default=percent)
         if fastest >= percent:
             continue
-        # Without any that it cools noticeably, only a check can have asked for this.
-        cooled = [part for part, need in found.items() if fan in need.cools] or found
+        cooled = [part for part, need in found.items() if fan in need.cools]
         most = max(
             cooled,
             key=lambda part: _times_noticeable(model, part, fan, fastest, percent),
+            default=None,
         )
-        need = found[most]
-        found[most] = Need({**need.speeds, fan: percent}, need.cools | {fan})
+        # If it cools none noticeably, a check showed that all fans have to help. Nobody
+        # knows which part that was for.
+        for part in found if most is None else [most]:
+            need = found[part]
+            found[part] = Need({**need.speeds, fan: percent}, need.cools | {fan})
     return found
 
 
