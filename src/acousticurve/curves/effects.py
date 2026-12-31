@@ -1,6 +1,7 @@
 """How warm each part gets at any speeds of the fans, from the cooling test's steps."""
 
 import copy
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -17,6 +18,9 @@ _SLOW_ENOUGH = 60.0
 """Percent. Faster steps alone do not tell what a fan does at a quiet speed."""
 FEW_CORES: tuple[Load, ...] = ()
 """In place of a set of loads of the test: the CPU load on only a few cores."""
+_USUAL_REPEATS = 4
+"""What is known about chance without this test, as if so many steps had been repeated:
+two of them then differ by MATTERS_C."""
 _STOPPED = 10.0
 """Percent that a fan which stood still counts as: some air passes it all the same."""
 
@@ -269,6 +273,24 @@ class CoolingModel:
         """The part of an estimate that comes from this fan."""
         missing = self._missing.get(sensor, 0.0) * (FULL - percent)
         return self._fits[load, sensor].responses[fan].at(percent) + missing
+
+    def noticeable_c(self, sensor: str) -> float:
+        """The smallest difference between two steps that is more than chance, by how
+        much this temperature changed where the test repeated the same speeds."""
+        squares, repeats = _USUAL_REPEATS * MATTERS_C**2 / 2, _USUAL_REPEATS
+        for load in self.loads:
+            if (load, sensor) not in self._fits:
+                continue
+            cooler = self._fits[load, sensor].cooler
+            left = self._with(load, sensor)
+            while left:
+                same = [s for s in left if self._same(s, left[0].percents)]
+                left = [s for s in left if s not in same]
+                values = [s.temperatures[sensor] + cooler[s.part] for s in same]
+                squares += float(np.sum((np.array(values) - np.mean(values)) ** 2))
+                repeats += len(same) - 1
+        # Both steps are off by chance, so their variances add up.
+        return math.sqrt(2 * squares / repeats)
 
     def effect(self, fan: str, sensor: str, quiet: float) -> Effect:
         most = max(
