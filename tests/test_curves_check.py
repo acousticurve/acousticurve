@@ -324,6 +324,30 @@ def test_full_speed_from_the_start_is_for_the_parts_that_any_slower_fan_warms() 
     assert check.speeds == FULL and check.too_warm == (RAM,)
 
 
+def test_what_left_every_slower_step_out_is_named() -> None:
+    """Under this load, nothing slower than full speed was measured."""
+    pc = Pc(4)
+    cpu: tuple[Load, ...] = ("cpu",)
+    steps = [pc.step(FULL), replace(pc.step(FULL), loads=cpu)]
+    steps += [replace(pc.step({**FULL, fan: 40.0}), loads=cpu) for fan in FANS]
+    test = cooling(steps, pc.limits)
+    left = [LeftOutStep(ALL, fan, 40, "too-warm", GPU) for fan in FANS]
+    test = replace(test, plan=replace(test.plan, loads=(ALL, cpu)), left_out=left)
+    check = CurveCheck(pc.sounds(), test)
+    assert check.speeds == FULL and GPU in check.too_warm
+
+
+def test_what_made_the_overheat_protection_run_all_fans_at_full_speed_is_named() -> (
+    None
+):
+    pc = Pc(1)
+    check = CurveCheck(pc.sounds(), pc.quick_test())
+    assert check.speeds != FULL
+    check.measured({CPU: pc.limits[CPU] - 2, GPU: 60.0, RAM: 50.0}, FULL)
+    assert check.confirmed and check.speeds == FULL
+    assert check.too_warm == (CPU,)
+
+
 def test_after_the_last_round_all_fans_run_at_full_speed_unconfirmed() -> None:
     pc = Pc(3)
     check = CurveCheck(pc.sounds(), pc.quick_test())

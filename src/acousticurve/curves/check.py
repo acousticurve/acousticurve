@@ -57,7 +57,8 @@ class CurveCheck:
         self.too_warm = self._too_warm_if_slower()
         """The parts that ruled out the speeds of the last round that was not enough,
         the warmest for its limit first. Before the first round, those that rule out
-        any slower fan, if all start at full speed."""
+        any slower fan, if all start at full speed. Also those that made FanControl's
+        overheat protection run all fans at full speed."""
 
     def _too_warm_if_slower(self) -> tuple[str, ...]:
         if not _all_full(self.speeds):
@@ -68,9 +69,10 @@ class CurveCheck:
             slower = {**self.speeds, fan: below}
             for sensor, target in self._targets.items():
                 more = model.temperature(sensor, slower) - target
-                if more > 0:
-                    over[sensor] = max(more, over.get(sensor, 0.0))
-        return tuple(sorted(over, key=lambda s: over[s], reverse=True))
+                if model.slowest_safe(fan, sensor) > below:
+                    more = math.inf  # it got too warm for the slower steps
+                over[sensor] = max(more, over.get(sensor, 0.0))
+        return _warmest_first(over)
 
     @property
     def speeds(self) -> Mapping[str, float]:
@@ -85,6 +87,7 @@ class CurveCheck:
         values = {s: temperatures.get(s, math.nan) for s in self._limits}
         if not all(map(math.isfinite, values.values())):
             raise ValueError("A temperature with a limit has no value")
+        asked = self.speeds
         self._ran_at(percents)
         # Nothing is faster than full speed, so then only the limits count.
         highest = self._limits if _all_full(self.speeds) else self._confirms_below
@@ -92,10 +95,14 @@ class CurveCheck:
             self.rounds += 1
             self.confirmed = self.over = True
             self._on_all_cores = self._known
+            if _all_full(self.speeds) and not _all_full(asked):
+                # FanControl's overheat protection did that.
+                below = self._confirms_below.items()
+                self.too_warm = _warmest_first({s: values[s] - c for s, c in below})
             return
-        over = {s: values[s] - most for s, most in highest.items()}
-        warmest = sorted(over, key=lambda s: over[s], reverse=True)
-        self.too_warm = tuple(s for s in warmest if over[s] > 0)
+        self.too_warm = _warmest_first(
+            {s: values[s] - most for s, most in highest.items()}
+        )
         self._go_faster(values)
 
     def too_hot(self, sensor: str) -> None:
@@ -247,6 +254,12 @@ class CurveCheck:
     def _loudness(self, percents: Mapping[str, float]) -> float:
         speeds = self._basis.speeds
         return total_level(speeds[fan].levels[p] for fan, p in percents.items())
+
+
+def _warmest_first(over: Mapping[str, float]) -> tuple[str, ...]:
+    """over: by how much each part is too warm. Those that are not are left out."""
+    warmest = sorted(over, key=lambda s: over[s], reverse=True)
+    return tuple(sensor for sensor in warmest if over[sensor] > 0)
 
 
 def _all_full(speeds: Mapping[str, float]) -> bool:
