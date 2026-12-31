@@ -1446,6 +1446,62 @@ measured (so calculated, not heard), "before" is 9.18:
   16 dB: fewer fans follow the drive, so it gets above its limit, and all of those then stay at 100%.
 - *From all cores to a few*, the busy ones get hotter within seconds. That lasts 10 to 60 s and no fan speed prevents it.
 
+### 9.21 A PC that warms during the test **[owner, 2026-12-31]**
+
+On the real PC, the last step with all fans at 100% was 1 to 5 °C warmer than the first one. Until now a step was only
+compared with the average of the 100% steps of its part of the test. So a fan that was tested late looked different from one
+that was tested early, and the change counted as chance.
+
+**Most of that was not the room.** The first step began with a cool PC and ended after its 10 minutes, when drives, RAM and
+VRM were still about 2 to 4 °C below where they were going. The first step after a pause was short of about as much. The
+steps at 80%, which never came first, differed by only 0.3 to 2 °C.
+
+**The rule** (`measure/drift.py`), for each temperature and each set of loads: a step shows what the fans do, how warm the
+room was, and in the first step of a load what was still missing. Of all explanations, the one with the smallest and most
+even changes counts:
+
+- The room changes by about as much from each step to the next. After a stop, it can be any other one.
+- What was missing in the first step is about 0.7 times what the readings of that step say, the less sure the more it is.
+- What all fans do together beyond the sum of each is no change of the room.
+- Without repeated speeds, nothing is corrected.
+- Two repeated speeds say nothing about chance, as a line through two points always fits. So what is noticeable does not
+  get smaller by them, and what the room did unevenly counts as chance.
+
+All temperatures are then for the warmest room of the test. That is also so for a check, if the room was at least 1 °C
+cooler after the last step. Saved results are corrected when they are read, as they have all that is needed.
+
+**Slower speeds than in the test** are now calculated with what all fans at 80 or 60% did beyond the sum of each. The
+error of the first step had hidden that this was missing. On the real PC, the CPU got 3.7 °C warmer with all fans at 80%, and
+the sum of each said about 1.
+
+**960 simulated PCs**, whole quick tests with their check, whose room or case got up to 6 °C warmer or cooler, evenly, early
+or late, or not at all. 772 of them had room to slow a fan down:
+
+| | Before | Now |
+| --- | --- | --- |
+| Error of what a fan does, root mean square | 1.28 °C | 0.86 °C |
+| The same on PCs that did not change | 0.96 °C | 0.74 °C |
+| The same on PCs that got 2 °C warmer or more | 1.68 °C | 0.93 °C |
+| Error of the temperatures with all fans at 100% | 2.4 °C | 1.2 °C |
+| Fans that do less than 0.5 °C and count as cooling | 27% | 16% |
+| Fans that do more than 1.5 °C and do not count | 15% | 18% |
+| Loudness under the load of the test, compared with 100% | -16.9 dB | -16.9 dB |
+| More than 1 °C over a limit, under that load, in an hour | 37 s | 23 s |
+| The same in a game | 13 s | 30 s |
+| Checks that needed a second round | 80 | 80 |
+
+- *More fans that help do not count now.* The error of the first step made every fan look better, also the useful ones. In a
+  game, a few PCs are therefore up to 2.5 °C over a limit for longer.
+- *All temperatures together* tell no more about the room than each by itself: the error did not get smaller.
+- *One more step with all fans at 100% at the end* would help more than anything else. In a calculation with these PCs, the
+  error of what a fan does went from 0.89 to 0.68 °C, and that of the temperatures at 100% from 1.1 to 0.5 °C. It takes 10
+  minutes. More repeats in the middle changed nothing. This is not built.
+
+**Why no step of the real test counted as settled.** Not because of the room: that was at most 0.04 °C a minute, and 0.1 is
+allowed. All 40 temperatures have to be steady within the same two minutes. Single CPU cores jump by 1 °C, and sensors with
+whole degrees change by one at a time. In the first step, each was steady 0 to 70% of the time after five minutes, and all
+together never. Drives, RAM and VRM were really still warming.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
