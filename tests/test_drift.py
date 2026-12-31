@@ -190,3 +190,24 @@ def test_a_check_in_a_cooler_room_allows_for_the_warmer_one() -> None:
     assert again == pytest.approx(PLAN[1].temperatures[CPU], abs=0.6)
     assert measured(even).drift.since_then(CPU) == 0
     assert Drift.of([]).since_then(CPU) == 0
+
+
+def test_slower_speeds_are_searched_with_what_fans_do_beyond_the_sum() -> None:
+    def expected(more: float) -> tuple[float, float]:
+        steps = [
+            replace(
+                one, temperatures={k: c + more for k, c in one.temperatures.items()}
+            )
+            if one.fan is None and one.asked == 80
+            else one
+            for one in PLAN
+        ]
+        model = CoolingModel(steps)
+        slow = dict.fromkeys(FANS, 60.0)
+        searched = model.no_cooler_than(())
+        return model.temperature(CPU, slow), searched.temperature(CPU, slow)
+
+    plain, searched = expected(0)
+    assert searched == pytest.approx(plain, abs=0.1)
+    plain, searched = expected(2.6)
+    assert searched > plain + 2

@@ -201,7 +201,8 @@ class CurveCheck:
 
     def _corrected(self, sensor: str, celsius: float) -> float:
         """Its target, less what the model is wrong by if it got that warm."""
-        error = celsius - self._basis.model.temperature(sensor, self.speeds)
+        model = self._basis.searched(None)
+        error = celsius - model.temperature(sensor, self.speeds)
         wanted = self._basis.targets[sensor] - max(0.0, error)
         return min(self._targets[sensor], wanted)
 

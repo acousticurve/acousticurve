@@ -56,7 +56,7 @@ class Basis:
         self, few: FewCoresHeat | None, model: CoolingModel | None = None
     ) -> CoolingModel:
         """For the needed speeds, which have to do for a few busy cores as well."""
-        model = model or self.model
+        model = model or self.model.no_cooler_than(())
         if few is None:
             return model
         return model.with_few_cores(few.loads, few.hotter_c, few.share)
@@ -107,7 +107,7 @@ class Basis:
         )
         if self.few_cores is not None and min(found.values(), default=FULL) >= FULL:
             # Only the load on all cores may cost that much noise.
-            found = quietest_speeds(self.model, choices, held, self.targets)
+            found = quietest_speeds(self.searched(None), choices, held, self.targets)
         return {**self.idle, **found}
 
     def confirmed(self, checked: Mapping[str, float]) -> dict[str, float] | None:

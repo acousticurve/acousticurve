@@ -161,15 +161,32 @@ class CoolingModel:
 
     def no_cooler_than(self, checks: Sequence[CoolingStep]) -> CoolingModel:
         """To search slower speeds than those of the checks. Where any of them was
-        warmer than the sum says, also of those that were not enough."""
+        warmer than the sum says, also of those that were not enough. The same counts
+        for the steps of the test with all fans slower."""
         model = copy.copy(self)
-        model._missing = {}
+        model._missing = self._beyond_the_sum()
         for step in checks:
             if step.percents.keys() >= {*self.fans}:
                 for sensor, degrees in self._missing_at(step.percents, checks).items():
                     most = max(degrees, model._missing.get(sensor, 0.0))
                     model._missing = {**model._missing, sensor: most}
         return model
+
+    def _beyond_the_sum(self) -> dict[str, float]:
+        """Degrees for each percent below full speed, by how much warmer all fans
+        together made it in the test than what each does by itself."""
+        found: dict[str, float] = {}
+        for step in filter(is_shared, self._steps):
+            slowed = sum(FULL - step.percents[fan] for fan in self.fans)
+            for sensor in step.temperatures:
+                if slowed <= 0 or step.loads not in self._together:
+                    continue
+                fit = self._fits[step.loads, sensor]
+                each = [r.at(step.percents[fan]) for fan, r in fit.responses.items()]
+                warm = self.under_load(step.loads, sensor, step.percents)
+                more = (warm - fit.base - sum(each)) / slowed
+                found[sensor] = max(more, found.get(sensor, 0.0))
+        return found
 
     def _missing_at(
         self, speeds: Mapping[str, float], checks: Sequence[CoolingStep]
