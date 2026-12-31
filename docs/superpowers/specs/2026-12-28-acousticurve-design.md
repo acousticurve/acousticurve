@@ -1580,7 +1580,41 @@ or late, or not at all. 772 of them had room to slow a fan down:
 allowed. All 40 temperatures have to be steady within the same two minutes. Single CPU cores jump by 1 °C, and sensors with
 whole degrees change by one at a time. In the first step, each was steady 0 to 70% of the time after five minutes, and all
 together never. Drives, RAM and VRM were really still warming. That was 0.1.0. Since then no step waits for a sensor of the
-motherboard, unless it is close to its limit (9.20), but the CPU cores and drives still count.
+motherboard, unless it is close to its limit (9.20), but the CPU cores and drives still count. 9.22 changes that for cores.
+
+### 9.22 What a round of the check waits for, and what counts after it (2027-01-01)
+
+The first confirmed check on a real PC took two rounds of 32 and 34 minutes, and the second one ran every fan at 60% or more.
+
+**After a round that was not enough, only the speeds that the fans really had count.** RAM was 0.8 °C over its limit and
+expected to get 2.4 °C over it. There the protection would hold every fan at 70%, and the next round started from that,
+although it had never run. Without that, the calculated speeds would have been about 4 dB quieter. Speeds that are
+*confirmed* still count as fast as the protection holds them at the expected temperatures.
+
+**Only what decides has to be steady.** The cores of a CPU jump by 1 °C, so 20 of them are never steady at once.
+
+- The average of all sensors of a chip counts. In the steps of the test, it has to be steady for four minutes. All other
+  sensors need two, as before.
+- A round ends once every part that may get within 2 °C of its limit is steady for six minutes, now below 0.05 °C a minute
+  instead of 0.1. For how warm a part may get, its cooler counts as one that takes 25 minutes, as big water loops do. Parts
+  that stay further below decide nothing.
+
+| Simulated PCs, quick test, most with 4 to 12 jumping cores | Before | Now |
+| --- | --- | --- |
+| Test with its check (491 PCs) | 120 min | 102 min |
+| Steps of the test | 84 min | 77 min |
+| One round | 22 min | 13 min |
+| Error of what a fan does | 0.80 °C | 0.80 °C |
+| Loudness of the checked speeds, compared with 100% | -16.8 dB | -16.8 dB |
+| More than 0.5 °C over a limit with these speeds | 14 | 12 |
+| The same, more than 1 °C | 1 | 5 |
+| Slow coolers of 1 to 25 minutes, more than 1 °C over (552 other PCs) | 14 | 4 |
+
+The 5 are PCs whose room got 1.5 to 5.6 °C cooler during the test, compared with its warmest moment. On the 384 PCs whose
+room did not get cooler, there is none. On the real PC, the steps will still take their 10 minutes, as its drives and RAM
+are warming until then. How long its rounds take now is not measured.
+
+**The note about a round that ran out of time** names at most three parts, not every sensor.
 
 ## 10. Changes from the idea document
 

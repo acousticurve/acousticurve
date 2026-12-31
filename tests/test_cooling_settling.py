@@ -139,3 +139,45 @@ def test_nobody_can_tell_from_a_few_readings() -> None:
     assert filled({"cpu": warming(80, 2, seconds=50)}).about_ends_at("cpu") is None
     drive = filled({"drive": [40.0] * 60 + [45.0] * 60}, {"drive": 60.0})
     assert drive.about_ends_at("drive") is None
+
+
+CORES = [f"/amdcpu/0/temperature/{n}" for n in range(20)]
+
+
+def recorded(
+    rng: np.random.Generator, rises_per_minute: float, *, as_chip: bool
+) -> Recording:
+    """20 cores for six minutes. Each jumps by itself, as on a real processor."""
+    chips = dict.fromkeys(CORES, "/amdcpu/0") if as_chip else {}
+    recording = Recording(CORES, chips=chips)
+    for second in range(360):
+        around = 70 + rises_per_minute * second / 60
+        jumps = rng.normal(around, 1.0, len(CORES)).tolist()
+        recording.add(dict(zip(CORES, jumps, strict=True)), {})
+    return recording
+
+
+@pytest.mark.parametrize("windows", [1, 3])
+def test_the_cores_of_a_chip_may_jump(windows: int) -> None:
+    rng = np.random.default_rng(3)
+    for _ in range(20):
+        assert recorded(rng, 0.0, as_chip=True).settled(windows)
+    if windows == 1:
+        assert not recorded(rng, 0.0, as_chip=False).settled(windows)
+
+
+@pytest.mark.parametrize("windows", [1, 2, 3])
+def test_a_chip_that_gets_warmer_is_noticed_all_the_same(windows: int) -> None:
+    rng = np.random.default_rng(4)
+    for _ in range(20):
+        recording = recorded(rng, 0.25, as_chip=True)
+        assert not recording.settled(windows)
+        assert recording.changing(CORES[:12], windows) == {*CORES[:12]}
+
+
+def test_nothing_is_steady_in_six_minutes_before_there_are_so_many() -> None:
+    recording = Recording(["a", "drive"], {"drive": 60.0})
+    for _ in range(121):
+        recording.add({"a": 50.0, "drive": 40.0}, {})
+    assert recording.settled()
+    assert recording.changing(["a", "drive"], 3) == {"a", "drive"}

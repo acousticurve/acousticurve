@@ -33,6 +33,7 @@ from ..fancontrol.model import (
     Temperature,
     TooWarmError,
 )
+from ..fancontrol.options import device_of
 from ..fancontrol.warmth import part_of, separate_gpus, starts_below_c
 from ..limits import AT_ONCE_C, FULL_SPEED_C, TOO_WARM_C
 from ..profile.store import HeatAtEnd
@@ -112,7 +113,7 @@ from .gpu_sensor import TRIED_C, GpuSensor
 from .load_check import AFTER, stayed_idle, warmed
 from .model import STOPPED
 from .power import NvidiaPower
-from .settling import INTERVAL_S, Recording
+from .settling import INTERVAL_S, WINDOW, Recording
 
 type CoolingStage = Literal[
     "checking",
@@ -187,6 +188,16 @@ _PASSES_S = 90, 240
 for the next slower one. That saves a step, which takes two or three times as long."""
 _CHECKED_WINDOWS = 3
 """How many windows have to be steady in the check, as nothing comes after it."""
+_CHECKED_PER_MINUTE = 0.05
+"""Below that they are. On a slow cooler, half a degree can still be missing then."""
+_CORES_WINDOWS = 2
+"""The same for a chip with several sensors, in the steps of the test. Even the average
+of cores that jump can hide a slow rise for one window."""
+_FAR_BELOW_C = 2.0
+"""A part that stays so far below its limit decides nothing in the check."""
+_SLOWEST_MIN = 25.0
+"""How long the slowest coolers, big water loops, take for 63% of a change. What a part
+still warms in a minute, times this, is the most that it can still warm."""
 _LONGEST_GAP_S = 10
 """Without a temperature, or without any answer from FanControl."""
 _LONGEST_PAUSE_S = 30.0
@@ -473,6 +484,8 @@ class CoolingTest:
         """One was found wrong, so the check has to be made again without it."""
         self._heated_by: dict[str, HeatSource] = {}
         """The guarded temperatures of the processor and graphics cards."""
+        self._chips: dict[str, str] = {}
+        """Which processor or graphics card each of their temperatures belongs to."""
         self._gpus: set[str] = set()
         """Every temperature of any GPU, also those that are only measured."""
         self._cards: set[str] = set()
@@ -992,6 +1005,8 @@ class CoolingTest:
                     self._guard_limits[sensor] = full_speed_at(temperature, limit)
                     if source is not None:
                         self._heated_by[sensor] = source
+                if source is not None and (chip := device_of(sensor)):
+                    self._chips[sensor] = chip
             else:
                 if temperature.guarded:
                     usual = temperature.limit_c - FULL_SPEED_C
@@ -2097,12 +2112,12 @@ class CoolingTest:
         longest_s: float,
         *,
         starts: bool = False,
-        windows: int = 1,
+        checks: bool = False,
     ) -> MeasuredStep:
         """Until settled or out of time.
 
         starts: the load has only just started, and all fans have been at full speed for
-        a while. windows: how many of them have to be steady."""
+        a while. checks: it only has to show whether each part stays below its limit."""
         speeds = SpeedRecord()
         self._moved = self._moved and not starts
         longest = longest_s / INTERVAL_S
@@ -2119,7 +2134,7 @@ class CoolingTest:
                 self._check_that_it_warms(loads, recording)
             settled = (
                 not self._moved
-                and recording.settled(windows)
+                and (self._tells(recording) if checks else self._is_steady(recording))
                 and not self._may_be_hot()
             )
         fan, asked = self._slowed or (None, FULL)
@@ -2138,6 +2153,12 @@ class CoolingTest:
             others=speeds.others(self._fans),
             pauses=True,
         )
+
+    def _is_steady(self, recording: Recording) -> bool:
+        many = [
+            s for s, n in self._chips.items() if [*self._chips.values()].count(n) > 1
+        ]
+        return recording.settled() and not recording.changing(many, _CORES_WINDOWS)
 
     def _recovery_s(self, hot: Collection[str] | None = None) -> float:
         """How long a part gets to cool down at full speed: until its temperature has
@@ -2385,12 +2406,12 @@ class CoolingTest:
         """With the temperatures that count: where a part ends up that still got warmer
         when the time was up. None if the load was clearly less than in the test."""
         recording = self._new_recording()
-        step = self._step(loads, recording, CHECK_LASTS_S, windows=_CHECKED_WINDOWS)
+        step = self._step(loads, recording, CHECK_LASTS_S, checks=True)
         if not step.steady or self._with_less_power(step) is not None:
             self._now = replace(self._now, message=f"{message} again: the load changed")
             self._report()
             recording = self._new_recording()
-            step = self._step(loads, recording, CHECK_LASTS_S, windows=_CHECKED_WINDOWS)
+            step = self._step(loads, recording, CHECK_LASTS_S, checks=True)
         source = self._with_less_power(step)
         if source is not None:
             self._note(
@@ -2401,12 +2422,32 @@ class CoolingTest:
             return None
         if not step.steady:
             self._note(f"{message}: the load kept changing, so it is less reliable.")
-        temperatures = step.temperatures
-        if not step.settled:
-            temperatures = recording.ends_at()
-            self._note_estimate(message, step, temperatures)
+        ends_at = recording.ends_at()
+        if step.settled:
+            changing = recording.changing(self._names)
+        else:
+            changing = self._still_changing(recording, self._names)
+            self._note_estimate(message, step, ends_at)
         self._note_stopped(message, step)
-        return step, temperatures
+        return step, {**step.temperatures, **{s: ends_at[s] for s in changing}}
+
+    def _tells(self, recording: Recording) -> bool:
+        """Whether every part that may get close to its limit is steady."""
+        if recording.step_length < _CHECKED_WINDOWS * WINDOW:
+            return False
+        now = recording.averages()
+        rates = recording.per_minute(self._limits, _CHECKED_WINDOWS)
+        close = [
+            sensor
+            for sensor, limit in self._limits.items()
+            if now[sensor] + _SLOWEST_MIN * max(rates[sensor], 0) > limit - _FAR_BELOW_C
+        ]
+        return not self._still_changing(recording, close)
+
+    def _still_changing(
+        self, recording: Recording, sensors: Collection[str]
+    ) -> set[str]:
+        return recording.changing(sensors, _CHECKED_WINDOWS, _CHECKED_PER_MINUTE)
 
     def _protection_at(self, temperatures: Mapping[str, float]) -> float:
         """The least that every fan runs at once these temperatures are reached. A step
@@ -2428,15 +2469,17 @@ class CoolingTest:
     def _note_estimate(
         self, message: str, step: CoolingStep, ends_at: Mapping[str, float]
     ) -> None:
-        warming = [
-            self._names[sensor]
-            for sensor in self._real_limits()
-            if ends_at[sensor] - step.temperatures[sensor] >= _STILL_WARMS_C
-        ]
+        more = {s: ends_at[s] - step.temperatures[s] for s in self._real_limits()}
+        result = self._result()
+        warming = dict.fromkeys(
+            part_of(result.temperature(sensor)).in_text
+            for sensor in sorted(more, key=lambda s: -more[s])
+            if more[sensor] >= _STILL_WARMS_C
+        )
         minutes = f"{CHECK_LASTS_S / 60:.0f} minutes"
         self._note(
-            f"{message}: {' and '.join(warming)} still got warmer after {minutes}. The "
-            "check used an estimate of the final temperature."
+            f"{message}: {joined([*warming][:_MOST_NAMED])} still got warmer after "
+            f"{minutes}. The check used an estimate of the final temperature."
             if warming
             else f"{message}: the temperatures were still changing after {minutes}."
         )
@@ -2735,7 +2778,9 @@ class CoolingTest:
             self._sleep(min(left, _NAP_S))
 
     def _new_recording(self) -> Recording:
-        return Recording(self._names, self._read_every_s, self._has_to_settle)
+        return Recording(
+            self._names, self._read_every_s, self._has_to_settle, self._chips
+        )
 
     def _has_to_settle(self, sensor: str) -> bool:
         """The board's take long to warm up, and only matter close to a limit."""
