@@ -12,7 +12,7 @@ HOT_SPOT = Temperature("/gpu-nvidia/0/temperature/2", "GPU Hot Spot", 100)
 RAM = Temperature("/memory/dimm/0", "DIMM #1", 70)
 DRIVE = Temperature("/nvme/0/temperature/0", "Composite Temperature", 80)
 HARD_DISK = Temperature("/hdd/0/temperature/0", "Temperature", 55, maximum_c=60)
-WATER = Temperature("/lpc/x/temperature/3", "Water", 80)
+WATER = Temperature("Plugin/water", "Water", 80)
 ALL = [CPU, GPU, HOT_SPOT, RAM, DRIVE, WATER]
 NOW = Readings({}, {}, {CPU.identifier: 45.0, GPU.identifier: 40.0})
 
@@ -291,3 +291,65 @@ def test_an_older_limit_for_a_hard_disk_needs_a_new_check() -> None:
     found = too_high(saved, [HARD_DISK, DRIVE])
     assert found.maximum_is_lower == ("Drive",)
     assert too_high({HARD_DISK.identifier: 55.0}, [HARD_DISK]) == ((), ())
+
+
+VRM = Temperature("/lpc/x/temperature/4", "A Board VRM MOS", 80, guarded=False)
+VRM = replace(VRM, maximum_c=105, own_name="VRM MOS")
+CASE = replace(
+    VRM, identifier="/lpc/x/temperature/0", name="A Board System #1", maximum_c=None
+)
+CASE = replace(CASE, own_name="System #1")
+SOCKET = replace(
+    CASE, identifier="/lpc/x/temperature/2", name="A Board CPU", own_name="CPU"
+)
+WITH_BOARD = [CPU, VRM, CASE, SOCKET]
+
+
+def test_a_board_sensor_only_has_a_limit_if_its_maximum_is_known() -> None:
+    now = Readings({}, {}, {CASE.identifier: 38.0, VRM.identifier: 45.0})
+    rows = PartLimits().rows(WITH_BOARD, now, fahrenheit=False)
+    assert [(r.part, r.text, r.degrees, r.highest, r.reading) for r in rows] == [
+        ("CPU", "85 °C", 85, 85, "No reading now"),
+        ("VRM", "90 °C", 90, 97, "Now 45 °C"),
+        ("System #1 (board sensor)", "No limit", 0, 97, "Now 38 °C"),
+    ]
+    assert [r.on_board for r in rows] == [False, True, True]
+    assert PartLimits().by_sensor(WITH_BOARD) == {
+        CPU.identifier: 85,
+        VRM.identifier: 90,
+    }
+
+
+def test_people_can_set_and_remove_the_limit_of_a_board_sensor() -> None:
+    limits = PartLimits()
+    (_, vrm, case) = limits.rows(WITH_BOARD, None, fahrenheit=False)
+    assert vrm.can_be_removed and case.first == 80
+    limits.choose(case.part, case.first)
+    limits.choose(vrm.part, 0)
+    limits.settle(WITH_BOARD)
+    assert limits.by_sensor(WITH_BOARD) == {CPU.identifier: 85, CASE.identifier: 80}
+    # Also in the next session.
+    again = PartLimits("medium", limits.kept)
+    assert again.by_sensor(WITH_BOARD) == limits.by_sensor(WITH_BOARD)
+    again.choose(case.part, 0)
+    assert again.by_sensor(WITH_BOARD) == {CPU.identifier: 85}
+
+
+def test_a_first_limit_leaves_room_above_what_the_sensor_shows() -> None:
+    hot = Readings({}, {}, {CASE.identifier: 72.4})
+    row = PartLimits().rows([CASE], hot, fahrenheit=False)[0]
+    assert row.first == 88
+
+
+def test_the_limit_of_a_sensor_under_a_curve_of_the_user_cannot_be_removed() -> None:
+    limits = PartLimits()
+    guarded = replace(CASE, guarded=True)
+    (row,) = limits.rows([guarded], None, fahrenheit=False)
+    assert (row.degrees, row.can_be_removed) == (77, False)
+
+
+def test_a_request_can_set_a_limit_where_there_is_none() -> None:
+    asked = {"System #1 (board sensor)": 70, "VRM": 95}
+    lowered = PartLimits().lowered(asked, WITH_BOARD)
+    found = lowered.by_sensor(WITH_BOARD)
+    assert (found[CASE.identifier], found[VRM.identifier]) == (70, 90)

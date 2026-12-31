@@ -68,6 +68,11 @@ HEATS: Heats = {
     "demo/gpu-temp": (30.0, {"demo/front": 8.0, "demo/rear": 2.5}),
     "demo/memory/1": (8.0, {"demo/front": 3.0, "demo/rear": 4.0}),
     "demo/memory/2": (9.0, {"demo/front": 3.0, "demo/rear": 4.0}),
+    "/lpc/demo/temperature/0": (6.0, {"demo/front": 5.0, "demo/top": 8.0}),
+    "/lpc/demo/temperature/1": (9.0, {"demo/front": 6.0}),
+    "/lpc/demo/temperature/2": (18.0, {"demo/cpu": 12.0}),
+    "/lpc/demo/temperature/4": (15.0, {"demo/cpu": 9.0, "demo/top": 6.0}),
+    "/lpc/demo/temperature/5": (0.0, {}),
 }
 
 
@@ -459,7 +464,7 @@ def example_cooling(
             loads, everything, shown, True, _POWER_W, fan=fan, asked=asked
         )
 
-    limits = {"cpu": 85.0, "gpu": 80.0, "memory": 65.0}
+    limits = {"cpu": 85.0, "gpu": 80.0, "memory": 65.0, "/lpc/demo/temperature/4": 90.0}
     slowed = step(shared, asked=_shared(plan)) if plan.slows_together else step({})
     slower = own_speed(plan.percents[0], _shared(plan))
     alone = (step(shared | {fan: slower}, fan, plan.percents[0]) for fan in fans)

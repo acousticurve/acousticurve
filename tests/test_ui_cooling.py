@@ -66,6 +66,7 @@ def test_before_the_test(rig: CoolingRig) -> None:
     assert [(r.part, r.text) for r in page.limits] == [
         ("CPU", "80 °C"),
         ("GPU", "75 °C"),
+        ("Board (board sensor)", "No limit"),
     ]
     assert page.fans_text == (
         "In the test: Exhaust and Intake. Not in the test: Pump. Only selected fans "

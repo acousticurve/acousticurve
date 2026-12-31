@@ -27,7 +27,7 @@ def test_sensors_of_one_kind_are_one_row_with_the_hottest() -> None:
         ("CPU", "52 °C", ""),
         ("GPU", "40 °C", ""),
         ("RAM", "42 °C", ""),
-        ("PCIe x16", "38 °C", "Others"),
+        ("PCIe x16 slot", "38 °C", "Motherboard"),
     ]
     assert rows[0].limit_text == "Fans at full speed at 85 °C"
     assert (rows[0].filled, rows[0].limit) == (0.52, 0.85)

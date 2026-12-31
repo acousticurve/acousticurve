@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 import pytest
@@ -14,6 +15,7 @@ from cooling_results import (
     slower,
 )
 
+from acousticurve.measure.board_sensors import wrong_sensors
 from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
@@ -356,3 +358,97 @@ def test_nothing_is_said_about_a_few_cores_without_a_finding() -> None:
         result = replace(WHOLE, few_cores=few)
         assert few_cores_message(result, fahrenheit=False) is None
         assert not any("busy core" in note for note in notes(result))
+
+
+VRM, CASE, SOCKET = (f"/lpc/x/temperature/{n}" for n in (4, 0, 2))
+ON_BOARD = {VRM: "A Board VRM MOS", CASE: "A Board System #1", SOCKET: "A Board CPU"}
+
+
+def with_board(
+    fan_does: Mapping[str, float],
+    *,
+    warmed_c: float = 0.0,
+    limits: Mapping[str, float] | None = None,
+    notes: Sequence[str] = (),
+) -> CoolingResult:
+    """fan_does: what the exhaust changes. warmed_c: the case, until the last step."""
+
+    def also(step: CoolingStep, warmer: Mapping[str, float]) -> CoolingStep:
+        shown = {s: 40.0 + warmer.get(s, 0.0) for s in ON_BOARD}
+        return replace(step, temperatures={**step.temperatures, **shown})
+
+    last = full(warmed_c)
+    calm = replace(EXHAUST, temperatures=full().temperatures)
+    steps = [
+        also(full(), {}),
+        also(calm, fan_does),
+        also(INTAKE, {VRM: 0.4, CASE: 1.0}),
+        also(last, dict.fromkeys(ON_BOARD, warmed_c)),
+    ]
+    result = result_of(*steps, notes=notes)
+    return replace(
+        result,
+        names={**result.names, **ON_BOARD},
+        limits={**result.limits, **(limits or {})},
+    )
+
+
+def test_a_fan_that_only_cools_the_board_makes_a_difference() -> None:
+    result = with_board({VRM: 5.3, CASE: 4.1, SOCKET: 9.0})
+    assert say(result) == "Motherboard: VRM 5 °C and System #1 4 °C warmer at 40%."
+    assert answer(result, fahrenheit=False)[0] == "1 of your 2 fans makes a difference"
+
+
+def test_the_parts_of_the_board_come_after_the_others() -> None:
+    result = with_board({VRM: 5.3})
+    warm = replace(
+        result.steps[1], temperatures={**result.steps[1].temperatures, CPU: 73.0}
+    )
+    result = replace(result, steps=[result.steps[0], warm, *result.steps[2:]])
+    assert say(result) == "CPU 3 °C warmer at 40%. Motherboard: VRM 5 °C warmer at 40%."
+
+
+def test_one_degree_on_the_board_tells_nothing() -> None:
+    result = with_board({CASE: 1.5})
+    assert say(result) == "No part more than 2 °C warmer at 40%."
+    title, text = answer(result, fahrenheit=False)
+    assert title.startswith("None of your") and "No part got 2 °C warmer" in text
+
+
+def test_board_sensors_that_cannot_be_right_are_left_out() -> None:
+    result = with_board({CASE: 4.0})
+    still = {VRM: 40.0}
+    steps = [replace(s, temperatures={**s.temperatures, **still}) for s in result.steps]
+    assert "VRM" not in say(replace(result, steps=steps))
+    assert VRM in wrong_sensors(replace(result, steps=steps))
+    steps[1] = replace(steps[1], temperatures={**steps[1].temperatures, VRM: 118.0})
+    assert "VRM" not in say(replace(result, steps=steps))
+
+
+def test_a_pc_that_warmed_is_one_plain_sentence() -> None:
+    old = [
+        f"CPU, GPU and RAM load: {name} was warmer at the end than at the start with "
+        "the same fan speeds. The room may have changed."
+        for name in ("CPU", "A Board VRM MOS", "DIMM A2")
+    ]
+    result = with_board({VRM: 5.0}, warmed_c=3.1, notes=["Something else.", *old])
+    assert notes(result) == (
+        "Something else.",
+        (
+            "Your PC was about 3 °C warmer at the end of the test than at the start, "
+            "with the same fan speeds. The results allow for that."
+        ),
+    )
+    assert "about 6 °F" in notes(result, fahrenheit=True)[-1]
+    assert notes(with_board({}, warmed_c=0.9, notes=old)) == ()
+
+
+def test_the_board_is_shown_without_a_limit_too() -> None:
+    result = with_board({VRM: 5.0, CASE: 3.0}, warmed_c=1, limits={VRM: 90.0})
+    _, rows = under_load(result, fahrenheit=False)
+    assert [(r.name, r.limit_text, r.group) for r in rows] == [
+        ("CPU", "Your limit: 85 °C", ""),
+        ("GPU", "Your limit: 80 °C", ""),
+        ("VRM", "Your limit: 90 °C", "Motherboard"),
+        ("System #1", "No limit", "Motherboard"),
+    ]

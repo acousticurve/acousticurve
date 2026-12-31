@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from ..analysis import FanResult
 from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
 from ..limits import FITS_C
+from ..measure.board_sensors import wrong_sensors
 from ..measure.cooling_model import CoolingResult, CoolingStep, load_name
 from ..measure.few_cores import ROOM_C
 from ..profile.store import Profile
@@ -154,7 +155,8 @@ def find_basis(
             "created. If the cooling test was stopped or disturbed, "
             "continue it. If it is finished, run the test again."
         )
-    limited = [s for s in cooling.limits if s in cooling.names]
+    wrong = wrong_sensors(cooling)
+    limited = [s for s in cooling.limits if s in cooling.names and s not in wrong]
     sensors = [s for s in limited if s in model.sensors]
     if not sensors:
         raise CurveError(

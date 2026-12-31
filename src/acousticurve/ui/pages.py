@@ -163,7 +163,7 @@ class HeatRow:
     reading: str
     filled: float
     limit: float
-    """Both from 0 to 1 along the bar."""
+    """Both from 0 to 1 along the bar. The limit is negative if there is none."""
     limit_text: str
     full_names: str
     """For the tooltip."""
@@ -515,6 +515,12 @@ class LimitRow:
     reading: str
     """What it shows now, and its maximum if that is known."""
     maximum_c: float | None = None
+    on_board: bool = False
+    """A sensor of the motherboard. Most of them have no limit: degrees is 0 then."""
+    can_be_removed: bool = False
+    """With Session.set_limit and 0."""
+    first: int = 0
+    """Where a limit begins, if it has none."""
 
 
 @dataclass(frozen=True)

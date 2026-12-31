@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from ..fancontrol.board import is_board
 from ..fancontrol.model import (
     Fan,
     FansStandStillError,
@@ -54,11 +55,17 @@ class Found:
     temperatures: list[Temperature]
     """The guarded ones: they protect the PC during a test."""
     others: list[Temperature]
-    """Only measured, as FanControl does not say what they are of."""
+    """Only measured, unless they are the board's and people set a limit."""
     findings: list[Finding]
     fahrenheit: bool
     still: str = ""
     """That a fan of the last test does not turn, as nobody was told before."""
+
+    @property
+    def with_board(self) -> list[Temperature]:
+        """Those that can have a limit in the cooling test."""
+        board = [t for t in self.others if is_board(t.identifier)]
+        return [*self.temperatures, *board]
 
 
 class Fans:
@@ -250,9 +257,11 @@ class Fans:
             return None
         temperatures = self.found.temperatures
         if limits:
+            guarded = {t.identifier for t in temperatures}
             temperatures = [
                 replace(t, limit_c=min(t.limit_c, limits.get(t.identifier, t.limit_c)))
-                for t in temperatures
+                for t in self.found.with_board
+                if t.identifier in guarded or t.identifier in limits
             ]
         since = self._warm_since
         warm_for_s = 0.0 if since is None else self._clock() - since

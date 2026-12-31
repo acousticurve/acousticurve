@@ -8,6 +8,7 @@ from cooling_pc import FANS, PARTS, FakeMeter, Part, SimulatedPC
 
 from acousticurve.curves.effects import CoolingModel
 from acousticurve.fancontrol.model import FanControlError
+from acousticurve.measure.board_sensors import case_warmed_c, wrong_sensors
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingTest,
@@ -459,6 +460,42 @@ def test_a_sensor_that_nobody_guards_may_disappear() -> None:
     assert note.startswith("Board ")
 
 
+VRM = Part("VRM MOS", {}, {"cpu": 14}, {"front": 0.5}, guarded=False)
+ON_BOARD = "/lpc/x/temperature/4"
+
+
+def test_a_part_of_the_board_with_a_limit_is_protected_like_any_other() -> None:
+    parts = {**PARTS, ON_BOARD: VRM}
+    result = run(SimulatedPC(parts=parts), limits={**LIMITS, ON_BOARD: 90})
+    assert result.limits[ON_BOARD] == 90 and not result.notes
+    hot = SimulatedPC(parts=parts)
+    result = run(hot, limits={**LIMITS, ON_BOARD: 38})
+    assert any(left.sensor == ON_BOARD for left in result.left_out)
+
+
+def test_a_board_sensor_that_jumps_loses_its_limit() -> None:
+    pc = SimulatedPC(parts={**PARTS, ON_BOARD: VRM})
+    show, any_number = pc._temperature, np.random.default_rng(1)
+
+    def wild(key: str) -> float:
+        return any_number.uniform(20, 48) if key == ON_BOARD else show(key)
+
+    vars(pc)["_temperature"] = wild
+    result = run(pc, limits={**LIMITS, ON_BOARD: 60})
+    assert result.limits == LIMITS and not open_steps(result.plan, result)
+    assert any(n.startswith("VRM MOS jumps up and down") for n in result.notes)
+    assert wrong_sensors(result) == {ON_BOARD}
+    # Nor does it come back when the new speeds are checked later.
+    test = build(pc, limits={**LIMITS, ON_BOARD: 60}, earlier=result)
+    assert test.run(lambda progress: None, lambda: False).limits == LIMITS
+
+
+def test_a_board_sensor_without_a_value_never_stops_a_test() -> None:
+    pc = SimulatedPC(parts={**PARTS, ON_BOARD: VRM}, missing={ON_BOARD})
+    result = run(pc, limits={**LIMITS, ON_BOARD: 90})
+    assert result.limits == LIMITS and len(result.steps) == 7
+
+
 def test_fans_that_would_stay_slow_after_a_restart_are_not_taken_over() -> None:
     pc = SimulatedPC(can_cover_restart=False)
     started = pc.now
@@ -489,21 +526,18 @@ def test_a_step_tells_the_speed_the_guard_held() -> None:
     }
 
 
-def test_drift_of_the_room_is_noted() -> None:
+def test_a_room_that_warms_is_no_complaint() -> None:
     pc = SimulatedPC()
-    assert not run(pc).notes
-    # Two sensors of the CPU, and one part more than there is room for.
-    more = {"cpu/tdie": PARTS["cpu"], "board": replace(PARTS["ram"], name="Board")}
-    pc = SimulatedPC(parts={**PARTS, **more})
+    assert abs(case_warmed_c(run(pc))) < 1
+    pc = SimulatedPC()
 
     def warmer_room() -> None:
         pc.room = 24
 
     later(pc, 1000, warmer_room)
-    (note,) = run(pc).notes
-    assert note.startswith("CPU load: ") and note.count("the CPU") == 1
-    assert "warmer at the end" in note and "cooler" not in note
-    assert note.count(",") == 1 and note.count(" and ") == 1, "three parts"
+    result = run(pc)
+    assert not result.notes
+    assert case_warmed_c(result) > 1.5
 
 
 def test_an_early_stop_keeps_the_steps_so_far() -> None:

@@ -447,7 +447,7 @@ class Curves:
                 cooling = replace(cooling, checked={}, checks=())
             advice = unconfirmed_advice(
                 cooling,
-                () if self._fans.found is None else self._fans.found.temperatures,
+                () if self._fans.found is None else self._fans.found.with_board,
                 fahrenheit=fahrenheit,
             )
             messages.append(

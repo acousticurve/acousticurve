@@ -404,6 +404,23 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: (s.cooling_page().messages[0].fact, s.cooling_page().next.enabled),
         ("FanControl is not set to read your RAM.", True),
     ),
+    "cooling-board": (
+        lambda s: [(r.part, r.text) for r in s.cooling_page().limits if r.on_board],
+        [
+            ("VRM", "90 °C"),
+            ("Chipset", "No limit"),
+            ("System #1 (board sensor)", "No limit"),
+            ("Temperature #6 (board sensor)", "No limit"),
+        ],
+    ),
+    "cooling-board-results": (
+        lambda s: [
+            f.message.text
+            for f in s.cooling_page().fans
+            if f.message.text.startswith("Motherboard")
+        ],
+        ["Motherboard: System #1 3 °C and VRM 2 °C warmer at 40% than at 80%."],
+    ),
     "cooling-high": (
         lambda s: [o.facts for o in s.cooling_page().levels if o.chosen],
         [("CPU 90 °C, GPU 85 °C", "Changed: CPU 88 °C")],

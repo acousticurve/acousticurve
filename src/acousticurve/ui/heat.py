@@ -18,6 +18,8 @@ from ..units import format_temperature
 from .pages import HeatRow
 
 _LONG_S = 600.0
+ON_BOARD = "Motherboard"
+"""The group of its sensors."""
 _BAR_ENDS_C = 100.0
 
 
@@ -58,10 +60,16 @@ def heat_rows(
                 f"{limit_words} {limit}",
                 ", ".join(t.name for t in sensors),
                 too_warm(hottest, value),
-                "" if part.known else "Others",
+                _group(part),
             )
         )
     return tuple(rows)
+
+
+def _group(part: Part) -> str:
+    if part.board is not None:
+        return ON_BOARD
+    return "" if part.known else "Others"
 
 
 def heat_text(

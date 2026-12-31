@@ -54,6 +54,7 @@ RESULT = CoolingResult(
         LeftOutStep(("cpu", "ram"), "/control/1", 50.0, "no-change"),
     ],
     notes=["Exhaust at 25%: left out"],
+    own_names={"/lpc/0": "Temperature #3"},
 )
 
 

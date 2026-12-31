@@ -988,3 +988,68 @@ def test_a_damaged_result_gives_a_plain_message(damage: dict[str, object]) -> No
         object.__setattr__(result, name, value)
     with pytest.raises(CurveError, match=r"damaged.*cooling test again"):
         build_plan(fans, result, {})
+
+
+VRM, CASE = "/lpc/x/temperature/4", "/lpc/x/temperature/0"
+
+
+def board_heat(percents: Mapping[str, float]) -> dict[str, float]:
+    """The floor intake cools nothing but the motherboard."""
+    floor = percents[FLOOR]
+    return {
+        **heat(percents),
+        VRM: 48 + warmer(floor, 8),
+        CASE: 38 + warmer(floor, 5),
+    }
+
+
+def board_plan(limits: Mapping[str, float]) -> CurvePlan:
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    result = cooling(one_at_a_time(board_heat, ALL), limits)
+    names = {**result.names, VRM: "VRM MOS", CASE: "System #1"}
+    return build_plan(fans, replace(result, names=names), {})
+
+
+def needed(plan: CurvePlan) -> dict[str, float]:
+    return {fan.identifier: fan.needed_percent for fan in plan.fans}
+
+
+def text_of(plan: CurvePlan, fan: str) -> str:
+    return next(one.why for one in plan.fans if one.identifier == fan)
+
+
+def test_a_limit_far_away_makes_no_fan_louder() -> None:
+    without, with_limit = board_plan(LIMITS), board_plan({**LIMITS, VRM: 90.0})
+    # 25% is the slowest speed under load of any fan that cools something.
+    assert needed(with_limit) == {**needed(without), FLOOR: 25}
+    assert "Follows the VRM" in text_of(with_limit, FLOOR)
+    # The chart of a fan that cools the CPU or GPU as well shows those.
+    shown = {one.identifier: one.over for one in with_limit.fans}
+    assert VRM not in shown[FRONT] and VRM in shown[FLOOR]
+
+
+def test_only_the_fan_that_cools_the_board_gets_faster_for_it() -> None:
+    before, after = (
+        needed(board_plan(LIMITS)),
+        needed(board_plan({**LIMITS, VRM: 51.0})),
+    )
+    assert after[FLOOR] > before[FLOOR]
+    assert (after[FRONT], after[REAR]) == (before[FRONT], before[REAR])
+
+
+def test_a_fan_that_only_cools_the_board_says_so() -> None:
+    text = text_of(board_plan(LIMITS), FLOOR)
+    assert text.startswith(
+        "Only cooled parts of your motherboard that have no limit (VRM and System #1)"
+    )
+
+
+def test_a_board_sensor_that_never_changes_gets_no_curve() -> None:
+    def stuck(percents: Mapping[str, float]) -> dict[str, float]:
+        return {**heat(percents), VRM: 48.0}
+
+    fans = profile(sound(FRONT), sound(REAR), sound(FLOOR))
+    result = cooling(one_at_a_time(stuck, ALL), {**LIMITS, VRM: 90.0})
+    result = replace(result, names={**result.names, VRM: "VRM MOS"})
+    made = build_plan(fans, result, {})
+    assert not any(VRM in one.sensors for one in made.temperatures)
