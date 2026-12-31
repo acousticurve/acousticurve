@@ -73,7 +73,17 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         session.close()
 
 
-def test_the_demo_runs_from_the_cooling_test_to_new_curves(tmp_path: Path) -> None:
+def test_the_demo_runs_from_the_cooling_test_to_new_curves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleep = DemoPc.sleep
+
+    def faster(pc: DemoPc, seconds: float) -> None:
+        # The demo is slow enough to watch, which takes 4 minutes.
+        pc.pace = min(pc.pace, 0.005)
+        sleep(pc, seconds)
+
+    monkeypatch.setattr(DemoPc, "sleep", faster)
     session = DemoSession(tmp_path, "cooling")
     try:
         session.start()
@@ -362,7 +372,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             s.cooling_page().next.note,
             [o.chosen for o in s.cooling_page().tests],
         ),
-        ("About 1.5 to 2.5 hours", [True, False]),
+        ("About 1.5 to 3 hours", [True, False]),
     ),
     "cooling-full": (lambda s: s.cooling_page().next.note, "About 6.5 to 10 hours"),
     "cooling-water": (lambda s: s.cooling_page().next.label, "Go to the Fans page"),
