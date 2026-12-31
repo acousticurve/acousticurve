@@ -121,7 +121,8 @@ def _pairs(profile: Profile) -> list[Facts]:
                 names.get(fan, fan): percent
                 for fan, percent in zip(pair.fans, pair.percents, strict=True)
             },
-            "pulse": pair.rate_hz is not None,
+            "pulse": pair.pulses,
+            "pulse_only_faintly": pair.is_faint,
             "times_a_second": None if pair.rate_hz is None else round(pair.rate_hz, 1),
         }
         for pair in profile.pairs

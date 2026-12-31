@@ -91,8 +91,10 @@ def test_the_pairs_that_were_listened_to_are_kept(tmp_path: Path) -> None:
         ListenedPair(("/fan/1", "/fan/2"), (80, 77.5), 183.2, 2.4, 14.5),
         ListenedPair(("/fan/1", "/fan/3"), (60, 65), 140, None, None),
     ]
-    save_profile(replace(PROFILE, pairs=pairs), SPECTRA, path)
-    assert load_profile(path).pairs == pairs
+    undecided = [("/fan/2", "/fan/3")]
+    listened = replace(PROFILE, pairs=pairs, undecided_pairs=undecided)
+    save_profile(listened, SPECTRA, path)
+    assert load_profile(path) == listened
 
 
 def test_why_a_test_ended_is_kept(tmp_path: Path) -> None:

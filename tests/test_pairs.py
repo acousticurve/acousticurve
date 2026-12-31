@@ -3,6 +3,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from itertools import combinations, pairwise
 
 import pytest
 from test_curves_samples import FLOOR, FRONT, REAR, profile
@@ -16,6 +17,7 @@ from acousticurve.dsp.audible import (
 )
 from acousticurve.dsp.tones import Series, Tone
 from acousticurve.pairs import ListenedPair, Pulses, Pulsing, pulsing
+from acousticurve.profile.store import Profile
 
 PERCENTS = tuple(float(p) for p in range(20, 101, 5))
 
@@ -97,8 +99,116 @@ def test_a_fan_close_to_another_can_be_louder_than_alone() -> None:
     (meeting,) = Pulses(profile(*faint)).meetings([FRONT, REAR])
     assert 1 < abs(meeting.freqs_hz[0] - meeting.freqs_hz[1]) < 4
     assert not found(*faint, front=meeting.percents[0], rear=meeting.percents[1])
-    lost = fan(FRONT, excess_db=3), fan(REAR, excess_db=3)
-    assert not Pulses(profile(*lost)).meetings([FRONT, REAR])
+
+
+type _Sweep = Sequence[tuple[float, float, float, Sequence[tuple[float, float, float]]]]
+
+# Two fans of nine blades on one CPU cooler, as a real sound test heard them, while the
+# other fans of the PC ran on: percent, rpm, level, and Hz, level and excess of each
+# tone.
+# Together they pulse clearly.
+COOLER_FRONT: _Sweep = (
+    (60, 891, -79.1, [(39.6, -113.2, 12.7)]),
+    (65, 958, -78.9, [(256.3, -99.3, 10.2), (433.6, -102.9, 9.2)]),
+    (70, 1034, -77.9, [(67.4, -108.4, 9.5), (279.8, -98.9, 9.7), (468.8, -100.4, 9.5)]),
+    (75, 1111, -77.8, []),
+    (80, 1182, -77.2, [(178.7, -102.6, 8.0)]),
+    (85, 1256, -78.6, [(253.4, -93.7, 14.5), (949.2, -101.6, 8.8)]),
+    (90, 1326, -77.0, [(200.7, -97.0, 10.7), (603.5, -97.7, 10.0)]),
+    (95, 1403, -75.6, [(212.4, -90.4, 16.9), (424.8, -97.5, 8.8)]),
+    (100, 1467, -74.0, [(668.0, -95.6, 12.3)]),
+)
+COOLER_MIDDLE: _Sweep = (
+    (60, 917, -79.3, [(139.2, -103.0, 12.4), (247.6, -102.1, 8.4)]),
+    (65, 999, -78.5, [(150.9, -101.5, 12.8)]),
+    (70, 1077, -78.0, [(162.6, -97.4, 15.4), (487.8, -99.1, 10.9)]),
+    (75, 1150, -77.4, []),
+    (80, 1230, -78.8, [(186.0, -99.7, 10.4), (247.6, -94.6, 13.9)]),
+    (85, 1301, -76.9, [(196.3, -92.8, 15.5), (392.6, -99.2, 10.2)]),
+    (90, 1376, -76.0, [(208.0, -92.9, 15.1), (417.5, -97.0, 11.4)]),
+    (95, 1456, -74.6, [(219.7, -95.7, 12.2), (439.5, -97.2, 9.6)]),
+    (100, 1527, -72.9, [(231.4, -94.7, 12.7), (694.3, -92.0, 13.3)]),
+)
+
+
+def cooler_fan(identifier: str, sweep: _Sweep, order: float | None) -> FanResult:
+    """order: None if no tone was followed."""
+    steps = [
+        StepResult(p, rpm, db, 1, p <= 80, True, [Tone(*tone) for tone in tones], [])
+        for p, rpm, db, tones in sweep
+    ]
+    series: list[Series] = [] if order is None else [Series(order, 8)]
+    return FanResult(identifier, identifier, steps, series, [], [], [], [])
+
+
+def cooler() -> Profile:
+    return profile(
+        cooler_fan(FRONT, COOLER_FRONT, None),
+        cooler_fan(REAR, COOLER_MIDDLE, 9.066),
+    )
+
+
+def test_a_fan_whose_tone_was_heard_at_a_few_speeds_is_listened_to() -> None:
+    (meeting,) = Pulses(cooler()).meetings([FRONT, REAR])
+    first, second = meeting.freqs_hz
+    assert 1 < abs(first - second) < 4
+    percent, rpm = meeting.percents[0], meeting.rpms[0]
+    assert 75 <= percent < 100 and rpm is not None
+    assert first == pytest.approx(9.07 * rpm / 60, rel=0.01), "its blades, not another"
+    assert not pulsing(cooler(), {FRONT: 80.0, REAR: 78.0}), "too faint to predict"
+
+
+def test_once_heard_such_a_pair_is_reported_there() -> None:
+    pair = ListenedPair((FRONT, REAR), (90.0, 86.0), 200.0, 2.4, 6.0)
+    listened = replace(cooler(), pairs=[pair])
+    (there,) = pulsing(listened, {FRONT: 90.0, REAR: 86.0})
+    assert there.heard and there.rate_hz < 5
+
+
+def test_silence_only_tells_about_the_speeds_and_the_tone_listened_to() -> None:
+    fans = fan(FRONT), fan(REAR)
+    silent = ListenedPair((FRONT, REAR), (90.0, 87.0), 200.0, None, None)
+    listened = replace(profile(*fans), pairs=[silent])
+    alone = profile(*fans)
+    assert pulsing(alone, {FRONT: 90.0, REAR: 87.0})
+    assert not pulsing(listened, {FRONT: 90.0, REAR: 87.0})
+    far = {FRONT: 60.0, REAR: 58.0}
+    assert pulsing(alone, far) and pulsing(listened, far) == pulsing(alone, far)
+    other = replace(alone, pairs=[replace(silent, freq_hz=600.0)])
+    assert pulsing(other, {FRONT: 90.0, REAR: 87.0})
+
+
+def test_nobody_listens_at_a_slower_speed_than_was_measured() -> None:
+    """The fan may stand still there."""
+    slow, fast = fan(FRONT, top_rpm=560), fan(REAR, top_rpm=1500)
+    for meeting in Pulses(profile(slow, fast)).meetings([FRONT, REAR]):
+        assert min(meeting.percents) >= PERCENTS[0]
+
+
+def test_a_step_at_no_speed_does_no_harm() -> None:
+    still = replace(fan(FRONT).steps[0], percent=0.0, rpm=None)
+    steps = [still, *(replace(s, rpm=None) for s in fan(FRONT).steps)]
+    odd = replace(fan(FRONT), steps=steps)
+    Pulses(profile(odd, fan(REAR))).meetings([FRONT, REAR])
+    Pulses(profile(replace(odd, series=[]), fan(REAR))).meetings([FRONT, REAR])
+
+
+def test_faint_pairs_come_last_but_are_not_left_out() -> None:
+    fans = fan(FRONT), fan(REAR), fan(FLOOR, excess_db=4)
+    meetings = Pulses(profile(*fans)).meetings([FLOOR, FRONT, REAR])
+    assert len(meetings) == 3 and set(meetings[0].fans) == {FRONT, REAR}
+
+
+def test_fans_whose_tones_never_meet_are_not_listened_to() -> None:
+    slow = fan(REAR, top_rpm=300, blades=5)
+    assert not Pulses(profile(fan(FRONT, heard=PERCENTS[4:]), slow)).meetings(
+        [FRONT, REAR]
+    )
+
+
+def test_a_slower_place_to_listen_is_taken_if_it_is_about_as_good() -> None:
+    (meeting,) = Pulses(profile(fan(FRONT), fan(REAR))).meetings([FRONT, REAR])
+    assert max(meeting.percents) < 100
 
 
 @pytest.mark.parametrize("signal", [True, False])
@@ -173,7 +283,7 @@ def test_a_fan_that_stands_still_does_not_pulse() -> None:
 def test_a_pair_that_nobody_heard_pulse_does_not() -> None:
     fans = fan(FRONT), fan(REAR)
     silent = ListenedPair((REAR, FRONT), (90.0, 90.0), 200.0, None, None)
-    assert not found(*fans, listened=[silent], front=60, rear=60)
+    assert not found(*fans, listened=[silent], front=88, rear=88)
     loud = replace(silent, rate_hz=2.0, depth_db=12.0)
     (pair,) = found(*fans, listened=[loud], front=90, rear=90)
     assert pair.heard
@@ -227,3 +337,43 @@ def test_many_speeds_are_looked_at_with_one_reading_of_the_result() -> None:
     for percent in (50, 70, 90):
         speeds = {FRONT: float(percent), REAR: float(percent)}
         assert pulses.at(speeds) == pulsing(sound, speeds)
+
+
+def test_a_faint_swell_counts_nowhere() -> None:
+    """Neither for the curves nor for Results, although a microphone found it."""
+    fans = fan(FRONT), fan(REAR)
+    clear = ListenedPair((FRONT, REAR), (90.0, 88.0), 200.0, 2.5, 3.5)
+    faint = replace(clear, depth_db=2.5)
+    at = {FRONT: 90.0, REAR: 88.0}
+    assert clear.pulses and not clear.is_faint
+    assert pulsing(replace(profile(*fans), pairs=[clear]), at)
+    assert faint.is_faint and not faint.pulses
+    assert not pulsing(replace(profile(*fans), pairs=[faint]), at)
+    silent = replace(faint, rate_hz=None, depth_db=None)
+    assert not silent.is_faint and not silent.pulses
+
+
+def test_a_fan_keeps_its_speed_from_one_pair_to_the_next() -> None:
+    fans = [fan(f"/chip/control/{i}", top_rpm=1500 + 10 * i) for i in range(4)]
+    names = [f.identifier or "" for f in fans]
+    meetings = Pulses(profile(*fans)).meetings(names)
+    assert {frozenset(m.fans) for m in meetings} == {
+        frozenset(pair) for pair in combinations(names, 2)
+    }
+    kept = [
+        bool(
+            set(zip(a.fans, a.percents, strict=True))
+            & set(zip(b.fans, b.percents, strict=True))
+        )
+        for a, b in pairwise(meetings)
+    ]
+    assert sum(kept) >= 4
+
+
+def test_pairs_without_an_answer_come_last_the_latest_at_the_end() -> None:
+    fans = [fan(f"/chip/control/{i}", top_rpm=1500 + 10 * i) for i in range(4)]
+    names = [f.identifier or "" for f in fans]
+    first, second, *_ = Pulses(profile(*fans)).meetings(names)
+    tried = replace(profile(*fans), undecided_pairs=[second.fans, first.fans])
+    order = [meeting.fans for meeting in Pulses(tried).meetings(names)]
+    assert len(order) == 6 and order[-2:] == [second.fans, first.fans]

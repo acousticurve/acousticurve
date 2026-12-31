@@ -190,6 +190,10 @@ class Bridge(QObject):
         self._do(self._pages.go_on_anyway)
 
     @Slot()
+    def check_together(self) -> None:
+        self._do(self._pages.check_together)
+
+    @Slot()
     def skip_pairs(self) -> None:
         self._do(self._pages.skip_pairs)
 

@@ -119,6 +119,29 @@ PageFrame {
         }
     }
 
+    Column {
+        id: together
+
+        readonly property var offer: page.results.together
+
+        spacing: Theme.px(8)
+        topPadding: Theme.px(16)
+        visible: offer ? true : false
+        width: page.columnWidth
+
+        Words {
+            text: Theme.whole(together.offer?.note ?? "")
+            width: parent.width
+        }
+
+        Push {
+            text: together.offer?.label ?? ""
+            visible: text !== ""
+
+            onClicked: page.actions.check_together()
+        }
+    }
+
     HeatPanel {
         heat: page.results.heat
         visible: page.results.heat.length > 0

@@ -20,6 +20,7 @@ from ..measure.miccheck import (
     TOO_LOUD_0_0_1,
 )
 from ..measure.model import STOPPED, SoundTestPlan, SoundTestResult
+from ..pairs import Pulses
 from ..profile.store import Profile
 from .heat import heat_rows
 from .live import Outline, axis_range
@@ -274,18 +275,51 @@ def _misheard(profile: Profile) -> list[Message]:
 
 
 def _pulsing_together(profile: Profile) -> list[Message]:
-    pairs = pulsing_pairs(profile)
+    pairs, faint = pulsing_pairs(profile), _faint_pairs(profile)
     if len(pairs) <= _PAIRS_IN_FULL:
-        return [Message("problem", *text) for text in pairs]
+        return [*(Message("problem", *text) for text in pairs), *faint]
     names = {f.identifier: f.name for f in profile.fans}
-    swells = [p.fans for p in profile.pairs if p.rate_hz is not None]
+    swells = [p.fans for p in profile.pairs if p.pulses]
     which = "; ".join(
         f"{names[one]} and {names[other]}"
         for one, other in swells
         if one in names and other in names
     )
     fact = f"{len(pairs)} pairs of fans pulse when they run together."
-    return [Message("problem", fact, f"{which}. Each fan's page shows the speeds.")]
+    text = f"{which}. Each fan's page shows the speeds."
+    return [Message("problem", fact, text), *faint]
+
+
+def _faint_pairs(profile: Profile, fan: str | None = None) -> list[Message]:
+    """One message for all those that a microphone picks up better than people do. fan:
+    only the pairs with this one, by its identifier."""
+    names = {f.identifier: f.name for f in profile.fans}
+    found = [
+        f"{names[one]} and {names[other]} by {pair.depth_db:.1f} dB"
+        for pair in profile.pairs
+        for one, other in [pair.fans]
+        if pair.is_faint and one in names and other in names
+        if fan is None or fan in pair.fans
+    ]
+    if not found:
+        return []
+    least_db = Thresholds().min_pulse_depth_db
+    text = (
+        f"The sound got louder and quieter with {'; '.join(found)}. "
+        f"The app only counts {least_db:g} dB or more as pulsing."
+    )
+    return [Message("unknown", "Some fans pulse together, but only faintly.", text)]
+
+
+def not_together(profile: Profile) -> list[str]:
+    """The pairs of fans that could pulse and were not listened to, or without a clear
+    answer, in the order of listening. It takes a moment to find them."""
+    names = {f.identifier: f.name for f in profile.fans if f.identifier is not None}
+    meetings = Pulses(profile).meetings(list(names))
+    return [
+        f"{names[one]} and {names[other]}"
+        for one, other in (meeting.fans for meeting in meetings)
+    ]
 
 
 def pulsing_pairs(profile: Profile, fan: str | None = None) -> list[tuple[str, str]]:
@@ -294,7 +328,7 @@ def pulsing_pairs(profile: Profile, fan: str | None = None) -> list[tuple[str, s
     names = {f.identifier: f.name for f in profile.fans}
     found: list[tuple[str, str]] = []
     for pair in profile.pairs:
-        if pair.rate_hz is None or not all(one in names for one in pair.fans):
+        if not pair.pulses or not all(one in names for one in pair.fans):
             continue
         if fan is not None and fan not in pair.fans:
             continue
@@ -496,6 +530,7 @@ def fan_page(profile: Profile, index: int, unused: Sequence[UnusedHeader]) -> Fa
     steps = heard(fan)
     percents = [s.percent for s in fan.steps]
     pairs = [_note(*text) for text in pulsing_pairs(profile, fan.identifier)]
+    pairs += _faint_pairs(profile, fan.identifier)
     notes = [*_notes(fan, judged), *pairs, *_about_microphone(profile)]
     # Which part of the test the microphone or the room changed in is not known.
     offset_db = profile.dba_offset_db if profile.loudness_compares else None
