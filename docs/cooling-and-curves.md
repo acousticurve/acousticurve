@@ -102,6 +102,9 @@ either. If only the source for your RAM or drives is turned off in FanControl, t
 
 1. The PC cools down with all fans in the test at 100%. Then the load starts, and the app waits until the temperatures
    settle.
+   The CPU load then also runs on only half and on a quarter of the cores, for a minute each. Many games keep only a few
+   cores busy, and on some CPUs these get hotter than all cores do together. If yours does, the test repeats that after
+   step 4 and at the end of step 5.
 2. All fans run slower together: at 80%, then at 60%. Fans at 100% can make up for one that runs slower, so its step
    would show little. If a part gets too close to its limit for the next steps, the fans go back to 80% or 100%. If a
    part is less than 4 °C below its limit even with all fans at 100%, they stay there.
@@ -139,6 +142,17 @@ The title sums it up, such as "3 of your 4 fans make a difference". Each fan the
 - **"No part more than 1 °C warmer at 30% than at 60%."** On its own, this fan makes little difference. Several such
   fans together can still matter.
 - **"CPU got close to its limit at 30%, with the other fans at 60%."** This speed was skipped.
+
+**"With only 4 busy cores, as in many games, your CPU gets 5 °C hotter than with all cores busy."** Each busy core gets
+more power if the others have nothing to do. If the page adds that the new curves take that into account, their speeds
+were tried like this too. If it says that they are only confirmed for all cores, your fans run faster when a few cores get
+the CPU close to its limit.
+
+**"With only 4 busy cores, your CPU reaches 84 °C even with all fans at 100%."** Faster fans can't prevent that, because
+the heat can't leave these few cores quickly enough. The curves are made for the load on all cores, so your PC stays quiet
+when it can. In a game that gets the CPU this hot, your fans can run at 100%. Many games don't. If that is too loud,
+choose a higher limit for the CPU under **Change the limits**, if yours isn't the highest yet. If neither sentence is there, a few cores don't
+get your CPU hotter, or the result is from a test without this step.
 
 **"The new speeds were tried together under load."** You can save new curves.
 

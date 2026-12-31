@@ -18,6 +18,7 @@ from acousticurve.fancontrol.model import (
     UnusedHeader,
 )
 from acousticurve.measure.cooling_model import HeatSource, Load, Shares, full_load
+from acousticurve.measure.loads import few_of
 
 FULL = 100.0
 _WARMER_PER_WATT = 0.15
@@ -25,6 +26,36 @@ _RPM_PER_PERCENT = 15.0
 _ANSWER_S = 3.0
 _AWAKE_S = 5.0
 FANS = {"front": "Front intakes", "rear": "Exhaust", "floor": "Floor intake"}
+
+
+@dataclass(frozen=True)
+class Cores:
+    """Of a processor. Each draws more the fewer of them work."""
+
+    count: int = 8
+    all_w: float = 100.0
+    """What they draw together when all of them work, the most that they can."""
+    alone_w: float = 20.0
+    """The most that one of them can draw."""
+
+    def each_w(self, busy: int) -> float:
+        return min(self.alone_w, self.all_w / busy)
+
+    def much(self, busy: int) -> float:
+        """Of a full load, and so of its heat."""
+        return busy * self.each_w(busy) / self.all_w
+
+    def heats(self, shares: Shares, busy: int) -> Shares:
+        """How much of the heat of each full load there is. busy: how many work, or 0
+        for all of them."""
+        much = self.much(busy) if busy else 1.0
+        return {k: v * (much if k == "cpu" else 1) for k, v in shares.items()}
+
+    def more_w(self, shares: Shares, busy: int) -> float:
+        """How much more a busy one draws than when all of them work."""
+        if not busy or not shares.get("cpu"):
+            return 0.0
+        return self.each_w(busy) - self.each_w(self.count)
 
 
 @dataclass(frozen=True)
@@ -42,6 +73,8 @@ class Part:
     """Degrees above the room, whatever the PC does."""
     guarded: bool = True
     read_every_s: float = 1.0
+    spot_c: float = 0.0
+    """Degrees for each watt more that the busiest core draws. No fan reaches that."""
 
     def aims(self, shares: Shares, percent: Mapping[str, float]) -> list[float]:
         slower = sum(
@@ -128,6 +161,12 @@ class SimulatedPC:
     shares: list[float] = field(default_factory=list)
     """The least of each load that was started."""
     started: list[Shares] = field(default_factory=list)
+    cores: Cores = field(default_factory=lambda: Cores(count=1))
+    """One core alone cannot be more or less busy than all of them."""
+    busy: int = 0
+    """How many cores the load of the processor runs on, if not on all."""
+    tried_cores: list[int] = field(default_factory=list)
+    """The same, each time that it was so."""
 
     def __post_init__(self) -> None:
         self.percent = dict.fromkeys(self.names, self.curve_percent)
@@ -158,7 +197,8 @@ class SimulatedPC:
             self._card_at = self.now
         for key, part in self.parts.items():
             blows = {f: p if self._turns[f] else 0 for f, p in self.actual().items()}
-            aims = part.aims(self.runs, blows)
+            aims = part.aims(self.cores.heats(self.runs, self.busy), blows)
+            aims[0] += part.spot_c * self.cores.more_w(self.runs, self.busy)
             aims[1] += _WARMER_PER_WATT * sum(
                 watts for source, watts in self.extra_w.items() if source == key
             )
@@ -265,7 +305,9 @@ class SimulatedPC:
         extra = self.extra_w.get(source, 0)
         if source == "gpu":
             return extra + 15.0 + 285.0 * self.runs.get("gpu", 0)
-        return extra + 40.0 + 100.0 * self.runs.get("cpu", 0)
+        return (
+            extra + 40.0 + 100.0 * self.cores.heats(self.runs, self.busy).get("cpu", 0)
+        )
 
     def begin(
         self,
@@ -323,12 +365,19 @@ class SimulatedPC:
     def available(self) -> list[Load]:
         return self.can
 
-    def start(self, shares: Shares, seconds: float) -> None:
+    def few_cores(self) -> list[int]:
+        return few_of(self.cores.count, 2 * self.cores.count - 2)
+
+    def start(self, shares: Shares, seconds: float, cores: int = 0) -> None:
+        self.busy = cores
+        if cores:
+            self.tried_cores.append(cores)
         self.started.append(shares)
         self.shares.append(min(shares.values()))
         self.runs = {load: share for load, share in shares.items() if share}
         self.active = tuple(self.runs)
-        self.events.append("start " + "+".join(self.active))
+        few = f" on {cores} cores" if cores else ""
+        self.events.append("start " + "+".join(self.active) + few)
         self.ends_at = self.now + seconds
 
     def running(self) -> bool:
@@ -338,6 +387,7 @@ class SimulatedPC:
         self.events.append("stop")
         self.active = ()
         self.runs = {}
+        self.busy = 0
 
 
 @dataclass

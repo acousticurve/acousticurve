@@ -285,6 +285,87 @@ def test_a_smaller_share_of_the_ram_load_takes_fewer_threads(
     assert found * each == pytest.approx(share * loads.ram_threads())
 
 
+@pytest.mark.parametrize(
+    ("cores", "threads", "few"),
+    [
+        (12, 22, [6, 3]),
+        (8, 14, [4, 2]),
+        (6, 10, [3, 2]),
+        # Six fast ones and eight slow ones.
+        (14, 18, [7, 4]),
+        (64, 126, [32, 16]),
+        (4, 6, [2, 1]),
+        # Without a second thread for each core, the full load leaves two of them free.
+        (4, 2, [1]),
+        (3, 1, []),
+        (2, 2, [1]),
+        (2, 1, []),
+        (1, 1, []),
+    ],
+)
+def test_few_cores_are_half_and_a_quarter_of_them(
+    cores: int, threads: int, few: list[int]
+) -> None:
+    assert loads.few_of(cores, threads) == few
+
+
+def test_a_load_on_a_few_cores_never_rests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 24)
+    assert loads.divide(loads.FEW_CORES, 6) == (6, 1.0)
+    for wrong in (0, 0.5, 23):
+        with pytest.raises(ValueError, match="number of cores"):
+            loads.divide(loads.FEW_CORES, wrong)
+
+
+def test_only_the_cpu_load_goes_to_a_few_cores(
+    runner: ProcessLoads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a normal priority, as Windows can run one with a low priority on slow
+    cores."""
+    given: dict[str, tuple[float, int]] = {}
+    popen = subprocess.Popen
+
+    def start(
+        command: Sequence[str], *, creationflags: int, env: object
+    ) -> subprocess.Popen[bytes]:
+        given[command[0]] = float(command[1]), creationflags
+        return popen([sys.executable, "-c", ""])
+
+    def command(
+        kind: str, seconds: float, share: float, state_file: Path | None
+    ) -> list[str]:
+        return [kind, str(share)]
+
+    monkeypatch.setattr(loads, "_command", command)
+    monkeypatch.setattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 1, raising=False)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 2, raising=False)
+    monkeypatch.setattr(subprocess, "Popen", start)
+    monkeypatch.setattr(loads.sys, "platform", "win32")
+    runner.start({"cpu": 0.5, "gpu": 0.7, "ram": 0.0}, 1, 3)
+    monkeypatch.undo()
+    assert given == {loads.FEW_CORES: (3, 2), "gpu": (0.7, 2)}
+
+
+def test_a_load_on_one_core_runs_and_ends(small: None) -> None:
+    argv = [loads.FEW_CORES, "0.5", str(os.getpid()), "1"]
+    assert load_main(argv) == 0
+    assert load_main([*argv[:3], "2"]) == 2
+
+
+def test_cores_are_counted_by_their_entries() -> None:
+    def entry(length: int) -> bytes:
+        return (
+            (0).to_bytes(4, "little")
+            + length.to_bytes(4, "little")
+            + b"\0" * (length - 8)
+        )
+
+    assert system.count_cores(entry(48) * 6 + entry(64) * 8) == 14
+    assert system.count_cores(b"") == 1
+    assert system.count_cores(b"\0" * 64) == 1
+    assert system.cpu_cores() >= 1
+
+
 def test_a_worker_rests_for_its_share(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = FakeClock(ends_at=float("inf"))
     monkeypatch.setattr(load_pace, "time", clock)

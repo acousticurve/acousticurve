@@ -14,6 +14,7 @@ from acousticurve.dsp.arrays import Floats
 from acousticurve.fancontrol.link import FanControlLink
 from acousticurve.fancontrol.rpc import Sensor
 from acousticurve.measure.cooling_model import Load, Shares
+from acousticurve.measure.loads import few_of
 
 _WATTS: dict[Load, float] = {"cpu": 110.0, "gpu": 180.0, "ram": 5.0}
 _CHIP_C: dict[Load, float] = {"cpu": 18.0, "gpu": 10.0, "ram": 2.0}
@@ -28,6 +29,8 @@ STARTS_AT, STOPS_BELOW = 35.0, 12.0
 start."""
 _AWAKE_S = 60.0
 """A card that sleeps while it is idle shows its values for so long after its load."""
+_HOT_CORE_C = 6.0
+"""Hotter with a few busy cores than with all of them, whatever the fans do."""
 _FIXED = ("Limit", "Warning", "Critical", "Distance")
 
 
@@ -82,6 +85,8 @@ class RunningPC:
         self.now = 0.0
         self._seen = 0.0
         self._loads: Shares = {}
+        self._busy = 0
+        """Cores under the CPU load, if not all of them."""
         self._card_at = -math.inf
         """When the card last had something to do."""
         self._chip = dict.fromkeys(pc.heats, 0.0)
@@ -176,8 +181,12 @@ class RunningPC:
     def available(self) -> list[Load]:
         return [*self.pc.heats]
 
-    def start(self, shares: Shares, seconds: float) -> None:
+    def few_cores(self) -> list[int]:
+        return few_of(8, 14)
+
+    def start(self, shares: Shares, seconds: float, cores: int = 0) -> None:
         self._loads = shares
+        self._busy = cores
 
     def running(self) -> bool:
         return bool(self._loads)
@@ -195,6 +204,8 @@ class RunningPC:
             share = self._loads.get(load, 0)
             chip = _CHIP_C[load] * share
             cooler = _COOLER_C[load] * (1 + slow) * share
+            if load == "cpu" and self._busy:
+                chip, cooler = chip + _HOT_CORE_C, cooler * 0.8
             self._chip[load] += (chip - self._chip[load]) / _CHIP_S
             self._cooler[load] += (cooler - self._cooler[load]) / _COOLER_S
         for sensor in self.pc.sensors:

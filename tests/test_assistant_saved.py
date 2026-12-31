@@ -10,6 +10,7 @@ from demo_states import session_in
 
 from acousticurve.assistant import saved
 from acousticurve.assistant.protocol import RefusedError, plain
+from acousticurve.measure.cooling_model import FewCores
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 from acousticurve.profile.store import load_profile
 from acousticurve.ui.demo import DemoSession, example_result
@@ -96,6 +97,30 @@ def test_a_cooling_test_tells_what_was_measured(tmp_path: Path) -> None:
     assert isinstance(fans, list) and all(one["text"] for one in fans)
     warmer = [part for one in fans for part in one["warmer"]]
     assert warmer and all("with_the_other_fans_at_percent" in part for part in warmer)
+
+
+def test_a_few_busy_cores_are_told_with_their_numbers(tmp_path: Path) -> None:
+    left_by("curves", tmp_path)
+    path = tmp_path / "Cooling 29 December.json"
+    result = load_cooling(path)
+    few = result.few_cores
+    assert few is not None and few.sensors
+    sensor = few.sensors[0]
+
+    def told(now: FewCores | None) -> object:
+        save_cooling(replace(result, few_cores=now), path)
+        return saved.cooling_result(tmp_path, None, values=False)["a_few_busy_cores"]
+
+    found = told(few)
+    assert isinstance(found, dict)
+    assert (found["busy_cores"], found["text"]) == (4, "")
+    assert found["hotter_than_with_all_cores_busy_by_c"] == 5
+    hot = told(FewCores(few.loads, 4, few.sensors, too_hot=sensor, reached_c=83.2))
+    assert isinstance(hot, dict)
+    assert hot["stopped_before_it_was_as_hot_as_it_gets"] is True
+    assert "can't prevent that" in str(hot["text"])
+    assert "does not get hotter" in str(told(FewCores(few.loads)))
+    assert told(None) == "Not tested."
 
 
 def test_a_lowered_load_is_told_by_part(tmp_path: Path) -> None:

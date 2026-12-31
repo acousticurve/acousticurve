@@ -7,14 +7,17 @@ too slow.
 
 import math
 from collections.abc import Mapping
+from dataclasses import replace
 
 from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from .basis import find_basis
+from .few_cores import CONFIRMED_C as FEW_CORES_CONFIRMED_C
 from .search import quietest_speeds
-from .speeds import FULL, at_least, next_from
+from .speeds import FULL, Speeds, at_least, next_from
 
 MOST_ROUNDS = 4
+_MOST_ON_FEW = 3
 _TOO_HOT_C = 5.0
 """How far over its limit a part would have got that came too close to it: a guess, as
 that round ended early."""
@@ -41,6 +44,10 @@ class CurveCheck:
         self._targets = dict(self._basis.targets)
         self._known = self._basis.quietest()
         self._others = dict(self._basis.others)
+        self._few = self._basis.few_cores
+        self._on_few = 0
+        self._on_all_cores = self._known
+        """The speeds that were confirmed with all cores busy."""
         self.rounds = 0
         self.confirmed = False
         self.over = False
@@ -64,6 +71,7 @@ class CurveCheck:
         if all(values[sensor] <= most for sensor, most in highest.items()):
             self.rounds += 1
             self.confirmed = self.over = True
+            self._on_all_cores = self._known
             return
         self._go_faster(values)
 
@@ -81,6 +89,48 @@ class CurveCheck:
             fan: FULL if self.over else next_from(speeds, (before[fan] + FULL) / 2)
             for fan, speeds in self._basis.speeds.items()
         }
+
+    @property
+    def tries_few_cores(self) -> bool:
+        """Whether the speeds are meant to be enough for that as well."""
+        return self._few is not None
+
+    def on_few_cores(self, temperatures: Mapping[str, float] | None) -> bool:
+        """What the confirmed speeds led to with only a few busy cores. None: too close
+        to a limit. Whether it is over; else there are faster speeds to try.
+
+        Faster fans keep what was confirmed. If they are not enough either, it stays at
+        the speeds for all cores: the curves then get faster by themselves.
+        """
+        few = self._few
+        if few is None:
+            return True
+        self._on_few += 1
+        before = self.speeds
+        if temperatures is None:
+            got = {s: self._limits[s] + _TOO_HOT_C for s in few.hotter_c}
+        else:
+            got = {s: temperatures[s] for s in few.hotter_c}
+        if all(got[s] <= self._limits[s] - FEW_CORES_CONFIRMED_C for s in got):
+            return True
+        model = self._basis.model
+        hotter = {
+            s: known + max(0.0, got[s] - few.temperature(model, s, before))
+            for s, known in few.hotter_c.items()
+        }
+        self._few = replace(few, hotter_c=hotter)
+        choices = {f: at_least(s, before[f]) for f, s in self._basis.speeds.items()}
+        found = self._quietest(choices)
+        faster = {**self._others, **found} != before
+        if self._on_few >= _MOST_ON_FEW or not faster or _all_full(found):
+            self._known = self._on_all_cores
+            return True
+        self._known = found
+        return False
+
+    def _quietest(self, choices: Mapping[str, Speeds]) -> dict[str, float]:
+        searched = self._basis.searched(self._few)
+        return quietest_speeds(searched, choices, self._others, self._targets)
 
     def _ran_at(self, percents: Mapping[str, float]) -> None:
         """Nothing is known about slower speeds than these."""
@@ -101,7 +151,11 @@ class CurveCheck:
             wanted = self._basis.targets[sensor] - max(0.0, error)
             self._targets[sensor] = min(self._targets[sensor], wanted)
         choices = {f: at_least(s, before[f]) for f, s in self._basis.speeds.items()}
-        found = quietest_speeds(model, choices, self._others, self._targets)
+        found = self._quietest(choices)
+        if self._few is not None and _all_full(found):
+            # What is not enough for a few cores must not cost all the quiet.
+            self._few = None
+            found = self._quietest(choices)
         self.over = self.rounds >= MOST_ROUNDS or _all_full(before)
         if self.over or {**self._others, **found} == before:
             found = dict.fromkeys(self._known, FULL)

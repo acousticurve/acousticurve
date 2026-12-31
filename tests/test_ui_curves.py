@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from cooling_results import CPU
 from cooling_rig import (
     CHECKED,
     HALF,
@@ -15,7 +16,7 @@ from cooling_rig import (
 )
 
 from acousticurve.curves.plan import CurveError
-from acousticurve.measure.cooling_model import CoolingResult
+from acousticurve.measure.cooling_model import CoolingResult, FewCores
 from acousticurve.ui.pages import CurvesPage, Next, Page
 from acousticurve.ui.services import ExpectedHeat, ProposedCurves
 
@@ -127,6 +128,15 @@ def test_in_fahrenheit(rig: CoolingRig) -> None:
     chart = page.fans[0]
     assert (chart.unit, chart.limit, chart.ends) == ("°F", 185.0, (60.0, 200.0))
     assert "9 °F further below" in page.options[1].text
+
+
+def test_what_no_curve_can_prevent_is_said_before_saving(rig: CoolingRig) -> None:
+    few = FewCores(CHECKED.plan.loads[0], 4, (CPU,), too_hot=CPU, reached_c=83.0)
+    page = opened(rig, replace(CHECKED, few_cores=few))
+    about = page.messages[0]
+    assert about.mark == "unknown"
+    assert "4 busy cores, your CPU reaches at least 83 °C" in about.fact
+    assert page.next == Next("Save as a new config"), "it can still be saved"
 
 
 def test_speeds_that_were_not_tried_together_cannot_be_saved(rig: CoolingRig) -> None:

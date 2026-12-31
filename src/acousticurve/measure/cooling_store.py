@@ -16,6 +16,7 @@ from .cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    FewCores,
     HeatSource,
     LeftOutStep,
     Load,
@@ -56,6 +57,9 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         "maximums": None
         if result.maximums is None
         else {"known": _pairs(result.maximums)},
+        "few_cores": None
+        if result.few_cores is None
+        else _few_cores_data(result.few_cores),
     }
     partial = path.with_name(path.name + ".tmp")
     with partial.open("w", encoding="utf-8") as file:
@@ -75,6 +79,7 @@ def load_cooling(path: Path) -> CoolingResult:
                 "has_gpu": None,
                 "gpu_sensor": "",
                 "maximums": None,
+                "few_cores": None,
             }
         )
         version = data.integer("format_version")
@@ -117,6 +122,7 @@ def load_cooling(path: Path) -> CoolingResult:
             data.optional_flag("has_gpu"),
             data.text("gpu_sensor"),
             data.optional("maximums", lambda known: _read_pairs(known, "known")),
+            data.optional("few_cores", _few_cores),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error
@@ -143,6 +149,18 @@ def _step_data(step: CoolingStep) -> dict[str, object]:
         "power_change": step.power_change,
         "part": step.part,
         **more,
+    }
+
+
+def _few_cores_data(few: FewCores) -> dict[str, object]:
+    return {
+        "loads": few.loads,
+        "cores": few.cores,
+        "sensors": few.sensors,
+        "steps": [_step_data(step) for step in few.steps],
+        "too_hot": few.too_hot,
+        "reached_c": few.reached_c,
+        "check": [] if few.check is None else [_step_data(few.check)],
     }
 
 
@@ -176,6 +194,18 @@ def _read_pairs(data: JsonObject, key: str) -> dict[str, float]:
 def _read_shares(data: JsonObject, key: str) -> dict[Load, float]:
     return dict(
         data.many(key, lambda i: (_load(i.text("identifier")), i.number("value")))
+    )
+
+
+def _few_cores(data: JsonObject) -> FewCores:
+    return FewCores(
+        _loads(data.items("loads")),
+        data.integer("cores"),
+        tuple(str(sensor) for sensor in data.items("sensors")),
+        tuple(data.many("steps", _step)),
+        data.text("too_hot"),
+        data.number("reached_c"),
+        next(iter(data.many("check", _step)), None),
     )
 
 

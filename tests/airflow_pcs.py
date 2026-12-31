@@ -6,18 +6,18 @@ How much so nobody knows of a PC, so there are four kinds, from none of it to a 
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, get_args, override
 
 import numpy as np
-from cooling_pc import FULL, Part, SimulatedPC
+from cooling_pc import FULL, Cores, Part, SimulatedPC
 from typical_pcs import TYPICAL_PCS, TypicalPC
 
 from acousticurve.analysis import FanResult, StepResult
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.fancontrol.guards import is_memory
 from acousticurve.fancontrol.rpc import Sensor
-from acousticurve.measure.cooling_model import Load, Shares
+from acousticurve.measure.cooling_model import HeatSource, Load, Shares
 from acousticurve.profile.store import Profile
 
 type Overlap = Literal["adds up", "multiplies", "parallel", "redundant"]
@@ -126,7 +126,8 @@ class AirflowPC(SimulatedPC):
             slowness = self.cooler_s
             if isinstance(part, AirflowPart):
                 slowness = part.cooler_s * part.held_back(blows)
-            aims = part.aims(self.runs, blows)
+            aims = part.aims(self.cores.heats(self.runs, self.busy), blows)
+            aims[0] += part.spot_c * self.cores.more_w(self.runs, self.busy)
             for i, own in enumerate((self.chip_s, slowness)):
                 share = min(passed / own, 1.0)
                 self.heat[key][i] += (aims[i] - self.heat[key][i]) * share
@@ -146,15 +147,24 @@ class AirflowPC(SimulatedPC):
         read_at, _ = self._shown.get(key, (-math.inf, 0))
         if self.now - read_at >= part.read_every_s:
             step = 1.0 if part.read_every_s > 1 else 0.25
-            self._shown[key] = self.now, round(self._degrees(key) / step) * step
+            degrees = self._degrees(key)
+            if self.jumps_c and self.active and part.spot_c:
+                degrees += self.noise.normal(0, self.jumps_c)
+            self._shown[key] = self.now, round(degrees / step) * step
         return self._shown[key][1]
 
     def settles_at(
-        self, shares: Shares, percent: Mapping[str, float]
+        self, shares: Shares, percent: Mapping[str, float], cores: int = 0
     ) -> dict[str, float]:
-        """Of each part with a limit, in the room of the start."""
+        """Of each part with a limit, in the room of the start. cores: how many of them
+        the load of the processor runs on, if not on all."""
+        heats = self.cores.heats(shares, cores)
+        more_w = self.cores.more_w(shares, cores)
         return {
-            key: self._cold + part.always + sum(part.aims(shares, percent))
+            key: self._cold
+            + part.always
+            + sum(part.aims(heats, percent))
+            + part.spot_c * more_w
             for key, part in self.parts.items()
             if key in self.limits
         }
@@ -234,6 +244,36 @@ def random_pc(seed: int) -> AirflowPC:
         warms_c=rng.normal(0, 1),
         noise=rng,
     )
+
+
+_CORES = (2, 4, 6, 8, 10, 12, 16, 24, 64)
+
+
+def hot_core_pc(seed: int) -> AirflowPC:
+    """The same PC, with a processor that a few busy cores can heat more than all of
+    them. On three of ten they do not. On some, nobody knows the power."""
+    pc = random_pc(seed)
+    rng = np.random.default_rng([seed, 17])
+    count = int(rng.choice(_CORES))
+    all_w = 100.0
+    faster = rng.uniform(1.2, 1.2 + 0.45 * math.log2(count))
+    cores = Cores(count, all_w, all_w / count * faster)
+    spot_c = 0.0 if rng.random() < 0.3 else rng.uniform(3, 18)
+    pc.cores = cores
+    pc.jumps_c = float(rng.choice([0.0, 0.5, 1.0, 1.5]))
+    pc.parts = {
+        key: replace(part, spot_c=spot_c / (cores.alone_w - all_w / count))
+        if part.chip.get("cpu", 0) > sum(part.chip.values()) / 2
+        else part
+        for key, part in pc.parts.items()
+    }
+    if rng.random() < 0.3:
+        pc.power = _unknown
+    return pc
+
+
+def _unknown(source: HeatSource) -> float | None:
+    return None
 
 
 def _fans(typical: TypicalPC, count: int) -> dict[str, str]:

@@ -89,6 +89,7 @@ def time_left(steps: int, checks: int = 0) -> TimeLeft:
     plan = CoolingTestPlan(("a",), (("cpu",),), (40.0,), everyday_s=0)
     left = TimeLeft(plan, {("cpu",): {"a": [40.0]}}, 0, check=checks > 0)
     left.load_started()
+    left.few_cores_finished(0)
     left.steps = steps
     return left
 

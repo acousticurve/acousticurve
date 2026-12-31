@@ -21,6 +21,7 @@ from ..measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    FewCores,
     HeatSource,
     Load,
     TemperatureLog,
@@ -30,6 +31,7 @@ from ..measure.cooling_resume import FULL, open_steps
 from ..measure.cooling_store import save_cooling
 from ..measure.cooling_time import COOL_DOWN_S, TimeLeft, steps_with_all
 from ..measure.cooling_together import own_speed
+from ..measure.few_cores import REST_S, TRY_S, in_which
 from ..measure.model import STOPPED
 from ..profile.store import Profile
 from .services import (
@@ -51,6 +53,11 @@ _MARGIN_C = 2.0
 _CONFIG = "Quiet.json"
 _POWER_W: Mapping[HeatSource, float] = {"cpu": 142.0, "gpu": 250.0}
 _GPU_FOUND = GpuFound(separate=True, runs_load=True)
+_FEW_CORES = 4
+_HOT_CORE = ("demo/cpu-temp", 5.0)
+"""What gets how much hotter with so few busy cores."""
+_FEW = f"CPU load on {_FEW_CORES} cores"
+_CHECKING = "Checking the new speeds together"
 
 type Heats = Mapping[str, tuple[float, Mapping[str, float]]]
 """By temperature: how much warmer a load makes it with all fans at full speed, and what
@@ -71,6 +78,7 @@ class DemoHeat:
     clock: Callable[[], float]
     heats: Heats = field(default_factory=lambda: HEATS)
     under_load: bool = False
+    few_cores: bool = False
     faster: float = 1.0
     """More heat than the usual load gives, for a test that ends by itself."""
     _warmer: dict[str, float] = field(default_factory=dict)
@@ -87,6 +95,8 @@ class DemoHeat:
                     degrees * (1 - percents.get(fan, FULL) / FULL)
                     for fan, degrees in fans.items()
                 )
+                if self.few_cores and sensor == _HOT_CORE[0]:
+                    goal += _HOT_CORE[1]
             now_c = self._warmer.get(sensor, 0.0)
             self._warmer[sensor] = now_c + (goal - now_c) * share
         return self._warmer
@@ -133,11 +143,14 @@ class _DemoRun:
         missing = open_steps(self._plan, setup.earlier)
         self._missing = missing
         everyday_s = self._plan.everyday_s if setup.earlier is None else 0.0
-        self._time = TimeLeft(self._plan, missing, everyday_s, check=True)
+        earlier = setup.earlier
+        self._few = None if earlier is None else earlier.few_cores
+        self._time = TimeLeft(
+            self._plan, missing, everyday_s, check=True, earlier=earlier
+        )
         slower = len(self._plan.fans) * len(self._plan.percents)
         self._total = len(self._plan.loads) * (slower + steps_with_all(self._plan))
         self._shared = _shared(self._plan)
-        earlier = setup.earlier
         self._steps = [] if earlier is None else [*earlier.steps]
         self._checks: list[CoolingStep] = []
         self._checked: Mapping[str, float] = {}
@@ -194,6 +207,10 @@ class _DemoRun:
             self._cool_down(loads)
             name = load_name(loads)
             self._step("load-rise", f"{name}, all fans at 100%", loads)
+            if self._few is None and loads == in_which(self._plan.loads):
+                hot = self._on_few_cores("few-cores", f"{name}, {_FEW}", loads)
+                self._few = FewCores(loads, _FEW_CORES, _HOT_CORE[:1], (hot,))
+                self._time.few_cores_finished(2)
             shared = f"{name}, all fans at {self._shared:.0f}%"
             if self._plan.slows_together:
                 self._step("shared", shared, loads, percent=self._shared)
@@ -203,6 +220,13 @@ class _DemoRun:
                     message = f"{name}, {self._names[fan]} at {speed:.0f}%"
                     self._step("step", message, loads, fan, speed, percent)
             self._step("repeat", f"{shared} again", loads, percent=self._shared)
+            few = self._few
+            if few is not None and few.loads == loads and len(few.steps) == 1:
+                hot = self._on_few_cores(
+                    "few-cores", f"{name}, {_FEW}", loads, self._shared
+                )
+                self._few = replace(few, steps=(*few.steps, hot))
+                self._time.few_cores_finished(1)
             self._pc.heat.under_load = False
         self._check()
 
@@ -220,10 +244,14 @@ class _DemoRun:
         self._pc.heat.under_load = True
         for number, share in enumerate((0.35, 0.45), 1):
             speeds = {fan: _needed(fan, share) for fan in self._plan.fans}
-            message = f"Checking the new speeds together (round {number})"
+            message = f"{_CHECKING} (round {number})"
             self._set(speeds)
             self._checks.append(self._settle("check", message, loads, which=number))
             self._time.check_step_finished()
+        if self._few is not None and not self._pc.fails_check:
+            hot = self._on_few_cores("check", f"{_CHECKING}, {_FEW}", loads, which=2)
+            self._few = replace(self._few, check=hot)
+        self._time.few_cores_finished(0)
         if self._pc.fails_check:
             self._notes = (
                 (
@@ -254,6 +282,24 @@ class _DemoRun:
         self._time.step_finished()
         self._save(self._result())
 
+    def _on_few_cores(
+        self,
+        stage: CoolingStage,
+        message: str,
+        loads: tuple[Load, ...],
+        percent: float = FULL,
+        *,
+        which: int = 0,
+    ) -> CoolingStep:
+        self._time.few_cores_started()
+        self._pc.heat.few_cores = True
+        try:
+            return self._settle(
+                stage, message, loads, percent=percent, which=which, cores=_FEW_CORES
+            )
+        finally:
+            self._pc.heat.few_cores = False
+
     def _settle(
         self,
         stage: CoolingStage,
@@ -263,10 +309,12 @@ class _DemoRun:
         percent: float = FULL,
         *,
         which: int = 0,
+        cores: int = 0,
     ) -> CoolingStep:
         readings = self._read()
-        for _ in range(round(_STEP_S / _READ_S)):
-            self._tell(stage, message, loads, fan, percent, which=which)
+        seconds = REST_S + TRY_S if cores else _STEP_S
+        for _ in range(round(seconds / _READ_S)):
+            self._tell(stage, message, loads, fan, percent, which=which, cores=cores)
             readings = self._read()
         shown = {s: c for s, c in readings.temperatures.items() if c is not None}
         return CoolingStep(
@@ -311,6 +359,7 @@ class _DemoRun:
         percent: float | None = None,
         *,
         which: int = 0,
+        cores: int = 0,
     ) -> None:
         left = self._time.seconds
         minutes = None if left is None else math.ceil(left / 60)
@@ -329,6 +378,7 @@ class _DemoRun:
             percent if fan is not None or percent != FULL else None,
             which,
             others=self._shared,
+            cores=cores,
         )
         if self._pc.until(now):
             self._pc.then()
@@ -348,6 +398,7 @@ class _DemoRun:
             checks=tuple(self._checks),
             checked=self._checked,
             has_gpu=self._setup.has_gpu,
+            few_cores=self._few,
         )
 
 
@@ -413,6 +464,19 @@ def example_cooling(
     alone = (step(shared | {fan: slower}, fan, plan.percents[0]) for fan in fans)
     steps = (step({}), *((slowed,) if plan.slows_together else ()), *alone, slowed)
     together = {fan: _needed(fan, 0.45) for fan in fans}
+    checks = (step(together),) if checked else ()
+    few = FewCores(
+        loads,
+        _FEW_CORES,
+        _HOT_CORE[:1],
+        tuple(
+            map(
+                _with_few_cores,
+                (steps[0], slowed) if plan.slows_together else steps[:1],
+            )
+        ),
+        check=_with_few_cores(checks[0]) if checks else None,
+    )
     return CoolingResult(
         plan,
         dict(fans),
@@ -421,10 +485,19 @@ def example_cooling(
         steps,
         _nothing(),
         _rises(steps),
-        checks=(step(together),) if checked else (),
+        checks=checks,
         checked=together if checked else {},
         has_gpu=any("gpu" in sensor for sensor in sensors),
+        few_cores=few,
     )
+
+
+def _with_few_cores(step: CoolingStep) -> CoolingStep:
+    sensor, hotter = _HOT_CORE
+    shown = {
+        s: c + (hotter if s == sensor else 0) for s, c in step.temperatures.items()
+    }
+    return replace(step, temperatures=shown)
 
 
 def stopped(result: CoolingResult, why: str, fans: int = 2) -> CoolingResult:

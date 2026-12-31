@@ -7,9 +7,12 @@ from dataclasses import dataclass, replace
 from ..analysis import FanResult
 from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
 from ..measure.cooling_model import CoolingResult, load_name
+from ..measure.few_cores import ROOM_C
 from ..profile.store import Profile
 from .config import identifier, number, objects, section_of
 from .effects import MATTERS_C, CoolingModel, Effect
+from .few_cores import MARGIN_C as FEW_CORES_MARGIN_C
+from .few_cores import FewCoresHeat, few_cores_heat
 from .plan import CurveError
 from .search import quietest_speeds
 from .sensors import gpu_was_seen
@@ -51,6 +54,16 @@ class Basis:
     idle: Mapping[str, float]
     """Fans that cool nothing, at their slowest speed under load."""
     notes: Sequence[str]
+    few_cores: FewCoresHeat | None = None
+    """If fans can keep the CPU cool enough with only a few busy cores. Only for the
+    temperatures of which that is so."""
+
+    def searched(self, few: FewCoresHeat | None) -> CoolingModel:
+        """For the needed speeds, which have to do for a few busy cores as well."""
+        if few is None:
+            return self.model
+        closer_c = MARGIN_C - FEW_CORES_MARGIN_C
+        return self.model.with_few_cores(few.loads, few.hotter_c, few.share, closer_c)
 
     def quietest(self) -> dict[str, float]:
         """Of the known fans: the least noise that keeps every target, as calculated."""
@@ -60,7 +73,12 @@ class Basis:
             if fan not in self.idle
         }
         held = {**self.others, **self.idle}
-        found = quietest_speeds(self.model, choices, held, self.targets)
+        found = quietest_speeds(
+            self.searched(self.few_cores), choices, held, self.targets
+        )
+        if self.few_cores is not None and min(found.values(), default=FULL) >= FULL:
+            # Only the load on all cores may cost that much noise.
+            found = quietest_speeds(self.model, choices, held, self.targets)
         return {**self.idle, **found}
 
     def confirmed(self, checked: Mapping[str, float]) -> dict[str, float] | None:
@@ -185,7 +203,28 @@ def find_basis(
         targets,
         idle,
         tuple(notes),
+        _kept_on_few_cores(few_cores_heat(cooling), model, cooling, targets, at_full),
     )
+
+
+def _kept_on_few_cores(
+    heat: FewCoresHeat | None,
+    model: CoolingModel,
+    cooling: CoolingResult,
+    targets: Mapping[str, float],
+    at_full: Mapping[str, float],
+) -> FewCoresHeat | None:
+    """Without the temperatures that even full speed gets close to their limit. Curves
+    for them would run every fan at nearly 100% for a few degrees."""
+    if heat is None:
+        return None
+    kept = {
+        sensor: hotter
+        for sensor, hotter in heat.hotter_c.items()
+        if sensor in targets
+        and heat.temperature(model, sensor, at_full) <= cooling.limits[sensor] - ROOM_C
+    }
+    return replace(heat, hotter_c=kept) if kept else None
 
 
 def _unseen_gpu(cooling: CoolingResult) -> str:

@@ -6,13 +6,13 @@ from dataclasses import dataclass
 
 from ..fancontrol.model import Readings, Temperature
 from ..fancontrol.warmth import by_part
-from ..measure.cooling import CoolingProgress
+from ..measure.cooling import CoolingProgress, CoolingStage
 from ..measure.cooling_model import CoolingResult, load_name
 from ..measure.cooling_resume import FULL, OpenSteps, open_steps
 from ..measure.cooling_time import COOL_DOWN_S, count_steps, steps_with_all
 from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
 from ..units import format_temperature
-from .cooling_results import finding, finding_text, spins_from
+from .cooling_results import busy_cores, finding, finding_text, spins_from
 from .heat_chart import NO_READING, ChartWords, heat_chart, spoken_now
 from .pages import CoolingFan, CoolingPage, HeatChart, Message, Next, PartOfTest
 from .services import CoolingSetup
@@ -20,6 +20,8 @@ from .state import isolated, number_of
 
 CHECK = "New speeds"
 _ALL = "All fans"
+_STEPS: tuple[CoolingStage, ...] = ("shared", "step", "repeat", "few-cores")
+"""Those that do not begin a step of the bar anew."""
 _USUAL_STEP_S = 560.0
 """Only for how wide the parts of the bar are."""
 _CHECK_ROUNDS = 2
@@ -128,7 +130,7 @@ class RunningCooling:
         step = max(0, min(steps - left, steps))
         if progress.total == 0:
             step = 0
-        if step != self._step or progress.stage not in ("shared", "step", "repeat"):
+        if step != self._step or progress.stage not in _STEPS:
             self._step = step
             self._step_since = self._clock()
 
@@ -273,6 +275,19 @@ class RunningCooling:
                 (
                     "Your fans are on your own settings. AcoustiCurve only records the "
                     "temperatures, so that your curves can ignore short spikes."
+                ),
+            )
+        if now.cores:
+            busy = busy_cores(now.cores)
+            text = "A CPU can get hotter from that than with all cores busy."
+            if self._checking:
+                title = f"Checking the new speeds with only {busy}"
+                return title, f"This is what many games do. {text}"
+            return (
+                f"Measuring with only {busy}",
+                (
+                    f"All fans at {now.percent or FULL:.0f}%. Many games keep only a "
+                    f"few cores busy. {text}"
                 ),
             )
         if now.stage == "cool-down":

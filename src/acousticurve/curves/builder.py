@@ -379,11 +379,18 @@ def _full_load(
     known = [sensor for sensor in group if sensor in model.sensors]
     if not known:
         return None
-    fast = {**basis.others, **dict.fromkeys(basis.speeds, FULL)}
-    quiet = {**basis.others, **{fan: s.quiet for fan, s in basis.speeds.items()}}
+    few = basis.few_cores
+
+    def hottest(percents: Mapping[str, float]) -> float:
+        found = [model.temperature(sensor, percents) for sensor in known]
+        if few is not None:
+            hotter = [sensor for sensor in known if sensor in few.hotter_c]
+            found += [few.temperature(model, sensor, percents) for sensor in hotter]
+        return max(found)
+
     return FullLoad(
-        max(model.temperature(sensor, fast) for sensor in known),
-        max(model.temperature(sensor, quiet) for sensor in known),
+        hottest({**basis.others, **dict.fromkeys(basis.speeds, FULL)}),
+        hottest({**basis.others, **{fan: s.quiet for fan, s in basis.speeds.items()}}),
     )
 
 

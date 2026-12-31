@@ -17,6 +17,8 @@ from .cooling_advice import unconfirmed_advice
 from .cooling_results import (
     checked_message,
     difference_text,
+    few_cores_message,
+    few_cores_notes,
     is_unconfirmed,
     is_whole,
 )
@@ -489,7 +491,8 @@ class Curves:
             )
         charts = tuple(_chart(fan, fahrenheit=fahrenheit) for fan in proposed.fans)
         messages: list[Message] = []
-        notes = (*_not_known(cooling), *proposed.notes)
+        few = few_cores_notes(cooling, fahrenheit=fahrenheit)
+        notes = (*_not_known(cooling), *few, *proposed.notes)
         waits = self._fans.why_not_ready()
         state: Literal["ready", "saving", "saved", "switching", "in-use"] = (
             self._state or "ready"
@@ -555,6 +558,8 @@ class Curves:
                     "Switching..." if switching else waits or "",
                     enabled=not switching and waits is None,
                 )
+        if about_few := few_cores_message(cooling, fahrenheit=fahrenheit):
+            messages.append(about_few)
         if state == "ready":
             messages += _about_configs(proposed)
             why = self._gpu.not_shown()

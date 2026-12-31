@@ -42,6 +42,7 @@ from .cooling_results import (
     difference_text,
     ended_early,
     fan_rows,
+    few_cores_message,
     is_unconfirmed,
     is_whole,
     notes,
@@ -818,6 +819,8 @@ class Cooling:
             messages.append(
                 Message("problem", "This result could not be saved.", self._save_error)
             )
+        if about_few := few_cores_message(result, fahrenheit=fahrenheit):
+            messages.append(about_few)
         again = "Test again" if whole and result.checked else "Start again"
         if not self._gpu.gives_curves(result):
             messages.insert(0, _NO_CURVES)
@@ -836,7 +839,7 @@ class Cooling:
             fans=fan_rows(result, fahrenheit=fahrenheit, spins=self._spins()),
             again=again,
             can_change_limits=self._can_change_limits(result, way),
-            notes=notes(result),
+            notes=notes(result, fahrenheit=fahrenheit),
             heat=heat,
             heat_title=heat_title,
             measured=self._measured,

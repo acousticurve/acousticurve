@@ -18,6 +18,7 @@ from acousticurve.measure.cooling_model import (
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
+    FewCores,
     LeftOutStep,
 )
 from acousticurve.ui.cooling_results import (
@@ -25,6 +26,7 @@ from acousticurve.ui.cooling_results import (
     checked_message,
     ended_early,
     fan_rows,
+    few_cores_message,
     finding,
     finding_text,
     is_unconfirmed,
@@ -238,3 +240,81 @@ def test_a_missing_power_reading_is_one_line_in_the_notes() -> None:
     )
     (line,) = about_power(replace(blind, power_w={"cpu": 90.0}), blind)
     assert line.startswith("There was no power reading for the GPU, so")
+
+
+def on_few_cores(reached_c: float, *, too_hot: bool = False) -> CoolingResult:
+    """All cores got the CPU to 70 °C with all fans at 100%. Its limit is 85."""
+    loads = full().loads
+    hot = replace(full(), temperatures={**full().temperatures, CPU: reached_c})
+    few = FewCores(loads, 4, (CPU,), (hot,))
+    if too_hot:
+        few = FewCores(loads, 4, (CPU,), too_hot=CPU, reached_c=reached_c)
+    return replace(WHOLE, few_cores=few)
+
+
+def test_a_few_busy_cores_that_get_hotter_are_one_line_in_the_notes() -> None:
+    result = on_few_cores(76)
+    assert few_cores_message(result, fahrenheit=False) is None
+    (line,) = [n for n in notes(result) if "busy cores" in n]
+    assert line == (
+        "With only 4 busy cores, as in many games, your CPU gets 6 °C hotter than with "
+        "all cores busy."
+    ), "nothing was checked yet"
+    assert "11 °F hotter" in notes(result, fahrenheit=True)[0]
+    (close,) = [n for n in notes(on_few_cores(81)) if "busy cores" in n]
+    assert "reaches 81 °C even with all fans at 100%" in close
+    assert "close to its limit of 85 °C" in close and "nearly 100%" in close
+
+
+@pytest.mark.parametrize(
+    ("result", "reaches"),
+    [
+        (on_few_cores(84), "84 °C"),
+        (on_few_cores(88), "88 °C"),
+        (on_few_cores(83.4, too_hot=True), "at least 83 °C"),
+    ],
+)
+def test_what_no_fan_can_prevent_is_said_plainly(
+    result: CoolingResult, reaches: str
+) -> None:
+    about = few_cores_message(result, fahrenheit=False)
+    assert about is not None
+    assert about.fact == (
+        f"With only 4 busy cores, your CPU reaches {reaches} even with all fans at "
+        "100%."
+    )
+    assert about.text.startswith("Faster fans can't prevent that.")
+    assert not any("busy cores" in note for note in notes(result))
+
+
+@pytest.mark.parametrize(
+    ("checked_c", "taken"), [(82.0, True), (84.0, False), (None, False)]
+)
+def test_only_what_the_check_confirmed_is_said_to_be_taken_into_account(
+    checked_c: float | None, taken: bool
+) -> None:
+    """It can also find no speeds that are enough, or be stopped before that."""
+    result = on_few_cores(76)
+    few = result.few_cores
+    assert few is not None
+    if checked_c is not None:
+        hot = {**few.steps[0].temperatures, CPU: checked_c}
+        few = replace(few, check=replace(few.steps[0], temperatures=hot))
+    result = replace(result, few_cores=few, checked=CHECKED.checked)
+    (line,) = [n for n in notes(result) if "busy cores" in n]
+    assert ("take that into account" in line) == taken
+    assert ("only confirmed for all cores" in line) != taken
+
+
+def test_a_higher_limit_than_that_of_the_test_leaves_it_open() -> None:
+    result = on_few_cores(78, too_hot=True)
+    assert few_cores_message(result, fahrenheit=False) is None
+    (line,) = [n for n in notes(result) if "busy cores" in n]
+    assert "got to at least 78 °C" in line and "nobody knows how hot it gets" in line
+
+
+def test_nothing_is_said_about_a_few_cores_without_a_finding() -> None:
+    for few in (None, FewCores(full().loads)):
+        result = replace(WHOLE, few_cores=few)
+        assert few_cores_message(result, fahrenheit=False) is None
+        assert not any("busy core" in note for note in notes(result))
