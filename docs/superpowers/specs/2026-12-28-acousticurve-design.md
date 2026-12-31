@@ -1669,8 +1669,22 @@ that the fans cool by 12 to 28 °C, and the fans turned four times in an hour. N
 nowhere, but in the recording of the real PC it kept the fans at up to 75% while idle. Starting 15 instead of 10 °C below
 the limit gained nothing at the limits.
 
-What the real PC does with these curves is not measured yet: the replay cannot show how much warmer slower fans leave its
-parts.
+**On the real PC** (2027-01-01, the same confirmed speeds, FanControl ran the curves with the overheat protection of the
+test on top):
+
+| | Before | Now |
+| --- | --- | --- |
+| Speeds at idle | 32, 37, 33, 50, 33, 29% | 20, 20, 20, 50, 20, 20% |
+| After full load | 60 to 82% for the 3 minutes watched | within 1 dB of quiet after 5.1 minutes |
+| Full load | 18 min: CPU 80, GPU 80, RAM 62, SSD 68 °C | 25 min: CPU 79, GPU 80, RAM 63, SSD 67 °C |
+| 30 s of CPU load, 30 s of rest, five times | one steady speed | one fan goes between 20 and 65% |
+
+Before the rest in the first column, the fans ran at 100% for 12 minutes, so its parts were cooler. The fan that moves in
+the bursts jumps over its humming speeds. By calculation, that changes the loudness of all fans by 0.5 dB at most, as the
+front intakes are louder. The CPU gets to 80 instead of 70 °C in the bursts, since the fans start slower.
+
+A load on a few cores was tried with the curves of before: 4 cores (139 W) held the CPU at its limit of 90 °C, with peaks
+of up to 98 °C at one sensor for 2 to 3 seconds. 6 cores (159 W) got it to 91.5 °C within 26 seconds.
 
 ## 10. Changes from the idea document
 

@@ -5,8 +5,10 @@ results, AcoustiCurve calculates new fan curves: as quiet as your temperature li
 hum. It saves them as a new FanControl config, next to your own.
 
 **So far, the cooling test has run on one real PC, and nobody has used the new curves every day yet.** On that PC, version
-0.1.1 checked the new speeds under load and confirmed quieter ones after two rounds, which took 68 minutes. By
-calculation, they are about 7 dB quieter than all fans at 100%. Everything else was tested with simulated PCs and a
+0.1.2 checked the new speeds under load and confirmed quieter ones after two rounds, which took 56 minutes. By
+calculation, they are about 11 dB quieter than all fans at 100%. The new curves then ran in FanControl for 48 minutes:
+no part got above its limit in 25 minutes of full load, and about 5 minutes later the fans were quiet again. With only a
+few busy cores, that CPU got above its limit of 90 °C all the same. Everything else was tested with simulated PCs and a
 simulated FanControl. Stay at your PC during the test, and keep an eye on the temperatures for the first days with new
 curves.
 

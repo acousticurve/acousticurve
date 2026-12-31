@@ -106,8 +106,9 @@ If the fan ran at fewer than five different speeds, the result is "not enough da
 It was tested with simulated fans, a few recordings, and full tests on one real PC with four fans. On that PC, two tests
 both found the same hum in the loudest fan, and the test with less background noise found more hums.
 
-The cooling test has run on one real PC too. There, version 0.1.1 confirmed quieter speeds under load after two rounds.
-By calculation, they are about 7 dB quieter than all fans at 100%. Nobody has used the new curves every day yet.
+The cooling test has run on one real PC too. There, version 0.1.2 confirmed quieter speeds under load after two rounds.
+By calculation, they are about 11 dB quieter than all fans at 100%. The new curves held the limits through 25 minutes of
+full load. Nobody has used them every day yet.
 
 The simulated fans come in 16 variants. Some run at the same speed over part of the range, some speed up faster or
 slower than the percentage, some start late, and some are two fans on one header. Each is tested with and without an RPM

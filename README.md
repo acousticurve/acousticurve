@@ -13,8 +13,8 @@ on your PC.
 <!-- Screenshot: Results page, one of four fans hums, light theme. -->
 
 **Status:** This is an early version. So far it has been tested with simulated PCs and on one real one. On that PC, the
-cooling test has confirmed quieter fan speeds under load, but nobody has used the new curves every day yet. Expect rough
-edges and stay at the PC during a test. [Try an early version](docs/testing-0.0.1.md) walks you through it.
+cooling test has confirmed quieter fan speeds, and the new curves held the temperature limits through 25 minutes of full
+load. Nobody has used them every day yet. Expect rough edges and stay at the PC during a test. [Try an early version](docs/testing-0.0.1.md) walks you through it.
 
 ## What you need
 
