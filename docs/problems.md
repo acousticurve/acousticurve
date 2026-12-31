@@ -82,7 +82,7 @@ were kept running slowly. This makes quiet fans harder to measure. Test again wh
 
 ## Cooling test and curves
 
-**"... got close to its limit with every tested fan at full speed, so the test stopped."** Slowing a fan down would make
+**"... got above its limit with every tested fan at full speed, so the test stopped."** Slowing a fan down would make
 this part even hotter. If its limit can still be raised, and the part allows it, press **Change the limits**. Otherwise
 clean the dust filters and coolers, check that the coolers are mounted firmly, and test in a cooler room.
 
@@ -90,8 +90,8 @@ clean the dust filters and coolers, check that the coolers are mounted firmly, a
 load".** Your PC has a separate GPU, and the cooling test needs both its temperature and its load. Follow the steps on
 the page, then press **Check again**. [GPUs](fancontrol-settings.md#gpus) explains more. The sound test still works.
 
-**"The new speeds are not confirmed ..."** With all speeds that were tried together, the part named there got too close
-to its limit. The same steps help. [Read the result](cooling-and-curves.md#read-the-result) explains more.
+**"The new speeds are not confirmed ..."** With all speeds that were tried together, the part named there got above
+its limit. The same steps help. [Read the result](cooling-and-curves.md#read-the-result) explains more.
 
 **"The new speeds were not checked, because the ... drew less power than in the test."** Another program or a
 power-saving setting changed the load, so the check wouldn't have been fair. Close other programs, then check again.
@@ -113,8 +113,8 @@ of them together, and faster fans hardly change that. [Read the result](cooling-
 the cooling test tells you. Choose higher limits if the page still offers them, then press **Check the new speeds**.
 That doesn't repeat the load on a few cores if it was stopped at your old limit. Start a new test to see how hot it gets.
 
-**The PC gets too hot with the new curves.** Load your own config in FanControl. Then run the cooling test again with
-lower limits, or choose **Coolest**.
+**The PC gets too hot with the new curves.** Load your own config in FanControl. Then set
+lower limits with **Change the limits** on the Curves page or the Cooling test page, and check the new speeds.
 
 ## Microphone
 

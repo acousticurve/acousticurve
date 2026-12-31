@@ -68,7 +68,7 @@ def run(
 
 @pytest.mark.parametrize(
     ("degrees", "shares"),
-    [(50, [1]), (60, [1, 0.5]), (90, [1, 0.5])],
+    [(50, [1]), (66, [1, 0.5]), (90, [1, 0.5])],
 )
 def test_a_load_that_gets_too_hot_is_lowered(
     degrees: float, shares: Sequence[float]
@@ -98,14 +98,17 @@ DIMM = "/memory/dimm/1/temperature/0"
 
 
 def run_with_ram(
-    ram: Part, plan: CoolingTestPlan, gpu: Part = PARTS["gpu"]
+    ram: Part,
+    plan: CoolingTestPlan,
+    gpu: Part = PARTS["gpu"],
+    ram_limit: float = 57.0,
 ) -> tuple[SimulatedPC, CoolingResult]:
     parts = {"cpu": PARTS["cpu"], "gpu": gpu, DIMM: ram}
     pc = SimulatedPC(parts=parts, cooler_s=120)
-    limits = {"cpu": 85.0, "gpu": 80.0, DIMM: 65.0}
+    limits = {"cpu": 80.0, "gpu": 78.0, DIMM: ram_limit}
     result = build(pc, plan, limits=limits).run(lambda now: None, lambda: False)
     for step in result.steps:
-        assert all(step.temperatures[s] < limit for s, limit in limits.items())
+        assert all(step.temperatures[s] < limit + 1.5 for s, limit in limits.items())
     return pc, result
 
 
@@ -118,39 +121,41 @@ def test_each_part_gets_only_as_much_less_load_as_it_needs() -> None:
     assert pc.started[-1] == result.load_shares, "from cold, and until the end"
     assert not open_steps(result.plan, result)
     (note,) = [note for note in result.notes if ", so the test used " in note]
-    assert "RAM and GPU each came close to its limit" in note
+    assert "RAM and GPU each got above its limit" in note
     assert f"{result.load_shares['gpu']:.0%} of the GPU load" in note
     # One cooldown in all, not one for each try.
     longest = 60 * 15 * (len(AT_ONCE.fans) + 2)
     assert pc.now - 1000 < longest + 60 * 25
 
 
-def test_a_card_keeps_its_full_load_unless_it_gets_close_to_its_limit() -> None:
+def test_a_card_keeps_its_full_load_unless_it_gets_above_its_limit() -> None:
     """It has fans of its own, which get faster as it warms. As on a real PC, where a
     card with a limit of 80 °C had to run at 35% because it reached 72 °C."""
     ram = Part("RAM", {"ram": 2}, {"ram": 10, "cpu": 6}, {"rear": 0.5})
     near = Part("GPU", {"gpu": 22}, {"gpu": 30}, {"front": 0.05})
     _, result = run_with_ram(ram, AT_ONCE, near)
     assert result.load_shares == {"cpu": 1, "gpu": 1, "ram": 1}
-    too_near = Part("GPU", {"gpu": 22}, {"gpu": 36}, {"front": 0.05})
+    too_near = Part("GPU", {"gpu": 22}, {"gpu": 40}, {"front": 0.05})
     _, result = run_with_ram(ram, AT_ONCE, too_near)
     assert result.load_shares == {"cpu": 1, "gpu": 0.7, "ram": 1}
 
 
-@pytest.mark.parametrize(("degrees", "share"), [(56.5, 1), (59.5, 0.5)])
-def test_a_processor_needs_5_degrees_of_room(degrees: float, share: float) -> None:
-    """As on a real PC: at full load one with a limit of 85 °C was at 77.2 °C. With
-    fewer threads it only ran at a higher clock, and got no cooler."""
+@pytest.mark.parametrize(("degrees", "share"), [(62.8, 1), (63.6, 0.5)])
+def test_with_all_fans_at_full_speed_a_part_may_get_to_its_limit(
+    degrees: float, share: float
+) -> None:
+    """That is 85 °C, or 63 warmer than the room. People chose it, so the test leaves
+    no room below it."""
     assert run(pc_with(degrees)).load_shares["cpu"] == share
 
 
-def test_ram_without_a_load_of_its_own_may_get_close_to_its_limit() -> None:
+def test_ram_without_a_load_of_its_own_may_get_to_its_limit() -> None:
     """The others are what a game does, so they do not get less for it."""
     ram = Part("RAM", {"ram": 2}, {"ram": 20, "cpu": 20, "gpu": 19}, {"rear": 0.01})
-    _, result = run_with_ram(ram, AT_ONCE)
+    _, result = run_with_ram(ram, AT_ONCE, ram_limit=63)
     assert result.load_shares == {"cpu": 1, "gpu": 1, "ram": 0}
     hotter = Part("RAM", {"ram": 2}, {"ram": 20, "cpu": 20, "gpu": 23}, {"rear": 0.01})
-    _, result = run_with_ram(hotter, AT_ONCE)
+    _, result = run_with_ram(hotter, AT_ONCE, ram_limit=63)
     assert result.load_shares == {"cpu": 0.5, "gpu": 1, "ram": 0}
 
 
@@ -168,7 +173,7 @@ def test_the_load_that_warms_the_ram_is_lowered(
     """Which one that is differs from PC to PC, so the test tries it. On a real one, the
     memory was at 57 °C with the CPU load and at 39 °C with the GPU load."""
     ram = Part("RAM", {"ram": 2}, {"ram": 20, "cpu": cpu, "gpu": gpu}, {"rear": 0.01})
-    _, result = run_with_ram(ram, AT_ONCE)
+    _, result = run_with_ram(ram, AT_ONCE, ram_limit=63)
     assert result.load_shares == shares
 
 
@@ -181,7 +186,7 @@ class HotterWithLess(Part):
         return super().aims({**shares, "cpu": 1.1 if 0 < much < 1 else much}, percent)
 
 
-HOTTER = HotterWithLess("CPU", {"cpu": 30}, {"cpu": 30, "gpu": 4}, {"rear": 0.4})
+HOTTER = HotterWithLess("CPU", {"cpu": 33}, {"cpu": 33, "gpu": 4}, {"rear": 0.4})
 
 
 def test_a_processor_that_half_a_load_does_not_cool_gets_none() -> None:
@@ -250,7 +255,7 @@ def test_a_part_that_gets_too_hot_without_a_load_ends_the_test() -> None:
             pc.at[pc.now + 15] = lambda: pc.stuck.update(ram=95.0)
 
     test = build(pc, AT_ONCE, limits={**LIMITS, "ram": 80.0, DRIVE: 70.0})
-    with pytest.raises(CoolingTestError, match="Memory got close") as caught:
+    with pytest.raises(CoolingTestError, match="Memory got above") as caught:
         test.run(breaks, lambda: False)
     assert caught.value.ended_by == "heat"
     assert pc.now - broke_at[0] < 30
@@ -263,7 +268,7 @@ def test_a_processor_that_still_cools_down_without_a_load_is_not_broken(
 ) -> None:
     """The RAM load hardly warms it, and it got warm under its own load before."""
     pc = pc_with_drive(60, cooler_s)
-    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 70.0}
+    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 65.0}
     test = CoolingTest(
         pc, pc, AT_ONCE, limits, pc.clock, pc.sleep, FakeMeter(), has_gpu=True
     )
@@ -279,7 +284,7 @@ def test_a_processor_without_a_load_need_not_warm_on_another_day(
     are left to check."""
     cooler: Shares = {"cpu": 25, "gpu": 1}
     cpu = Part("CPU", {"cpu": 20, "ram": warmer}, cooler, {"front": 0.2, "rear": 0.4})
-    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 70.0}
+    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 65.0}
 
     def another_day() -> SimulatedPC:
         pc = pc_with_drive(60, cooler_s=200)
@@ -302,7 +307,7 @@ def test_a_processor_without_a_load_need_not_warm_on_another_day(
 def test_a_processor_whose_reading_stands_still_ends_the_test() -> None:
     """Also without a load of its own: nothing would protect it."""
     pc = pc_with_drive(60, cooler_s=200)
-    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 70.0}
+    limits = {"cpu": 90.0, "gpu": 88.0, "ram": 80.0, DRIVE: 65.0}
     earlier = build(pc, AT_ONCE, limits=limits).run(lambda now: None, lambda: False)
     assert earlier.load_shares["cpu"] == 0
     pc = pc_with_drive(60, cooler_s=200)
@@ -322,7 +327,7 @@ def test_the_gpu_in_the_cpu_is_not_the_cards_doing() -> None:
         pc,
         pc,
         AT_ONCE,
-        {"cpu": 90.0, "gpu": 80.0, inside: 85.0},
+        {"cpu": 90.0, "gpu": 80.0, inside: 80.0},
         pc.clock,
         pc.sleep,
         FakeMeter(),
@@ -408,7 +413,7 @@ def test_loads_that_only_help_together_are_lowered_together() -> None:
 
 
 def test_the_pc_cools_down_before_the_load_starts_again() -> None:
-    pc = pc_with(60)
+    pc = pc_with(66)
     stops: list[float] = []
 
     def watch() -> None:
@@ -428,16 +433,16 @@ def test_the_page_and_the_log_say_why_the_load_starts_again(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO)
-    pc = pc_with(60)
+    pc = pc_with(66)
     seen: list[str] = []
     build(pc).run(lambda now: seen.append(now.message), lambda: False)
     name = PARTS["cpu"].name
     finds = (
-        f"Finding a load that your PC can cool. {name} came close to its limit even "
+        f"Finding a load that your PC can cool. {name} got above its limit even "
         "with all fans at 100%"
     )
     why = (
-        f"Letting the PC cool down. {name} came close to its limit even with all fans "
+        f"Letting the PC cool down. {name} got above its limit even with all fans "
         "at 100%, so there is less load now"
     )
     assert why in seen and why in caplog.messages
@@ -495,10 +500,10 @@ def stopped_at(message: str, pc: SimulatedPC) -> CoolingResult:
 
 
 def test_a_test_goes_on_with_the_share_it_had(tmp_path: Path) -> None:
-    save_cooling(stopped_at("CPU load, Exhaust at 40%", pc_with(60)), tmp_path / "a")
+    save_cooling(stopped_at("CPU load, Exhaust at 40%", pc_with(66)), tmp_path / "a")
     earlier = load_cooling(tmp_path / "a")
     assert earlier.load_shares == {"cpu": 0.5}
-    pc = pc_with(60)
+    pc = pc_with(66)
     result = run(pc, earlier.plan, earlier)
     assert pc.shares == [0.5, 1]
     assert result.load_shares == {"cpu": 0.5, "gpu": 1}
@@ -518,7 +523,7 @@ def test_a_share_that_has_become_too_much_begins_that_load_afresh() -> None:
     assert [step.fan for step in steps] == [None, "front", "rear", "floor", None]
     assert result.load_shares["cpu"] == 0.5
     (note,) = [note for note in result.notes if "before the test was stopped" in note]
-    assert note.startswith("CPU load: ") and "CPU came close to its limit" in note
+    assert note.startswith("CPU load: ") and "CPU got above its limit" in note
 
 
 def test_notes_on_steps_that_no_longer_count_are_gone() -> None:
@@ -532,4 +537,4 @@ def test_notes_on_steps_that_no_longer_count_are_gone() -> None:
 
 
 def test_a_test_in_one_go_measures_nothing_again() -> None:
-    assert not any("measured again" in note for note in run(pc_with(60)).notes)
+    assert not any("measured again" in note for note in run(pc_with(66)).notes)

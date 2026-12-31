@@ -114,7 +114,7 @@ def test_the_title_says_at_which_speed_all_fans_run() -> None:
     run = Run()
     page = run.tell("shared", "Load, all fans at 60%", percent=60)
     assert page.title == "Measuring all fans at 60%"
-    assert "far enough below its limit" in page.text
+    assert "room below every limit" in page.text
     assert "compared with these temperatures" in page.text
     page = run.tell("step", "", "a", done=2, percent=30, others=60)
     assert page.title == "Measuring Exhaust at 30%"

@@ -627,11 +627,13 @@ class CurvesPage:
     text: str
     next: Next | None
     messages: tuple[Message, ...] = ()
-    options: tuple[Option, ...] = ()
     fans: tuple[CurveChart, ...] = ()
     heat: tuple[HeatRow, ...] = ()
     """What to expect under load of every part with a limit, or that it is not known."""
+    loudness: str = ""
+    """Of all fans together under that load."""
     notes: tuple[str, ...] = ()
+    can_change_limits: bool = False
 
 
 @dataclass(frozen=True)
@@ -847,7 +849,8 @@ class Pages(Protocol):
         ...
 
     def change_cooling_limits(self) -> None:
-        """After a test: show the limits, to go on with what it measured."""
+        """After a test, also from the page of the curves: show the limits, to go on
+        with what it measured."""
         ...
 
     def record_everyday(self, wanted: bool) -> None: ...
@@ -864,7 +867,6 @@ class Pages(Protocol):
         """Show what can be chosen before a cooling test again."""
         ...
 
-    def choose_curves(self, key: str) -> None: ...
     def reset_peaks(self) -> None: ...
     def record_sensors(self, on: bool) -> None: ...
     def choose_period(self, period: Period) -> None: ...

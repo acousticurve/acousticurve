@@ -750,7 +750,7 @@ _REQUESTS: Mapping[DemoState, tuple[Ask, Mapping[str, object]]] = {
             "limits_c": {"CPU": 80},
         },
     ),
-    "request-save": ("request-save-curves", {"option": "quietest"}),
+    "request-save": ("request-save-curves", {}),
 }
 _ASK: tuple[DemoState, ...] = ("fans", "ordinary-fans")
 """They show the question about the CPU's cooler. All others have an answer."""

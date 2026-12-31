@@ -212,7 +212,7 @@ def test_a_pc_without_a_separate_gpu_needs_none() -> None:
 
 def test_a_gpu_load_that_is_too_much_ends_the_test() -> None:
     """The other loads would take hours, and no curves could come of it."""
-    hot = replace(PARTS["gpu"], chip={"gpu": 20}, cooler={"gpu": 160})
+    hot = replace(PARTS["gpu"], chip={"gpu": 20}, cooler={"gpu": 200})
     pc = SimulatedPC(parts={**PARTS, "gpu": hot}, guard_band_c=None)
     plan = replace(BOTH, loads=(("gpu",), ("cpu",)))
     with pytest.raises(CoolingTestError, match="could not be tested under") as caught:

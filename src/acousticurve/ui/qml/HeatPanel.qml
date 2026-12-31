@@ -8,12 +8,28 @@ Column {
 
     required property var heat
     property string title: "How hot your PC was"
+    // What the limits mean, under the title.
+    property string text: ""
     readonly property var groups: [...new Set(heat.map(part => part.group))]
 
     Gap {}
 
     Heading {
         text: panel.title
+    }
+
+    Gap {
+        size: 4
+        visible: about.visible
+    }
+
+    Words {
+        id: about
+
+        color: Theme.ink2
+        text: panel.text
+        visible: text !== ""
+        width: parent.width
     }
 
     Gap {

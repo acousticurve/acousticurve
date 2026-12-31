@@ -111,7 +111,7 @@ def test_a_speed_that_got_too_hot_says_what_the_others_ran_at() -> None:
     )
     result = replace(result_of(full(), together(60, 5)), left_out=[left])
     assert say(result) == (
-        "CPU got close to its limit at 30%, with the other fans at 60%."
+        "CPU got above its limit at 30%, with the other fans at 60%."
     )
 
 
@@ -137,7 +137,7 @@ def test_the_largest_difference_under_any_load_counts() -> None:
 def test_a_speed_that_got_too_hot_is_said() -> None:
     left = LeftOutStep(EXHAUST.loads, "a", 40.0, "too-warm", CPU)
     result = replace(result_of(full(), INTAKE, full()), left_out=[left])
-    assert say(result) == "CPU got close to its limit at 40%."
+    assert say(result) == "CPU got above its limit at 40%."
     assert fan_rows(result, fahrenheit=False, spins={})[0].name == "Exhaust"
 
 
@@ -146,7 +146,7 @@ def test_a_speed_that_got_too_hot_is_the_real_one() -> None:
     left = LeftOutStep(EXHAUST.loads, "a", 40.0, "too-warm", CPU)
     result = replace(result_of(full(), INTAKE, full()), left_out=[left])
     row = fan_rows(result, fahrenheit=False, spins={"a": 45.0, "b": 20.0})[0]
-    assert row.message.text == "CPU got close to its limit at 45%."
+    assert row.message.text == "CPU got above its limit at 45%."
 
 
 def test_only_what_was_measured_is_claimed() -> None:
@@ -207,15 +207,13 @@ def test_the_speeds_together_are_only_claimed_once_they_were_tried() -> None:
 def test_new_speeds_of_100_percent_are_no_plain_good_news() -> None:
     note = (
         "Under the load of this test, all fans have to run at 100%. With slower fans, "
-        "the RAM came too close to its limit."
+        "the RAM got above its limit."
     )
     full = replace(CHECKED, checked=dict.fromkeys(CHECKED.checked, 100.0), notes=[note])
     said = checked_message(full, fahrenheit=False)
     assert said.mark == "unknown"
     assert said.fact == "Under the load of this test, all fans have to run at 100%."
-    assert said.text.startswith(
-        "With slower fans, the RAM came too close to its limit. "
-    )
+    assert said.text.startswith("With slower fans, the RAM got above its limit. ")
     assert not may_be_quieter(full) and not may_be_quieter(CHECKED)
     assert "Closest to its limit" in said.text
     assert notes(full) == ()
@@ -229,6 +227,18 @@ def test_an_old_result_at_100_percent_does_not_say_that_it_has_to_be() -> None:
     assert said.mark == "unknown" and "have to" not in said.fact + said.text
     assert "Slower fans may be enough" in said.text
     assert "Check the new speeds" in said.text
+
+
+def test_speeds_from_when_a_limit_was_not_used_up_say_so() -> None:
+    """The CPU was at 82 °C with them, and its limit is 85."""
+    old = replace(CHECKED, up_to_limits=False)
+    assert may_be_quieter(old)
+    said = checked_message(old, fahrenheit=False)
+    assert said.mark == "unknown" and "earlier version" in said.text
+    assert "Check the new speeds" in said.text
+    (step,) = CHECKED.checks
+    at_limit = replace(step, temperatures={**step.temperatures, CPU: 84.0})
+    assert not may_be_quieter(replace(old, checks=[at_limit]))
 
 
 def test_the_temperatures_are_those_of_the_new_speeds_if_there_are_any() -> None:
@@ -289,17 +299,17 @@ def test_a_few_busy_cores_that_get_hotter_are_one_line_in_the_notes() -> None:
         "all cores busy."
     ), "nothing was checked yet"
     assert "11 °F hotter" in notes(result, fahrenheit=True)[0]
-    (close,) = [n for n in notes(on_few_cores(81)) if "busy cores" in n]
-    assert "reaches 81 °C even with all fans at 100%" in close
+    (close,) = [n for n in notes(on_few_cores(84)) if "busy cores" in n]
+    assert "reaches 84 °C even with all fans at 100%" in close
     assert "close to its limit of 85 °C" in close and "nearly 100%" in close
 
 
 @pytest.mark.parametrize(
     ("result", "reaches"),
     [
-        (on_few_cores(84), "84 °C"),
+        (on_few_cores(85.2), "85 °C"),
         (on_few_cores(88), "88 °C"),
-        (on_few_cores(83.4, too_hot=True), "at least 83 °C"),
+        (on_few_cores(87.4, too_hot=True), "at least 87 °C"),
     ],
 )
 def test_what_no_fan_can_prevent_is_said_plainly(
@@ -316,7 +326,7 @@ def test_what_no_fan_can_prevent_is_said_plainly(
 
 
 @pytest.mark.parametrize(
-    ("checked_c", "taken"), [(82.0, True), (84.0, False), (None, False)]
+    ("checked_c", "taken"), [(82.0, True), (85.4, True), (86.0, False), (None, False)]
 )
 def test_only_what_the_check_confirmed_is_said_to_be_taken_into_account(
     checked_c: float | None, taken: bool

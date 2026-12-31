@@ -12,7 +12,12 @@ from typing import Literal
 from ..fancontrol.guards import LIMIT_BELOW_C
 from ..fancontrol.maximum import without_entry
 from ..fancontrol.model import Fan, Readings, Temperature
-from ..measure.cooling import NEAR_LIMIT, CoolingProgress, CoolingTestError, GpuTrouble
+from ..measure.cooling import (
+    CoolingProgress,
+    CoolingTestError,
+    GpuTrouble,
+    is_about_heat,
+)
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.cooling_resume import open_steps
 from ..measure.cooling_time import (
@@ -848,8 +853,10 @@ class Cooling:
 
     def _can_change_limits(self, result: CoolingResult, way: Way) -> bool:
         """Beside the main button."""
-        found = self._fans.found is not None
-        return found and way.leads_to != "limits" and self._gpu.gives_curves(result)
+        return way.leads_to != "limits" and self.can_change_limits(result)
+
+    def can_change_limits(self, result: CoolingResult) -> bool:
+        return self._fans.found is not None and self._gpu.gives_curves(result)
 
     def too_high(self, result: CoolingResult) -> tuple[Message, ...]:
         """No curves come from a limit that is too close to the maximum. It can be known
@@ -907,7 +914,7 @@ class Cooling:
         return can_rise(too_close(why, names), limits, self._shown)
 
     def _with_advice(self, why: str, result: CoolingResult | None) -> str:
-        if NEAR_LIMIT not in why:
+        if not is_about_heat(why):
             return why
         return f"{why} {heat_advice(self._rises(why, result))}"
 
@@ -1031,8 +1038,8 @@ def _steps(
         ),
         StepOfTest(
             "The new speeds are tried together",
-            "AcoustiCurve calculates the quietest speeds that keep every part below "
-            "its limit, and checks them under the same load.",
+            "AcoustiCurve calculates the quietest speeds with which no part gets "
+            "warmer than its limit, and checks them under the same load.",
             hours_range_text((check_s, longest_check_s)).removeprefix("about "),
         ),
         StepOfTest(
@@ -1048,7 +1055,7 @@ def _steps(
             StepOfTest(
                 "All fans in the test run slower",
                 f"First at {shared.replace(' and ', ', then at ')}, as long as every "
-                "part stays far enough below its limit. Fans can make up for each "
+                "part has room up to its limit. Fans can make up for each "
                 "other at 100%.",
                 each,
             ),

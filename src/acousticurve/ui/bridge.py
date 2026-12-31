@@ -233,10 +233,6 @@ class Bridge(QObject):
     def begin_cooling_afresh(self) -> None:
         self._do(self._pages.begin_cooling_afresh)
 
-    @Slot(str)
-    def choose_curves(self, key: str) -> None:
-        self._do(lambda: self._pages.choose_curves(key))
-
     @Slot()
     def save_result(self) -> None:
         self._do(self._pages.save_result)

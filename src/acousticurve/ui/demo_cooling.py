@@ -10,8 +10,9 @@ import numpy as np
 
 from ..curves.plan import CurveError, Point
 from ..fancontrol.model import FanControlError, FanLink, LongTestLink, Readings
+from ..limits import FULL_SPEED_C, TOO_WARM_C
 from ..measure.cooling import (
-    NEAR_LIMIT,
+    OVER_LIMIT,
     CoolingProgress,
     CoolingStage,
     CoolingTestError,
@@ -49,7 +50,6 @@ from .services import (
 _READ_S = 10.0
 _STEP_S = 470.0
 _WARMS_S = 70.0
-_MARGIN_C = 2.0
 _CONFIG = "Quiet.json"
 _POWER_W: Mapping[HeatSource, float] = {"cpu": 142.0, "gpu": 250.0}
 _GPU_FOUND = GpuFound(separate=True, runs_load=True)
@@ -255,8 +255,8 @@ class _DemoRun:
         if self._pc.fails_check:
             self._notes = (
                 (
-                    "The new speeds are not confirmed: with them, GPU core still came "
-                    f"too {NEAR_LIMIT} under load."
+                    "The new speeds are not confirmed: with them, GPU core still got "
+                    f"{OVER_LIMIT} under load."
                 ),
             )
         else:
@@ -343,9 +343,9 @@ class _DemoRun:
         names = {t.identifier: t.name for t in self._link.temperatures()}
         for sensor, limit in self._setup.limits.items():
             value = readings.temperatures.get(sensor)
-            if loaded and value is not None and value >= limit - _MARGIN_C:
+            if loaded and value is not None and value >= limit + TOO_WARM_C:
                 raise _StoppedError(
-                    f"{names[sensor]} got {NEAR_LIMIT} with every tested fan at full "
+                    f"{names[sensor]} got {OVER_LIMIT} with every tested fan at full "
                     "speed, so the test stopped."
                 )
         return readings
@@ -399,6 +399,7 @@ class _DemoRun:
             checked=self._checked,
             has_gpu=self._setup.has_gpu,
             few_cores=self._few,
+            up_to_limits=True,
         )
 
 
@@ -489,6 +490,7 @@ def example_cooling(
         checked=together if checked else {},
         has_gpu=any("gpu" in sensor for sensor in sensors),
         few_cores=few,
+        up_to_limits=True,
     )
 
 
@@ -516,7 +518,7 @@ def _curve_now(percent: float) -> tuple[Point, ...]:
 
 
 def _propose(
-    profile: Profile, cooling: CoolingResult, cooler_c: float, pc: DemoCooling
+    profile: Profile, cooling: CoolingResult, pc: DemoCooling
 ) -> ProposedCurves:
     if pc.impossible:
         raise CurveError(
@@ -530,20 +532,18 @@ def _propose(
     for i, (fan, name) in enumerate(cooling.fans.items()):
         part = known if fan == "demo/front" else "CPU"
         limit = limits[part]
-        checked = cooling.checked.get(fan, _needed(fan, 0.45))
-        needed = min(FULL, checked + 2 * cooler_c)
+        needed = cooling.checked.get(fan, _needed(fan, 0.45))
         quiet = min(30.0, needed)
-        top = limit - 3
-        points: list[Point] = [(20.0, quiet), (top - 20, quiet)]
+        points: list[Point] = [(20.0, quiet), (limit - 20, quiet)]
         skips: tuple[tuple[float, float], ...] = ()
         sound = sounds.get(fan)
         if sound is not None and sound.bad:
             low, high = sound.bad[0].low_percent - 5, sound.bad[0].high_percent + 5
             needed = max(needed, high)
-            jump = top - 20 + 20 * (low - quiet) / max(needed - quiet, 1.0)
+            jump = limit - 20 + 20 * (low - quiet) / max(needed - quiet, 1.0)
             points += [(jump, low), (jump + 0.001, high)]
             skips = ((sound.bad[0].low_percent, sound.bad[0].high_percent),)
-        points += [(top, needed), (limit, FULL)]
+        points += [(limit, needed), (limit + FULL_SPEED_C, FULL)]
         text = f"Follows the {part}."
         if part == "CPU" and i == 1:
             text = "Follows the CPU and the RAM."
@@ -556,20 +556,20 @@ def _propose(
                 f"Hardly cooled anything in the test, so it stays at {quiet:g}% all "
                 "the time."
             )
-            points = [(20.0, quiet), (limit, quiet)]
+            points = [(20.0, quiet), (limit + FULL_SPEED_C, quiet)]
         if skips:
             text += f" Skips {skips[0][0]:g} to {skips[0][1]:g}%."
         now = () if fan == "demo/top" else _curve_now(40.0 + 5 * (i % 3))
         fans.append(FanCurve(name, text, tuple(points), part, limit, now, skips))
     expected = (
-        ExpectedHeat("CPU", "CPU", 85, 79.0 - 0.8 * cooler_c, heated=True),
-        ExpectedHeat("GPU", "GPU", 80, 76.0 - 0.7 * cooler_c, heated=True),
-        ExpectedHeat("RAM", "RAM", 65, 55.0 - 0.3 * cooler_c, heated=True),
+        ExpectedHeat("CPU", "CPU", 85, 85.0, heated=True),
+        ExpectedHeat("GPU", "GPU", 80, 78.0, heated=True),
+        ExpectedHeat("RAM", "RAM", 65, 55.0, heated=True),
         ExpectedHeat("Drive", "Drive", 70, 44.0, heated=False),
     )
     return ProposedCurves(
         tuple(fans),
-        -7.0 + 0.45 * cooler_c,
+        -7.0,
         tuple(one for one in expected if one.part in (known, "CPU", "RAM", "Drive")),
         bool(cooling.checked),
         ("AIO pump has not finished both tests, so it keeps its current curve.",),
@@ -618,9 +618,7 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
         prepare_test=prepare,
         save=save,
         load_latest=lambda: pc.latest,
-        propose_curves=lambda link, profile, cooling, cooler_c: _propose(
-            profile, cooling, cooler_c, pc
-        ),
+        propose_curves=lambda link, profile, cooling: _propose(profile, cooling, pc),
         save_curves=save_curves,
         use_curves=use_curves,
         use_own_config=use_own_config,

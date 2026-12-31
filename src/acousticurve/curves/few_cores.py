@@ -48,11 +48,11 @@ class OnFewCores:
     """With all fans at 100%."""
     limit_c: float
     hotter_c: float | None
-    """Than with all cores busy. None if it was stopped before that showed, as it came
-    too close to its limit. It would have got hotter still."""
+    """Than with all cores busy. None if it was stopped before that showed, as it got
+    above its limit. It would have got hotter still."""
     checked: bool | None
-    """The new speeds kept the CPU below its limit then as well. None if no speeds were
-    confirmed yet."""
+    """The new speeds kept the CPU at or below its limit then as well. None if no speeds
+    were confirmed yet."""
     room: Room
     """Between reached_c and the limit, for slower fans. Unknown if it was stopped near
     a limit that was lower than the one now."""

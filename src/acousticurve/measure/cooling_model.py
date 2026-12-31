@@ -94,7 +94,7 @@ class SpeedCheck(Protocol):
         ...
 
     def too_hot(self, sensor: str) -> None:
-        """This came too close to its limit, and the round was ended for that."""
+        """This got above its limit, and the round was ended for that."""
         ...
 
     @property
@@ -104,7 +104,7 @@ class SpeedCheck(Protocol):
         ...
 
     def on_few_cores(self, temperatures: Mapping[str, float] | None) -> bool:
-        """What came of that; None if something came too close to its limit. Whether it
+        """What came of that; None if something got above its limit. Whether it
         is over. Else there are faster speeds, to be tried only like this."""
         ...
 
@@ -239,7 +239,7 @@ not, either the fan did it, as a warm processor lowers its power. Or something e
 and then the step tells nothing about the fan."""
 
 type WhyLeftOut = Literal["too-warm", "no-change"]
-"""A temperature came close to its limit, so the speed is too slow. Or a slower speed
+"""A temperature got above its limit, so the speed is too slow. Or a slower speed
 changed nothing, so a faster one would not either."""
 
 
@@ -252,7 +252,7 @@ class LeftOutStep:
     percent: float
     why: WhyLeftOut
     sensor: str | None = None
-    """The one that came close to its limit."""
+    """The one that got above its limit."""
     percents: Mapping[str, float] = field(default_factory=dict, compare=False)
     """Of every tested fan when that happened. Empty in results from before this, whose
     other fans were at 100%."""
@@ -280,7 +280,7 @@ class FewCores:
     """With all fans at 100%, and then at the slower speed that they share. None if that
     got too hot."""
     too_hot: str = ""
-    """The temperature that came close to its limit even with all fans at 100%."""
+    """The temperature that got above its limit even with all fans at 100%."""
     reached_c: float = 0.0
     """What it showed then. It could have got warmer still."""
     check: CoolingStep | None = None
@@ -297,7 +297,7 @@ class CoolingResult:
     """Of each sensor when measured. FanControl can renumber sensors in an update, so an
     identifier is only good while its name is still the same."""
     limits: Mapping[str, float]
-    """What temperatures should stay below. Those without one were only measured."""
+    """What temperatures should not pass. Those without one were only measured."""
     steps: Sequence[CoolingStep]
     everyday: TemperatureLog
     load_rises: Sequence[TemperatureLog]
@@ -322,6 +322,9 @@ class CoolingResult:
     from before this was saved."""
     few_cores: FewCores | None = None
     """None if that was not tried, as in results from before this."""
+    up_to_limits: bool = False
+    """The checked speeds let parts get as warm as their limits. False in results from
+    before that, whose speeds kept every part some degrees cooler."""
 
     def temperature(self, sensor: str, limit_c: float = 0.0) -> Temperature:
         """As FanControl's side describes one, to know which part it shows."""

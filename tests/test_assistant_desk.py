@@ -105,11 +105,10 @@ def test_a_request_for_a_cooling_test_starts_nothing(reach: Reach) -> None:
 def test_a_request_to_save_or_switch_does_nothing(reach: Reach) -> None:
     session = reach("curves")
     let_in(session)
-    ask(session, "request-save-curves", option="quietest")
+    ask(session, "request-save-curves")
     look_around(session)
     page = session.curves_page()
     assert page.state == "ready"
-    assert next(o.key for o in page.options if o.chosen) == "balanced"
     session = reach("curves-saved")
     let_in(session)
     ask(session, "request-switch-config", to="new")
@@ -155,11 +154,9 @@ def test_a_person_starts_exactly_the_cooling_test_that_was_shown(reach: Reach) -
 def test_a_person_saves_and_switches(reach: Reach) -> None:
     session = reach("curves")
     let_in(session)
-    ask(session, "request-save-curves", option="quietest")
+    ask(session, "request-save-curves")
     accept(session)
     until(session, lambda: session.curves_page().state == "saved")
-    page = session.curves_page()
-    assert next(o.key for o in page.options if o.chosen) == "quietest"
     ask(session, "request-switch-config", to="new")
     accept(session)
     until(session, lambda: session.curves_page().state == "in-use")
@@ -246,14 +243,14 @@ CHANGES: tuple[
     (
         "curves",
         "request-save-curves",
-        {"option": "coolest"},
-        lambda s: s.choose_curves("quietest"),
+        {},
+        Session.connect,
     ),
     (
         "curves-saved",
         "request-switch-config",
         {"to": "new"},
-        lambda s: s.choose_curves("coolest"),
+        Session.connect,
     ),
 )
 
@@ -496,11 +493,11 @@ def test_an_accepted_request_still_waits_for_a_cool_pc(reach: Reach) -> None:
 @pytest.mark.parametrize(
     ("state", "what", "given"),
     [
-        ("curves-unchecked", "request-save-curves", {"option": "balanced"}),
-        ("curves-gpu-unseen", "request-save-curves", {"option": "balanced"}),
-        ("curves-impossible", "request-save-curves", {"option": "balanced"}),
-        ("curves-none", "request-save-curves", {"option": "balanced"}),
-        ("curves-saved", "request-save-curves", {"option": "balanced"}),
+        ("curves-unchecked", "request-save-curves", {}),
+        ("curves-gpu-unseen", "request-save-curves", {}),
+        ("curves-impossible", "request-save-curves", {}),
+        ("curves-none", "request-save-curves", {}),
+        ("curves-saved", "request-save-curves", {}),
         ("curves", "request-switch-config", {"to": "new"}),
         ("curves", "request-switch-config", {"to": "own"}),
         ("cooling-battery", "request-cooling-test", COOLING),

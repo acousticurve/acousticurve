@@ -64,7 +64,6 @@ _SAVE_FIRST = Message(
     "Have you changed anything in FanControl?",
     "Save it in FanControl first. Unsaved changes are lost when the test starts.",
 )
-_OPTIONS = {"quietest": "Quietest", "balanced": "Balanced", "coolest": "Coolest"}
 
 type _State = Literal["waiting", "accepted", "declined", "withdrawn", "ended"]
 
@@ -326,8 +325,8 @@ class Desk:
                 session.start_test_of(fans)
             case CoolingRequest(fans, full, limits_c):
                 session.start_cooling_of(fans, limits_c, full=full)
-            case SaveRequest(option):
-                session.save_curves(option)
+            case SaveRequest():
+                session.save_curves()
             case SwitchRequest("new"):
                 session.use_new_curves()
             case SwitchRequest():
@@ -429,8 +428,8 @@ class Desk:
             case CoolingRequest(fans, full, limits_c):
                 setup = session.cooling_test_of(fans, limits_c, full=full)
                 return session.why_not_cool(setup)
-            case SaveRequest(option):
-                return session.why_not_save(option)
+            case SaveRequest():
+                return session.why_not_save()
             case SwitchRequest("new"):
                 return session.why_not_switch()
             case SwitchRequest():
@@ -466,13 +465,8 @@ class Desk:
                     tuple((row.part, row.degrees) for row in session.limits),
                     _Same(session.sound),
                 )
-            case SaveRequest(option):
-                chosen = [o.key for o in session.curves_page().options if o.chosen]
-                return (
-                    *fancontrol,
-                    _Same(session.proposed_curves().get(option)),
-                    chosen,
-                )
+            case SaveRequest():
+                return *fancontrol, _Same(session.proposed_curves())
             case SwitchRequest("new"):
                 return *fancontrol, _Same(session.saved_curves())
             case SwitchRequest():
@@ -538,8 +532,8 @@ class Desk:
                     ),
                     page.steps,
                 )
-            case SaveRequest(option):
-                return "save new curves", self._describe_curves(number, option)
+            case SaveRequest():
+                return "save new curves", self._describe_curves(number)
             case SwitchRequest("new"):
                 saved = session.saved_curves()
                 name = "" if saved is None else saved.name
@@ -562,21 +556,18 @@ class Desk:
                     (_UNSAVED,),
                 )
 
-    def _describe_curves(
-        self, number: int, option: Literal["quietest", "balanced", "coolest"]
-    ) -> AssistantRequest:
-        page = self._session.curves_page_for(option)
-        about = next((o for o in page.options if o.key == option), None)
+    def _describe_curves(self, number: int) -> AssistantRequest:
+        page = self._session.curves_page()
         facts = [Fact(fan.name, fan.text) for fan in page.fans]
-        if about is not None:
-            facts.insert(0, Fact(about.name, f"{about.text} {about.facts[0]}."))
+        if page.loudness:
+            facts.insert(0, Fact("Loudness under load", page.loudness))
         facts += [
             Fact(f"{row.name} under load", f"{row.reading}. {row.limit_text}.")
             for row in page.heat
         ]
         return AssistantRequest(
             number,
-            f'Save the curves "{_OPTIONS[option]}" as a new config',
+            "Save the new curves as a new config",
             f"{page.text} Your own config is not changed, and FanControl does not "
             "switch to the new one yet.",
             Next("Save as a new config"),

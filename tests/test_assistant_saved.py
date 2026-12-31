@@ -115,7 +115,7 @@ def test_a_few_busy_cores_are_told_with_their_numbers(tmp_path: Path) -> None:
     assert isinstance(found, dict)
     assert (found["busy_cores"], found["text"]) == (4, "")
     assert found["hotter_than_with_all_cores_busy_by_c"] == 5
-    hot = told(FewCores(few.loads, 4, few.sensors, too_hot=sensor, reached_c=83.2))
+    hot = told(FewCores(few.loads, 4, few.sensors, too_hot=sensor, reached_c=88.2))
     assert isinstance(hot, dict)
     assert hot["stopped_before_it_was_as_hot_as_it_gets"] is True
     assert "can't prevent that" in str(hot["text"])

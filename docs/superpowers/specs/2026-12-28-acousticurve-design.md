@@ -608,6 +608,8 @@ much results differ by themselves. Not planned: uploads, accounts, rankings, com
 
 ### 9.12 Quick test and check run **[owner, 2026-12-29]**
 
+What this section says about room below a limit is history: since 9.18, parts may get as warm as their limits.
+
 **Quick test, the default.** One load (CPU, GPU and RAM together) and one slower speed per fan, 40%. With the two steps at
 full speed that is fans + 2 steps of about 9 minutes, or about 80 minutes for four fans with the check run. The full test
 keeps its three loads and two slower speeds: about 6 hours with the check run. Recording everyday use is optional; without
@@ -619,14 +621,13 @@ that share an airflow do more together than the sum says. So the calculated spee
 anything is saved:
 
 1. Set all fans to the calculated speeds, under the same loads, until temperatures settle.
-2. Every part at least 4.5 °C below its limit: the speeds are confirmed. Up to 5 °C below it, the new curves stay at
-   these speeds; half a degree is allowed for the measurement. A part that is warmer than that even with all fans at 100%
-   only has to stay 1 °C below its limit, and if all fans run at 100% already, keeping the limits is enough.
+2. No part more than 0.5 °C above its limit: the speeds are confirmed. Up to the limit, the new curves stay at these
+   speeds; half a degree is allowed for the measurement (9.18).
 3. Otherwise subtract the error (measured minus calculated) from that part's target and search again, **with every fan
    at its current speed or faster**. A round that was ended because a part got too hot counts as 5 °C over the limit, but
    only for the next search. If nothing is found: once, speeds at which the test itself kept every part cool enough, then
    half the way to full speed. The fourth and last round is at full speed.
-4. A part within 2 °C of its limit ends the round at once, as in the test. All fans go to full speed for a minute first.
+4. A part 1.5 °C above its limit ends the round, as in the test. All fans go to full speed for a minute first.
 
 **Fans only ever get faster from round to round.** Feeding the check into the model as another measurement and searching
 again does not work: it makes ever slower speeds look good, and went up to 52 °C over the limit in simulation.
@@ -657,11 +658,12 @@ Whole tests on made-up PCs, each with both rules:
 With the confirmed speeds, no part settled over its limit. In the warming room, 2 of the 321 PCs that were confirmed before
 no longer are: they are less than 3 °C below a limit even at full speed, and the longer check gave the room more time.
 
-**How far below the limit the steep part of a curve begins (2026-12-29).** A curve goes from the needed speed to 100% in
-the last degrees below the limit. That was a straight line over 3 °C, and fans hunted there at a constant load: a slow fan
-that speeds up cools the part by more than it had warmed up, so the fan slows down again, every few minutes. Three things
-stop it: the steep part begins 5 °C below the limit, it rises slowly at first and then ever faster (a fan cools about as
-1/speed), and a fan slows down only after 7 °C less instead of 3.
+**Where the steep part of a curve begins (2026-12-29; since 9.18 it begins at the limit and ends 3 °C above it).** A
+curve goes from the needed speed to 100% in the last degrees below the limit. That was a straight line over 3 °C, and
+fans hunted there at a constant load: a slow fan that speeds up cools the part by more than it had warmed up, so the
+fan slows down again, every few minutes. Three things stop it: the steep part begins 5 °C below the limit, it rises
+slowly at first and then ever faster (a fan cools about as 1/speed), and a fan slows down only after 7 °C less instead
+of 3.
 
 Simulated on 400 PCs with three fans whose effects multiply, half of them with humming ranges, after a quick test and its
 check, for 90 minutes at the load of the test. A PC hunts if a fan turns around 4 times or more by at least 5% in the last
@@ -710,11 +712,11 @@ That is the time FanControl takes to react.
 **The check follows the test by itself**, so that one start is enough. `CoolingTest.run` gets a function that makes the
 `SpeedCheck` from the result; an earlier, complete result without a confirmed check goes straight to it.
 
-**Rulings after the audit of 2026-12-29:** every curve reaches 100% at the limit of every limited part, also for a fan that
-cooled nothing in the test, because a load that the test does not have can still heat a part (changed on 2026-12-31: only
-for the parts that a fan cools, see 9.18). If a part comes within 8 °C of
-its limit with all fans at 100%, the test lowers the load (to 70, 50, then 35%) and starts that load again: many CPUs are made
-to run at 95 °C under full load, and there would be nothing to measure. The result says how much load it was.
+**Rulings after the audit of 2026-12-29 (changed in 9.18 and 9.19):** every curve reaches 100% at
+the limit of every limited part, also for a fan that cooled nothing in the test, because a load that the test does not
+have can still heat a part. If a part comes within 8 °C of its limit with all fans at 100%, the test lowers the load
+(to 70, 50, then 35%) and starts that load again: many CPUs are made to run at 95 °C under full load, and there would
+be nothing to measure. The result says how much load it was.
 
 **After the first run on a real PC (2026-12-30, Ryzen 9 9900X, RTX 3080 Ti, six fans):** it ended without a result.
 
@@ -808,7 +810,7 @@ instance per core and `..._PKG` for the whole processor). They need no administr
 `measure/processor_power.py` reads them once a second when FanControl has no value. Only the cooling test uses them, to
 compare steps, never to protect anything.
 
-**After the safety review of 2026-12-29:**
+**After the safety review of 2026-12-29 (9.18 has the temperatures that count now):**
 
 - In the cooling test the overheat protection of the test config starts 4 °C below a limit, not 10 °C as in the sound test,
   and still reaches 100% at the limit. With 10 °C it sped the fans up in most steps under load. The test itself acts at 2 °C,
@@ -867,21 +869,22 @@ known yet and has to be tried with the owner.
 
 ### 9.14 How warm the PC may get **[owner, 2026-12-30]**
 
-Before a cooling test, the page asks "How warm may your PC get?", with three choices for the CPU and GPU. They are measured
-from the maximum of the person's own parts: 15, 10 (the default) or 5 °C below it. For a real PC (Ryzen 9 9900X, RTX 3080 Ti,
-six fans) with 95 and 93 °C, that is 80 and 78, 85 and 83, or 90 and 88 °C. RAM and drives have the same limits in all three.
+Before a cooling test, the page asks "How warm may your PC get?", with three suggestions for the CPU and GPU. They are
+measured from the maximum of the person's own parts: 15, 10 (the default) or 5 °C below it. For a real PC (Ryzen 9
+9900X, RTX 3080 Ti, six fans) with 95 and 93 °C, that is 80 and 78, 85 and 83, or 90 and 88 °C. RAM and drives have
+the same limits in all three.
 
-**Names.** The idea was Cooler, Balanced and Quietest. The Curves page already has Quietest, Balanced and Coolest, for
-something else: how far below the limits the new curves stay. So the choice is named after what it sets: **Low, Medium and
-High limits**.
+**Names.** The idea was Cooler, Balanced and Quietest. The choice is named after what it sets: **Low, Medium and High
+limits**. The Curves page had Quietest, Balanced and Coolest for how far below the limits the new curves stay, until
+9.18 removed them.
 
 **What is kept.** The choice, the limits that were changed besides, and entered maximums are in the settings. Until people
 choose for the first time, the limits of an earlier result still count, shown as changed. A new choice clears what was
 changed for the CPU and GPU, not for RAM and drives. After a test, "Change the limits" is always there and keeps every step.
 
-**The protection of the cooling test ends at the limit.** Its curve in the test config starts 4 °C below the person's limit
-and has every fan at 100% at the limit itself, so there is nothing between the two. `guards.cap_for` only says how high it may
-end, whatever limit a test is given:
+**The protection of the cooling test is above the limit (9.18).** Its curve in the test config starts 1 °C above the
+person's limit and has every fan at 100% at 3 °C above it. `guards.full_speed_at` says how high it may end, whatever
+limit a test is given:
 
 | | At most | Highest limit on the page |
 | --- | --- | --- |
@@ -889,17 +892,17 @@ end, whatever limit a test is given:
 | Cooling test, maximum known | the same; for a limit closer than 10 °C to the maximum, 2 °C below it | 5 °C below the maximum |
 | Cooling test, maximum not known | the usual value | 5 °C below the usual value, as before |
 
-- The test itself acts 2 °C below the limit. With the highest limit, that is 7 °C below the maximum, and the protection has
-  every fan at 100% at 5 °C below it.
+- The test itself acts 1.5 °C above the limit. With the highest limit, that is 3.5 °C below the maximum, and the
+  protection has every fan at 100% at 2 °C below it.
 - In the sound test, fans stand still. Its protection only ever gets lower through a maximum from the list or from people.
   Only the NVIDIA driver can raise it above the usual value, as before.
 - A GPU's hot spot and the GPU in a CPU never get a higher limit than before, whatever the choice.
-- New curves reach 100% at the limit, so at most 5 °C below the maximum. Simulated for all three choices.
-- A saved result whose limit is less than 2 °C below the maximum known now gives no curves until the new speeds were tried
-  again with a lower limit. A result with 85 °C for a CPU with a maximum of 89 °C still does. The same goes for a limit that
-  only a known maximum allows, once nobody knows it any more. For that, a result keeps the maximums of its time. Results of
-  older versions have none, and still count up to 85 °C: only an NVIDIA driver allowed more than the usual 80 °C for a GPU
-  then, and it gave 85 °C for a card with 95 °C.
+- New curves reach 100% at 3 °C above the limit, so at most 2 °C below the maximum.
+- A saved result whose limit is less than 5 °C below the maximum known now gives no curves until the new speeds were
+  tried again with a lower limit. The same goes for a limit that only a known maximum allows, once nobody knows it any
+  more. For that, a result keeps the maximums of its time. Results of older versions have none, and still count up to
+  85 °C: only an NVIDIA driver allowed more than the usual 80 °C for a GPU then, and it gave 85 °C for a card with 95
+  °C.
 - If FanControl already uses such curves, the Curves page says so and names the config to go back to. After a restart of the
   app it can only say that the config in use is one of ours, not from which test.
 - An AI assistant can only lower limits, for the test that it asked for. No request can change the choice or enter a maximum.
@@ -962,21 +965,21 @@ more, 1.4 to 1.8 times the sum of the single steps.
 3. One fan at a time slower than the others: 40% beside 80%, 30% beside 60%. In the full test 25 and 50%, or 25 and 38%.
 4. All fans at the shared speed again, to see the drift.
 
-- *Room* means: if one fan does 30% of what all do together, every part still stays 2 °C below its limit with that fan
-  at its slow speed. In the full test the faster of the two speeds counts. 15 or 0% in place of 30 made no clear
-  difference. Without room at 80% the others stay at 100%, and each fan is slowed as before. It is still not quite the
-  test from before: the try at 80% takes some minutes, and if all fans were measured at 80%, the model below uses that
-  step too.
-- *With a part less than 4 °C below its limit at 100%*, 80% is not tried. This is mostly a graphics card, as the load on
-  other parts is lowered until they have more room. On 334 simulated PCs with a card 2.5 to 4 °C below its limit,
-  slowing all fans gained 0.5 dB, and 6 more tests ended for heat. With this rule none more did. From 4 °C on, it gained
-  about 1 dB and ended no more tests.
+- *Room* means: if one fan does 30% of what all do together, no part gets above its limit with that fan at its slow
+  speed. In the full test the faster of the two speeds counts. 15 or 0% in place of 30 made no clear difference.
+  Without room at 80% the others stay at 100%, and each fan is slowed as before. It is still not quite the test from
+  before: the try at 80% takes some minutes, and if all fans were measured at 80%, the model below uses that step too.
+- *With a part less than 1 °C below its limit at 100%* (4 °C before 9.18), 80% is not tried. This is mostly a graphics
+  card, as the load on other parts is lowered until they have more room. On 334 simulated PCs with a card 2.5 to 4 °C
+  below its limit, slowing all fans gained 0.5 dB, and 6 more tests ended for heat. With this rule none more did. From
+  4 °C on, it gained about 1 dB and ended no more tests.
 - *Heat while all fans are slowed together* sends them back to 100%, and the others stay there. If that does not cool the
   part down in time, the test ends, as in any other step. A second try under load was built and taken out again: a part
   that reacts late got 2.4 °C above its limit in the simulation.
-- *The rules for heat are the old ones.* A step ends 2 °C below a limit, all fans then go to 100%, and no fan runs below
-  25% or slower than it was found spinning. A speed that got a part too warm is tried again halfway to the shared speed.
-  If the test goes on later and the others then run faster, the speed itself is tried again first.
+- *The rules for heat are the same as in every step.* A step ends 1.5 °C above a limit, all fans then go to 100%, and
+  no fan runs below 25% or slower than it was found spinning. A speed that got a part too warm is tried again halfway
+  to the shared speed. If the test goes on later and the others then run faster, the speed itself is tried again
+  first.
 - *A sensor that is read once a minute*, such as that of a drive, counts from its first high reading while a fan is
   slower. Others need two in a row. A jump by 10 °C or more needs a second one here too.
 - *A part that is always close to its limit*, such as a GPU with its own fans, would need all fans at 100% before each
@@ -1205,8 +1208,8 @@ change grows with the watts: from 60 to 40% they cost 4.3 °C at 154 W and 3.0 �
    2 °C hotter than all cores, nothing changes for this PC. Otherwise the hotter of them is the *few-core load*.
 2. **Measure it** at two common speeds of all fans, 100% and the slower one of 9.15. That gives its extra degrees, and
    how much of the fans' effect it has.
-3. **Use it.** The curves keep the CPU below its limit under both loads. The effect of each single fan under the few-core
-   load is its effect under the full one times the share measured in 2.
+3. **Use it.** The curves keep the CPU at or below its limit under both loads. The effect of each single fan under the
+   few-core load is its effect under the full one times the share measured in 2.
 4. **Check it.** The check run ends with a round of the few-core load at the new speeds.
 5. **Be honest.** If it passes the limit even with all fans at 100%, no curve can prevent that. The test goes on without
    it, and results and curves say so: "With only a few busy cores, your CPU reaches 84 °C even with all fans at 100%.
@@ -1221,10 +1224,10 @@ change grows with the watts: from 60 to 40% they cost 4.3 °C at 154 W and 3.0 �
   load. Where the temperature ends up is worked out from how slowly this cooler warmed up in the first step (off by -2.1
   to +2.2 °C on 90% of simulated PCs). Two tries with all fans at 100%, and only if one is hotter, one at the shared speed
   and one in the check. With the minute below that is 4 or 7 minutes, and more if a try has to be repeated.
-- *Limits.* All rules of the other steps apply. In the first 10 s one reading 2 °C below the limit ends the load, as a core
-  is hot within seconds. Such a stop can also come from a cooler that is still hot from all cores: that gave 7 of 97
-  simulated PCs fans that were 5 to 14 dB too loud. So only a second try counts. It waits until the CPU gets no cooler, and
-  then runs for 4 minutes, as a cooler that starts cold is too far from its end for a shorter one.
+- *Limits.* All rules of the other steps apply. In the first 10 s one reading 3 °C above the limit ends the load, as a
+  core is hot within seconds. Such a stop can also come from a cooler that is still hot from all cores: that gave 7 of
+  97 simulated PCs fans that were 5 to 14 dB too loud. So only a second try counts. It waits until the CPU gets no
+  cooler, and then runs for 4 minutes, as a cooler that starts cold is too far from its end for a shorter one.
 - *Afterwards* the load on all cores runs with all fans at 100% for at least a minute before a fan slows down. Many CPUs
   draw more power for about a minute after they had less to do. A CPU that did so in the first step (its temperature fell
   by 2 °C or more while the load went on) also gets a minute in each try before that counts.
@@ -1234,17 +1237,16 @@ change grows with the watts: from 60 to 40% they cost 4.3 °C at 154 W and 3.0 �
   move it to its slow cores.
 - *The share* of the fans' effect is what was measured at the two speeds, blended with the ratio of the watts, or 0.85
   if there is no power reading.
-- *The needed speeds* keep the CPU 3 °C below its limit under this load, not 5 as under the full one. The curves are
-  steep there, and the last degrees would cost the most noise.
-- *No room.* If all fans at 100% leave less than 5 °C, the curves are made for the full load only.
+- *The needed speeds* let the CPU get as warm as its limit under this load too (9.18).
+- *No room.* If the CPU gets to its limit with all fans at 100%, the curves are made for the full load only.
 - *The check* only makes fans faster for this load, at most twice. If that is not enough, the speeds that the full load
   confirmed stay.
 
-**What the curve does in a game** with 4 to 6 busy cores: it does not know the load, only the temperature. Between 5 °C
-below the limit and the limit it rises steeply to 100%, so the fans settle where the CPU stops getting hotter. If fans can
-help, that is a little above the speed under full load. If they cannot, they run at or near 100% for as long as the game
-keeps the CPU there. A flatter end would be quieter, but then the curve would no longer reach full speed at the limit.
-Only a higher limit helps, so the pages say that.
+**What the curve does in a game** with 4 to 6 busy cores: it does not know the load, only the temperature. From the
+limit to 3 °C above it, it rises steeply to 100%, so the fans settle where the CPU stops getting hotter. If fans can
+help, that is a little above the speed under full load. If they cannot, they run at or near 100% for as long as the
+game keeps the CPU there. A flatter end would be quieter, but then the curve would no longer reach full speed just
+above the limit. Only a higher limit helps, so the pages say that.
 
 Simulated with 300 PCs of 2 to 64 cores, on seeds that neither the design nor the tests used. On about half of them a few
 cores were at least 2 °C hotter, and three in ten had no power reading. "Game" is 50 minutes with a few busy cores and the
@@ -1283,6 +1285,90 @@ minutes more.
 SSDs were tried the same night. Reading 6 GB/s from two of them warmed them by 16 °C in 9 minutes, and four minutes with
 all case fans at 100% did not cool them, while the RAM got 10 °C cooler. A load for drives would lengthen the test and
 change no curve on that PC, so there is none. The curves still follow the drives' temperatures.
+
+### 9.18 A limit is a limit **[owner, 2026-12-31]**
+
+The owner: "When you set a limit, that's the limit, and if they want a lower limit or a safer curve, they just set that."
+Until then a limit of 65 °C was planned as 60, and with the choice Balanced as 55, while the page said "Parts may get as hot
+as your limits".
+
+**The rule.** Under full load a part may settle at its limit. There is no hidden margin below it. Everything that protects is
+above the limit, and below the part's maximum. The page says: "Under full load, parts can get as warm as their limits. Above a
+limit, the fans speed up to 100%."
+
+| Above the limit | What happens | Highest limit, 5 °C below the maximum |
+| --- | --- | --- |
+| 0 °C | The new curves are at the speed that the part needs | 5 °C below the maximum |
+| up to 0.5 °C | A round of the check is confirmed | |
+| 1 °C | FanControl's protection in the test config begins | |
+| 1.5 °C, average of 10 s | The test leaves out a speed, ends a round or, with all fans at 100%, lowers the load | 3.5 °C below it |
+| 3 °C | The protection has every fan at 100%, and the new curves every fan that cools the part (9.19) | 2 °C below it |
+| 4 °C, two readings | The same as at 1.5 °C, without waiting for the average | 1 °C below it |
+
+- *Between 1 and 1.5 °C* the protection asks for less than 25%, which is less than any speed that the test tries. So it does
+  not make the fans faster while a part sits at its limit.
+- *FanControl's curves end at 100 °C*, so no limit is above 97 °C.
+- *If the maximum is not known*, the highest limits stay as they were, 5 °C below the usual protection of the sound test, and
+  every fan is at 100% before that protection's value. So nothing gets hotter there than in the sound test.
+- *Finding a load.* With all fans at 100% a part may come up to its limit. A room of 3 or 5 °C, as before, only made the
+  curves louder: on 13 simulated PCs where it mattered, 3.7 dB quieter than full speed without room, 2.7 with 3 °C and 2.2 with
+  5 °C. No curves were lost without it.
+- *The start* has not changed: every part 10 °C below its limit.
+- *The choices are gone.* The Curves page shows the limits with the expected temperatures, and **Change the limits**. Low,
+  Medium and High limits stay as suggestions. An assistant saves "the curves", without an option, and cannot raise a limit.
+- *Older results* load. If their speeds were confirmed some degrees below every limit, the pages offer to check slower ones.
+
+Simulated on 300 PCs that were not used for any choice, half of them with limits that were lowered by 1 to 12 °C, and a quick
+test each. The curves then ran on the 84 PCs of the first 96 that both versions confirmed:
+
+| | Before, Quietest | Before, Balanced | Now |
+| --- | --- | --- | --- |
+| Load of the test: compared with 100% | -14.1 dB | -11.6 dB | -16.9 dB |
+| Where the warmest part settles, median, from its limit | -5.7 °C | -8.1 °C | -2.7 °C |
+| Highest reading, all PCs | -1.7 °C | -1.7 °C | +2.0 °C |
+| The same load, room 5 °C warmer: highest, 95% of PCs | +1.7 °C | +1.7 °C | +3.9 °C |
+| Game on a few cores after full load: highest, 95% of PCs | +7.9 °C | +7.6 °C | +11.8 °C |
+| PCs whose fans hunt with the load of the test | 1 | 1 | 5 |
+| PCs whose fans hunt in any of the five situations | 7 | 6 | 7 |
+
+In these tests and 150 more, no part got more than 4.5 °C above its limit, so none passed its maximum. Of the 300, 277
+instead of 270 finished, and 276 instead of 269 were confirmed. The load was lowered on 22 PCs instead of 64, and a
+test took 100 instead of 104 minutes. With a CPU reading that jumps by 2 °C, 7 of 134 PCs had a round end although the
+part would have settled at its limit, instead of 1. All were confirmed in the next round, and the tests took no
+longer.
+
+**What no fan prevents.** A few busy cores right after a full load heat a small spot on a cooler that is still hot. On 18 of
+the 84 PCs the CPU then got more than 5 °C above its limit (12 before). With all fans at 100% from the first second it would
+still be 15. The simulation has no CPU that slows itself down at its maximum, as real ones do. Who wants more distance there
+sets a lower limit.
+
+### 9.19 Each part gets only the fans that help it **[owner, 2026-12-31]**
+
+Until now every curve of a fan rose to the speed that this fan needs with everything hot at once. On the real PC the CPU
+then ran the floor intake at 90%, which changes the CPU by 0.4 °C. Now a fan speeds up for a part only if it cools this
+part, and only as far as the part needs it by itself.
+
+- **What a part needs by itself** is the least noise that keeps this part at its limit while the fans that do not cool it
+  are at their quiet speed. No fan gets faster for it than with everything hot. With everything hot, the curves together
+  give exactly the speeds that were calculated or confirmed for that.
+- **Which fans cool a part** depends on the test itself: a fan has to change the part by more than two steps with the same
+  speeds differ by chance (as one sigma). The test repeats some steps, and until it has repeated many, 1 °C counts as well.
+  A limit of 1.5 or 2 times that was not better on simulated PCs: up to 0.8 and 1.6 dB louder, and more often over a limit.
+- **Fans that only help together** are added if the others are not enough, the best one first.
+- **Too hot:** only the fans that cool the part go to 100%, 3 °C above its limit. If none does noticeably, or the test never
+  warmed the part, all of them do.
+- **A fan that cools nothing** keeps its quiet speed, and the check speeds it up only if all others at 100% are not enough.
+- **The check knows more.** If a round was warmer than calculated, the needs of that part are calculated with that.
+
+**Loudness by chance.** The floor intake got 90% because it was 2 dB quieter there than at 85%. That was no difference of the
+fan: where the room hides a fan, the level is that of the room, and where it does not, the room is taken out. Such a level
+now counts as no louder than the slowest speed that was heard allows (50 dB for ten times the speed). A faster speed counts as
+quieter only by more than the level varied during the recording. Otherwise the slower one is taken.
+
+**Time.** A CPU core jumps within seconds and no fan prevents that, so averaging and response times stay as they were. RAM and
+drives need 10 to 20 minutes, so their fans still begin 10 to 20 °C below the limit. Beginning 5 to 10 °C below it was
+0.5 dB quieter under a memory load on simulated PCs, but on the recording below fans sped up 91 instead of 63 times an hour.
+Twice or half the average changed the time over the limit by less than 5 s an hour.
 
 ## 10. Changes from the idea document
 

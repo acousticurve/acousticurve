@@ -156,7 +156,7 @@ class CoolingRig(Rig):
         self.gpu = GpuFound(separate=True, runs_load=True)
         self.looks_for_gpu = 0
         self.gpu_trouble: GpuTrouble | None = None
-        self.proposed: Callable[[float], ProposedCurves] = lambda cooler_c: PROPOSED
+        self.proposed: Callable[[], ProposedCurves] = lambda: PROPOSED
         self.curve_error: Exception | None = None
         super().__init__(
             folder,
@@ -188,10 +188,10 @@ class CoolingRig(Rig):
         return path or self.folder / "Cooling 28 December.json"
 
     def propose(
-        self, link: FanLink, sound: Profile, cooling: CoolingResult, cooler_c: float
+        self, link: FanLink, sound: Profile, cooling: CoolingResult
     ) -> ProposedCurves:
         self.asked.proposed += 1
-        proposed = self.proposed(cooler_c)
+        proposed = self.proposed()
         return replace(proposed, checked=proposed.checked and bool(cooling.checked))
 
     def save_curves(self, link: FanLink, proposed: ProposedCurves) -> SavedCurves:
@@ -242,5 +242,5 @@ class CoolingRig(Rig):
         self.session.pump()
 
 
-def no_curves(cooler_c: float) -> ProposedCurves:
+def no_curves() -> ProposedCurves:
     raise CurveError("No fan was measured well enough.")

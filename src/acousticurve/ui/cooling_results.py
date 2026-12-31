@@ -31,6 +31,8 @@ _UNCHECKED = (
     "The new speeds are not confirmed",
 )
 """How the test's notes about that begin."""
+_COOLER_C = 2.0
+"""So far below every limit, slower fans make a difference that people hear."""
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,7 @@ class Warmer:
 
 @dataclass(frozen=True)
 class TooHot:
-    """A speed that was left out, because a part came close to its limit."""
+    """A speed that was left out, because a part got above its limit."""
 
     part: str
     percent: float
@@ -187,9 +189,7 @@ def finding_text(found: FanFinding, *, fahrenheit: bool) -> str:
         texts.append(f"No part more than {least} warmer at {where}.")
     for hot in found.too_hot:
         others = "" if hot.others >= FULL else _with_others_at(hot.others)
-        texts.append(
-            f"{hot.part} got close to its limit at {hot.percent:.0f}%{others}."
-        )
+        texts.append(f"{hot.part} got above its limit at {hot.percent:.0f}%{others}.")
     if found.is_empty and found.disturbed:
         texts.append("Not measured, because something else changed the load.")
     return " ".join(texts)
@@ -256,7 +256,7 @@ def checked_message(
 ) -> Message:
     """Of a whole test: what came of the speeds together.
 
-    advice: what to do if a part came too close to its limit with them."""
+    advice: what to do if a part got above its limit with them."""
     nearest = _nearest(result, fahrenheit=fahrenheit)
     if may_be_quieter(result):
         return Message(
@@ -265,6 +265,8 @@ def checked_message(
             "Slower fans may be enough. An earlier version of AcoustiCurve made this "
             'test and tried nothing in between. "Check the new speeds" does.',
         )
+    if cooler := kept_cooler(result):
+        return cooler
     if result.checked and (at_full := _why_at_full(result)):
         fact, why = split_reason(at_full)
         return Message("unknown", fact, f"{why} {nearest}".strip())
@@ -300,13 +302,35 @@ def _why_at_full(result: CoolingResult) -> str:
 
 
 def may_be_quieter(result: CoolingResult) -> bool:
-    """All fans at 100%, by a version that did not try the speeds in between."""
+    """By a version that did not look for the slowest speeds that are enough."""
     at_full = min(result.checked.values(), default=0.0) >= FULL
-    return at_full and not _why_at_full(result)
+    return (at_full and not _why_at_full(result)) or kept_cooler(result) is not None
+
+
+def kept_cooler(result: CoolingResult) -> Message | None:
+    """If an earlier version confirmed speeds that keep every part well below its limit,
+    although people let it get that warm."""
+    if result.up_to_limits or min(result.checked.values(), default=FULL) >= FULL:
+        return None
+    shown = [step.temperatures for step in result.checks]
+    room = [
+        limit - max((t[s] for t in shown if s in t), default=limit)
+        for s, limit in result.limits.items()
+        if any(s in t for t in shown)
+    ]
+    if min(room, default=0.0) < _COOLER_C:
+        return None
+    return Message(
+        "unknown",
+        "These speeds keep every part some degrees below its limit.",
+        "An earlier version of AcoustiCurve chose them. Slower fans are enough for the "
+        'limits that you set. "Check the new speeds" on the Cooling test page finds '
+        "them.",
+    )
 
 
 def is_unconfirmed(result: CoolingResult) -> bool:
-    """A part came too close to its limit with every speed that was tried."""
+    """A part got above its limit with every speed that was tried."""
     return bool(why_unconfirmed(result))
 
 
@@ -319,7 +343,7 @@ def why_unconfirmed(result: CoolingResult) -> str:
 
 
 def _nearest(result: CoolingResult, *, fahrenheit: bool) -> str:
-    """How far below the limits the last round stayed."""
+    """How close to the limits the last round got."""
     if not result.checks:
         return ""
     shown = result.checks[-1].temperatures
@@ -374,8 +398,8 @@ def _few_cores_note(found: OnFewCores, *, fahrenheit: bool) -> str:
     if found.room == "unknown":
         return (
             f"{start} got to at least {reached} with all fans at 100%. The test "
-            "stopped that load there, close to the limit at that time, so nobody knows "
-            "how hot it gets. The new curves run all fans at 100% at its limit."
+            "stopped that load there for the limit at that time, so nobody knows how "
+            "hot it gets. Above its limit, the new curves run all fans at 100%."
         )
     if found.room == "little":
         limit = format_temperature(found.limit_c, fahrenheit=fahrenheit)
@@ -391,7 +415,7 @@ def _few_cores_note(found: OnFewCores, *, fahrenheit: bool) -> str:
     elif found.checked is False:
         text += (
             " The new speeds are only confirmed for all cores. If a few get your CPU "
-            "close to its limit, the new curves run your fans faster, up to 100%."
+            "above its limit, the new curves run your fans faster, up to 100%."
         )
     return text
 
@@ -420,7 +444,7 @@ def notes(result: CoolingResult, *, fahrenheit: bool = False) -> tuple[str, ...]
     if less and not any(LESS_LOAD in note for note in found):
         found.insert(
             0,
-            f"The test used {less}, because with more a part got close to its limit "
+            f"The test used {less}, because with more a part got above its limit "
             "even with all fans at 100%.",
         )
     found += few_cores_notes(result, fahrenheit=fahrenheit)

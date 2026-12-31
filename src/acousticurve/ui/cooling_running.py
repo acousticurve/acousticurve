@@ -309,7 +309,7 @@ class RunningCooling:
             return f"Measuring all fans at {percent}", f"{load}. {text}{again}"
         if now.stage == "shared" and now.percent is not None:
             text = (
-                "If every part stays far enough below its limit, each fan is slowed "
+                "If there is room below every limit, each fan is slowed "
                 "further from here and compared with these temperatures."
             )
             return (

@@ -35,7 +35,7 @@ from ..units import TemperatureUnit
 from .card import cards
 from .cooling import Cooling, CoolingEnded
 from .cooling_running import LOST
-from .curves import Choice, Curves
+from .curves import Curves
 from .fans import Fans, Found
 from .gpu import Gpu
 from .heat_chart import heat_chart, spoken_whole
@@ -187,6 +187,7 @@ class Session:
             self._gpu,
             self._cooling.too_high,
             self._cooling.own_limits,
+            self._cooling.can_change_limits,
         )
         self._settings = Settings()
 
@@ -1067,8 +1068,15 @@ class Session:
         _logger.info("Maximum of the %s: %s", part, degrees or "not known")
 
     def change_cooling_limits(self) -> None:
-        if not self.testing and self.cooling_page().can_change_limits:
-            self._cooling.change_limits()
+        if self.testing:
+            return
+        if self.page == "curves":
+            if not self.curves_page().can_change_limits:
+                return
+            self.show("cooling")
+        elif not self.cooling_page().can_change_limits:
+            return
+        self._cooling.change_limits()
 
     def record_everyday(self, wanted: bool) -> None:
         if not self.testing:
@@ -1163,10 +1171,6 @@ class Session:
 
     def curves_page(self) -> CurvesPage:
         return self._curves.page()
-
-    def choose_curves(self, key: str) -> None:
-        if not self.testing:
-            self._curves.choose(key)
 
     def _press_curves(self) -> None:
         if self.testing:
@@ -1358,11 +1362,8 @@ class Session:
         if not self.testing and not self.closing:
             self._curves.look()
 
-    def proposed_curves(self) -> Mapping[Choice, ProposedCurves | str]:
+    def proposed_curves(self) -> ProposedCurves | str | None:
         return self._curves.proposed()
-
-    def curves_page_for(self, key: Choice) -> CurvesPage:
-        return self._curves.page_for(key)
 
     def saved_curves(self) -> SavedCurves | None:
         return self._curves.saved()
@@ -1371,8 +1372,8 @@ class Session:
     def own_config(self) -> str:
         return self._curves.own_config
 
-    def why_not_save(self, key: Choice) -> str:
-        return self._curves.why_not_save(key)
+    def why_not_save(self) -> str:
+        return self._curves.why_not_save()
 
     def why_not_switch(self) -> str:
         return self._curves.why_not_switch()
@@ -1380,9 +1381,9 @@ class Session:
     def why_not_go_back(self) -> str:
         return self._curves.why_not_go_back()
 
-    def save_curves(self, key: Choice) -> None:
+    def save_curves(self) -> None:
         if not self.testing:
-            self._curves.save(key)
+            self._curves.save()
             self._go("curves")
 
     def use_new_curves(self) -> None:

@@ -186,9 +186,9 @@ def test_the_users_limits_only_make_guards_stricter() -> None:
     limits = {CPU: 75.0, DIMM: 95.0, "drive": 60.0, "board": 80.0}
     guards = with_limits(listed, limits)
     assert [(g.identifier, g.limit_c) for g in guards] == [
-        (CPU, 75.0),
+        (CPU, 78.0),
         (DIMM, 70.0),
-        ("drive", 60.0),
+        ("drive", 63.0),
     ]
     assert with_limits(listed, {}) == GUARDS
     # The cooling test heats the memory, so there its usual limit is a guard as well.

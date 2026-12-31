@@ -113,7 +113,7 @@ def test_people_are_told_about_their_gpu_not_about_a_plugin() -> None:
     hot = replace(PARTS["gpu"], chip={"gpu": 45}, cooler={"gpu": 20})
     seen: list[str] = []
     run(plugin_pc(hot), tell=lambda now: seen.append(now.message))
-    assert any(". Your GPU came close to its limit" in message for message in seen)
+    assert any(". Your GPU got above its limit" in message for message in seen)
     assert not any("Virtual 1" in message for message in seen)
 
 
