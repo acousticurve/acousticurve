@@ -71,8 +71,9 @@ def _board_part(name: str, own: str) -> Part:
     own = own or own_name(name)
     kind = board_kind(own)
     is_theirs = not name.endswith(own)
-    if kind == "other" and is_theirs:
-        kind = board_kind(name)
+    if is_theirs and (theirs := board_kind(name)) in ("VRM", "chipset"):
+        # Not for the CPU: "Behind the CPU" is another place.
+        kind = theirs
     match kind:
         case "VRM":
             return _VRM

@@ -10,15 +10,21 @@ from typing import Literal
 type BoardKind = Literal["VRM", "chipset", "M.2", "PCIe", "case", "CPU", "other"]
 """other: the name does not tell, and nobody should guess."""
 
+
+def _word(pattern: str) -> str:
+    """Also with a number or an underscore beside it, as in "CPU_VRM1"."""
+    return rf"(?<![A-Z]){pattern}(?![A-Z])"
+
+
 _BOARD = re.compile(r"^/lpc/")
 _KINDS: tuple[tuple[str, BoardKind], ...] = (
-    (r"\bVRM\b|\bMOS(FETs?)?\b|\bVREG\b", "VRM"),
+    (_word(r"(VR|VRMs?|(VRM)?MOS(FETs?)?|VREG)"), "VRM"),
     # What the chipset says of the CPU is not its own temperature.
-    (r"\bPCH\b(?! (Chip )?CPU| MCH)|\bChipset\b|\b(North|South)bridge\b", "chipset"),
-    (r"\bCPU|\bPECI\b", "CPU"),
-    (r"\bM\.?2\b", "M.2"),
-    (r"\bPCI-?E", "PCIe"),
-    (r"\bSystem(?=\b|\d)|\bMotherboard\b|\bSYSTIN\b", "case"),
+    (_word(r"(PCH(?![ _](Chip )?CPU|[ _]MCH)|Chipset|(North|South)bridge)"), "chipset"),
+    (r"(?<![A-Z])CPU|" + _word("PECI"), "CPU"),
+    (_word(r"M\.?2"), "M.2"),
+    (r"(?<![A-Z])PCI-?E", "PCIe"),
+    (_word(r"(System|Motherboard|SYSTIN)"), "case"),
 )
 _OWN_NAME = re.compile(
     r"\b(VRM|VSoC|MOS|VREG|PCH|Chipset|Northbridge|Southbridge|CPU|PECI|M\.?2|PCI-?E"
@@ -26,6 +32,11 @@ _OWN_NAME = re.compile(
     r"|Thermistor|T[ _-]?Sensor|Water|Virtual|Probe|DIMM)(?=\b|\d|_).*$",
     re.IGNORECASE,
 )
+
+
+FIRST_LIMIT_C = 90.0
+"""In the cooling test, of a part of the board whose maximum is known. The most that the
+BIOS of a Gigabyte board warns about for its voltage regulators."""
 
 
 def is_board(identifier: str) -> bool:
