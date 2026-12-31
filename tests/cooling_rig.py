@@ -73,7 +73,7 @@ PROPOSED = ProposedCurves(
         ExpectedHeat("CPU", "CPU", 85, 79, heated=True),
         ExpectedHeat("GPU", "GPU", 80, 76, heated=True),
         ExpectedHeat("RAM", "RAM", 65, None, heated=False),
-        ExpectedHeat("Drive", "Drive", 70, 44, heated=False),
+        ExpectedHeat("SSD", "SSD", 70, 44, heated=False),
     ),
     True,
     ("A note.",),

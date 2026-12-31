@@ -1310,6 +1310,20 @@ limit, the fans speed up to 100%."
 - *FanControl's curves end at 100 °C*, so no limit is above 97 °C.
 - *If the maximum is not known*, the highest limits stay as they were, 5 °C below the usual protection of the sound test, and
   every fan is at 100% before that protection's value. So nothing gets hotter there than in the sound test.
+- *At 4 °C it takes two readings*, not one. A CPU that sits at its limit and whose reading jumps by 2 °C (standard
+  deviation) shows 4 °C more in one of 44 readings, which would end every good round. The protection has every fan at 100%
+  before that, and the second reading comes a second later. In the first 10 s of a load on a few cores, where a core heats
+  up within seconds, one reading at 3 °C is enough. So is one of a sensor that is seldom read, while a fan is slower.
+- *Hard disks* have a maximum of 60 °C: a usual limit of 50 °C, at most 55, and in the sound test every fan at 100% at 55.
+  Before, they had the 70 and 75 °C of an SSD, and 80 in the sound test. Read on 2026-12-31: Seagate BarraCuda 3.5 (DS2131-3, 2025), "drive case, max
+  60 °C", and BarraCuda 2.5 (DS1907-3), Western Digital's product briefs for WD Blue PC and WD Blue Mobile hard drives, and
+  Toshiba's data sheet for the P300 (2025), all "0 to 60 °C". WD Red Plus allows 65.
+- *Hard disk or SSD?* Older versions of LibreHardwareMonitor list an SSD of a maker they know as `/ssd/`, and every other
+  SATA drive as `/hdd/`, also some SSDs. Newer ones only say how it is connected, such as `/ata/` or `/usb/`. So
+  `/nvme/`, `/ssd/` and a model name with "SSD" or "NVMe" count as an SSD, unless the name also has "HDD". Every other drive
+  has the limits of a hard disk. The pages call it "Drive", never a hard disk, as it may be a SATA SSD. The name that people
+  gave it in FanControl does not count.
+- *A saved result* with more than 55 °C for such a drive needs a new check, which starts from 50 °C.
 - *Finding a load.* With all fans at 100% a part may come up to its limit. A room of 3 or 5 °C, as before, only made the
   curves louder: on 13 simulated PCs where it mattered, 3.7 dB quieter than full speed without room, 2.7 with 3 °C and 2.2 with
   5 °C. No curves were lost without it.

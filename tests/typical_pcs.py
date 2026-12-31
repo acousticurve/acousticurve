@@ -386,7 +386,7 @@ def _one_fan() -> TypicalPC:
         guards={
             PACKAGE: 90.0,
             f"{card}/temperature/0": 85.0,
-            "/ata/0/temperature/0": 79.0,
+            "/ata/0/temperature/0": 55.0,
         },
         power_w={"cpu": 18.0, "gpu": 15.0},
         usage={"cpu": 3.0, "gpu": 1.0},
@@ -422,7 +422,7 @@ def _no_speed_signal() -> TypicalPC:
             [{"Name": "Flat", "IsHidden": False, "CommandMode": 0, "Percent": 45}],
         ),
         fans=fans,
-        guards={f"{cpu}/temperature/0": 90.0, "/ata/0/temperature/0": 79.0},
+        guards={f"{cpu}/temperature/0": 90.0, "/ata/0/temperature/0": 55.0},
         power_w={"cpu": 24.0},
         usage={"cpu": 2.0},
         heats={"cpu": cpu},

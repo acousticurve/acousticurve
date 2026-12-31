@@ -23,7 +23,13 @@ _LEVELS: tuple[tuple[Level, str, str, str], ...] = (
 """Key, name, tag, and what each trades."""
 LEVELS: tuple[Level, ...] = tuple(level for level, *_ in _LEVELS)
 _SAME = "The same as medium until a maximum is known."
-_USUAL_C: Mapping[str, int] = {"CPU": 85, "GPU": 85, "RAM": 65, "Drive": 70}
+_USUAL_C: Mapping[str, int] = {
+    "CPU": 85,
+    "GPU": 85,
+    "RAM": 65,
+    "SSD": 70,
+    "Drive": 50,
+}
 """Where nobody knows the maximum. Or the highest that the part allows, which is lower
 for most GPUs."""
 _LOWEST_C = 40
@@ -146,7 +152,12 @@ class PartLimits:
             maximum = _lead(sensors).maximum_c
             if maximum is not None:
                 shown = format_temperature(maximum, fahrenheit=fahrenheit)
-                help_text += f", maximum {shown}"
+                if part.source is None:
+                    # It may be an SSD, which can have a higher one.
+                    help_text += f", hard disks allow up to {shown}"
+                    maximum = None
+                else:
+                    help_text += f", maximum {shown}"
             rows.append(
                 LimitRow(
                     part.name,
@@ -210,7 +221,9 @@ class PartLimits:
     def _wanted(self, part: Part, sensors: Sequence[Temperature]) -> int:
         if (chosen := self._chosen.get(part.name)) is not None:
             return chosen
-        if (earlier := self._earlier.get(_lead(sensors).identifier)) is not None:
+        earlier = self._earlier.get(_lead(sensors).identifier)
+        # Hard disks had the usual limit of an SSD at first, which nobody chose.
+        if earlier is not None and (part.source or earlier <= _highest(sensors)):
             return round(earlier)
         return self._usual(self.level, part, sensors)
 

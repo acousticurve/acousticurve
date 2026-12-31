@@ -565,12 +565,12 @@ def _propose(
         ExpectedHeat("CPU", "CPU", 85, 85.0, heated=True),
         ExpectedHeat("GPU", "GPU", 80, 78.0, heated=True),
         ExpectedHeat("RAM", "RAM", 65, 55.0, heated=True),
-        ExpectedHeat("Drive", "Drive", 70, 44.0, heated=False),
+        ExpectedHeat("SSD", "SSD", 70, 44.0, heated=False),
     )
     return ProposedCurves(
         tuple(fans),
         -7.0,
-        tuple(one for one in expected if one.part in (known, "CPU", "RAM", "Drive")),
+        tuple(one for one in expected if one.part in (known, "CPU", "RAM", "SSD")),
         bool(cooling.checked),
         ("AIO pump has not finished both tests, so it keeps its current curve.",),
         ours="" if pc.current == _CONFIG else pc.current.removesuffix(".json"),

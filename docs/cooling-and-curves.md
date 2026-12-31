@@ -59,7 +59,9 @@ parts:
 | **Medium limits** (recommended) | 10 °C below the maximum | 85 °C and 83 °C |
 | **High limits** | 5 °C below the maximum. Warmer parts allow slower, quieter fans | 90 °C and 88 °C |
 
-RAM starts at 65 °C and drives at 70 °C with all three, or lower if a drive reports that it can stand less.
+RAM starts at 65 °C, SSDs at 70 °C and other drives at 50 °C with all three, or lower if a drive reports that it can
+stand less. "Drive" stands for hard disks, and for drives that FanControl doesn't show as an SSD. Hard disks may get up
+to 60 °C, so the highest limit for these drives is 55 °C.
 
 You can also change the limit of a single part. The highest you can set for a CPU or GPU is 5 °C below its maximum. The
 choice then shows what you changed. If you choose again, the limits of the CPU and GPU follow the new choice, and those
@@ -192,8 +194,9 @@ room. **Check again** repeats only the check. After you have changed anything in
 **Create curves** leads to the Curves page. **Your limits and what to expect under load** lists every part with its limit
 and the temperature that the app expects under the load of the test, and how much quieter all fans together are then than
 at full speed. The loudness is calculated from the sound test. "Not known" means that the test didn't heat or measure the
-part, so there is nothing to calculate from. The fans still speed up when it gets close to its limit. If FanControl
-showed no temperature for your RAM or drives, the page says that the curves can't take them into account.
+part, so there is nothing to calculate from. The fans still speed up as it gets warmer, and run at 100% from 3 °C above
+its limit. If FanControl showed no temperature for your RAM or drives, the page says that the curves can't take them
+into account.
 
 **To make your PC cooler or quieter, press Change the limits.** What was measured of each fan stays. Only the new speeds
 are calculated and tried together again.
