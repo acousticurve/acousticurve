@@ -4,12 +4,14 @@ import math
 from collections.abc import Sequence
 from itertools import pairwise
 
-from ..limits import FULL_SPEED_C
+from ..limits import ALL_FANS_C, ALL_FANS_FROM_C, FULL_SPEED_C
 from .plan import Point
 from .speeds import FULL, Gap
 
 COLDEST_C = 20.0
 """Where FanControl's graphs begin."""
+_WARMEST_C = 100.0
+"""Where they end."""
 JUMP_C = 0.001
 """Two points this far apart make a jump. A temperature may settle between them, and the
 fan then hums for as long as it stays: in simulations that happened in 8 of 49 runs with
@@ -37,6 +39,20 @@ def curve_points(
         *_steep(needed, limit_c),
         (limit_c + FULL_SPEED_C, FULL),
     ]
+    return _without_gaps(corners, gaps)
+
+
+def last_resort(quiet: float, limit_c: float, gaps: Sequence[Gap]) -> tuple[Point, ...]:
+    """For a fan that is not known to cool a part. Quiet until the fans that do cannot
+    hold it."""
+    full_c = min(limit_c + ALL_FANS_C, _WARMEST_C)
+    start_c = full_c - (ALL_FANS_C - ALL_FANS_FROM_C)
+    corners = [(COLDEST_C, quiet), (start_c, quiet), (full_c, FULL)]
+    return _without_gaps(corners, gaps)
+
+
+def _without_gaps(corners: list[Point], gaps: Sequence[Gap]) -> tuple[Point, ...]:
+    quiet = corners[0][1]
     for gap in gaps:
         if quiet <= gap.low and gap.high <= FULL:
             leaves = _down(_last_at(corners, gap.low))

@@ -25,7 +25,8 @@ _PREDICTED = (
 )
 _LIMITS = (
     "Under full load, parts can get as warm as their limits. Above a limit, the fans "
-    "speed up to 100%. For cooler parts, only the person can set lower limits."
+    "that cool this part speed up to 100%. If that is not enough, all fans do. For "
+    "cooler parts, only the person can set lower limits."
 )
 
 

@@ -1,6 +1,6 @@
 """What the new curves do and why, in words for the user."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from .effects import Effect
@@ -10,21 +10,30 @@ _MOST_SENSORS = 3
 """Of one part, to be named one by one."""
 
 
+ABOVE_A_LIMIT = "a part gets above its limit"
+NOT_HEATED_WARMER = "a part that the test did not heat gets warmer"
+
+
 def why(
     effects: Sequence[Effect],
+    follows: Collection[str],
     parts: Mapping[str, str],
     speeds: Speeds,
     needed: float,
     cools_at: float | None,
     averaged: Mapping[str, int],
     names: Mapping[str, str],
+    *,
+    until: str,
 ) -> str:
-    """parts: what each sensor measures, such as "the GPU". cools_at: the speed that the
-    PC needs of it under load, None if that is no more than it has in any case; needed
-    can be faster, so that fans do not pulse. averaged: over how many seconds, for each
-    sensor whose average the curves use. names: of the sensors."""
+    """follows: the sensors for which it speeds up. parts: what each sensor measures,
+    such as "the GPU". cools_at: the speed that the PC needs of it under load, None if
+    that is no more than it has in any case; needed can be faster, so that fans do not
+    pulse. averaged: over how many seconds, for each sensor whose average the curves
+    use. names: of the sensors. until: what makes a fan faster that
+    hardly cooled anything."""
     most = sorted(effects, key=lambda e: (e.too_warm, e.degrees), reverse=True)
-    followed = dict.fromkeys(parts[e.sensor] for e in most if e.matters)
+    followed = dict.fromkeys(parts[e.sensor] for e in most if e.sensor in follows)
     if speeds.quiet >= FULL:
         text = "Always runs at 100%."
     elif followed:
@@ -45,8 +54,8 @@ def why(
         )
     else:
         text = (
-            f"Hardly cooled anything in the test, so it stays at "
-            f"{_range((speeds.quiet, needed))} until a part gets close to its limit."
+            "Hardly cooled anything in the test, so it stays at "
+            f"{speeds.quiet:g}% until {until}."
         )
     if speeds.skips:
         text += f" Skips {listed(map(_range, speeds.skips))}."
@@ -176,7 +185,7 @@ def only_warmed(names: Sequence[str], *, confirmed: bool) -> str:
     return (
         f"The test had no load for {listed(names)}, only the heat of other parts. "
         f"{keep} With a load of {own}, "
-        f"{they} can get hotter. All fans with a new curve then speed up close to "
+        f"{they} can get hotter. The fans that cool {it} then speed up close to "
         f"{limit} and run at 100% a little above that."
     )
 

@@ -1,6 +1,7 @@
 """How warm each part gets at any speeds of the fans, from the cooling test's steps."""
 
 import copy
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -17,6 +18,9 @@ _SLOW_ENOUGH = 60.0
 """Percent. Faster steps alone do not tell what a fan does at a quiet speed."""
 FEW_CORES: tuple[Load, ...] = ()
 """In place of a set of loads of the test: the CPU load on only a few cores."""
+_USUAL_REPEATS = 4
+"""What is known about chance without this test, as if so many steps had been repeated:
+two of them then differ by MATTERS_C."""
 _STOPPED = 10.0
 """Percent that a fan which stood still counts as: some air passes it all the same."""
 
@@ -32,10 +36,12 @@ class Effect:
     """False: the temperature was still changing in the steps this rests on."""
     too_warm: bool = False
     """The quiet speed is slower than any that kept this cool enough in the test."""
+    times_noticeable: float = math.inf
+    """The difference at the speeds of the test. From 1 on it is more than chance."""
 
     @property
     def matters(self) -> bool:
-        return self.too_warm or self.degrees >= MATTERS_C
+        return self.too_warm or self.times_noticeable >= 1
 
 
 @dataclass(frozen=True, eq=False)
@@ -127,18 +133,39 @@ class CoolingModel:
         if not checks or not checks[-1].percents.keys() >= {*self.fans}:
             return self
         speeds = checks[-1].percents
-        last = [step for step in checks if step.percents == speeds]
-        slowed = sum(FULL - speeds[fan] for fan in self.fans)
-        if slowed <= 0:
+        missing = self._missing_at(speeds, checks)
+        if not missing:
             return self
         model = copy.copy(self)
         model._checked = speeds
-        model._missing = {
+        model._missing = missing
+        return model
+
+    def no_cooler_than(self, checks: Sequence[CoolingStep]) -> CoolingModel:
+        """To search slower speeds than those of the checks. Where any of them was
+        warmer than the sum says, also of those that were not enough."""
+        model = copy.copy(self)
+        model._missing = {}
+        for step in checks:
+            if step.percents.keys() >= {*self.fans}:
+                for sensor, degrees in self._missing_at(step.percents, checks).items():
+                    most = max(degrees, model._missing.get(sensor, 0.0))
+                    model._missing = {**model._missing, sensor: most}
+        return model
+
+    def _missing_at(
+        self, speeds: Mapping[str, float], checks: Sequence[CoolingStep]
+    ) -> dict[str, float]:
+        """Degrees for each percent below full speed, by the checks at these speeds."""
+        there = [step for step in checks if step.percents == speeds]
+        slowed = sum(FULL - speeds[fan] for fan in self.fans)
+        if slowed <= 0:
+            return {}
+        return {
             sensor: (measured - self.temperature(sensor, speeds)) / slowed
             for sensor in self.sensors
-            if (measured := max(_values(last, sensor), default=None)) is not None
+            if (measured := max(_values(there, sensor), default=None)) is not None
         }
-        return model
 
     def with_few_cores(
         self,
@@ -266,6 +293,24 @@ class CoolingModel:
         missing = self._missing.get(sensor, 0.0) * (FULL - percent)
         return self._fits[load, sensor].responses[fan].at(percent) + missing
 
+    def noticeable_c(self, sensor: str) -> float:
+        """The smallest difference between two steps that is more than chance, by how
+        much this temperature changed where the test repeated the same speeds."""
+        squares, repeats = _USUAL_REPEATS * MATTERS_C**2 / 2, _USUAL_REPEATS
+        for load in self.loads:
+            if (load, sensor) not in self._fits:
+                continue
+            cooler = self._fits[load, sensor].cooler
+            left = self._with(load, sensor)
+            while left:
+                same = [s for s in left if self._same(s, left[0].percents)]
+                left = [s for s in left if s not in same]
+                values = [s.temperatures[sensor] + cooler[s.part] for s in same]
+                squares += float(np.sum((np.array(values) - np.mean(values)) ** 2))
+                repeats += len(same) - 1
+        # Both steps are off by chance, so their variances add up.
+        return math.sqrt(2 * squares / repeats)
+
     def effect(self, fan: str, sensor: str, quiet: float) -> Effect:
         most = max(
             self.added(load, sensor, fan, quiet) - self.added(load, sensor, fan, 100)
@@ -275,7 +320,35 @@ class CoolingModel:
             fan, sensor, 100
         )
         too_warm = quiet < self.slowest_safe(fan, sensor)
-        return Effect(fan, sensor, most, settled, too_warm)
+        # What is estimated for slower speeds would only make chance look bigger.
+        slowest = max(quiet, self.slowest_measured(fan))
+        times = self.times_noticeable(fan, sensor, slowest, FULL)
+        return Effect(fan, sensor, most, settled, too_warm, times)
+
+    def times_noticeable(
+        self, fan: str, sensor: str, slow: float, fast: float
+    ) -> float:
+        """How much cooler this gets with the fan at the faster speed. From 1 on it is
+        more than chance."""
+        return max(
+            self.added(load, sensor, fan, slow) - self.added(load, sensor, fan, fast)
+            for load in self.constraints(sensor)
+        ) / self.noticeable_c(sensor)
+
+    def matter_together(self, sensor: str, quiet: Mapping[str, float]) -> bool:
+        """Whether these fans cool it noticeably with each other. Each may do too little
+        for that by itself."""
+        slowest = {f: max(p, self.slowest_measured(f)) for f, p in quiet.items()}
+        most = max(
+            sum(
+                self.added(load, sensor, fan, percent)
+                - self.added(load, sensor, fan, FULL)
+                for fan, percent in slowest.items()
+            )
+            for load in self.constraints(sensor)
+        )
+        # What each of them is off by chance adds up like this.
+        return most >= self.noticeable_c(sensor) * math.sqrt(max(len(quiet), 1))
 
     def _speeds(self, fan: str, loads: tuple[Load, ...]) -> list[float]:
         return [step.percents[fan] for step in self._steps if step.loads == loads]

@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from acousticurve.curves.effects import CoolingModel
@@ -189,3 +191,53 @@ def test_a_load_without_a_shared_speed_is_estimated_as_before() -> None:
         assert model.under_load(("gpu",), CPU, speeds) == pytest.approx(
             alone.under_load(("gpu",), CPU, speeds)
         )
+
+
+def test_what_is_noticeable_comes_from_how_steady_the_test_was() -> None:
+    nothing_repeated = CoolingModel(ONE_AT_A_TIME)
+    assert nothing_repeated.noticeable_c(CPU) == pytest.approx(1)
+
+    def repeated(difference: float) -> CoolingModel:
+        again = [step(50, 50, {CPU: 70 + d}) for d in (difference, -difference) * 3]
+        return CoolingModel([*ONE_AT_A_TIME, *again])
+
+    assert repeated(0.1).noticeable_c(CPU) < 0.8
+    assert repeated(2).noticeable_c(CPU) > 2
+
+
+def test_a_warmer_room_later_in_the_test_is_no_noise() -> None:
+    later = [replace(s, temperatures={CPU: 73.0}, part=1) for s in ONE_AT_A_TIME[:1]]
+    model = CoolingModel([*ONE_AT_A_TIME, *later * 4])
+    assert model.noticeable_c(CPU) < 1
+
+
+def test_slower_speeds_are_searched_with_the_warmest_round_of_a_check() -> None:
+    model = CoolingModel(ONE_AT_A_TIME)
+    both = {FRONT: 25.0, REAR: 25.0}
+    estimated = model.temperature(CPU, both)
+
+    def round_of(percent: float, degrees: float) -> CoolingStep:
+        speeds = {FRONT: percent, REAR: percent}
+        return step(percent, percent, {CPU: model.temperature(CPU, speeds) + degrees})
+
+    # 40 and 60% slower in sum, so 0.05 degrees for each percent count and not 0.02.
+    checks = [round_of(80, 2), round_of(70, 1.2)]
+    found = model.no_cooler_than(checks).temperature(CPU, both)
+    assert found == pytest.approx(estimated + 150 * 0.05)
+    cooler = model.no_cooler_than([round_of(80, -2)])
+    assert cooler.temperature(CPU, both) == pytest.approx(estimated)
+
+
+def test_fans_that_each_do_too_little_can_matter_together() -> None:
+    def warmer(per_fan: float) -> CoolingModel:
+        slow = [
+            step(40, 100, {CPU: 70 + per_fan}),
+            step(100, 40, {CPU: 70 + per_fan}),
+        ]
+        return CoolingModel([step(100, 100, {CPU: 70}), *slow])
+
+    slowest = {FRONT: 40.0, REAR: 40.0}
+    for degrees, together in ((0.8, True), (0.6, False)):
+        model = warmer(degrees)
+        assert not model.effect(FRONT, CPU, 40).matters
+        assert model.matter_together(CPU, slowest) is together

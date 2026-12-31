@@ -27,7 +27,10 @@ class Speeds:
     """Measured ones without humming, from the quiet speed up, and always full speed."""
     gaps: tuple[Gap, ...]
     levels: Mapping[float, float]
-    """Loudness in dB at each allowed speed."""
+    """Loudness in dB at each allowed speed, as measured."""
+    sounds: Mapping[float, float]
+    """The same to compare speeds by: what the fan adds itself where the room hid it,
+    and without differences that are only chance."""
     skips: tuple[Range, ...] = ()
     """What lies in the gaps: where it was heard to hum, or what the user skips."""
     hums_everywhere: bool = False
@@ -55,16 +58,17 @@ def usable_speeds(
     wanted = [s for s in clear if not _inside(unwanted, s.percent)]
     usable = wanted or clear or turning
     if not usable:
-        return Speeds(FULL, (FULL,), (), {FULL: _full_level(steps)})
+        full = {FULL: _full_level(steps)}
+        return Speeds(FULL, (FULL,), (), full, full)
 
     faintest = min(s.level_db for s in usable)
 
-    def loudness(step: StepResult) -> tuple[float, float]:
-        # The room hides these alike; their levels differ only by the room's noise.
-        level = faintest if step.at_background else step.level_db
-        return level, step.percent
-
-    quiet = min(usable, key=loudness).percent
+    # The room hides some of them alike, and others differ only by chance.
+    quiet = min(
+        s.percent
+        for s in usable
+        if s.at_background or s.level_db <= faintest + s.spread_db
+    )
     levels = {s.percent: s.level_db for s in usable if s.percent >= quiet}
     levels[FULL] = _full_level(steps)
     skipped = _merged([*humming, *unwanted] if wanted else humming if clear else [])
@@ -73,10 +77,43 @@ def usable_speeds(
         tuple(sorted(levels)),
         _gaps(skipped, sorted(levels)),
         levels,
+        _sounds(steps, levels),
         tuple((low, high) for low, high in skipped if quiet < low < FULL),
         not clear,
         tuple(sorted(s.percent for s in wanted if s.percent >= quiet)),
     )
+
+
+def _sounds(
+    steps: Sequence[StepResult], levels: Mapping[float, float]
+) -> dict[float, float]:
+    """Of the speeds in levels."""
+    spreads = {s.percent: s.spread_db for s in steps}
+    hidden = {s.percent for s in steps if s.at_background}
+    heard = [s for s in steps if s.percent > max(hidden, default=-1.0)]
+    first = min(heard, key=lambda s: s.percent, default=max(steps, key=_percent))
+    sounds: dict[float, float] = {}
+    loudest = -math.inf
+    for percent, level in sorted(levels.items()):
+        if percent in hidden:
+            # The room is part of this level, but not of those of the heard speeds.
+            sound = min(level, _at_speed(first, percent))
+        elif loudest - level > spreads.get(percent, 0.0):
+            sound = level
+        else:
+            sound = max(level, loudest)
+        sounds[percent] = sound
+        loudest = max(loudest, sound)
+    return sounds
+
+
+def _percent(step: StepResult) -> float:
+    return step.percent
+
+
+def _at_speed(step: StepResult, percent: float) -> float:
+    """Fans gain 50 dB for ten times the speed."""
+    return step.level_db + 50 * math.log10(max(percent, 1) / max(step.percent, 1))
 
 
 def _turning(steps: Sequence[StepResult], slowest_cooled: float) -> list[StepResult]:
@@ -140,6 +177,5 @@ def _gaps(skipped: Sequence[Range], allowed: list[float]) -> tuple[Gap, ...]:
 
 
 def _full_level(steps: list[StepResult]) -> float:
-    """Measured, or from the fastest speed: fans gain 50 dB for ten times the speed."""
-    fastest = max(steps, key=lambda s: s.percent)
-    return fastest.level_db + 50 * math.log10(FULL / max(fastest.percent, 1))
+    """Measured, or from the fastest speed."""
+    return _at_speed(max(steps, key=_percent), FULL)

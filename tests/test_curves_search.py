@@ -3,15 +3,23 @@
 import random
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from scipy.optimize import Bounds, LinearConstraint, milp
 from test_curves_samples import CPU, FRONT, GPU, RAM, sound
 
+from acousticurve.analysis import StepResult
 from acousticurve.curves.effects import CoolingModel
 from acousticurve.curves.search import quietest_speeds
-from acousticurve.curves.speeds import Speeds, power, total_level, usable_speeds
+from acousticurve.curves.speeds import (
+    Speeds,
+    at_least,
+    power,
+    total_level,
+    usable_speeds,
+)
 from acousticurve.dsp.arrays import Floats
 from acousticurve.measure.cooling_model import CoolingStep, Load
 
@@ -130,3 +138,21 @@ def test_an_answer_is_kept_when_the_tries_run_out(
     assert keeps_targets(model, found)
     best = total_level([10 * np.log10(least_power(model, speeds))])
     assert loudness(speeds, found) <= best + 1
+
+
+def test_of_two_speeds_that_sound_alike_the_slower_one_wins() -> None:
+    model, speeds = random_pc(1, 1)
+    (fan,) = speeds
+    steps = [
+        StepResult(p, p * 15, db, 1.3, False, True, [], [])
+        for p, db in ((25.0, -50.0), (65.0, -50.0), (85.0, -50.1), (100.0, -45.0))
+    ]
+    alike = usable_speeds(replace(sound(FRONT), steps=steps), 20)
+    assert alike.quiet == 25
+    slow = {fan: at_least(alike, 65)}
+    warm = {s: model.temperature(s, {fan: 65.0}) for s in TARGETS}
+    assert quietest_speeds(model, slow, {}, warm) == {fan: 65}
+    # Unless the faster one cools what needs it.
+    assert quietest_speeds(model, slow, {}, {s: t - 0.01 for s, t in warm.items()}) == {
+        fan: 85
+    }

@@ -274,8 +274,8 @@ def test_names_never_clash_with_the_users() -> None:
     assert joined["SelectedMixFunction"] == 0
     assert joined["SelectedFanCurves"] == [
         {"Name": "Exhaust from CPU 2"},
-        {"Name": "Exhaust from GPU"},
         {"Name": "Exhaust from DIMM (hottest)"},
+        {"Name": "Exhaust if GPU stays too hot"},
     ]
 
 

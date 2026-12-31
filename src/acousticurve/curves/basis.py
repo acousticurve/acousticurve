@@ -1,18 +1,19 @@
 """What the sound test and the cooling test say together: the ground for new curves."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from ..analysis import FanResult
 from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
 from ..limits import FITS_C
-from ..measure.cooling_model import CoolingResult, load_name
+from ..measure.cooling_model import CoolingResult, CoolingStep, load_name
 from ..measure.few_cores import ROOM_C
 from ..profile.store import Profile
 from .config import identifier, number, objects, section_of
 from .effects import CoolingModel, Effect
 from .few_cores import FewCoresHeat, few_cores_heat
+from .needs import Need, Part, find_needs
 from .plan import CurveError
 from .search import quietest_speeds
 from .sensors import gpu_was_seen
@@ -51,11 +52,47 @@ class Basis:
     """If fans can keep the CPU cool enough with only a few busy cores. Only for the
     temperatures of which that is so."""
 
-    def searched(self, few: FewCoresHeat | None) -> CoolingModel:
+    def searched(
+        self, few: FewCoresHeat | None, model: CoolingModel | None = None
+    ) -> CoolingModel:
         """For the needed speeds, which have to do for a few busy cores as well."""
+        model = model or self.model
         if few is None:
-            return self.model
-        return self.model.with_few_cores(few.loads, few.hotter_c, few.share)
+            return model
+        return model.with_few_cores(few.loads, few.hotter_c, few.share)
+
+    def needs(
+        self,
+        checks: Sequence[CoolingStep] | None,
+        speeds: Mapping[str, Speeds],
+        needed: Mapping[str, float],
+        parts: Sequence[Part],
+    ) -> dict[Part, Need]:
+        """Of each part by itself. checks: what the rounds of the check led to, None if
+        the needed speeds are only calculated. speeds: from the quiet one of each fan
+        up."""
+        if checks is not None and not checks:
+            # Nobody knows which part the confirmed speeds are for.
+            every = Need(needed, frozenset(needed))
+            return {
+                part: every
+                for part in parts
+                if not self.targets.keys().isdisjoint(part)
+            }
+        choices = {
+            fan: at_least(one, max(SLOWEST_UNDER_LOAD, self.model.slowest_safe(fan)))
+            for fan, one in speeds.items()
+            if fan not in self.idle
+        }
+        return find_needs(
+            self.searched(self.few_cores, self.model.no_cooler_than(checks or ())),
+            choices,
+            {fan: one.quiet for fan, one in speeds.items()},
+            self.others,
+            self.targets,
+            needed,
+            parts,
+        )
 
     def quietest(self) -> dict[str, float]:
         """Of the known fans: the least noise that keeps every target, as calculated."""
@@ -143,12 +180,22 @@ def find_basis(
     }
     at_full = {**dict.fromkeys(fans, FULL), **others}
     coolest = {sensor: model.temperature(sensor, at_full) for sensor in sensors}
-    targets = _targets(cooling, coolest, effects, notes)
+    matters = {e.sensor for several in effects.values() for e in several if e.matters}
+    matters |= {
+        sensor
+        for sensor in sensors
+        if model.matter_together(sensor, {fan: s.quiet for fan, s in speeds.items()})
+    }
+    targets = _targets(cooling, coolest, matters, notes)
     idle = {
         fan: next_from(speeds[fan], SLOWEST_UNDER_LOAD)
         for fan in fans
         if not any(e.matters for e in effects[fan])
     }
+    without = {**at_full, **idle}
+    if any(model.temperature(s, without) > most for s, most in targets.items()):
+        # The others are not enough, so what these do has to count.
+        idle.clear()
     return Basis(
         model,
         fans,
@@ -339,10 +386,10 @@ def _known_fans(
 def _targets(
     cooling: CoolingResult,
     coolest: Mapping[str, float],
-    effects: Mapping[str, tuple[Effect, ...]],
+    matters: Collection[str],
     notes: list[str],
 ) -> dict[str, float]:
-    """What each temperature that fans can change should stay under."""
+    """What each temperature should stay under that fans can change, as in matters."""
     too_warm = [
         cooling.names[s] for s in coolest if coolest[s] > cooling.limits[s] + FITS_C
     ]
@@ -356,9 +403,7 @@ def _targets(
     for sensor, degrees in coolest.items():
         name, limit = cooling.names[sensor], cooling.limits[sensor]
         close = degrees > limit - CLOSE_C
-        if not any(
-            e.matters for es in effects.values() for e in es if e.sensor == sensor
-        ):
+        if sensor not in matters:
             if close:
                 notes.append(
                     f"{name} gets close to its limit, and your fans make little "

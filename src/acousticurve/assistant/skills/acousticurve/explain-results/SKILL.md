@@ -54,7 +54,7 @@ The test measures sound. It does not tell whether a fan is worn out, or which on
   other temperatures. A part without a prediction is not covered: name it.
 - The change in dB is **calculated**, against all fans at full speed. It is dB, not dB(A), and says nothing about today's
   curves.
-- Under full load, a part can get as warm as its limit: that is what a limit means. Above it, the fans speed up to 100%.
+- Under full load, a part can get as warm as its limit: that is what a limit means. Above it, the fans that cool this part speed up to 100%. If that is not enough, all fans do.
   For cooler parts, the person sets lower limits in the window, and the new speeds are checked again.
 - `tried_together_under_load` false means that the person cannot save these curves yet: the speeds have to be checked first.
 

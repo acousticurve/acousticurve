@@ -434,9 +434,33 @@ def test_fans_that_only_matter_together_get_the_speeds_of_the_check() -> None:
     pc = AnyOneIsEnough(1)
     tested = pc.quick_test()
     calculated = build_plan(pc.sounds(), tested, {})
-    assert {fan.needed_percent for fan in calculated.fans} == {25}
+    assert {fan.needed_percent for fan in calculated.fans} == {20}
     assert pc.heat(dict.fromkeys(FANS, 25.0))[CPU] > pc.limits[CPU]
     made = build_plan(pc.sounds(), run_check(pc, tested), {})
     needed = {fan.identifier: fan.needed_percent for fan in made.fans}
     assert made.checked and pc.heat(needed)[CPU] <= pc.limits[CPU] + 0.5
     assert all("by itself" in fan.why for fan in made.fans)
+
+
+class OneForNothing(Pc):
+    """The floor intake makes no difference."""
+
+    @override
+    def heat(self, percents: Mapping[str, float]) -> dict[str, float]:
+        return super().heat({**percents, FLOOR: 100})
+
+
+@pytest.mark.parametrize("ended_early", [True, False])
+def test_a_fan_that_cools_nothing_stays_slow_in_every_round_but_the_last(
+    *, ended_early: bool
+) -> None:
+    pc = OneForNothing(1)
+    check = CurveCheck(pc.sounds(), pc.quick_test())
+    for _ in range(MOST_ROUNDS - 2):
+        assert check.speeds[FLOOR] == 25 and not check.over
+        before = check.speeds
+        if ended_early:
+            check.too_hot(CPU)
+        else:
+            check.measured({s: t + 3 for s, t in pc.limits.items()}, check.speeds)
+        assert check.speeds != before

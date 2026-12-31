@@ -14,6 +14,8 @@ TOO_WARM_C = 1.5
 """The cooling test ends a step if a part is this warm on average. Until here, that
 protection asks for less than the slowest speed that a fan is tested at."""
 FULL_SPEED_C = 3.0
-"""Every fan is at 100%, with the new curves as well."""
+"""Every fan is at 100% in the test, and with the new curves those that may cool it."""
 AT_ONCE_C = 4.0
 """Two readings in a row are enough for the cooling test to act."""
+ALL_FANS_FROM_C, ALL_FANS_C = 4.0, 5.0
+"""If that was not enough, the new curves speed up all other fans between these."""
