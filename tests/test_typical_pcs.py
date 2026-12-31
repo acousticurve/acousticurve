@@ -39,6 +39,7 @@ from acousticurve.fancontrol.model import (
     StoppedFan,
 )
 from acousticurve.fancontrol.rpc import Sensor
+from acousticurve.limits import FULL_SPEED_C
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingTest,
@@ -185,7 +186,7 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
     memory = {s for s in shown if s.startswith("/memory/")}
     assert set(result.limits) == {*pc.guards} | memory
     assert len(unmeasured) == len(pc.guards.keys() - shown)
-    assert all(result.limits[module] == 70 for module in memory)
+    assert all(result.limits[module] == 70 - FULL_SPEED_C for module in memory)
     warmest = {s: max(step.temperatures[s] for step in result.steps) for s in shown}
     for load in possible:
         device = pc.heats[load[0]]
@@ -208,8 +209,9 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
         percent = percents[fan.identifier]
         assert percent is not None and percent >= fan.quiet_percent
         for guard in result.limits:
-            after.fake.set_value(guard, result.limits[guard])
-        assert math.isclose(after.link.read().percent[fan.identifier] or 0, 100)
+            after.fake.set_value(guard, result.limits[guard] + FULL_SPEED_C)
+        most = 100.0 if any(one.matters for one in fan.effects) else percent
+        assert math.isclose(after.link.read().percent[fan.identifier] or 0, most)
 
 
 def test_the_log_tells_the_story_of_a_sound_test(
@@ -1159,7 +1161,7 @@ def test_the_memory_is_guarded_while_the_cooling_test_heats_it(tmp_path: Path) -
         running.link, running, plan, {}, running.clock, running.sleep, FakeMeter(None)
     )
     result = test.run(look, lambda: False)
-    assert result.limits[module] == 70
+    assert result.limits[module] == 70 - FULL_SPEED_C
     assert began and began[0] >= 90
 
 

@@ -1301,7 +1301,7 @@ limit, the fans speed up to 100%."
 | 0 °C | The new curves are at the speed that the part needs | 5 °C below the maximum |
 | up to 0.5 °C | A round of the check is confirmed | |
 | 1 °C | FanControl's protection in the test config begins | |
-| 1.5 °C, average of 10 s | The test leaves out a speed, ends a round or, with all fans at 100%, lowers the load | 3.5 °C below it |
+| 1.5 °C, average of 10 s | The test leaves out a speed or ends a round. While it looks for a load, it lowers it from 0 °C | 3.5 °C below it |
 | 3 °C | The protection has every fan at 100%, and the new curves every fan that cools the part (9.19) | 2 °C below it |
 | 4 °C, two readings | The same as at 1.5 °C, without waiting for the average | 1 °C below it |
 
@@ -1337,10 +1337,13 @@ test took 100 instead of 104 minutes. With a CPU reading that jumps by 2 °C, 7 
 part would have settled at its limit, instead of 1. All were confirmed in the next round, and the tests took no
 longer.
 
-**What no fan prevents.** A few busy cores right after a full load heat a small spot on a cooler that is still hot. On 18 of
-the 84 PCs the CPU then got more than 5 °C above its limit (12 before). With all fans at 100% from the first second it would
-still be 15. The simulation has no CPU that slows itself down at its maximum, as real ones do. Who wants more distance there
-sets a lower limit.
+**What no fan prevents.** A few busy cores right after a full load heat a small spot on a cooler that is still hot. On
+18 of the 84 PCs the CPU then got more than 5 °C above its limit (12 before). With all fans at 100% from the first
+second it would still be 15. On 10 PCs that was above the CPU's maximum (7 before, 7 with all fans at 100%), by less
+than 1 °C on the three that faster fans would have saved. The simulation has no CPU that slows itself down at its
+maximum, as real ones do. Who wants more distance there sets a lower limit. In the steady situations, such as the
+warmer room, a part got more than 5 °C above its limit only where all fans at 100% all the time gave the same
+temperature.
 
 ### 9.19 Each part gets only the fans that help it **[owner, 2026-12-31]**
 

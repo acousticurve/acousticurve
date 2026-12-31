@@ -236,6 +236,7 @@ def test_curves_that_cannot_be_created_say_why(rig: CoolingRig) -> None:
     assert page.title == "The curves could not be created"
     assert page.messages[0].text == "No fan was measured well enough."
     assert page.next == Next("Go to the cooling test")
+    assert page.can_change_limits, "a higher one may be all that is needed"
 
 
 @pytest.mark.parametrize("by_way_of", ["settings", "live"])
