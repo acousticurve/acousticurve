@@ -111,7 +111,7 @@ Column {
 
         Words {
             color: Theme.ink2
-            text: "The test and your new curves keep each part below its limit."
+            text: "Under full load, parts can get as warm as their limits. Above a limit, the fans speed up to 100%."
             width: parent.width
         }
 

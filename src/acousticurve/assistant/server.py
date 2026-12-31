@@ -167,9 +167,9 @@ class Tools:
             bool, Field(description="Also the points of every curve, for a chart.")
         ] = False,
     ) -> Facts:
-        """The three options for new curves (quietest, balanced, coolest): why each fan
-        does what it does, the predicted temperatures and the calculated loudness. If
-        the state is "making", call it again after a few seconds."""
+        """The new curves: why each fan does what it does, the predicted temperatures
+        beside the limits, and the calculated loudness. If the state is "making", call
+        it again after a few seconds."""
         return await self._live(ctx, "curves", points=with_points)
 
     async def get_test_progress(
@@ -263,12 +263,10 @@ class Tools:
             limits_c=limits_c or {},
         )
 
-    async def request_save_curves(
-        self, ctx: Context, option: Literal["quietest", "balanced", "coolest"]
-    ) -> Facts:
-        """Ask the person to save one of the options of get_curves as a new FanControl
-        config. Their own config is not changed, and FanControl does not switch yet."""
-        return await self._live(ctx, "request-save-curves", option=option)
+    async def request_save_curves(self, ctx: Context) -> Facts:
+        """Ask the person to save the curves of get_curves as a new FanControl config.
+        Their own config is not changed, and FanControl does not switch yet."""
+        return await self._live(ctx, "request-save-curves")
 
     async def request_switch_config(
         self,

@@ -449,7 +449,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "cooling-hot": (
         lambda s: (
-            "close to its limit" in s.cooling_page().messages[0].fact,
+            "above its limit" in s.cooling_page().messages[0].fact,
             s.cooling_page().next.label,
         ),
         (True, "Change the limits"),
@@ -507,7 +507,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "request-save": (
         lambda s: getattr(s.desk.shown().request, "title", ""),
-        'Save the curves "Quietest" as a new config',
+        "Save the new curves as a new config",
     ),
 }
 

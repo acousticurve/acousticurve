@@ -38,11 +38,9 @@ type Ask = Literal[
 """All that an assistant can ask the window. There is nothing here that answers a
 question about the PC or goes on in spite of a warning, and nothing may be added that
 does: those are for the person."""
-type Option = Literal["quietest", "balanced", "coolest"]
 type Config = Literal["new", "own"]
 
 _ASKS: tuple[Ask, ...] = get_args(Ask.__value__)
-_OPTIONS: tuple[Option, ...] = get_args(Option.__value__)
 _CONFIGS: tuple[Config, ...] = get_args(Config.__value__)
 
 OTHER_VERSION = (
@@ -92,7 +90,7 @@ class CoolingRequest:
 
 @dataclass(frozen=True)
 class SaveRequest:
-    option: Option
+    """The new curves, as they are calculated now."""
 
 
 @dataclass(frozen=True)
@@ -168,10 +166,8 @@ def read_request(ask: str, given: Mapping[str, object]) -> Request:
             },
         ) if not rest:
             return CoolingRequest(_fans(fans), kind == "full", _limits(limits))
-        case "request-save-curves", {"option": wanted, **rest} if not rest:
-            option = next((one for one in _OPTIONS if one == wanted), None)
-            if option is not None:
-                return SaveRequest(option)
+        case "request-save-curves", {**rest} if not rest:
+            return SaveRequest()
         case "request-switch-config", {"to": wanted, **rest} if not rest:
             config = next((one for one in _CONFIGS if one == wanted), None)
             if config is not None:

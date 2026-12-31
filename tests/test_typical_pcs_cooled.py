@@ -179,12 +179,12 @@ def test_from_the_cooling_test_to_the_new_config(window: Window) -> None:
     session.show_next()
     window.until(lambda: session.curves_page().state == "ready")
     curves = session.curves_page()
-    assert len(curves.options) == 3 and len(curves.fans) == 2
+    assert len(curves.fans) == 2
     assert all(chart.skips == ((45.0, 55.0),) for chart in curves.fans)
     assert all(chart.new[-1][1] == 100 for chart in curves.fans)
     names = [row.name for row in curves.heat]
     assert "CPU" in names and "RAM" in names and any("GPU" in one for one in names)
-    assert "about" in curves.options[0].facts[1]
+    assert "than at full speed" in curves.loudness or "as loud as" in curves.loudness
     session.show_next()
     window.until(lambda: session.curves_page().state == "saved")
     assert window.pc.fake.current_config() == window.pc.fake.config
@@ -246,7 +246,6 @@ def test_going_back_always_leads_to_the_users_own_config(
         window.session.close()
         window.open()
         window.session.show("curves")
-    window.session.choose_curves("quietest")
     window.until(lambda: window.session.curves_page().state == "ready")
     page = window.session.curves_page()
     used = f'FanControl is using "{first.stem}" from AcoustiCurve.'

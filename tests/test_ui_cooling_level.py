@@ -241,7 +241,7 @@ def test_curves_need_another_check_if_the_maximum_turns_out_lower(
     assert any("The limit of your GPU was too high" in m.fact for m in page.messages)
     rig.session.show("curves")
     curves = rig.session.curves_page()
-    assert curves.state == "none" and curves.fans == () == curves.options
+    assert curves.state == "none" and curves.fans == ()
     assert "The limit of your GPU was too high" in curves.messages[0].fact
     rig.session.show_next()
     assert rig.session.page == "cooling"
@@ -253,7 +253,7 @@ def test_curves_need_another_check_if_the_maximum_turns_out_lower(
 def test_the_button_goes_to_the_cooling_test_if_the_curves_also_failed(
     rig: LevelRig,
 ) -> None:
-    def fails(cooler_c: float) -> ProposedCurves:
+    def fails() -> ProposedCurves:
         raise RuntimeError("the config cannot be read")
 
     rig.proposed = fails
@@ -270,8 +270,8 @@ def test_the_button_goes_to_the_cooling_test_if_the_curves_also_failed(
 
 
 def test_curves_of_an_older_result_are_still_offered(rig: LevelRig) -> None:
-    """85 °C for a CPU whose maximum of 89 °C nobody knew then."""
-    rig.shows(replace(RYZEN, limit_c=84, maximum_c=89), KNOWN)
+    """85 °C for a CPU whose maximum of 90 °C nobody knew then."""
+    rig.shows(replace(RYZEN, limit_c=84, maximum_c=90), KNOWN)
     rig.with_cooling(CHECKED)
     rig.session.show("cooling")
     assert rig.session.cooling_page().next.label == "Create curves"
@@ -335,8 +335,8 @@ def test_only_an_older_result_may_have_had_a_maximum_that_is_not_known_now(
 
 
 def test_curves_in_use_with_too_high_a_limit_are_named(rig: LevelRig) -> None:
-    rig.with_cooling(HOT)
     rig.shows(RYZEN, replace(KNOWN, limit_c=90, maximum_c=95))
+    rig.with_cooling(HOT)
     session = rig.session
     session.show("curves")
     rig.until(lambda: session.curves_page().state == "ready")
@@ -360,7 +360,7 @@ def test_curves_in_use_with_too_high_a_limit_are_named(rig: LevelRig) -> None:
 
 def test_curves_in_use_since_an_earlier_run_are_named_too(rig: LevelRig) -> None:
     ours = replace(PROPOSED, ours="AcoustiCurve quiet (27 December)", own="Mine")
-    rig.proposed = lambda cooler_c: ours
+    rig.proposed = lambda: ours
     rig.shows(RYZEN, replace(KNOWN, limit_c=80, maximum_c=85))
     rig.with_cooling(HOT)
     session = rig.session
@@ -376,8 +376,8 @@ def test_curves_in_use_since_an_earlier_run_are_named_too(rig: LevelRig) -> None
     )
     assert "Mine" in page.messages[1].text
     # Nothing of these curves is offered, also not to an assistant.
-    assert session.proposed_curves() == {}
-    assert session.why_not_save("balanced") != ""
+    assert session.proposed_curves() is None
+    assert session.why_not_save() != ""
     assert session.why_not_go_back() == ""
 
 

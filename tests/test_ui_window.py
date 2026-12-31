@@ -944,19 +944,13 @@ def test_the_limits_can_be_changed_after_a_test(opened: Open) -> None:
     assert window.session.cooling_page().title == "Change your temperature limits"
 
 
-def test_arrows_choose_the_kind_of_curves(opened: Open) -> None:
+def test_the_limits_can_be_changed_from_the_curves(opened: Open) -> None:
     window = opened("curves")
-    chosen = next(name for name in window.names() if name.startswith("Balanced"))
-    window.tab_to(chosen)
-    window.press(Qt.Key.Key_Left)
-    assert window.focused().startswith("Quietest")
-    window.until(lambda: window.session.curves_page().state == "ready")
-    assert [o.chosen for o in window.session.curves_page().options] == [
-        True,
-        False,
-        False,
-    ]
-    assert window.focused().startswith("Quietest"), "the page was calculated again"
+    assert any("as warm as their limits" in name for name in window.names())
+    window.tab_to("Change the limits")
+    window.press(Qt.Key.Key_Space)
+    assert window.session.page == "cooling"
+    assert window.session.cooling_page().title == "Change your temperature limits"
 
 
 def test_a_stray_key_does_not_stop_a_cooling_test(opened: Open) -> None:

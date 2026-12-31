@@ -101,9 +101,7 @@ def test_requests_have_types() -> None:
     assert read_request(
         "request-cooling-test", {"kind": "full", "fans": [], "limits_c": {}}
     ) == CoolingRequest((), full=True, limits_c={})
-    assert read_request("request-save-curves", {"option": "coolest"}) == SaveRequest(
-        "coolest"
-    )
+    assert read_request("request-save-curves", {}) == SaveRequest()
     assert read_request("request-switch-config", {"to": "own"}) == SwitchRequest("own")
 
 
@@ -130,7 +128,7 @@ def test_requests_have_types() -> None:
             "request-cooling-test",
             {"kind": "full", "fans": ["a"], "limits_c": {"CPU": 79.5}},
         ),
-        ("request-save-curves", {"option": "loudest"}),
+        ("request-save-curves", {"option": "quietest"}),
         ("request-switch-config", {"to": "Quiet.json"}),
         ("status", {}),
     ],

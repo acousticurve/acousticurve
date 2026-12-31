@@ -1,14 +1,14 @@
-"""The new fan curves: which ones to choose from, and what became of them."""
+"""The new fan curves: what they do, and what became of them."""
 
 import math
-from collections.abc import Callable, Mapping, Sequence
-from copy import copy
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from itertools import pairwise
 from typing import Literal
 
 from ..curves.plan import CurveError, Point
 from ..fancontrol.warmth import part_of
+from ..limits import FITS_C
 from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from ..units import format_temperature
@@ -16,16 +16,16 @@ from .cooling import Way
 from .cooling_advice import unconfirmed_advice
 from .cooling_results import (
     checked_message,
-    difference_text,
     few_cores_message,
     few_cores_notes,
     is_unconfirmed,
     is_whole,
+    kept_cooler,
 )
 from .fans import Fans
 from .gpu import Gpu
 from .heat import along_bar
-from .pages import CurveChart, CurvesPage, HeatRow, Message, Next, Option, Points
+from .pages import CurveChart, CurvesPage, HeatRow, Message, Next, Points
 from .services import (
     CoolingServices,
     ExpectedHeat,
@@ -36,14 +36,6 @@ from .services import (
 from .state import isolated, listed
 from .worker import Worker
 
-type Choice = Literal["quietest", "balanced", "coolest"]
-
-CHOICES: tuple[tuple[Choice, str, float], ...] = (
-    ("quietest", "Quietest", 0.0),
-    ("balanced", "Balanced", 5.0),
-    ("coolest", "Coolest", 10.0),
-)
-"""With how far below the limits the parts are to stay."""
 _LEAST_DB = 0.5
 _COLDEST_C = 20.0
 _ABOVE_LIMIT_C = 5.0
@@ -85,11 +77,14 @@ class Curves:
         gpu: Gpu,
         too_high: Callable[[CoolingResult], Sequence[Message]],
         own_limits: Callable[[CoolingResult], Sequence[Message]],
+        can_change_limits: Callable[[CoolingResult], bool],
     ) -> None:
         """worker: the thread that FanControl has. sound, cooling: the latest tests.
         way_to_check: what the cooling page offers for trying the speeds together.
         too_high: why a limit of the test gives no curves, if one is too high.
-        own_limits: with which it would go on, if they are not those of the page."""
+        own_limits: with which it would go on, if they are not those of the page.
+        can_change_limits: whether the cooling page offers that for this test."""
+        self._can_change_limits = can_change_limits
         self._too_high = too_high
         self._own_limits = own_limits
         self._way_to_check = way_to_check
@@ -99,10 +94,9 @@ class Curves:
         self._worker = worker
         self._sound = sound
         self._cooling = cooling
-        self._chosen: Choice = "balanced"
         self._made_from: tuple[Profile, CoolingResult] | None = None
-        self._proposed: dict[Choice, ProposedCurves | str] = {}
-        """Or why there are none for this choice."""
+        self._proposed: ProposedCurves | str | None = None
+        """Or why there are none. None before they were calculated."""
         self._broken = ""
         """Why nothing could be calculated, such as a lost FanControl."""
         self._making = False
@@ -127,22 +121,16 @@ class Curves:
         if self._making or found is None or same:
             return
         self._making, self._made_from = True, (sound, cooling)
-        self._proposed = dict[Choice, ProposedCurves | str]()
-        self._broken = ""
+        self._proposed, self._broken = None, ""
         self._state, self._saved = "", None
 
-        def make() -> dict[Choice, ProposedCurves | str]:
-            made: dict[Choice, ProposedCurves | str] = {}
-            for key, _, cooler_c in CHOICES:
-                try:
-                    made[key] = self._services.propose_curves(
-                        found.link, sound, cooling, cooler_c
-                    )
-                except CurveError as error:
-                    made[key] = str(error)
-            return made
+        def make() -> ProposedCurves | str:
+            try:
+                return self._services.propose_curves(found.link, sound, cooling)
+            except CurveError as error:
+                return str(error)
 
-        def made(proposed: dict[Choice, ProposedCurves | str]) -> None:
+        def made(proposed: ProposedCurves | str) -> None:
             self._making = False
             self._proposed = proposed
 
@@ -156,12 +144,11 @@ class Curves:
         """Forget what did not work, such as when the page is opened anew."""
         if self.is_busy:
             return
-        proposed = self._proposed.values()
-        if self._broken or any(isinstance(p, str) for p in proposed):
+        if self._broken or isinstance(self._proposed, str):
             self._made_from, self._broken = None, ""
         if self._saved is None:
             self._failed = ""
-            if any(isinstance(p, ProposedCurves) and p.ours for p in proposed):
+            if isinstance(self._proposed, ProposedCurves) and self._proposed.ours:
                 # People may have gone back to their own config by now.
                 self._made_from = None
 
@@ -173,18 +160,6 @@ class Curves:
     def is_busy(self) -> bool:
         """FanControl is being asked for something that people wait for."""
         return self._state in ("saving", "switching")
-
-    def choose(self, key: str) -> None:
-        chosen = next((k for k, _, _ in CHOICES if k == key), None)
-        if chosen is None or self.is_busy:
-            return
-        if chosen != self._chosen:
-            self._chosen = chosen
-            if self._state == "in-use":
-                # The current curves are others now.
-                self._made_from = None
-                self._proposed = dict[Choice, ProposedCurves | str]()
-            self._state, self._saved, self._failed = "", None, ""
 
     def _measured(self) -> CoolingResult | None:
         cooling = self._cooling()
@@ -223,36 +198,31 @@ class Curves:
 
     # For an assistant's request, which a person has to accept
 
-    def proposed(self) -> Mapping[Choice, ProposedCurves | str]:
-        """For each choice, or why there are none. Empty before look()."""
-        return {} if self._whole() is None else self._proposed
+    def proposed(self) -> ProposedCurves | str | None:
+        """Or why there are none. None before look()."""
+        return None if self._whole() is None else self._proposed
 
     def saved(self) -> SavedCurves | None:
         return self._saved
 
-    def page_for(self, key: Choice) -> CurvesPage:
-        """What the page would show with this choice."""
-        return self._with(key).page()
-
-    def why_not_save(self, key: Choice) -> str:
-        """Empty if the page would offer to save this choice."""
-        page = self._with(key).page()
+    def why_not_save(self) -> str:
+        """Empty if the page offers to save the curves."""
+        page = self.page()
         if page.state == "making":
             return "The curves are still being calculated. Try again in a few seconds."
         if page.state == "ready" and page.next is not None:
             if not page.next.enabled:
                 why = [m.text for m in page.messages if m.mark == "problem"]
                 return " ".join([*why, page.next.note]).strip() or page.title
-            if self._with(key)._is_checked(self._cooling()):
+            if self._is_checked(self._cooling()):
                 return ""
         if page.state in ("saved", "in-use") and self._saved is not None:
             return f'These curves are already saved as "{self._saved.name}".'
         facts = [f"{m.fact} {m.text}".strip() for m in page.messages]
         return " ".join([page.title.rstrip(".") + ".", page.text, *facts]).strip()
 
-    def save(self, key: Choice) -> None:
-        if not self.why_not_save(key):
-            self.choose(key)
+    def save(self) -> None:
+        if not self.why_not_save():
             self.press()
 
     def why_not_switch(self) -> str:
@@ -270,8 +240,8 @@ class Curves:
         Empty if it does not, or if nobody knows the name."""
         if self._state == "in-use" and self._saved is not None:
             return self._saved.before
-        made = [p for p in self._proposed.values() if isinstance(p, ProposedCurves)]
-        return next((p.own for p in made if p.ours), "")
+        made = self._proposed
+        return made.own if isinstance(made, ProposedCurves) and made.ours else ""
 
     def why_not_go_back(self) -> str:
         if self.is_busy:
@@ -299,7 +269,7 @@ class Curves:
         def went_back(_: None) -> None:
             self._state, self._saved, self._failed = "", None, ""
             self._made_from, self._went_back = None, True
-            self._proposed = dict[Choice, ProposedCurves | str]()
+            self._proposed = None
             self._fans.connect(quietly=True)  # its fans have other curves now
             done("")
 
@@ -311,17 +281,11 @@ class Curves:
             lambda: self._services.use_own_config(found.link, own), went_back, failed
         )
 
-    def _with(self, key: Choice) -> Curves:
-        """Only to look at: a copy on which this one is chosen."""
-        other = copy(self)
-        other.choose(key)
-        return other
-
     # What the button does
 
     def _is_checked(self, cooling: CoolingResult | None) -> bool:
         """Both have to say so: nothing is saved that was not tried."""
-        proposed = self._proposed.get(self._chosen)
+        proposed = self._proposed
         return (
             cooling is not None
             and bool(cooling.checked)
@@ -330,7 +294,7 @@ class Curves:
         )
 
     def _save(self) -> None:
-        found, proposed = self._fans.found, self._proposed.get(self._chosen)
+        found, proposed = self._fans.found, self._proposed
         if found is None or proposed is None or isinstance(proposed, str):
             return
         self._state, self._failed = "saving", ""
@@ -398,8 +362,7 @@ class Curves:
                 Next("Go to the cooling test"),
                 (*why_not, *self._too_high_in_use()),
             )
-        # Kept if FanControl is lost meanwhile.
-        proposed = self._proposed.get(self._chosen)
+        proposed = self._proposed  # kept if FanControl is lost meanwhile
         if self._broken:
             return CurvesPage(
                 "none",
@@ -422,14 +385,13 @@ class Curves:
                 "",
                 Next("Save as a new config", "", enabled=False),
             )
-        if all(isinstance(one, str) for one in self._proposed.values()):
-            text = proposed if isinstance(proposed, str) else ""
+        if isinstance(proposed, str):
             return CurvesPage(
                 "none",
                 "The curves could not be created",
                 "",
                 Next("Go to the cooling test"),
-                (Message("problem", "", text),),
+                (Message("problem", "", proposed),),
             )
         return self._ready(cooling, proposed)
 
@@ -441,8 +403,8 @@ class Curves:
                 "limit."
             )
             return (Message("problem", fact, _to_go_back(self._saved.before)),)
-        made = [p for p in self._proposed.values() if isinstance(p, ProposedCurves)]
-        ours = next((p.ours for p in made if p.ours), "")
+        made = self._proposed
+        ours = made.ours if isinstance(made, ProposedCurves) else ""
         if not ours:
             return ()
         return (
@@ -454,40 +416,18 @@ class Curves:
             ),
         )
 
-    def _ready(
-        self, cooling: CoolingResult, proposed: ProposedCurves | str
-    ) -> CurvesPage:
+    def _ready(self, cooling: CoolingResult, proposed: ProposedCurves) -> CurvesPage:
         fahrenheit = self._fans.fahrenheit
-        options = tuple(
-            _option(
-                key,
-                name,
-                cooler_c,
-                self._proposed[key],
-                chosen=key == self._chosen,
-                fahrenheit=fahrenheit,
-            )
-            for key, name, cooler_c in CHOICES
-        )
         title = "Your new curves"
         text = (
-            "They are calculated to keep every part below its limit, and they skip the "
-            "speeds that hum."
+            "They are calculated so that no part gets warmer than its limit, and they "
+            "skip the speeds that hum."
         )
         if self._is_checked(cooling):
             text = (
                 "These speeds, or slower ones, were tried together under load, and "
-                "every part stayed below its limit. The curves skip the speeds that "
+                "no part got warmer than its limit. The curves skip the speeds that "
                 "hum."
-            )
-        if isinstance(proposed, str):
-            return CurvesPage(
-                "ready",
-                title,
-                text,
-                Next("Save as a new config", "Choose another option.", enabled=False),
-                (Message("problem", "This option is not possible.", proposed),),
-                options,
             )
         charts = tuple(_chart(fan, fahrenheit=fahrenheit) for fan in proposed.fans)
         messages: list[Message] = []
@@ -562,6 +502,8 @@ class Curves:
             messages.append(about_few)
         if state == "ready":
             messages += _about_configs(proposed)
+            if self._is_checked(cooling) and (cooler := kept_cooler(cooling)):
+                messages.append(cooler)
             why = self._gpu.not_shown()
             if why and following is not None and self._is_checked(cooling):
                 following = replace(following, note=why, enabled=False)
@@ -587,10 +529,11 @@ class Curves:
             text,
             following,
             tuple(messages),
-            options,
             charts,
             heat,
+            _loudness(proposed),
             notes,
+            can_change_limits=not self.is_busy and self._can_change_limits(cooling),
         )
 
 
@@ -679,41 +622,18 @@ def _expected(
                 along_bar(one.limit_c),
                 limit,
                 one.name,
-                warm=known_c is not None and known_c >= one.limit_c,
+                warm=known_c is not None and known_c > one.limit_c + FITS_C,
             )
         )
     return tuple(rows)
 
 
-def _option(
-    key: Choice,
-    name: str,
-    cooler_c: float,
-    proposed: ProposedCurves | str,
-    *,
-    chosen: bool,
-    fahrenheit: bool,
-) -> Option:
-    text = "Parts may get as hot as your limits."
-    if cooler_c:
-        cooler = difference_text(cooler_c, fahrenheit=fahrenheit)
-        text = f"Parts stay {cooler} further below your limits."
-    if isinstance(proposed, str):
-        return Option(key, name, text, ("Not possible",), chosen)
-    quieter = f"{-proposed.change_db:.0f} dB quieter than at full speed"
+def _loudness(proposed: ProposedCurves) -> str:
+    """Under the load of the test."""
     if proposed.change_db > -_LEAST_DB:
-        quieter = "About as loud as at full speed"
-    known = [
-        (one.celsius - one.limit_c, one.part, one.celsius)
-        for one in proposed.expected
-        if one.heated and one.celsius is not None
-    ]
-    hottest = "No expected temperature"
-    if known:
-        _, part, celsius = max(known)
-        reading = format_temperature(celsius, fahrenheit=fahrenheit)
-        hottest = f"{part} about {reading} under load"
-    return Option(key, name, text, (quieter, hottest), chosen)
+        return "Your fans are then about as loud as at full speed."
+    quieter = f"{-proposed.change_db:.0f} dB quieter"
+    return f"Your fans are then about {quieter} than at full speed."
 
 
 def _chart(fan: FanCurve, *, fahrenheit: bool) -> CurveChart:

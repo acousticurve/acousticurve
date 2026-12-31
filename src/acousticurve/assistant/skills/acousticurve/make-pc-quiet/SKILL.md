@@ -49,19 +49,17 @@ mask the others, and they are missing in the new result and in the curves made f
 - to save their config in FanControl first;
 - the temperature limits from `list_temperatures`.
 
-**Save** — which option and why, what its predicted temperatures are, and that their own config is not changed.
+**Save** — what the predicted temperatures and the limits are, and that their own config is not changed.
 
 **Switch** — to save changes in FanControl first, to keep an eye on the temperatures for the first days, to leave the GPU
 source in FanControl on, and that you can request the switch back to their own config at any time.
 
-## Choosing curves
+## New curves
 
-Suggest an option with `tried_together_under_load` true. Give the predicted temperature and the limit of each part, and name
-the parts without a prediction. `calculated_change_db_against_full_speed` compares with all fans at full speed, not with how
+Request to save them only with `tried_together_under_load` true. Give the predicted temperature and the limit of each part,
+and name the parts without a prediction. Under full load, a part can get as warm as its limit. If that is too warm for the
+person, they set a lower limit with "Change the limits" in the window, and the new speeds are checked again. `calculated_change_db_against_full_speed` compares with all fans at full speed, not with how
 the PC sounds today.
-
-**The person names the option, not you.** You can suggest one. "Go on" or no clear answer is not a choice: ask again, and
-request nothing until they have named one.
 
 ## When something ends early
 

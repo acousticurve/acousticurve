@@ -309,7 +309,7 @@ def _cooled(result: CoolingResult, fan: str) -> Facts:
             }
             for one in found.warmer
         ],
-        "too_close_to_the_limit": [
+        "above_the_limit": [
             {
                 "part": hot.part,
                 "at_percent": hot.percent,
