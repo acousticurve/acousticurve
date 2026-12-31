@@ -405,12 +405,31 @@ def ended_early(result: CoolingResult) -> str:
     return ""
 
 
+_ONLY_ALL_CORES = (
+    "The new speeds are only confirmed for all cores. If a few get your CPU above its "
+    "limit, the new curves run the fans that cool it faster, up to 100%, and then all "
+    "fans if that is not enough."
+)
+
+
 def few_cores_message(result: CoolingResult, *, fahrenheit: bool) -> Message | None:
-    """If a few busy cores get the CPU to its limit, whatever the fans do."""
+    """If a few busy cores get the CPU to its limit, whatever the fans do. Or if nobody
+    knows, as they were stopped below the limit of now."""
     found = on_few_cores(result)
-    if found is None or found.room != "none":
+    if found is None or found.room not in ("none", "unknown"):
         return None
     reached = format_temperature(found.reached_c, fahrenheit=fahrenheit)
+    if found.room == "unknown":
+        limit = format_temperature(found.limit_c, fahrenheit=fahrenheit)
+        confirmed = "" if found.checked is None else f"{_ONLY_ALL_CORES} "
+        return Message(
+            "unknown",
+            f"With only {busy_cores(found.cores)}, your CPU got to {reached} with all "
+            "fans at 100%.",
+            f"The test stopped this load there, so your limit of {limit} was not tried "
+            f"with it. {confirmed}Many games keep only a few cores busy. A new test "
+            "shows how hot your CPU gets then.",
+        )
     least = "at least " if found.hotter_c is None else ""
     return Message(
         "unknown",
@@ -425,12 +444,6 @@ def few_cores_message(result: CoolingResult, *, fahrenheit: bool) -> Message | N
 def _few_cores_note(found: OnFewCores, *, fahrenheit: bool) -> str:
     start = f"With only {busy_cores(found.cores)}, as in many games, your CPU"
     reached = format_temperature(found.reached_c, fahrenheit=fahrenheit)
-    if found.room == "unknown":
-        return (
-            f"{start} got to at least {reached} with all fans at 100%. The test "
-            "stopped that load there for the limit at that time, so nobody knows how "
-            "hot it gets. Above its limit, the new curves run all fans at 100%."
-        )
     if found.room == "little":
         limit = format_temperature(found.limit_c, fahrenheit=fahrenheit)
         return (
@@ -443,18 +456,14 @@ def _few_cores_note(found: OnFewCores, *, fahrenheit: bool) -> str:
     if found.checked:
         text += " The new curves take that into account."
     elif found.checked is False:
-        text += (
-            " The new speeds are only confirmed for all cores. If a few get your CPU "
-            "above its limit, the new curves run the fans that cool it faster, up to "
-            "100%, and then all fans if that is not enough."
-        )
+        text += f" {_ONLY_ALL_CORES}"
     return text
 
 
 def few_cores_notes(result: CoolingResult, *, fahrenheit: bool) -> tuple[str, ...]:
     """Unless there is a message about it."""
     found = on_few_cores(result)
-    if found is None or found.room == "none":
+    if found is None or found.room in ("none", "unknown"):
         return ()
     return (_few_cores_note(found, fahrenheit=fahrenheit),)
 

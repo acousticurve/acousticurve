@@ -348,9 +348,26 @@ def test_only_what_the_check_confirmed_is_said_to_be_taken_into_account(
 
 def test_a_higher_limit_than_that_of_the_test_leaves_it_open() -> None:
     result = on_few_cores(78, too_hot=True)
-    assert few_cores_message(result, fahrenheit=False) is None
-    (line,) = [n for n in notes(result) if "busy cores" in n]
-    assert "got to at least 78 °C" in line and "nobody knows how hot it gets" in line
+    about = few_cores_message(result, fahrenheit=False)
+    assert about is not None and about.mark == "unknown"
+    assert about.fact == (
+        "With only 4 busy cores, your CPU got to 78 °C with all fans at 100%."
+    )
+    assert about.text == (
+        "The test stopped this load there, so your limit of 85 °C was not tried with "
+        "it. Many games keep only a few cores busy. A new test shows how hot your CPU "
+        "gets then."
+    ), "nothing was checked yet"
+    assert not any("busy cores" in note for note in notes(result))
+
+
+def test_a_check_with_a_higher_limit_is_only_confirmed_for_all_cores() -> None:
+    result = replace(on_few_cores(78, too_hot=True), checked=CHECKED.checked)
+    about = few_cores_message(result, fahrenheit=False)
+    assert about is not None
+    assert "your limit of 85 °C was not tried" in about.text
+    assert "The new speeds are only confirmed for all cores." in about.text
+    assert "run the fans that cool it faster, up to 100%" in about.text
 
 
 def test_nothing_is_said_about_a_few_cores_without_a_finding() -> None:

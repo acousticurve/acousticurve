@@ -175,8 +175,14 @@ the CPU above its limit.
 **"With only 4 busy cores, your CPU reaches 84 °C even with all fans at 100%."** Faster fans can't prevent that,
 because the heat can't leave these few cores quickly enough. The curves are made for the load on all cores, so your PC
 stays quiet when it can. In a game that gets the CPU this hot, your fans can run at 100%. Many games don't. If that is
-too loud, choose a higher limit for the CPU under **Change the limits**, if yours isn't the highest yet. If neither
-sentence is there, a few cores don't get your CPU hotter, or the result is from a test without this step.
+too loud, choose a higher limit for the CPU under **Change the limits**, if yours isn't the highest yet.
+
+**"With only 4 busy cores, your CPU got to 86 °C with all fans at 100%."** The test stopped this load there, and your
+limit is higher now. **Check the new speeds** only tries them with all cores busy, so nobody knows how hot a few busy
+cores get your CPU. You can use the new curves: they run your fans faster if the CPU gets above its limit. To find out,
+start a new test.
+
+If none of these three is there, a few cores don't get your CPU hotter, or the result is from a test without this step.
 
 **"The new speeds were tried together under load."** You can save new curves.
 
