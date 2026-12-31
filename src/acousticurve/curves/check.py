@@ -253,7 +253,7 @@ class CurveCheck:
 
     def _loudness(self, percents: Mapping[str, float]) -> float:
         speeds = self._basis.speeds
-        return total_level(speeds[fan].levels[p] for fan, p in percents.items())
+        return total_level(speeds[fan].sounds[p] for fan, p in percents.items())
 
 
 def _warmest_first(over: Mapping[str, float]) -> tuple[str, ...]:

@@ -1,9 +1,10 @@
+import math
 from dataclasses import replace
 
 import pytest
 from test_curves_samples import FRONT, PERCENTS, sound
 
-from acousticurve.analysis import FanResult
+from acousticurve.analysis import FanResult, StepResult
 from acousticurve.curves.speeds import Gap, total_level, usable_speeds
 
 
@@ -119,3 +120,42 @@ def test_speeds_hidden_by_the_room_count_as_equally_quiet() -> None:
 def test_loudness_adds_as_power() -> None:
     assert total_level([-50, -50]) == pytest.approx(-46.99, abs=0.01)
     assert total_level([-50, -80]) == pytest.approx(-50, abs=0.01)
+
+
+def levels(*steps: tuple[float, float, bool]) -> FanResult:
+    """Percent, dB, and whether the room hides it."""
+    return replace(
+        sound(FRONT),
+        steps=[StepResult(p, p * 15, db, 1.3, at, True, [], []) for p, db, at in steps],
+    )
+
+
+def test_a_speed_that_the_room_hides_is_no_louder_than_a_faster_one() -> None:
+    # The room is in the level where it hides the fan, and taken out where it does not.
+    fan = levels((25, -64, True), (65, -61, True), (85, -63, False), (100, -58, False))
+    speeds = usable_speeds(fan, 20)
+    assert speeds.levels[65] == -61
+    assert speeds.sounds[65] == pytest.approx(-63 + 50 * math.log10(65 / 85))
+    assert speeds.sounds[25] < speeds.sounds[65] < speeds.sounds[85] == -63
+
+
+def test_a_fan_that_was_never_heard_still_counts_as_quieter_when_slower() -> None:
+    fan = levels((25, -64, True), (65, -64.2, True), (100, -64.1, True))
+    sounds = usable_speeds(fan, 20).sounds
+    assert sounds[25] < sounds[65] < sounds[100]
+
+
+def test_a_faster_speed_is_quieter_only_if_that_is_more_than_chance() -> None:
+    fan = levels(
+        (25, -60, False), (50, -50, False), (70, -50.9, False), (100, -45, False)
+    )
+    assert usable_speeds(fan, 20).sounds[70] == -50
+    fan = levels(
+        (25, -60, False), (50, -50, False), (70, -53, False), (100, -45, False)
+    )
+    assert usable_speeds(fan, 20).sounds[70] == -53
+
+
+def test_the_quiet_speed_is_the_slowest_of_those_that_sound_alike() -> None:
+    fan = levels((25, -50, False), (65, -50.4, False), (100, -45, False))
+    assert usable_speeds(fan, 20).quiet == 25

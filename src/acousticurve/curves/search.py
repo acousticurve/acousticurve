@@ -11,6 +11,7 @@ from .effects import CoolingModel
 from .speeds import FULL, Speeds, power
 
 _ROUNDING = 1e-6
+_SLOWER_WINS = 1e-6
 _MOST_TRIES = 60_000
 """Of one more speed for one more fan. A count and not a time, so that every run finds
 the same on every PC. Up to 7 fans need far fewer, and then nothing quieter exists."""
@@ -50,7 +51,7 @@ def quietest_speeds(
         )
 
     def loudness(percents: Mapping[str, float]) -> float:
-        return sum(power(speeds[fan].levels[p]) for fan, p in percents.items())
+        return sum(_power(speeds[fan], p) for fan, p in percents.items())
 
     best = dict.fromkeys(fans, FULL)
     best_power = loudness(best) if keeps(best) else float("inf")
@@ -68,7 +69,7 @@ def quietest_speeds(
             [
                 _Choice(
                     p,
-                    power(speeds[fan].levels[p]),
+                    _power(speeds[fan], p),
                     tuple(model.added(load, sensor, fan, p) for load, sensor in cases),
                 )
                 for p in speeds[fan].allowed
@@ -93,6 +94,11 @@ def quietest_speeds(
 
     _Search(choices, room, best_power, keep).run()
     return best
+
+
+def _power(speeds: Speeds, percent: float) -> float:
+    # Of two that sound alike the slower one is taken.
+    return power(speeds.sounds[percent]) * (1 + _SLOWER_WINS * percent)
 
 
 class _Search:
