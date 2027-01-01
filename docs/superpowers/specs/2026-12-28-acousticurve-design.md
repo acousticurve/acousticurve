@@ -1754,16 +1754,41 @@ free.
 
 **Do the fans still match?** FanControl knows headers, not fans. Compared are the tested fans and the temperatures with a
 limit, by identifier and name, fans in use that were not tested, and the RPM now against the RPM measured at the same
-percentage: in the latest round of the cooling test that has it, or else in its sound test, which also has the slow speeds
-of an idle PC. Between two measured percentages a straight line counts. Nothing is compared beyond the slowest and the
-fastest one, or next to a speed at which the fan stood still. Four answers:
+percentage: in the cooling test, or else in its sound test, which also has the slow speeds of an idle PC. Between two
+measured percentages a straight line counts. Nothing is compared beyond the slowest and the fastest one, or next to a speed
+at which the fan stood still. Four answers:
 
 | Answer | When | What is offered |
 |---|---|---|
-| fits | nothing differs | what the pages offer anyway |
-| cannot tell | a fan shows no RPM, stands still, or runs at a percentage for which the tests have no RPM | the same, and a line that names the fan and asks people to check that it is still the same one. No line while a fan only has to get steady |
-| check | the RPM of a fan differs by more than it does from day to day | only to look, and "Check the new speeds" |
-| test | a fan or a temperature is missing, or one is new | only to look, and the way to a new test |
+| fits | every fan does, or people said that it is the same | what the pages offer anyway |
+| cannot tell | a fan is not steady yet, shows no RPM, stands still, or runs at a percentage for which the tests have no RPM | nothing that saves, uses or continues, until people have answered. Going back to one's own config never waits |
+| check | the RPM of a fan differs by more than it does from day to day, or people said that they changed it | only to look, and "Check the new speeds" |
+| test | a tested fan or a temperature with a limit is missing, or a fan is new | only to look, and the way to a new test |
+
+A new temperature, such as of a portable SSD, only gets a note: no curve watches it yet.
+
+**Each fan keeps its answer** (`FansSeen`) until the connection to FanControl is new, as fans are seldom steady all at the
+same time. A difference stays longer: until the window closes. After 60 s, or at once for a fan of which the tests have no
+RPM, the page names the fans that could not be compared and asks "Are these still the same fans?". A Yes is kept in
+`saved-results.json` with the fan's identifier, its name and the time, and counts for all results from before it. An RPM that
+differs counts more than a Yes. A No is the same as "check", and is not kept: the next start compares and asks again. Only
+people can answer this, no assistant.
+
+**After "Check the new speeds"** the RPM of the part of the test in which the speeds were confirmed counts first. Older steps
+and the sound test only count for a fan if they agree with it wherever both have a percentage. Else the warning came back at
+each speed that the check did not have. If the older ones agree there but not with the fan of now at another speed, it may
+have been changed before the check or after it, so the answer is "cannot tell".
+
+**The two tests are compared as well**, without waiting for a fan. If the sound test has other RPM than the cooling test:
+
+- It is the older one, and the speeds were confirmed: the curves can be used. A note says that the sound test seems to be from
+  other fans, that other speeds can hum now, and to run it again.
+- It is the newer one, nobody can tell, or the speeds are not confirmed: "check".
+
+They differ if two percentages do, or the only one by more than 15%: one step of a real sound test was off by 11%. Which one
+is newer (`sound_is_newer`): a cooling test is newer than the sound test that it names. Then the times inside both files
+count, then the days in their names, and the times of the files only if both are from that day and a minute apart. People copy
+their data folder, and then all files have the same time. So a cooling test has its own time since 0.1.2.
 
 A result that was measured in this window is not compared. The same rule holds for the newest result, for a saved config,
 and for what an assistant asks for.
@@ -1783,7 +1808,8 @@ before. So much was the same fan off at the same percentage, idle and under load
 
 One step of a sound test of the first versions was 11% off, so the cooling test counts first. No slower fan than 295 RPM was
 measured. With this tolerance, none of the 140 000 comparisons in those recordings said "check", also with made-up dropouts
-of 1 to 8 s to 0, 450 or 30 000 RPM. The recordings themselves had no dropouts.
+of 1 to 8 s to 0, 450 or 30 000 RPM. The recordings themselves had no dropouts. Of seven cooling tests and four sound tests
+of these fans, no pair counts as two sets of fans.
 
 **What it notices.** If the same fan is off by no more than here, one that differs by 17% at the percentage of now, or by
 115 RPM if it is slow, is always noticed, and one that differs by less than 4% never. Of these fans, two pairs differ by
@@ -1795,8 +1821,14 @@ no RPM.
 and all but two RPM of the last 20 s agree within 5%. One that stands still has to do so for all 30 s, and is only "check"
 from 60% on: a fan that has stopped may not start by itself at slower speeds.
 
+In 33 hours of normal use in November (one reading every 2 s, compared with what the same fans ran at in the same log), fans
+that follow the CPU changed their speed 1 to 4 times a minute. From any moment on, they had an answer within 60 s in 80% of the
+cases, and the other fans in 95%. No comparison said "check". With 20 s, and the RPM of the last 10 s, it would be 95% and 99%.
+Then a wrong RPM of 6 s is enough for a false "check", so 20 s could only be used for "fits".
+
 **Names.** Another name for the same identifier is "test", as a test cannot go on from such a result either. The sentence
-says what to do if people only renamed it. A temperature is new if it would get a limit: of a CPU, GPU, RAM or drive.
+says what to do if people only renamed it. A new temperature is worth a note if it would get a limit: of a CPU, GPU, RAM or
+drive.
 
 **A stopped check.** If a check is stopped before it has measured anything, the earlier result stays, with its confirmed
 speeds, in the window and in its file. The same holds if the new speeds cannot be calculated. A round in which a part got too
@@ -1826,6 +1858,7 @@ class SavedEntry:
     checked: bool                     # the speeds were confirmed together
     sound: str = ""                   # keys of what it belongs to; empty if nobody knows
     cooling: str = ""
+    changed: bool = False             # somebody has changed a config since it was saved
 
 class Library(Protocol):              # any thread; raises OSError or ValueError
     def entries(self) -> Sequence[SavedEntry]: ...      # skips what cannot be read
@@ -1835,22 +1868,49 @@ class Library(Protocol):              # any thread; raises OSError or ValueError
     # Sound, cooling. Both empty: the newest. One empty: there is none, or nobody knows it.
     def opened(self) -> tuple[str, str]: ...            # both empty too if a file is gone
     def remember_opened(self, sound: str, cooling: str) -> None: ...
+    def same_fans(self) -> Mapping[FanKey, datetime]: ...    # of which people said so, and when
+    def remember_same_fans(self, fans: Collection[FanKey]) -> None: ...
+
+def sound_is_newer(cooling: SavedCooling, sound: SavedResult) -> bool | None: ...  # None: nobody can tell
 
 # ui/fit.py
+type FanKey = tuple[str, str]         # identifier and name
+
+@dataclass(frozen=True)
+class FanFit:
+    identifier: str
+    name: str
+    answer: Literal["fits", "cannot-tell", "check"]
+    why: str = ""
+    waits: bool = True                # False: no use in waiting, as the tests have no RPM of it
+
 @dataclass(frozen=True)
 class Fit:
     answer: Literal["fits", "cannot-tell", "check", "test"]
     why: tuple[str, ...] = ()         # sentences for people
+    fans: tuple[FanFit, ...] = ()
+    notes: tuple[str, ...] = ()       # sentences, also with "fits"
 
 def fit_of(result: CoolingResult, fans: Sequence[Fan],
            temperatures: Sequence[Temperature], readings: Readings,
-           sound: Profile | None = None) -> Fit: ...
+           sound: Profile | None = None, sound_is_newer: bool | None = None) -> Fit: ...
+
+class FansSeen:                       # one for each result
+    def add(self, fit: Fit, now: float) -> None: ...
+    def connected_anew(self) -> None: ...
+    def say_changed(self, fans: Collection[FanKey]) -> None: ...
+    def fit(self, same: Collection[FanKey] = ()) -> Fit: ...  # same: of which people said so
+    def to_ask(self, now: float, same: Collection[FanKey] = ()) -> tuple[FanFit, ...]: ...
+
+def said_the_same(answers: Mapping[FanKey, datetime],
+                  made: datetime | None) -> frozenset[FanKey]: ...  # that count for a result from then
 
 class SteadyReadings:                 # one for each connection
     def add(self, readings: Readings, now: float) -> None: ...  # every one, once a second
     def latest(self) -> Readings: ...  # for fit_of; percent is None until a fan is steady
 
-# CoolingResult gets sound_file: str = ""
+# CoolingResult gets sound_file: str = "" and measured: str = "", when it was saved last
+# SavedCooling gets saved: datetime | None = None
 # OwnConfigs.remember(saved, own, sound="", cooling=""), and made_from(saved) -> tuple[str, str]
 # OwnConfigs.is_changed(saved) -> bool | None: None if nobody knows
 ```
