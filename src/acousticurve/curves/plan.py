@@ -52,6 +52,10 @@ class GraphCurve:
     response_down_s: float
     slower_after_c: float
     """A fan only slows down once it is so much cooler, FanControl's hysteresis."""
+    late: bool = False
+    """It only speeds the fan up if the part stays too hot with the help of others."""
+    part: str = ""
+    """What its sensor measures, such as "CPU". Curves of the same one can be joined."""
 
 
 @dataclass(frozen=True)

@@ -287,3 +287,21 @@ def test_a_record_that_could_not_be_written_is_written_later(
     assert OwnConfigs(record).saved() == [first]
     configs.look(mine)
     assert OwnConfigs(record).saved() == [first, second]
+
+
+def test_the_sensors_of_the_app_are_known_after_a_restart(
+    mine: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "own.json"
+    ours, older = saved_beside(mine), saved_beside(mine)
+    configs = OwnConfigs(record)
+    configs.remember(older, mine)
+    configs.remember(ours, None, sensors=["Time/CPU (averaged)", "Mix/RAM (hottest)"])
+    made = json.loads(record.read_text(encoding="utf-8"))
+    del made[str(older)]["sensors"]  # as version 0.1.2 wrote it
+    record.write_text(json.dumps(made), encoding="utf-8")
+    again = OwnConfigs(record)
+    known = ("Time/CPU (averaged)", "Mix/RAM (hottest)")
+    assert configs.sensors_of(ours) == again.sensors_of(ours) == known
+    assert again.sensors_of(older) == again.sensors_of(mine) == ()
+    assert again.look(older).own == "Mine"

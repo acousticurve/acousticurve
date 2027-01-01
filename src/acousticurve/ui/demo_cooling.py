@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..curves.export import about_cards
 from ..curves.plan import CurveError, Point
 from ..fancontrol.model import (
     Fan,
@@ -657,6 +658,7 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
                     "Rear exhaust: the new config leaves out its offset of 5%, because "
                     "the new curve was calculated without it."
                 ),
+                *about_cards(2, _CONFIG.removesuffix(".json"), hides=True),
             ),
         )
 

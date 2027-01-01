@@ -2,7 +2,7 @@
 
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
@@ -10,8 +10,9 @@ from queue import Empty, SimpleQueue
 
 from ..curves.builder import build_plan
 from ..curves.check import CurveCheck
+from ..curves.config import without_hiding
 from ..curves.current import current_curve
-from ..curves.export import export_config
+from ..curves.export import about_cards, export_config
 from ..curves.plan import CurveError, CurvePlan
 from ..curves.save import save_beside
 from ..fancontrol.config import read_config
@@ -80,9 +81,10 @@ def real_cooling(
         link: FanLink, proposed: ProposedCurves, sound: str, cooling: str
     ) -> SavedCurves:
         found = used()
-        saved = _save_curves(link, proposed, found)
+        of_app = configs.sensors_of(found.base)
+        saved, sensors = _save_curves(link, proposed, found, of_app)
         own = found.base if found.own else None
-        configs.remember(saved.path, own, sound=sound, cooling=cooling)
+        configs.remember(saved.path, own, sound, cooling, sensors)
         return saved
 
     def in_use() -> InUse:
@@ -261,15 +263,23 @@ def _expected(plan: CurvePlan, parts: Mapping[str, str]) -> tuple[ExpectedHeat, 
     )
 
 
-def _save_curves(link: FanLink, proposed: ProposedCurves, used: Used) -> SavedCurves:
+def _save_curves(
+    link: FanLink, proposed: ProposedCurves, used: Used, of_app: Collection[str]
+) -> tuple[SavedCurves, Collection[str]]:
+    """of_app: the sensors that it has added to this config before. Also gives those in
+    the new one."""
     config = read_config(used.base)
-    if proposed.plan is None or config != proposed.config:
+    if proposed.plan is None or (
+        without_hiding(config) != without_hiding(proposed.config)
+    ):
         # Its Start % and the speeds to skip have a part in the plan.
         raise CurveError(_CHANGED)
     names = {one.identifier: one.name for one in (*link.temperatures(), *link.fans())}
-    made = export_config(proposed.plan, config, names)
+    made = export_config(proposed.plan, config, names, of_app)
     path = save_beside(used.base, made.config, date.today())
-    return SavedCurves(path.stem, path, used.own, made.notes)
+    cards = about_cards(len(made.left_out), used.base.stem, hides=made.hides)
+    saved = SavedCurves(path.stem, path, used.own, (*made.notes, *cards))
+    return saved, made.sensors
 
 
 def _use(saved: SavedCurves, work: Path) -> None:

@@ -1,7 +1,7 @@
 """From the sound test and the cooling test to a set of curves."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..fancontrol.board import is_board
 from ..measure.board_sensors import MATTERS_ON_BOARD_C, wrong_sensors
@@ -128,6 +128,10 @@ def build_plan(
         [one.sensors for one in followed],
     )
     parts = {sensor: part_name(sensor, cooling).in_text for sensor in limited}
+    kinds = {
+        sensor: "Motherboard" if is_board(sensor) else part_name(sensor, cooling).name
+        for sensor in limited
+    }
     averaged = {
         sensor: seconds
         for one in followed
@@ -156,6 +160,7 @@ def build_plan(
             )
             if rise is not None:
                 graph = _graph(result.name, one, speeds[fan], rise, taken_now)
+                graph = replace(graph, part=kinds[one.sensors[0]])
                 taken_now.add(graph.name.lower())
                 named.append((at, graph))
                 if rise.start_c < rise.limit_c:
@@ -171,6 +176,7 @@ def build_plan(
                     speeds[fan],
                     taken_now,
                 )
+                net = replace(net, part=kinds[one.sensors[0]])
                 taken_now.add(net.name.lower())
                 nets.append((at, net))
         graphs = [graph for _, graph in (*named, *nets)]
@@ -489,6 +495,7 @@ def _net(
         _SLOW_UP_S,
         _SLOW_DOWN_S,
         _SLOWER_AFTER_C,
+        late=True,
     )
 
 

@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -48,6 +49,8 @@ class _Made:
     this."""
     checksum: str = ""
     """Of the config as it was saved. Empty if nobody knows."""
+    sensors: tuple[str, ...] = ()
+    """Those in it that the app has added, by identifier. Empty if nobody knows."""
 
 
 class OwnConfigs:
@@ -79,6 +82,11 @@ class OwnConfigs:
         made = self._known().get(_key(saved))
         return ("", "") if made is None else (made.sound, made.cooling)
 
+    def sensors_of(self, saved: Path) -> tuple[str, ...]:
+        """Those in it that the app has added for sure, by identifier."""
+        made = self._known().get(_key(saved))
+        return () if made is None else made.sensors
+
     def is_changed(self, saved: Path) -> bool | None:
         """Whether its fans run differently now than when the app saved it. None if
         nobody knows: it is not in the record, or cannot be read now."""
@@ -94,16 +102,23 @@ class OwnConfigs:
         return [path for path in found if path is not None]
 
     def remember(
-        self, saved: Path, own: Path | None, sound: str = "", cooling: str = ""
+        self,
+        saved: Path,
+        own: Path | None,
+        sound: str = "",
+        cooling: str = "",
+        sensors: Collection[str] = (),
     ) -> None:
         """own: None if nobody knows it. The name may have been another config's.
-        sound, cooling: the names of the files of both tests."""
+        sound, cooling: the names of the files of both tests. sensors: those that the
+        app has added, by identifier."""
         made = _Made(
             str(saved),
             None if own is None else str(own),
             sound,
             cooling,
             _checksum(saved),
+            tuple(sensors),
         )
         with self._lock:
             others = {k: one for k, one in self._made.items() if k != _key(saved)}
@@ -186,13 +201,14 @@ def _read(key: str, value: object) -> _Made | None:
     if isinstance(value, str):  # all that earlier versions wrote
         return _Made(key, value)
     try:
-        data = JsonObject(value).filled({"checksum": ""})
+        data = JsonObject(value).filled({"checksum": "", "sensors": []})
         return _Made(
             data.text("path"),
             data.optional_text("own"),
             data.text("sound"),
             data.text("cooling"),
             data.text("checksum"),
+            tuple(data.texts("sensors")),
         )
     except TypeError, ValueError:
         return None

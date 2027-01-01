@@ -2,7 +2,7 @@
 
 import copy
 import math
-from collections.abc import Container, Mapping
+from collections.abc import Collection, Container, Mapping
 from dataclasses import dataclass, replace
 
 from ..fancontrol.options import NVIDIA_SLOWEST, can_be_zero, is_nvidia
@@ -16,6 +16,7 @@ from .config import (
     text,
 )
 from .explain import listed
+from .fewer import with_fewer_cards
 from .followers import Kept, keep_speeds
 from .plan import (
     AveragedSensor,
@@ -30,6 +31,7 @@ from .plan import (
 )
 from .shape import COLDEST_C
 from .speeds import FULL
+from .unused import unused_sensors, used_curves
 
 STEP_UP = 8
 STEP_DOWN = 3
@@ -57,13 +59,42 @@ class Export:
     config: dict[str, object]
     notes: tuple[str, ...]
     """For the user: which of their own settings the new config does without."""
+    left_out: tuple[str, ...] = ()
+    """The curves of the earlier config that no fan uses any more."""
+    sensors: tuple[str, ...] = ()
+    """Those that the app has added, now or before, by identifier."""
+    hides: bool = False
+    """Whether any of the new curves and sensors are hidden."""
+
+
+def about_cards(left_out: int, base: str, *, hides: bool) -> tuple[str, ...]:
+    """For the user. left_out: so many curves. base: the name of the config that still
+    has them. hides: whether some of the new ones are hidden."""
+    notes: list[str] = []
+    if left_out:
+        curves = "1 curve" if left_out == 1 else f"{left_out} curves"
+        they_are = "It is" if left_out == 1 else "They are"
+        notes.append(
+            f"The new config leaves out {curves} that no fan uses. {they_are} still in "
+            f'"{base}".'
+        )
+    if hides:
+        notes.append(
+            "New curves and sensors that only feed another curve are hidden in "
+            'FanControl. To see them, turn on "Show hidden cards" there.'
+        )
+    return tuple(notes)
 
 
 def export_config(
-    plan: CurvePlan, config: Mapping[str, object], names_now: Mapping[str, str]
+    plan: CurvePlan,
+    config: Mapping[str, object],
+    names_now: Mapping[str, str],
+    of_app: Collection[str] = (),
 ) -> Export:
     """names_now: what FanControl calls each temperature and each fan today, by
     identifier.
+    of_app: the sensors that the app has added to this config before, by identifier.
 
     Raises CurveError when the plan does not fit this FanControl any more.
     """
@@ -74,12 +105,14 @@ def export_config(
             "FanControl is using now."
         )
     section = section_of(config)
+    plan = with_fewer_cards(plan)
     _check_names(plan, names_now)
     _check_fans(plan, section)
     _check_cards(plan, config)
 
-    old_sensors = objects(section, "CustomSensors")
-    old_curves = objects(section, "FanCurves")
+    followers = keep_speeds(section, {fan.identifier for fan in plan.fans})
+    before = objects(section, "FanCurves")
+    old_curves, old_sensors = _what_stays(plan, config, followers, of_app)
     sensor_names = _names_for(
         [s.name for s in plan.sensors],
         {text(s, key).lower() for s in old_sensors for key in ("NickName", "Name")}
@@ -90,6 +123,7 @@ def export_config(
         for s in plan.sensors
     }
     _check_sources(plan, identifiers, {identifier(s) for s in old_sensors})
+    of_fans = {fan.curve for fan in plan.fans}
     curve_names = _names_for(
         [c.name for c in plan.curves], {text(c, "Name").lower() for c in old_curves}
     )
@@ -100,7 +134,10 @@ def export_config(
     ]
     section["FanCurves"] = [
         *old_curves,
-        *(_curve(c, curve_names, identifiers) for c in plan.curves),
+        *(
+            _curve(c, curve_names, identifiers, hidden=c.name not in of_fans)
+            for c in plan.curves
+        ),
     ]
     controls = {identifier(c): c for c in objects(section, "Controls")}
     neutral = {fan.identifier: _neutral(config, fan.identifier) for fan in plan.fans}
@@ -123,7 +160,7 @@ def export_config(
         for fan in plan.fans
     }
     names = {fan.identifier: fan.name for fan in plan.fans}
-    for kept in keep_speeds(section_of(config), changed.keys()):
+    for kept in followers:
         control = controls[kept.fan]
         name = text(control, "NickName") or names_now.get(kept.fan) or kept.fan
         notes.append(_kept_note(name, [names[fan] for fan in kept.follows], kept))
@@ -134,9 +171,55 @@ def export_config(
     section["Controls"] = [
         changed.get(identifier(c), c) for c in objects(section, "Controls")
     ]
+    here = {identifier(s) for s in old_sensors}
     return Export(
-        copy.deepcopy({**config, where: section}), tuple(note for note in notes if note)
+        copy.deepcopy({**config, where: section}),
+        tuple(note for note in notes if note),
+        tuple(text(c, "Name") for c in before if c not in old_curves),
+        (*(s for s in of_app if s in here), *identifiers.values()),
+        hides=bool(plan.sensors) or any(c.name not in of_fans for c in plan.curves),
     )
+
+
+def _what_stays(
+    plan: CurvePlan,
+    config: Mapping[str, object],
+    followers: Collection[Kept],
+    of_app: Collection[str],
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """The curves and the sensors of the earlier config that something still uses, and
+    all sensors that may be the user's own."""
+    section = section_of(config)
+    where = section_name(config) or ""
+    curves = objects(section, "FanCurves")
+    sensors = objects(section, "CustomSensors")
+    new = {fan.identifier for fan in plan.fans} | {k.fan for k in followers if k.curves}
+    controls = [
+        {**one, "SelectedFanCurve": None} if identifier(one) in new else one
+        for one in objects(section, "Controls")
+    ]
+    section["Controls"] = controls
+    used = used_curves(
+        {**config, where: section}, [name for kept in followers for name in kept.curves]
+    )
+    if used is None:
+        return curves, sensors
+    curves = [curve for curve in curves if text(curve, "Name").lower() in used]
+    section["FanCurves"] = curves
+    unused = unused_sensors({**config, where: section}, of_app, _sources(plan))
+    return curves, [one for one in sensors if identifier(one) not in unused]
+
+
+def _sources(plan: CurvePlan) -> list[str]:
+    """All sensors that the new curves and sensors name."""
+    found = [c.sensor for c in plan.curves if isinstance(c, GraphCurve)]
+    for sensor in plan.sensors:
+        if isinstance(sensor, HottestSensor):
+            found += sensor.sources
+        else:
+            found.append(sensor.source)
+    new = {sensor.identifier for sensor in plan.sensors}
+    return [source for source in found if source not in new]
 
 
 def _joined(
@@ -147,7 +230,8 @@ def _joined(
         return []
     taken = {text(curve, "Name").lower() for curve in curves}
     made = HighestCurve(unique_name(f"{name} (as before)", taken), kept.curves)
-    return [_curve(made, {n: n for n in (made.name, *kept.curves)}, {})]
+    names = {name: name for name in (made.name, *kept.curves)}
+    return [_curve(made, names, {}, hidden=False)]
 
 
 def _keep(control: Mapping[str, object], curve: str, least: float) -> dict[str, object]:
@@ -320,13 +404,13 @@ def _sensor(
             "SelectedTempSource": {"Identifier": sensor.source},
             "NickName": name,
             "Identifier": new,
-            "IsHidden": False,
+            "IsHidden": True,
             "SelectedTime": sensor.seconds,
         }
     return {
         "NickName": name,
         "Identifier": new,
-        "IsHidden": False,
+        "IsHidden": True,
         # A drive that is gone must not take the protection of the others with it.
         "AllowMissingSensor": True,
         "SelectedMixFunction": _HIGHEST_SENSOR,
@@ -337,11 +421,15 @@ def _sensor(
 
 
 def _curve(
-    curve: Curve, names: Mapping[str, str], identifiers: Mapping[str, str]
+    curve: Curve,
+    names: Mapping[str, str],
+    identifiers: Mapping[str, str],
+    *,
+    hidden: bool,
 ) -> dict[str, object]:
     common: dict[str, object] = {
         "Name": names[curve.name],
-        "IsHidden": False,
+        "IsHidden": hidden,
         "CommandMode": 0,
     }
     if not isinstance(curve, GraphCurve):
