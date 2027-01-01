@@ -324,13 +324,7 @@ PageFrame {
                     }
                 }
 
-                Words {
-                    color: Theme.ink2
-                    text: page.check.text
-                    visible: text !== ""
-                    width: parent.width
-                }
-
+                // First, as the end of the panel can be below the window.
                 Statement {
                     message: ({
                             "mark": "unknown",
@@ -338,6 +332,13 @@ PageFrame {
                             "text": page.check.next.note
                         })
                     visible: page.check.next.note !== ""
+                    width: parent.width
+                }
+
+                Words {
+                    color: Theme.ink2
+                    text: page.check.text
+                    visible: text !== ""
                     width: parent.width
                 }
             }

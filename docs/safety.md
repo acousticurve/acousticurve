@@ -87,7 +87,8 @@ found within 10 minutes, the test stops and your own config is restored. This ti
 of the test.
 
 **Check position** on the Microphone page is this first part of the sound test alone. Everything on this page applies to it
-as well.
+as well. If the position is good or usable, the check ends and your fan settings are restored. Only if it isn't usable do
+the fans stay at full speed while you move the microphone, until you press a button or for 10 minutes at most.
 
 The app keeps Windows from going to sleep during a test. If the PC sleeps anyway, for example because a laptop is
 closed, the test stops when it wakes up and tells you why.

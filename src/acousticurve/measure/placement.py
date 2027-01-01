@@ -88,6 +88,14 @@ _STEADY_NOISE = (
     "There is steady background noise in the room, such as an "
     "air conditioner, a heater or another PC."
 )
+_OVERLOADED_BY_AIR = (
+    "The sound was too loud for the microphone at times. Moving air can cause that."
+)
+_LOWER_VOLUME = (
+    "The sound is too loud for the microphone. Lower its input volume in Windows' "
+    "sound settings."
+)
+_MAY_BE_INCONCLUSIVE = 'Quieter fans may come out as "Inconclusive".'
 _PERHAPS_AIR = (
     "There is a low rumble while the fans run. Air may be blowing on the microphone."
 )
@@ -96,6 +104,10 @@ _AIR_UNKNOWN = (
     "the app cannot tell whether air is blowing on it. Keep it "
     "out of the airflow."
 )
+_LOUDNESS: tuple[Finding, ...] = ("noisy room", "fans too quiet")
+"""These two can be heard live."""
+_NO_LIMITS: tuple[Finding, ...] = ("no high pitches", "air unknown")
+"""The microphone is like that in every place."""
 _VERDICTS: tuple[Verdict, ...] = ("not usable", "usable", "good")
 
 
@@ -239,46 +251,65 @@ def louder_by_db(
     return levels[1] - levels[0]
 
 
-def last_check(placement: Placement) -> str:
+def last_loudness(placement: Placement) -> str:
     """For somebody who has moved the microphone since."""
-    text = f"At the last check, the fans {_louder(placement, 'were')}."
-    if "noisy room" in placement.findings:
-        return f"{text} {_STEADY_NOISE}"
-    return f"{text} Aim for {GOOD_DB:.0f} dB or more."
+    return f"At the last check, the fans {_louder(placement, 'were')}."
 
 
 def last_finding(placement: Placement, kind: MicrophoneKind) -> str:
-    """The same, also where the fans are loud enough but something else is wrong."""
-    if placement.stands_out_db < GOOD_DB or placement.verdict == "good":
-        return last_check(placement)
-    louder = f"At the last check, the fans {_louder(placement, 'were')}."
-    what, step = describe(placement, kind)[0], next_step(placement, kind)
-    return f"{louder} {what} {step or ''}".strip()
+    """The same, with all that another place may change."""
+    text = last_loudness(placement)
+    if "noisy room" in placement.findings:
+        text += f" {_STEADY_NOISE}"
+    elif placement.stands_out_db < GOOD_DB:
+        text += f" Aim for {GOOD_DB:.0f} dB or more."
+    others = [f for f in placement.findings if f not in (*_LOUDNESS, *_NO_LIMITS)]
+    return " ".join([text, *(_advice(f, placement, kind) for f in others)])
 
 
-def next_step(placement: Placement, kind: MicrophoneKind) -> str | None:
-    """The one thing to do now; None when the place is good."""
-    if placement.verdict == "good":
-        return None
-    match placement.findings[0]:
-        case "no sound":
-            return "Turn the microphone on, then check again."
-        case "goes silent":
-            return "Turn that off or use another microphone, then check again."
-        case "air" | "perhaps air":
-            return _OUT_OF_AIR
-        case "too loud":
-            return "Move it a little further away."
-        case "fans ignored":
-            return "Check these fans in FanControl."
+def advise(placement: Placement, kind: MicrophoneKind) -> list[str]:
+    """Each finding with what to do about it, the most important first. Without how
+    loud the fans are."""
+    return [_advice(f, placement, kind) for f in placement.findings]
+
+
+def too_loud_text(findings: Sequence[Finding]) -> str:
+    """Gusts overload a microphone too, and then its volume is not to blame."""
+    if _in_air(findings):
+        return _OVERLOADED_BY_AIR
+    return TOO_LOUD if {*_LOUDNESS}.isdisjoint(findings) else _LOWER_VOLUME
+
+
+def _in_air(findings: Sequence[Finding]) -> bool:
+    return not {"air", "perhaps air"}.isdisjoint(findings)
+
+
+def _advice(finding: Finding, placement: Placement, kind: MicrophoneKind) -> str:
+    match finding:
+        case "noisy room":
+            text = _STEADY_NOISE
+        case "fans too quiet":
+            text = _MAY_BE_INCONCLUSIVE
+        case _:
+            text = _finding_text(finding, placement, kind)
+    return f"{text} {_step(finding, placement.findings, kind)}".strip()
+
+
+def _step(finding: Finding, findings: Sequence[Finding], kind: MicrophoneKind) -> str:
+    """Empty where the finding says it itself, or where something else comes first."""
+    if finding in ("air", "perhaps air"):
+        return "Move it to the side, out of the airflow, then check again."
+    if _in_air(findings):
+        return ""
+    match finding:
         case "noisy room":
             return "Turn off what you can, then check again."
         case "uneven sound":
             return "Stay quiet, leave the microphone alone, then check again."
-        case "fades":
-            return "Turn that off, then check again."
-        case _:
+        case "fans too quiet" | "no tones" if "too loud" not in findings:
             return closer_text(kind)
+        case _:
+            return ""
 
 
 def _why_weak(
@@ -307,16 +338,13 @@ def _finding_text(finding: Finding, placement: Placement, kind: MicrophoneKind) 
         case "perhaps air":
             return _PERHAPS_AIR
         case "too loud":
-            return TOO_LOUD
+            return too_loud_text(placement.findings)
         case "fans ignored":
             return ignored_text(placement.ignoring)
         case "noisy room":
             return f"The fans {_louder(placement)}. {_STEADY_NOISE}"
         case "fans too quiet":
-            return (
-                f"The fans {_louder(placement)}. Quieter fans may come out "
-                'as "Inconclusive".'
-            )
+            return f"The fans {_louder(placement)}. {_MAY_BE_INCONCLUSIVE}"
         case "uneven sound":
             return "There was an intermittent noise during the recording."
         case "no tones":
@@ -402,11 +430,19 @@ class LivePlace:
     advice: Advice
     sentence: str
     good: bool = False
-    """Never while there is a sign of air, also where the advice has yet to change."""
+    """Never while there is a sign of air, or something that only a check can clear."""
     hint: str = ""
     """About air that is not sure."""
 
 
+_LEAVE_THE_AIR = (
+    "The fans are loud enough. Move the microphone to the side, out of the airflow, "
+    "then press Check this position."
+)
+_CHECK_IT = (
+    "The fans are loud enough here. Press Check this position to see whether the "
+    "rest is better now."
+)
 _FULL_BAR_DB = 25.0
 GOOD_SHARE = GOOD_DB / _FULL_BAR_DB
 
@@ -417,8 +453,18 @@ class PlaceGuide:
     add may be called from the thread of the sound; now is safe to read from any other.
     """
 
-    def __init__(self, room: Floats, rate: int, kind: MicrophoneKind) -> None:
-        """room: recorded just before, while the fans stood still."""
+    def __init__(
+        self,
+        room: Floats,
+        rate: int,
+        kind: MicrophoneKind,
+        findings: Sequence[Finding] = (),
+    ) -> None:
+        """room: recorded just before, while the fans stood still. findings: of the
+        last check."""
+        self._in_air = _in_air(findings)
+        self._is_open = not {*_LOUDNESS, *_NO_LIMITS}.issuperset(findings)
+        """Only another check can clear one of them."""
         self._rate = rate
         self._kind = kind
         self._th = Thresholds()
@@ -464,13 +510,22 @@ class PlaceGuide:
         advice = self.now.advice
         if self._shown == 0:
             advice = self._candidate
+        windy = self._windy > 0
+        good = advice == "stay" and not windy and not self._is_open
+        if advice == "stay" and not good:
+            # Air that it notices no more may still be there, and only weaker.
+            sentence = _LEAVE_THE_AIR if windy or self._in_air else _CHECK_IT
+        elif advice == "further away" and (windy or self._in_air):
+            sentence = f"{_OVERLOADED_BY_AIR} {_OUT_OF_AIR}"
+        else:
+            sentence = _live_text(advice, self._kind)
         self.now = LivePlace(
             self._value,
             min(max(self._value / _FULL_BAR_DB, 0.0), 1.0),
             advice,
-            _live_text(advice, self._kind),
-            advice == "stay" and self._windy == 0,
-            _live_hint(advice, air, windy=self._windy > 0),
+            sentence,
+            good,
+            _live_hint(advice, air, windy=windy),
         )
 
     def _wanted(self, moments: Moments, value: float, blowing: bool) -> Advice:

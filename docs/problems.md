@@ -159,8 +159,9 @@ look for what has started since, such as an air conditioner.
 **"Usable, but not ideal"** after **Check position**. The sound test works there, but quieter fans may come out as
 "Inconclusive". The text says what to change.
 
-**Check position can't be pressed.** The line below it says why. It needs the same as a sound test: FanControl, a
-microphone that is listening, selected fans and a cool PC.
+**Check position can't be pressed.** The line beside it says why. It needs the same as a sound test: FanControl, selected
+fans, a microphone that is listening and a cool PC. If FanControl or the fans are missing, the button takes you to the page
+where you can fix that. If the PC is too warm, wait: the button becomes available by itself.
 
 **"The microphone picked up almost no difference", or "The fans are barely louder than the background noise."** The test
 waited 10 minutes for a better microphone position, then restored your fan settings. The Results page shows the

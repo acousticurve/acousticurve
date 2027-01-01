@@ -232,10 +232,12 @@ class Microphones:
             self._calibration_name or "", calibration.correction_db, offset
         )
 
-    def why_not_ready(self) -> str | None:
-        """What to do before a test can use the microphone; None when it can."""
+    def why_not_ready(self, *, elsewhere: bool = True) -> str | None:
+        """What to do before a test can use the microphone; None when it can.
+        elsewhere: than on the Microphone page."""
         if self.running is None:
-            return "Start listening on the Microphone page first."
+            there = " on the Microphone page" if elsewhere else ""
+            return f"Start listening{there} first."
         if self._live is not None and self._live.snapshot.silent:
             return _HAS_TO_HEAR
         return None
@@ -287,7 +289,7 @@ class Microphones:
             else level_fraction(meter.highest_db),
             self._calibration_name,
             self.volume_confirmed,
-            Next("Select the fans", note, self.hears),
+            Next("Continue to the sound test", note, self.hears),
         )
 
     def need(self) -> Need:

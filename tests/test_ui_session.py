@@ -383,7 +383,7 @@ class Rig:
         self.session.start_microphone()
         self.until(lambda: self.session.microphone_page().state == "on")
         self.hear(0.01)
-        self.until(lambda: self.session.microphone_page().next.enabled)
+        self.until(lambda: self.session.microphone_page().level is not None)
 
     def hear(self, loudness: float, seconds: float = 2) -> None:
         noise = np.random.default_rng(1).normal(size=int(seconds * RATE)) * loudness
@@ -452,11 +452,16 @@ def test_start_when_all_is_there(rig: Rig) -> None:
         ),
         ("A cool PC", Message("good", "", "CPU 45 °C, GPU 40 °C"), ""),
     ]
-    assert page.next.label == "Set up the microphone"
+    assert page.next.label == "Select the fans"
     assert page.next.note == "About 7 to 13 minutes per fan, mostly waiting"
     assert page.next.enabled
     rig.session.show_next()
+    assert rig.session.page == "fans"
+    rig.session.show_next()
     assert rig.session.page == "microphone"
+    rig.listen()
+    rig.session.show_next()
+    assert rig.session.page == "test"
 
 
 def test_without_fancontrol_one_can_try_again(rig: Rig) -> None:
@@ -711,7 +716,10 @@ def test_starting_opens_no_microphone_and_takes_windows_own_choice(rig: Rig) -> 
     ]
     assert page.kind == "webcam"
     assert page.message.text.startswith("Start listening, then tap the desk.")
-    assert (page.next.label, page.next.enabled) == ("Select the fans", False)
+    assert (page.next.label, page.next.enabled) == (
+        "Continue to the sound test",
+        False,
+    )
     assert page.next.note == "Start listening to check the microphone."
     assert rig.opened == []
 
@@ -749,6 +757,12 @@ def test_no_microphone_at_all(rig: Rig) -> None:
     rig.connected()
     page = rig.session.microphone_page()
     assert page.message.fact == "No microphone found."
+    rig.session.show_next()
+    assert rig.session.page == "fans"
+    assert rig.session.fans_page().next.enabled, "the cooling test needs them too"
+    rig.session.show_next()
+    assert rig.session.page == "microphone"
+    assert not rig.session.microphone_page().next.enabled
 
 
 def test_each_new_device_gives_a_new_guess(rig: Rig) -> None:
@@ -940,7 +954,7 @@ def test_the_fans(rig: Rig) -> None:
     ]
     assert page.unused == "Not listed because it looks unused: System Fan #2."
     assert [h.name for h in page.heat] == ["CPU", "GPU"]
-    assert page.next.label == "Continue to the sound test"
+    assert page.next.label == "Set up the microphone"
     assert page.next.note == "2 fans, about 14 to 30 minutes"
     rig.session.tick("a", False)
     rig.session.tick("b", False)
@@ -1128,8 +1142,8 @@ def test_the_rail_shows_what_is_done(rig: Rig) -> None:
     session = rig.session
     assert [(s.page, s.label) for s in session.rail()] == [
         ("start", "Start"),
-        ("microphone", "Microphone"),
         ("fans", "Fans"),
+        ("microphone", "Microphone"),
         ("test", "Sound test"),
         ("results", "Results"),
         ("cooling", "Cooling test"),
@@ -1144,6 +1158,14 @@ def test_the_rail_shows_what_is_done(rig: Rig) -> None:
     session.show("test")
     states = [s.state for s in session.rail()]
     assert states == ["done", "done", "done", "current", "later", "later", "later"]
+
+
+def test_the_fans_are_done_once_people_have_gone_on(rig: Rig) -> None:
+    rig.connected()
+    rig.session.show("fans")
+    rig.session.show_next()
+    states = [s.state for s in rig.session.rail()][:4]
+    assert states == ["done", "done", "current", "later"]
 
 
 def test_every_step_can_be_looked_at(rig: Rig) -> None:
@@ -1162,7 +1184,7 @@ def test_back_goes_one_step_back(rig: Rig) -> None:
     for _ in range(4):
         session.back()
         visited.append(session.page)
-    assert visited == ["fans", "microphone", "start", "start"]
+    assert visited == ["microphone", "fans", "start", "start"]
     session.show("fans")
     session.show("live")
     session.back()
@@ -1484,8 +1506,9 @@ def test_after_a_test_that_heard_nothing_the_microphone_is_next(rig: Rig) -> Non
     assert page.again == "Start again"
     session.show_next()
     assert session.page == "microphone"
-    for _ in range(3):
-        session.show_next()
+    session.show_next()
+    assert session.page == "test" and not session.testing
+    session.show_next()
     assert session.testing
     rig.until(lambda: rig.plan is not None)
     assert rig.plan is not None and rig.plan.earlier is None, "all of it afresh"
@@ -1831,9 +1854,67 @@ def test_a_poor_microphone_comes_before_the_question(rig: Rig) -> None:
     session.show("results")
     assert session.results_page().next == Next("Go to the Microphone page")
     session.show_next()
+    why = "Answer the question about your CPU cooler on the Fans page first."
+    assert session.microphone_page().next == Next("Go to the Fans page", why)
     session.show_next()
     assert session.page == "fans"
     assert session.fans_page().next.label == "Test the remaining fan"
+
+
+def test_what_is_left_is_reached_from_start_without_choosing_fans_again(
+    rig: Rig,
+) -> None:
+    session = unfinished_from_another_day(rig, False)
+    session.stop_microphone()
+    rig.until(lambda: session.microphone_page().state == "off")
+    session.resume_test()
+    assert session.page == "microphone"
+    session.show("start")
+    assert session.start_page().next.label == "Set up the microphone"
+    session.show_next()
+    assert session.page == "microphone"
+    assert session.microphone_page().next.label == "Test the remaining fan"
+    session.back()
+    assert session.page == "fans"
+    assert session.fans_page().next.label == "Test the remaining fan"
+    session.show_next()
+    assert session.page == "microphone", "it does not listen yet"
+    rig.listen()
+    session.show_next()
+    assert session.testing
+
+
+def test_fans_and_microphone_both_missing_after_a_test_come_in_their_order(
+    rig: Rig,
+) -> None:
+    rig.begin_test()
+    rig.finish(SoundTestError(HOT))
+    session = rig.session
+    session.stop_microphone()
+    session.tick("a", False)
+    session.tick("b", False)
+    rig.until(lambda: session.microphone_page().state == "off")
+    following = session.results_page().next
+    assert following is not None and following.label == "Go to the Fans page"
+    session.show_next()
+    session.tick("a", True)
+    session.show_next()
+    assert session.page == "microphone"
+
+
+def test_nothing_finished_starts_afresh_by_the_usual_steps(rig: Rig) -> None:
+    """Resuming with nothing left to resume does not skip what the page says."""
+    session = unfinished_from_another_day(rig, False)
+    session.stop_microphone()
+    rig.until(lambda: session.microphone_page().state == "off")
+    session.resume_test()
+    rig.listen()
+    session.show("fans")
+    session.tick("b", False)
+    session.show("microphone")
+    assert session.microphone_page().next.label == "Go to the Fans page"
+    session.show_next()
+    assert session.page == "fans" and not session.testing
 
 
 # The end
@@ -2104,6 +2185,10 @@ def test_a_saved_result_can_be_checked_once_the_microphone_hears(rig: Rig) -> No
     rig.connected()
     rig.until(lambda: rig.session.results_page().rows != ())
     rig.session.check_together()
+    assert rig.session.page == "microphone"
+    rig.session.back()
+    assert rig.session.fans_page().next.label == "Check fans together"
+    rig.session.show_next()
     assert rig.session.page == "microphone"
     rig.listen()
     assert rig.session.microphone_page().next.label == "Check fans together"

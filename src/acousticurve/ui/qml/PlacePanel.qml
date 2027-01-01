@@ -7,7 +7,7 @@ Panel {
     required property var place
     // Nothing comes after it, unlike in the sound test.
     property bool alone: false
-    readonly property string whenGood: alone ? "If the position is good, the check ends and your fan settings are restored." : "If the fans are loud enough in comparison, the test continues automatically."
+    readonly property string whenGood: alone ? "If the position is good enough, the check ends and your fan settings are restored." : "If the fans are loud enough in comparison, the test continues automatically."
     readonly property string advice: place?.advice ?? ""
     readonly property bool good: place?.good ?? false
 

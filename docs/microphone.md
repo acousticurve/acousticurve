@@ -36,15 +36,17 @@ can't tell whether air is blowing on them, and says so. Check with your hand ins
 **Check position** on the Microphone page tells you how good the position is, before you run a sound test. It is optional,
 because the sound test checks the position too.
 
-1. Press **Start listening**, and select your fans on the Fans page first if the app asks you to.
+1. Select your fans on the Fans page, then press **Start listening** on the Microphone page.
 2. Press **Check position**. The selected fans run at full speed, then stop while the background noise is recorded. This
    takes about 1 to 2 minutes.
-3. If the position isn't good, the fans run at full speed while you move the microphone, with a bar and a hint as
-   described [below](#what-the-test-checks). You can check as many positions as you like within 10 minutes. Press **Stop
-   the check** to end it earlier.
+3. If the position is good or usable, the check ends. The page says what was found and what would make it better. You can
+   press **Check again** as often as you like.
+4. If the position isn't usable, the fans keep running at full speed while you move the microphone, with a bar and a hint
+   as described [below](#what-the-test-checks). This goes on until you press **Check this position** or **Stop the check**,
+   or for 10 minutes at most.
 
-The page then says what was found. Your fan settings are restored in every case, and [the same
-protections](safety.md) apply as in the sound test. The check doesn't save anything.
+Your fan settings are restored in every case, and [the same protections](safety.md) apply as in the sound test. The check
+doesn't save anything.
 
 **When you start the sound test afterwards,** the app asks whether the microphone's position and its input volume in
 Windows are still the same. After a **Yes**, the test doesn't check the position again and only records the background
@@ -71,22 +73,22 @@ filter out the hum before AcoustiCurve receives the audio. The app lists them se
 ## What the test checks
 
 At the start of a sound test, the selected fans run at full speed and then stop. The app compares the two recordings.
-**Check position** does the same, but also helps you if the position is usable and not yet good:
+**Check position** does the same:
 
 | Finding | What happens |
 | --- | --- |
 | No sound at all | The test stops. The microphone may be muted. |
 | The fans are barely louder than the background noise | The app helps you find a better position; see below. |
 | The fans are barely louder, and the RPM reading shows that a fan didn't change speed | The test stops and names the fan. FanControl couldn't control it. |
-| Air may be blowing on the microphone | The test continues with a hint. This check hasn't been tested with real airflow yet. |
-| The fans are too loud for the microphone | The test continues with a warning. Move the microphone a little further away, or lower its input volume in Windows. |
+| Air may be blowing on the microphone | The test continues with a hint. This check hasn't been tested enough with real airflow yet. Move the microphone out of the airflow if you can. If **Check position** is sure that the air is as loud as the fans, it helps you find a better position. |
+| The fans are too loud for the microphone | The test continues with a warning. Move the microphone a little further away, or lower its input volume in Windows. If air may be blowing on it, move it out of the airflow instead, because gusts can overload it too. |
 | Steady sound fades out | The test continues with a warning. Something is filtering out noise, so fans may measure quieter than they are. |
 | Nothing above a certain frequency | The test continues with a warning. High-pitched whine may be missed. |
 
 **Find a better position.** The selected fans run at full speed while you move the microphone. A bar shows how much
 louder they are than the background noise, and a hint tells you what to do next. When it looks good, press **Check this
-position**. The fans stop and the background noise is recorded again. If the position is good enough, the test continues
-automatically.
+position**. The bar can't show everything: whether a rumble or an uneven sound is gone, only the next check can tell. The
+fans stop and the background noise is recorded again. If the position is good enough, the test continues automatically.
 
 **Continue anyway** is available as soon as the fans are at least slightly louder than the background noise, in case you
 can't move the microphone. Quieter fans may then come out as "Inconclusive". The page shows how much longer the test

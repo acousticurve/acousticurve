@@ -184,15 +184,16 @@ def test_from_start_to_a_stopped_test_with_the_keyboard_alone(opened: Open) -> N
         window.tab_to(button)
         window.press(Qt.Key.Key_Return)
 
+    press("Select the fans")
+    window.until(lambda: session.page == "fans")
+    window.tab_to("Rear exhaust")
+    window.press(Qt.Key.Key_Space)
+    assert [f.ticked for f in session.fans_page().fans] == [True, False, True, True]
     press("Set up the microphone")
     window.until(lambda: session.page == "microphone")
     if session.microphone_page().state == "off":
         press("Start listening")
     window.until(lambda: session.microphone_page().next.enabled)
-    press("Select the fans")
-    window.tab_to("Rear exhaust")
-    window.press(Qt.Key.Key_Space)
-    assert [f.ticked for f in session.fans_page().fans] == [True, False, True, True]
     press("Continue to the sound test")
     press("Start the sound test")
     assert session.testing
@@ -386,8 +387,8 @@ def test_the_question_is_never_in_the_way_of_the_first_test(opened: Open) -> Non
     yes = window.find("Yes, check once a day")
     assert yes.mapToScene(QPointF()).y() > below.mapToScene(QPointF()).y()
     assert window.session.start_page().next.enabled
-    window.click("Set up the microphone")
-    assert window.session.page == "microphone"
+    window.click("Select the fans")
+    assert window.session.page == "fans"
     assert "Yes, check once a day" not in window.names()
 
 
@@ -473,7 +474,7 @@ def test_the_position_is_checked_with_the_keyboard_alone(opened: Open) -> None:
     window.until(lambda: window.session.testing)
     window.refresh()
     assert window.focused() not in ("Stop the check", ""), "a stray key would end it"
-    assert "Select the fans" not in window.names()
+    assert "Continue to the sound test" not in window.names()
     assert "Back" not in window.names()
     window.until(lambda: not window.session.testing)
     window.refresh()
@@ -558,7 +559,7 @@ def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
     window.press(Qt.Key.Key_Return)
     window.until(lambda: not window.session.testing)
     window.refresh()
-    assert any(name.startswith("Usable, but") for name in window.names())
+    assert any(name.startswith("Not a good position") for name in window.names())
 
 
 @pytest.mark.parametrize("size", [(1100, 760), (900, 640)])
@@ -583,10 +584,35 @@ def test_what_was_found_comes_into_sight(
     wait(200)
     found = next(i for i in window.items() if spoken(i).startswith("Good position."))
     place = found.mapRectToScene(found.boundingRect())
-    button = window.find("Select the fans")
+    button = window.find("Continue to the sound test")
     bottom = button.mapRectToScene(button.boundingRect()).top()
     assert place.top() >= 0 and place.bottom() <= bottom
     assert window.focused() == "Check the position (optional)"
+
+
+def test_how_warm_the_pc_is_stands_in_sight_beside_the_button(opened: Open) -> None:
+    window = opened("before-warm")
+    window.view.resize(1100, 760)
+    window.session.show("microphone")
+    window.refresh()
+    wait(100)
+    note = next(i for i in window.items() if "You can start once" in spoken(i))
+    assert "84 °C" in spoken(note)
+    foot = window.find("Continue to the sound test")
+    bottom = foot.mapRectToScene(foot.boundingRect()).top()
+    assert note.mapRectToScene(note.boundingRect()).bottom() <= bottom
+    assert not window.find("Check position").isEnabled()
+
+
+def test_without_fans_the_page_leads_to_them_with_the_keyboard(opened: Open) -> None:
+    window = opened("microphone")
+    window.session.answer_water("ask")
+    window.refresh()
+    window.tab_to("Go to the Fans page")
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    assert window.session.page == "fans"
+    assert window.focused() == "Which fans do you want to test?"
 
 
 def test_the_button_says_before_the_press_what_a_check_does(opened: Open) -> None:
@@ -711,6 +737,8 @@ def test_a_stray_key_after_starting_a_test_does_not_stop_it(opened: Open) -> Non
 
 def test_a_new_page_begins_at_its_title(opened: Open) -> None:
     window = opened("start")
+    window.click("Select the fans")
+    assert window.focused() == "Which fans do you want to test?"
     window.click("Set up the microphone")
     assert window.focused() == "Which microphone do you want to use?"
     window.press(Qt.Key.Key_Tab)
@@ -730,7 +758,7 @@ def test_the_keyboard_can_scroll_a_long_page(opened: Open) -> None:
 def test_escape_goes_back_but_not_during_a_test(opened: Open) -> None:
     window = opened("fans")
     window.press(Qt.Key.Key_Escape)
-    assert window.session.page == "microphone"
+    assert window.session.page == "start"
     testing = opened("running")
     testing.press(Qt.Key.Key_Escape)
     assert testing.session.page == "test"

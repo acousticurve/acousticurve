@@ -287,6 +287,11 @@ class Fans:
         """Also while the window shows what it showed before."""
         return self._connecting > 0
 
+    @property
+    def is_missing(self) -> bool:
+        """FanControl was looked for and cannot be used."""
+        return self._state == "missing"
+
     def why_not_ready(self) -> str | None:
         """What to do before a test can use FanControl; None when it can."""
         match self._state:
@@ -406,7 +411,7 @@ class Fans:
                 found.temperatures, self.readings, fahrenheit=self.fahrenheit
             ),
             warning,
-            Next("Continue to the sound test", note, waits is None and count > 0),
+            Next("Set up the microphone", note, waits is None and count > 0),
             "fancontrol-settings" if found and _about_the_card(found) else "",
             self._about_the_pump(),
             self._water(),
