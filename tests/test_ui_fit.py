@@ -225,6 +225,18 @@ def test_a_fan_without_rpm_cannot_be_told(rpm: float | None) -> None:
         assert found.why == ("FanControl shows no RPM for Intake.",)
 
 
+def test_a_fan_whose_rpm_the_app_reads_only_now_is_no_other_fan() -> None:
+    """Earlier versions did not know the sensors that FanControl pairs by itself."""
+    steps = [step(percent, {"out": rpm}) for percent, rpm in EXHAUST.items()]
+    result = replace(saved(), steps=steps)
+    found = fit_of(result, FANS, PARTS, now(**{"in": (40, 2500)}))
+    assert found.answer == "cannot-tell"
+    assert found.why == ("The tests have no RPM of Intake.",)
+    assert [one.answer for one in found.fans] == ["cannot-tell", "fits"]
+    sound = heard(dict.fromkeys(SOUND_PERCENTS))
+    assert fit_of(result, FANS, PARTS, now(), sound).answer == "cannot-tell"
+
+
 def test_a_result_without_any_rpm_cannot_be_told() -> None:
     """Of an earlier version, and of fans that had no RPM then."""
     found = fit_of(saved(keeps_rpm=False), FANS, PARTS, now())

@@ -284,7 +284,7 @@ def _ryzen_nvidia() -> TypicalPC:
             ],
         ),
         fans=[front, cpu, rear, *card],
-        signals=[front, cpu, rear],
+        signals=[front, cpu, rear, *card],
         unused=[empty],
         guards={
             TCTL: 90.0,
@@ -471,7 +471,7 @@ def _eight_fans() -> TypicalPC:
             [graph("Processor", PACKAGE, "45,30", "85,100")],
         ),
         fans=[*names, card],
-        signals=[*names],
+        signals=[*names, card],
         pumps=[f"{second}/control/0", f"{second}/control/1"],
         guards={
             PACKAGE: 90.0,
@@ -566,7 +566,8 @@ def _sleeping_card() -> TypicalPC:
 
 
 def _fresh() -> TypicalPC:
-    """Right after installing FanControl: no curve, no pair, no name."""
+    """Right after installing FanControl: no curve, no name, and nobody has paired
+    anything. FanControl pairs the card's fans by itself."""
     pc = _ryzen_nvidia()
     fans = [s.identifier for s in pc.sensors if s.kind == "Control"]
     return replace(
@@ -574,7 +575,7 @@ def _fresh() -> TypicalPC:
         name="FanControl as it installs itself",
         config=saved([entry(fan) for fan in fans]),
         fans=[fan for fan in fans if fan not in pc.unused],
-        signals=(),
+        signals=[fan for fan in fans if fan.startswith(NVIDIA)],
     )
 
 
@@ -676,8 +677,9 @@ def _card_not_read() -> TypicalPC:
     """FanControl's sources for the card are off. It still shows the GPU that is in the
     processor."""
     pc = _ryzen_nvidia()
+    fans = [fan for fan in pc.fans if not fan.startswith(NVIDIA)]
     config = saved(
-        [paired(fan, "", "Processor") for fan in pc.signals],
+        [paired(fan, "", "Processor") for fan in fans],
         [graph("Processor", TCTL, "50,30", "85,100")],
     )
     return replace(
@@ -685,7 +687,8 @@ def _card_not_read() -> TypicalPC:
         name="Graphics card that FanControl does not read",
         sensors=[s for s in pc.sensors if not s.identifier.startswith(NVIDIA)],
         config=config,
-        fans=pc.signals,
+        fans=fans,
+        signals=fans,
     )
 
 
