@@ -106,9 +106,12 @@ sensor. The page tells you what. Start a new test.
 **"If the PC restarted during this long test, your fans might stay slow ..."** The path of the AcoustiCurve folder is
 probably too long for Windows' startup entry. Move the folder to a shorter path, such as `C:\AcoustiCurve`.
 
-**"A fan does not run as it did in this test."** At the same percentage, the fan now has a different RPM than in the test.
-You may have replaced it, or it is dusty or blocked. Check it, then press **Check the new speeds**. [If you have changed your
-fans](cooling-and-curves.md#if-you-have-changed-your-fans) explains more.
+**"Your fans do not match this test."** At the same percentage, a fan now has a different RPM than in the test, or you said
+that you changed it. If you didn't, it may be dusty or blocked. Then press **Check the new speeds**. [If you have changed
+your fans](cooling-and-curves.md#if-you-have-changed-your-fans) explains more.
+
+**"Are these still the same fans?"** The app can't compare a fan with the test, for example because it shows no RPM or keeps
+changing its speed. Only you know whether you have replaced it. The curves and the test wait for your answer.
 
 **"Your fans or temperatures have changed since this test."** FanControl shows other fans or temperatures than in the test.
 The page names them. You can still look at the result. For new curves, run a new test. If you only renamed a fan or a

@@ -74,11 +74,14 @@ The marks in the list:
 | --- | --- |
 | **Open now** | The other pages show this result. |
 | **In use** | FanControl is using these curves. |
-| **Matches your fans** | Your fans have the same names as in the cooling test, and about the same RPM. |
+| **Matches your fans** | Your fans have the same names as in the cooling test, and about the same RPM, or you said that they are the same. |
 | **Other fans** | Your fans or temperatures have changed since this test. You can look at the result. |
 
-A row with neither of the last two means that the app can't tell yet. See [If you have changed your
+A cooling test or curves with neither of the last two means that the app can't tell yet. See [If you have changed your
 fans](cooling-and-curves.md#if-you-have-changed-your-fans).
+
+**Changed since it was saved** means that somebody has edited the config in FanControl. You can still use it, but nobody has
+checked its speeds that way.
 
 ## If the test didn't finish
 
