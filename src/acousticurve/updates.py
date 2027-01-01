@@ -56,6 +56,10 @@ def newest_release(current: str, ask: Callable[[], bytes]) -> Release | None:
     return Release(newest.removeprefix("v"), f"{_PAGE}{newest}")
 
 
+def is_newer(version: str, current: str) -> bool:
+    return _numbers(f"v{version}") > _numbers(f"v{current}")
+
+
 def _tag(entry: object) -> str | None:
     if not isinstance(entry, dict):
         return None

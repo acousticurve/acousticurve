@@ -339,6 +339,14 @@ class Bridge(QObject):
     def choose_assistants(self, allowed: bool) -> None:
         self._do(lambda: self._pages.choose_assistants(allowed))
 
+    @Slot(bool)
+    def allow_updates(self, allowed: bool) -> None:
+        self._do(lambda: self._pages.allow_updates(allowed))
+
+    @Slot()
+    def check_for_update(self) -> None:
+        self._do(self._pages.check_for_update)
+
     @Slot()
     def show_request(self) -> None:
         self._do(self._pages.desk.show_request)
@@ -413,6 +421,7 @@ class Bridge(QObject):
         self._show("sharing", pages.share_panel())
         self._show("report", pages.report_panel())
         self._show("assistants_allowed", pages.assistants)
+        self._show("updates", pages.update_panel())
         self._show("assistants", pages.desk.shown())
         # Apart from the page, which would be drawn anew with it each second.
         self._show("temperatures", pages.temperatures())

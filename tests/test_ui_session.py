@@ -2,7 +2,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal, override
 
@@ -53,8 +53,10 @@ from acousticurve.ui.services import (
     Services,
 )
 from acousticurve.ui.session import Session
+from acousticurve.updates import Release
 
 RATE = 8000
+NOON = datetime(2026, 12, 28, 12)
 WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, RATE)
 UMIK = InputDevice(2, "Umik-1  Gain: 18dB", 1, RATE)
 USB = InputDevice(3, "Microphone (USB Audio Device)", 1, RATE)
@@ -215,6 +217,9 @@ class Rig:
         self.hangs = False
         """The test takes long to end, as FanControl does not answer."""
         self.library = DemoLibrary()
+        self.looks = 0
+        """How often GitHub would have been asked for a newer version."""
+        self.newer: Release | Exception | None = None
         self.session = Session(
             Services(
                 list_microphones=lambda: self.devices,
@@ -229,10 +234,18 @@ class Rig:
                 library=self.library,
                 recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
+                look_for_update=self.look_for_update,
             ),
             clock=lambda: time.monotonic() + self.ahead_s,
             today=lambda: date(2026, 12, 28),
+            now=lambda: NOON + timedelta(seconds=self.ahead_s),
         )
+
+    def look_for_update(self) -> Release | None:
+        self.looks += 1
+        if isinstance(self.newer, Exception):
+            raise self.newer
+        return self.newer
 
     def refresh(self) -> list[InputDevice]:
         assert all(m.stopped for m in self.opened), "a stream was open"

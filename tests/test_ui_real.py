@@ -11,6 +11,7 @@ from demo_states import until
 from fake_sounddevice import FakeSoundDevice
 from PySide6.QtGui import QGuiApplication
 
+from acousticurve import updates
 from acousticurve.audio.devices import InputDevice
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.spectrum import Spectrum
@@ -45,6 +46,11 @@ def test_microphone_runs_when_opened(
     assert fake.streams[0].active
     microphone.stop()
     assert not fake.streams[0].active
+
+
+def test_only_the_real_window_can_go_online(tmp_path: Path) -> None:
+    assert real_services(tmp_path).look_for_update is updates.look_for_update
+    assert demo_services(tmp_path).look_for_update is not updates.look_for_update
 
 
 def test_gives_fans_back_from_a_crash_before_connecting(

@@ -121,6 +121,22 @@ class StartPage:
 
 
 @dataclass(frozen=True)
+class UpdatePanel:
+    """About newer versions: for the Start page, the rail and Settings."""
+
+    asks: bool
+    """Nobody has said yet whether the app may look for them once a day."""
+    allowed: bool
+    found: str
+    """Such as "Version 0.1.3 is available". Empty if there is none."""
+    url: str
+    """What is new in it."""
+    last: str
+    """When it looked last, and what came of it."""
+    can_check: bool
+
+
+@dataclass(frozen=True)
 class MicrophoneRow:
     index: int
     """For Session.choose_device."""
@@ -866,6 +882,7 @@ class Pages(Protocol):
         """Above the open page, if it shows an earlier result."""
         ...
 
+    def update_panel(self) -> UpdatePanel: ...
     def share_panel(self) -> SharePanel: ...
     def report_panel(self) -> ReportPanel: ...
 
@@ -994,6 +1011,14 @@ class Pages(Protocol):
     def choose_unit(self, unit: TemperatureUnit) -> None: ...
     def choose_colours(self, colours: Colours) -> None: ...
     def choose_assistants(self, allowed: bool) -> None: ...
+    def allow_updates(self, allowed: bool) -> None:
+        """Look for a newer version once a day, or never."""
+        ...
+
+    def check_for_update(self) -> None:
+        """Now, because people ask for it."""
+        ...
+
     def give_back(self) -> None: ...
     def ask_to_close(self) -> None: ...
     def close(self) -> None: ...

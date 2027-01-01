@@ -24,6 +24,7 @@ from ..measure.model import Microphone, Progress, SoundTestPlan, SoundTestResult
 from ..profile.store import Profile
 from ..sensors.recorder import Recorder
 from ..sensors.style import Style, style_of_this_pc
+from ..updates import Release
 from .fit import Fit, fit_of
 
 if TYPE_CHECKING:
@@ -250,6 +251,11 @@ class CoolingServices:
     """Quick."""
 
 
+def _stay_offline() -> Release | None:
+    """For the demo and the tests."""
+    return None
+
+
 @dataclass(frozen=True)
 class Services:
     """All but settings_path, cooling.prepare_test and cooling.on_battery may be slow,
@@ -280,3 +286,5 @@ class Services:
     settings_path: Path
     style_of_this_pc: Callable[[], Style] = style_of_this_pc
     """How it writes numbers. Quick."""
+    look_for_update: Callable[[], Release | None] = _stay_offline
+    """Goes online. On a thread of its own. Raises UpdateError."""

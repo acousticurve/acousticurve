@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from acousticurve.assistant.folder import is_allowed
-from acousticurve.settings import Settings, load_settings, save_settings
+from acousticurve.settings import Settings, UpdateState, load_settings, save_settings
 
 
 def test_keeps_what_was_saved(tmp_path: Path) -> None:
@@ -20,6 +20,9 @@ def test_keeps_what_was_saved(tmp_path: Path) -> None:
         part_limits={"CPU": 87},
         maximums={"Some card": 90},
         recording=True,
+        updates=UpdateState(
+            False, "2026-12-28T11:00", "2026-12-27T10:00", "0.1.3", "https://x", "0.1.2"
+        ),
     )
     save_settings(settings, path)
     assert load_settings(path) == settings
@@ -88,3 +91,13 @@ def test_the_server_reads_the_same_setting(tmp_path: Path, allowed: bool) -> Non
 def test_a_damaged_file_lets_no_assistant_in(tmp_path: Path, text: str) -> None:
     (tmp_path / "settings.json").write_text(text, encoding="utf-8")
     assert not is_allowed(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "value", ['"yes"', "[]", "null", '{"allowed": 1, "looked": 7}']
+)
+def test_damaged_updates_ask_again(tmp_path: Path, value: str) -> None:
+    """Nobody has said yes then, so the app stays offline."""
+    path = tmp_path / "settings.json"
+    path.write_text(f'{{"calibration_file": "mic.txt", "updates": {value}}}')
+    assert load_settings(path) == Settings(calibration_file="mic.txt")
