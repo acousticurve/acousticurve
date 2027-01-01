@@ -6,15 +6,17 @@ from collections.abc import Callable
 
 import pytest
 from fake_link import FakeMicrophone, Heat, simulated_fan
-from test_find_place import FAR, NEAR, Person
+from test_find_place import FAR, Person
 from test_soundtest import PC
 
 from acousticurve.audio.capture import MicrophoneError
+from acousticurve.dsp.airflow import Airflow
 from acousticurve.dsp.arrays import Floats
 from acousticurve.fancontrol.model import Readings, TooWarmError
 from acousticurve.fancontrol.warmth import ended_by_heat
 from acousticurve.measure import soundtest
-from acousticurve.measure.model import STOPPED, SoundTestError
+from acousticurve.measure.model import STOPPED, Progress, SoundTestError
+from acousticurve.measure.placement import Placement
 from acousticurve.measure.soundtest import CheckedPlace, place_range
 
 USABLE = 0.15
@@ -62,16 +64,62 @@ def test_it_takes_as_long_as_people_were_told(pc: PC) -> None:
     assert shortest <= round(pc.clock.now / 60) <= longest
 
 
-def test_a_place_that_is_only_usable_opens_the_guide(pc: PC) -> None:
+def test_a_place_that_is_usable_ends_it_as_well(pc: PC) -> None:
+    """Else the fans stay at full speed, and it looks as if the check hangs."""
     pc.microphone.near = USABLE
-
-    def move() -> None:
-        pc.microphone.near = NEAR
-        person.wishes.put("check")
-
-    person = Person(pc, move)
+    person = Person(pc)
     found = check(pc, person)
-    assert person.opened == 1 and found.placement.verdict == "good"
+    assert person.opened == 0
+    assert found.placement.verdict == "usable" and found.ended == ""
+
+
+def test_clipping_and_an_uneven_sound_end_it_as_well(pc: PC) -> None:
+    """Loud enough, so there is nothing that the bar could show."""
+    pc.microphone.volume = 150
+    pc.microphone.spoiled = {*range(1, 4)}
+    person = Person(pc)
+    place = check(pc, person).placement
+    assert place.verdict == "usable" and person.opened == 0
+
+
+def test_a_webcam_in_the_air_of_a_fan_gives_the_fans_back(
+    pc: PC, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a real one had. The fans ran on, beside the words that this is a good
+    spot."""
+    found = Placement(
+        "usable",
+        22.8,
+        2,
+        Airflow("possible", reaches_fans=False, rise_db=23.0, gusts_db=8.2),
+        ("perhaps air", "too loud", "uneven sound"),
+    )
+
+    def judge(*given: object) -> Placement:
+        return found
+
+    monkeypatch.setattr(soundtest, "judge_place", judge)
+    person = Person(pc)
+    assert check(pc, person) == CheckedPlace(found)
+    assert person.opened == 0
+    assert pc.clock.now < 2 * place_range(pc.plan)[1]
+
+
+def test_the_guide_says_at_once_that_nothing_is_stuck(pc: PC) -> None:
+    pc.microphone.near = FAR
+    shown: list[Progress] = []
+    person = Person(pc, pc.cancelled.set)
+
+    def see(progress: Progress) -> None:
+        person.see(progress)
+        if progress.stage == "place":
+            shown.append(progress)
+
+    pc.sound_test(person.wishes).check_place(see, pc.cancelled)
+    first = shown[0]
+    assert first.message == "The fans keep running until you press a button"
+    assert first.detail.startswith("This is intended. They run at full speed while you")
+    assert "Check this position" in first.detail and "Stop the check" in first.detail
 
 
 def test_the_test_itself_still_goes_on_where_it_is_usable(pc: PC) -> None:
@@ -82,16 +130,16 @@ def test_the_test_itself_still_goes_on_where_it_is_usable(pc: PC) -> None:
 
 
 def test_people_can_check_as_often_as_they_like(pc: PC) -> None:
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
     person = Person(pc)
     person.acts = [presses(pc, person)] * 3 + [pc.cancelled.set]
     found = check(pc, person)
     assert person.opened == 4
-    assert found.ended == STOPPED and found.placement.verdict == "usable"
+    assert found.ended == STOPPED and found.placement.verdict == "not usable"
 
 
 def test_nobody_can_go_on_from_a_check(pc: PC) -> None:
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
 
     def go_on() -> None:
         person.wishes.put("go on")
@@ -102,13 +150,16 @@ def test_nobody_can_go_on_from_a_check(pc: PC) -> None:
     assert not any(place.can_go_on for place in person.shown)
 
 
-def test_what_else_is_wrong_is_said_where_the_fans_are_loud_enough(pc: PC) -> None:
-    pc.microphone.spoiled = {*range(1, 4)}  # somebody talks while the fans stand still
-    person = Person(pc, pc.cancelled.set)
+def test_from_a_bad_place_to_a_usable_one(pc: PC) -> None:
+    pc.microphone.near = FAR
+
+    def move() -> None:
+        pc.microphone.near = USABLE
+        person.wishes.put("check")
+
+    person = Person(pc, move)
     found = check(pc, person)
-    assert found.placement.verdict != "good"
-    assert "intermittent noise" in person.found
-    assert "Aim for" not in person.found
+    assert person.opened == 1 and found.placement.verdict == "usable"
 
 
 def test_stopped_before_anything_is_known(pc: PC) -> None:
@@ -144,7 +195,7 @@ def test_heat_gives_the_fans_back(
     def heat() -> None:
         monkeypatch.setattr(pc.link, "read", hot)
 
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
     if not in_guide:
         pc.microphone.after(0, heat)
     assert "the CPU got too hot" in str(failure(pc, Person(pc, heat)))
@@ -173,7 +224,7 @@ def test_a_microphone_that_is_gone_gives_the_fans_back(
     def unplug() -> None:
         monkeypatch.setattr(FakeMicrophone, "record", gone)
 
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
     if not in_guide:
         unplug()
     error = failure(pc, Person(pc, unplug))
@@ -185,7 +236,7 @@ def test_a_fancontrol_that_hangs_gives_the_fans_back(pc: PC, in_guide: bool) -> 
     def hang() -> None:
         pc.link.frozen = True
 
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
     if not in_guide:
         pc.microphone.after(0, hang)
     assert "stopped responding" in str(failure(pc, Person(pc, hang)))
@@ -198,7 +249,7 @@ def test_says_when_the_fans_do_not_come_back(pc: PC) -> None:
 
 
 def test_a_stop_in_the_guide_does_not_hide_that_the_fans_are_lost(pc: PC) -> None:
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
     pc.link.never_ends = True
     assert not failure(pc, Person(pc, pc.cancelled.set)).fans_back
 
@@ -209,7 +260,7 @@ def test_a_pc_that_slept_is_named_as_the_reason() -> None:
     def sleep() -> None:
         pc.clock.now += 3600
 
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
     assert "went to sleep" in str(failure(pc, Person(pc, sleep)))
 
 

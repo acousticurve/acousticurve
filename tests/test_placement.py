@@ -20,10 +20,12 @@ from acousticurve.dsp.arrays import Floats
 from acousticurve.measure.placement import (
     Finding,
     Placement,
+    advise,
+    as_hint,
     describe,
     is_better,
     judge_place,
-    next_step,
+    last_finding,
 )
 
 SEEDS = range(2)
@@ -41,7 +43,7 @@ def test_near_the_fans_and_out_of_the_air_is_good(mic: Mic, nearer_db: float) ->
         placement = judged(Place(nearer_db=nearer_db), mic, seed)
         assert placement.verdict == "good"
         assert placement.tones > 0
-        assert next_step(placement, mic.kind) is None
+        assert not {*placement.findings} - {"no high pitches", "air unknown"}
 
 
 def test_further_away_is_usable_and_then_not() -> None:
@@ -82,8 +84,8 @@ def test_an_air_conditioner_is_told_from_a_poor_place() -> None:
     assert noisy.findings[0] == "noisy room" and noisy.verdict != "good"
     assert poor.findings[0] == "fans too quiet"
     assert "air conditioner" in describe(noisy, "desk")[0]
-    assert "Turn off" in str(next_step(noisy, "desk"))
-    assert "closer" in str(next_step(poor, "desk"))
+    assert "Turn off" in advise(noisy, "desk")[0]
+    assert "closer" in advise(poor, "desk")[0]
 
 
 def test_talking_does_not_pass_as_good() -> None:
@@ -99,7 +101,7 @@ def test_too_loud_for_the_microphone() -> None:
     room, full = recordings(Place(), DESK, 1)
     placement = judge_place(room, np.clip(full / np.std(full) / 2, -1, 1), RATE)
     assert placement.findings[0] == "too loud" and placement.verdict == "usable"
-    assert "further away" in str(next_step(placement, "desk"))
+    assert "further away" in advise(placement, "desk")[0]
 
 
 def test_fans_without_a_tone_are_usable() -> None:
@@ -156,8 +158,47 @@ def test_every_finding_has_words_that_keep_to_what_is_known() -> None:
             some, verdict="usable", findings=(finding,), ignoring=("Side",)
         )
         (text,) = describe(placement, "webcam")
-        step = next_step(placement, "webcam")
-        assert step is not None
-        for words in (text, step):
+        (told,) = advise(placement, "webcam")
+        for words in (text, told):
             assert words[-1] in ".?" and "!" not in words
             assert "no air" not in words.lower()
+
+
+def test_everything_that_limits_a_place_is_said_with_what_to_do() -> None:
+    some = judged(Place())
+    findings: tuple[Finding, ...] = ("too loud", "uneven sound", "no high pitches")
+    found = replace(some, verdict="usable", findings=findings, cutoff_hz=7500.0)
+    loud, uneven, narrow = advise(found, "webcam")
+    assert "lower its input volume" in loud
+    assert "intermittent noise" in uneven and "Stay quiet" in uneven
+    guide = last_finding(found, "webcam")
+    assert guide.startswith("At the last check, the fans were ")
+    assert loud in guide and uneven in guide
+    assert narrow not in guide, "no other place changes that"
+
+
+def test_in_moving_air_the_only_advice_is_to_get_out_of_it() -> None:
+    """The gusts overload the microphone. With a lower volume, they would only be
+    harder to notice."""
+    place = Place(air=Air(-75, 3, corner_hz=40, slope=1.5))
+    room, full = recordings(place, WEBCAM, 1)
+    gain = 1.15 / np.max(np.abs(full))
+    found = judge_place(room * gain, np.clip(full * gain, -1, 1), RATE)
+    assert found.findings[0] in ("air", "perhaps air") and "too loud" in found.findings
+    told = advise(as_hint(found), "webcam")
+    assert len(told) == len(found.findings), "every one is said"
+    assert "out of the airflow, then check again" in told[0]
+    for text in (*told, last_finding(as_hint(found), "webcam")):
+        assert "volume" not in text and "further away" not in text
+        assert "closer" not in text
+    assert "volume" not in " ".join(describe(as_hint(found), "webcam"))
+
+
+def test_too_loud_and_too_quiet_at_once_do_not_contradict_each_other() -> None:
+    """Something else is loud, so neither closer nor further away is right."""
+    some = judged(Place())
+    findings: tuple[Finding, ...] = ("too loud", "fans too quiet")
+    both = replace(some, verdict="usable", stands_out_db=8.0, findings=findings)
+    for text in (" ".join(advise(both, "webcam")), last_finding(both, "webcam")):
+        assert "Lower its input volume" in text
+        assert "further away" not in text and "closer" not in text

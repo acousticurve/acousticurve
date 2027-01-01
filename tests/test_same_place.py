@@ -177,9 +177,9 @@ def test_an_accepted_position_that_hears_nothing_now_does(pc: PC) -> None:
     assert second.opened == 1
 
 
-def test_a_usable_position_counts_although_people_stopped_the_check(pc: PC) -> None:
+def test_a_usable_position_counts_too(pc: PC) -> None:
     pc.microphone.near = USABLE
-    (heard,) = learnt(pc, Person(pc, pc.cancelled.set))
+    (heard,) = learnt(pc)
     assert heard.usable
     person = Person(pc)
     again(pc, heard, person)
@@ -192,7 +192,7 @@ def test_a_bad_position_leaves_nothing(pc: PC) -> None:
 
 
 def test_only_the_last_position_counts(pc: PC) -> None:
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
 
     def move() -> None:
         pc.microphone.near = NEAR
@@ -202,7 +202,7 @@ def test_only_the_last_position_counts(pc: PC) -> None:
     (heard,) = learnt(pc, person)
     at_first = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
     at_first.microphone.near = USABLE
-    (weaker,) = learnt(at_first, Person(at_first, at_first.cancelled.set))
+    (weaker,) = learnt(at_first)
     level = heard.recording.loudness.level_db
     assert level > weaker.recording.loudness.level_db + 6
 
@@ -270,7 +270,7 @@ def test_a_microphone_that_was_turned_down_is_noticed(pc: PC) -> None:
 
 
 def test_the_background_of_the_last_position_is_the_one_that_counts(pc: PC) -> None:
-    pc.microphone.near = USABLE
+    pc.microphone.near = FAR
 
     def turn_down_and_move() -> None:
         pc.microphone.volume, pc.microphone.near = 0.3, NEAR

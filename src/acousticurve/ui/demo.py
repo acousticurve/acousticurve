@@ -921,9 +921,9 @@ class DemoSession(Session):
                 pc.filtered = True
             case "ended-microphone" | "share-ended":
                 pc.deaf = True
-            case "place" | "place-good" | "position-bad":
+            case "place" | "place-good" | "position-place" | "position-bad":
                 pc.far_db = _FAR_DB
-            case "position-place" | "position-usable":
+            case "position-usable":
                 pc.far_db = _RATHER_FAR_DB
             case (
                 "results"
@@ -1317,7 +1317,7 @@ class DemoSession(Session):
             yield lambda: check().title == "Selected fans stopped"
             self._pc.pace = 1
             return
-        if state != "position-good":
+        if state in ("position-place", "position-bad"):
             yield lambda: check().place is not None
             if state == "position-place":
                 self._pc.pace = 1

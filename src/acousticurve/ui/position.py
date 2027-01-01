@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from ..measure.model import STOPPED, MicrophoneKind, SoundTestPlan
-from ..measure.placement import Verdict, describe, next_step
+from ..measure.placement import Verdict, advise, describe, last_loudness
 from ..measure.soundtest import CheckedPlace, place_range
 from .pages import Message, Next, PositionCheck
 from .running import RunningTest
@@ -14,7 +14,9 @@ type Heard = tuple[str, MicrophoneKind | None]
 
 _FACTS: dict[Verdict, Message] = {
     "good": Message("good", "Good position.", ""),
-    "usable": Message("unknown", "Usable, but not ideal.", ""),
+    "usable": Message(
+        "unknown", "Usable, but not ideal.", "You can run the sound test here."
+    ),
     "not usable": Message("problem", "Not a good position.", ""),
 }
 
@@ -46,7 +48,7 @@ class Position:
         self._of = of
         self._found = ()
         if found is not None:
-            self._found = (_found_text(found, of[1] or "unknown"),)
+            self._found = _told(found, of[1] or "unknown")
         elif why == STOPPED:
             text = "You stopped the check before it had a result."
             self._found = (Message("unknown", "", text),)
@@ -100,12 +102,13 @@ def _what_happens(plan: SoundTestPlan) -> str:
     )
 
 
-def _found_text(found: CheckedPlace, kind: MicrophoneKind) -> Message:
+def _told(found: CheckedPlace, kind: MicrophoneKind) -> tuple[Message, ...]:
     place = found.placement
-    texts = [*describe(place, kind)]
-    if (step := next_step(place, kind)) is not None:
-        # People may have moved the microphone since.
-        texts = ["At the last check:", *texts, step]
-    if found.ended not in ("", STOPPED):
-        texts.insert(0, found.ended)
-    return replace(_FACTS[place.verdict], text=" ".join(texts))
+    fact = _FACTS[place.verdict]
+    if place.verdict == "good":
+        return (replace(fact, text=" ".join(describe(place, kind))),)
+    # People may have moved the microphone since.
+    ended = "" if found.ended == STOPPED else found.ended
+    texts = (ended, fact.text, last_loudness(place))
+    whole = replace(fact, text=" ".join(text for text in texts if text))
+    return (whole, *(Message("unknown", "", text) for text in advise(place, kind)))

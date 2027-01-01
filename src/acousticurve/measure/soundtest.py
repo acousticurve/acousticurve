@@ -55,7 +55,7 @@ from .disturbance import (
     summarise,
 )
 from .heat_history import HeatHistory, HeatLog, PhaseKind, joined
-from .miccheck import TOO_LOUD, closer_text, hardly_heard_text, is_clipped
+from .miccheck import closer_text, hardly_heard_text, is_clipped
 from .model import (
     STOPPED,
     Heard,
@@ -79,9 +79,9 @@ from .placement import (
     describe,
     is_turned_down,
     judge_place,
-    last_check,
     last_finding,
     louder_by_db,
+    too_loud_text,
 )
 
 _LOOK_EVERY_S = 0.5
@@ -171,6 +171,14 @@ _FLUSHING = (
     "The selected fans run at full speed for up to 2 minutes.",
 )
 
+_KEEP_RUNNING = (
+    "The fans keep running until you press a button",
+    (
+        "This is intended. They run at full speed while you move the microphone. Press "
+        "Check this position once it has its new place, or Stop the check."
+    ),
+)
+"""Of a check alone. Without it, people think that it hangs."""
 _LOUDER_ROOM = "The background noise is louder than when the position was checked."
 
 _TOO_FAST = (
@@ -569,8 +577,8 @@ class SoundTest:
         self, on_progress: Callable[[Progress], None], cancelled: threading.Event
     ) -> CheckedPlace:
         """Only the first part of the test, up to the microphone's position. There is no
-        result of it, and nothing to go on with. Unlike in the test, people can look for
-        a better position until it is good. Blocks and gives the fans back like run."""
+        result of it, and nothing to go on with. It ends with the first position that is
+        usable. Blocks and gives the fans back like run."""
         self._only_place = True
         self._total = START_UNITS
         why, lost = self._protected(
@@ -581,8 +589,6 @@ class SoundTest:
             return CheckedPlace(self._place)
         ended = str(why) == STOPPED or isinstance(why, _WaitedError)
         if lost is None and ended and self._place is not None:
-            if self._place.verdict == "usable":
-                self._tell_heard()
             return CheckedPlace(self._place, str(why))
         raise self._failure(error, why, lost) from error
 
@@ -953,7 +959,7 @@ class SoundTest:
 
     def _wants_better(self, place: Placement) -> bool:
         if self._only_place:
-            return place.verdict != "good"
+            return place.verdict == "not usable"
         if self._accepted and place.can_go_on:
             return False
         return place.stands_out_db < USABLE_DB
@@ -994,12 +1000,13 @@ class SoundTest:
         the place is no longer good enough."""
         assert self._samples is not None
         kind = self._plan.microphone_kind
-        found = last_check(place)
+        hint = as_hint(place)
+        title, found = "Position the microphone", last_finding(hint, kind)
         if self._only_place:
-            found = last_finding(as_hint(place), kind)
+            title, reason = _KEEP_RUNNING
         found = f"{reason} {found}".strip()
         _logger.info("Waiting for a better microphone position. %s", found)
-        guide = PlaceGuide(room.samples, self._samples[1], kind)
+        guide = PlaceGuide(room.samples, self._samples[1], kind, hint.findings)
         while not wishes.empty():
             wishes.get()
         self._set(fans, 100)
@@ -1018,7 +1025,7 @@ class SoundTest:
                 now.hint,
                 math.ceil((until - self._clock()) / 60),
             )
-            self._tell("place", "Position the microphone", found, place=shown)
+            self._tell("place", title, found, place=shown)
             samples, _ = self._watched(lambda: self._microphone.record(_GUIDE_PART_S))
             guide.add(samples, is_clipped(samples))
             if not wishes.empty():
@@ -1060,7 +1067,7 @@ class SoundTest:
     def _no_place_text(self, place: Placement) -> str:
         kind = self._plan.microphone_kind
         if "too loud" in place.findings:
-            return TOO_LOUD
+            return too_loud_text(place.findings)
         if not place.can_go_on:
             return hardly_heard_text(kind)
         return (

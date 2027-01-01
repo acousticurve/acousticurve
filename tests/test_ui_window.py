@@ -559,7 +559,7 @@ def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
     window.press(Qt.Key.Key_Return)
     window.until(lambda: not window.session.testing)
     window.refresh()
-    assert any(name.startswith("Usable, but") for name in window.names())
+    assert any(name.startswith("Not a good position") for name in window.names())
 
 
 @pytest.mark.parametrize("size", [(1100, 760), (900, 640)])

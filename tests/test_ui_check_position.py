@@ -203,10 +203,28 @@ def test_a_position_that_is_only_usable_says_what_to_do(rig: Rig) -> None:
     end(rig, USABLE)
     assert panel(rig).messages[0].mark == "unknown"
     assert said(rig).startswith(
-        "Usable, but not ideal. At the last check: The fans are 8 dB louder than the "
-        'background noise. Quieter fans may come out as "Inconclusive". '
+        "Usable, but not ideal. You can run the sound test here. At the last check, "
+        "the fans were 8 dB louder than the background noise. Quieter fans may come "
+        'out as "Inconclusive". Move the webcam closer to the PC.'
     )
-    assert "Move" in said(rig) and STOPPED not in said(rig)
+    assert STOPPED not in said(rig)
+
+
+def test_every_reason_is_listed_and_air_is_the_first(rig: Rig) -> None:
+    rig.ready()
+    begin(rig)
+    place = replace(
+        USABLE.placement,
+        stands_out_db=22.8,
+        findings=("perhaps air", "too loud", "uneven sound"),
+    )
+    end(rig, CheckedPlace(place))
+    first, air, loud, uneven, back = panel(rig).messages
+    assert first.fact == "Usable, but not ideal." and "23 dB louder" in first.text
+    assert air.text.endswith("out of the airflow, then check again.")
+    assert "too loud for the microphone at times" in loud.text
+    assert "intermittent" in uneven.text and "volume" not in said(rig)
+    assert back.text.startswith("Your fan settings are restored.")
 
 
 def test_a_bad_position_is_a_problem(rig: Rig) -> None:
