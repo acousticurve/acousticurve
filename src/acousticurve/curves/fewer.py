@@ -7,6 +7,9 @@ Those of one part, such as all cores of a CPU, can share one even if their curve
 differ, if they reach full speed at the same temperature and wait alike. At each
 temperature it has the speed of the fastest of them, so no fan gets slower. Under full
 load no fan may get faster either, as the speeds there are what the user has seen.
+
+Two drives are two parts: one can be warm while the other is cool, and would get the
+faster curve of it.
 """
 
 import math
@@ -15,6 +18,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from itertools import combinations, pairwise
 
+from ..fancontrol.options import device_of
 from .explain import listed
 from .plan import (
     AveragedSensor,
@@ -45,6 +49,8 @@ _FASTER = 0.5
 """Percent. So much faster counts as the same speed."""
 _WARMER_C = 5
 """Than the plan expects."""
+_LONG = 40
+"""Letters, for the names of several fans or parts."""
 _MOST_AT_ONCE = 4
 """More groups than this hardly ever make up one curve."""
 
@@ -64,6 +70,8 @@ class _Kind:
     """Curves of the same one can be joined."""
 
     part: str
+    device: str
+    """Its sensors get warm together. One drive can be warm while another is cool."""
     end_c: float
     """Full speed from here at the latest."""
     response_up_s: float
@@ -74,8 +82,9 @@ class _Kind:
 def with_fewer_cards(plan: CurvePlan) -> CurvePlan:
     """Joins only the kinds of curves for which that saves cards, as a joined one can
     make a fan faster."""
+    parts = _Parts(plan)
     graphs = [graph for fan in plan.fans for graph in _graphs(plan, fan.curve)]
-    joined = [*dict.fromkeys(_kind(graph) for graph in graphs if graph.part)]
+    joined = [*dict.fromkeys(kind for g in graphs if (kind := parts.kind(g)))]
     best = _shared(plan, joined)
     for kind in tuple(joined):
         fewer = [one for one in joined if one != kind]
@@ -129,20 +138,14 @@ class _Parts:
             if isinstance(s, AveragedSensor)
         }
         graphs = [c for c in plan.curves if isinstance(c, GraphCurve)]
-        self._measures = {s: c.part for c in graphs for s in self._sources(c.sensor)}
-        self._order = [*self._measures]
-        expected = {
+        self._part_of = {s: c.part for c in graphs for s in self._sources(c.sensor)}
+        self._order = [*self._part_of]
+        self._under_load = {
             sensor: one.predicted_c
             for one in plan.temperatures
             for sensor in one.sensors
             if one.predicted_c is not None
         }
-        averaged = {
-            s.identifier: expected[s.source]
-            for s in plan.sensors
-            if isinstance(s, AveragedSensor) and s.source in expected
-        }
-        self._under_load = expected | averaged
 
     def _sources(self, sensor: str) -> tuple[str, ...]:
         made = self._hottest.get(sensor)
@@ -154,18 +157,33 @@ class _Parts:
     def in_order(self, group: _Group) -> tuple[str, ...]:
         return tuple(sensor for sensor in self._order if sensor in group)
 
+    def kind(self, graph: GraphCurve) -> _Kind | None:
+        """None if it cannot be joined, as also when nobody knows how hot it gets."""
+        devices = {device_of(one) or one for one in graph.measures}
+        known = all(one in self._under_load for one in graph.measures)
+        if not graph.part or len(devices) != 1 or not known:
+            return None
+        return _Kind(
+            graph.part,
+            devices.pop(),
+            graph.points[-1][0],
+            graph.response_up_s,
+            graph.response_down_s,
+            graph.slower_after_c,
+        )
+
     def shapes(
         self, graphs: Sequence[GraphCurve], joined: Collection[_Kind]
     ) -> list[tuple[_Shape, _Group]]:
         """Of one fan."""
         alike: list[list[GraphCurve]] = []
         for graph in sorted(graphs, key=_full_from):
-            kind, full = _kind(graph), _full_from(graph)
+            kind, full = self.kind(graph), _full_from(graph)
             own = (
                 some
                 for some in alike
                 if kind in joined
-                and kind == _kind(some[0])
+                and kind == self.kind(some[0])
                 and round(full - _full_from(some[0]), _DIGITS) <= _SOONER_C
                 and self._is_as_quiet([*some, graph], graphs)
             )
@@ -193,7 +211,7 @@ class _Parts:
 
     def _asks_under_load(self, joined: Sequence[GraphCurve], warmer: int) -> float:
         """Zero if nobody knows how hot these parts get."""
-        sensors = {sensor for graph in joined for sensor in self.behind(graph.sensor)}
+        sensors = {sensor for graph in joined for sensor in graph.measures}
         known = [self._under_load[one] for one in sensors if one in self._under_load]
         if not known:
             return 0.0
@@ -206,7 +224,7 @@ class _Parts:
 
     def called(self, group: _Group) -> str:
         """Without that it is the hottest of them."""
-        parts = {self._measures[sensor] for sensor in group}
+        parts = {self._part_of[sensor] for sensor in group}
         if len(group) > 1 and len(parts) == 1 and "" not in parts:
             own = self.hottest_of(group)
             return parts.pop() if own is None else _HOTTEST.sub("", own.name)
@@ -222,16 +240,6 @@ class _Parts:
 def _shape(graph: GraphCurve) -> _Shape:
     return _Shape(
         _corners(graph.points),
-        graph.response_up_s,
-        graph.response_down_s,
-        graph.slower_after_c,
-    )
-
-
-def _kind(graph: GraphCurve) -> _Kind:
-    return _Kind(
-        graph.part,
-        graph.points[-1][0],
         graph.response_up_s,
         graph.response_down_s,
         graph.slower_after_c,
@@ -443,6 +451,7 @@ class _Writer:
             shape.slower_after_c,
             late,
             same[0].part if len({curve.part for curve in same}) == 1 else "",
+            tuple(dict.fromkeys(one for curve in same for one in curve.measures)),
         )
 
     def _new(self, name: str) -> str:
@@ -452,8 +461,10 @@ class _Writer:
 
 
 def _shortly(names: Iterable[str]) -> str:
-    """Two of them and how many more, if there are more than three."""
+    """Not all of them if that gets long."""
     first, *rest = dict.fromkeys(names)
-    if len(rest) > 2:
-        return f"{first}, {rest[0]} and {len(rest) - 1} others"
-    return listed([first, *rest])
+    if len(rest) < 3 and len(all_of_them := listed([first, *rest])) <= _LONG:
+        return all_of_them
+    if len(rest) > 2 and len(two := f"{first}, {rest[0]}") <= _LONG:
+        return f"{two} and {len(rest) - 1} others"
+    return f"{first} and {len(rest)} other{'s' * (len(rest) > 1)}" if rest else first

@@ -128,10 +128,7 @@ def build_plan(
         [one.sensors for one in followed],
     )
     parts = {sensor: part_name(sensor, cooling).in_text for sensor in limited}
-    kinds = {
-        sensor: "Motherboard" if is_board(sensor) else part_name(sensor, cooling).name
-        for sensor in limited
-    }
+    kinds = {sensor: part_name(sensor, cooling).name for sensor in limited}
     averaged = {
         sensor: seconds
         for one in followed
@@ -160,7 +157,7 @@ def build_plan(
             )
             if rise is not None:
                 graph = _graph(result.name, one, speeds[fan], rise, taken_now)
-                graph = replace(graph, part=kinds[one.sensors[0]])
+                graph = replace(graph, part=kinds[one.sensors[0]], measures=one.sensors)
                 taken_now.add(graph.name.lower())
                 named.append((at, graph))
                 if rise.start_c < rise.limit_c:
@@ -176,7 +173,7 @@ def build_plan(
                     speeds[fan],
                     taken_now,
                 )
-                net = replace(net, part=kinds[one.sensors[0]])
+                net = replace(net, part=kinds[one.sensors[0]], measures=one.sensors)
                 taken_now.add(net.name.lower())
                 nets.append((at, net))
         graphs = [graph for _, graph in (*named, *nets)]

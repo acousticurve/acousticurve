@@ -71,6 +71,14 @@ def test_what_the_new_config_needs_counts_too() -> None:
     assert used_curves(Config().all(), ["Old mix"]) == USED | {"old mix", "old"}
 
 
+def test_an_unknown_field_that_has_a_name_in_it_keeps_all_curves() -> None:
+    fields: list[object] = ["Curve/Old", [{"Target": "Curve/Old"}]]
+    for field in fields:
+        config = Config()
+        config.section["Groups"] = field
+        assert used_curves(config.all()) is None
+
+
 def test_through_a_curve_that_follows_a_fan() -> None:
     config = Config()
     config.curves.append(sync(FRONT))

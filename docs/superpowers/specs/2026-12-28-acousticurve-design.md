@@ -1960,34 +1960,41 @@ a line are left out first, as they make equal curves look different. A "hottest"
 chosen for the fewest cards in all, and a sensor that saves no more than itself is not made. An exact solver found nothing
 better for the real result. There, 102 curves and 28 sensors become 65 and 32.
 
-**Joined curves.** Of each fan, the curves for one kind of part (`GraphCurve.part`: CPU, GPU, RAM, SSD, drive or motherboard)
+**Joined curves.** Of each fan, the curves for one part (`GraphCurve.part` and the same device, such as all cores of a CPU)
 become one on the hottest of its sensors, with the speed of the fastest at each temperature. So at the same temperatures no
 fan is slower than before. They are joined only if
+- their sensors are of one device. These get warm together. Two drives don't: one can be warm while the other is cool, and
+  would get the faster curve of it. With joined drives, one of 93 simulated PCs was 4.3 dB louder in a game to save 2 cards;
 - they have the same end, response times and hysteresis. So a part with another limit stays apart, and so do averaged and raw
   sensors;
 - they reach 100% within 0.5 °C of each other. That differs where a fan jumps over a humming range just below full speed.
-  100% then comes up to 0.5 °C sooner, never later;
+  At steady temperatures, 100% then comes up to 0.5 °C sooner, never later;
 - the fan gets no faster at the temperatures that the plan expects under full load, nor up to 5 °C above them. Else a hot
-  sensor gets the faster curve of a cool one. Without this rule, 9 of 93 simulated PCs ran a fan faster in the check of the new speeds, by up to
-  20 points, and the real result was 1.1 to 1.6 dB louder there. With it, the speeds of the check are the same, so a
-  confirmed result stays confirmed;
+  sensor gets the faster curve of a cool one, and the speeds are not those of the check any more. A sensor whose
+  expected temperature isn't known joins none. `GraphCurve.measures` names the sensors, also behind an average that the
+  config already has;
 - it saves cards.
 
-The real result then needs 49 curves and 26 sensors, 75 cards instead of 130. The two checks ask for the same speeds as before.
+The real result then needs 49 curves and 26 sensors, 75 cards instead of 130. The two checks ask for the same speeds as
+before, so a confirmed result stays confirmed.
+
+A limit for how much faster a joined curve may be at any temperature was counted too, instead of the rule about devices. With
+10 points the real result needs 83 cards and with 30 points 78, and it still joined two drives from 7 points on.
+
 One average of the hottest sensor instead of an average for each would save about 20 more. That is not done: it is louder
 when single cores jump, and FanControl had a fault with such chains after a restart
 (Rem0o/FanControl.Releases issue 1023, closed).
 
 What differs is the hysteresis. Without it, all speeds are the same. With it, the group waits as one part does: it may run
 at the speed for up to 2 °C less than its hottest part has, where another part's own curve could have been further. Once the
-hottest part has cooled down far enough, the speed goes to what the group needs now. 100% never comes later. In 5.7 hours of
+hottest part has cooled down far enough, the speed goes to what the group needs now. In tests
+with random moving temperatures, 100% never came later. In 5.7 hours of
 recorded temperatures, 0.65% of the speeds differed by more than one point, three times in all, for at most 150 s, and
 then the fans ran slower.
 
 In a closed loop, 93 random simulated PCs went through 8 situations each, with the export of 0.1.2 and with this one: 42.9
-cards became 29.9 on average. No part got more than 0.07 °C hotter at its peak. On average the fans were at most 0.05 dB
-louder in any situation. One PC was up to 4.3 dB louder in a game with slowly warming drives, far below full load: its warmer drive gets the
-curve of the other one, which starts 3 °C earlier. In all other runs it was less than 1 dB.
+cards became 30.1 on average. No part got more than 0.07 °C hotter at its peak. On average the fans were at most 0.02 dB
+louder in any situation, and the worst PC was 0.95 dB louder, under full load with all parts 5 °C warmer than in the test.
 
 **Not done.** Curves that are the same after a shift, as for RAM with a limit of 65 and an SSD with 70 °C: FanControl has a
 sensor that adds an offset, but its documentation does not say what it does when its source is missing, and it would save
@@ -1995,7 +2002,8 @@ about 4 more cards.
 
 **Checked** with the 11 simulated PCs with fans, each with its own config, with unused curves in it, and with a config of 0.1.2:
 all 32 295 speeds were the same as with the export of 0.1.2, with all temperatures alike and with each one alone warmer. None
-of these PCs has curves that join. The real result and 71 of 93 random simulated PCs need fewer cards.
+of these PCs has curves that join. The tests therefore also have one of the 93 random PCs, with a sensor for each core
+(`tests/data/many-cores.json`): 52 cards become 32.
 
 ## 10. Changes from the idea document
 

@@ -111,6 +111,9 @@ def _named(
             inside += map(_without_labels, objects(section, key))
         elif key not in ("Controls", "FanCurves"):
             inside.append({key: value})
+            words = {one.lower() for one in _texts(value)} - {*names}
+            if any(name in word for name in names for word in words):
+                return None
     outside = {k: v for k, v in config.items() if k != section_name(config)}
     if any(_may_name_curves(one, names) for one in (*inside, outside)):
         return None

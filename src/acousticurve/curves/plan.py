@@ -55,7 +55,9 @@ class GraphCurve:
     late: bool = False
     """It only speeds the fan up if the part stays too hot with the help of others."""
     part: str = ""
-    """What its sensor measures, such as "CPU". Curves of the same one can be joined."""
+    """What its sensor measures, such as "CPU"."""
+    measures: tuple[str, ...] = ()
+    """FanControl's own sensors behind it, which a new or an earlier average hides."""
 
 
 @dataclass(frozen=True)
