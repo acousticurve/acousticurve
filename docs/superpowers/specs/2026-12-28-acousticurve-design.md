@@ -1711,6 +1711,87 @@ that has it open may be the one that kept FanControl from writing. If people cho
 counts. In a review, the simulated app was ended at every line of this code, about 19,000 times with and without a restart
 of the PC: the user's config was never changed or lost.
 
+### 9.25 Saved results (2027-01-01)
+
+**Why.** People change fans, cases and seasons. The app opened only the newest sound test and the newest cooling test, and a
+check of the speeds overwrote the cooling result that it began with. People want to look at each one again, and use it.
+
+**What people get.** A page "Saved results", beside the path like the settings. One list, newest first, of every sound test,
+cooling test and set of curves. Each entry shows its date, the name that people gave it, its fans, and for the last two the
+limits and whether the speeds were confirmed together under load. Marks: "Open now", "In use" for the config that
+FanControl has, and "Matches your fans". People can name an entry, open it, use curves, and go back to their own config.
+
+**Opening** an entry makes it the result that the window works with, as the newest one is after a start: the pages Results,
+Cooling test and Curves show it. A line on them says from when it is, and leads back to the newest. A cooling test opens
+together with its sound test. The app opens it again at the next start. A new test takes its place.
+
+**Nothing is overwritten.** A test that goes on where it was stopped stays in its file. A check of the speeds, also with other
+limits, begins a new file once it has measured something, and the one before stays as it is. Curves already get a config of
+their own each time.
+
+**What belongs together.** A cooling result keeps the file name of its sound test, and a saved config those of both tests, in
+the app's own folder. For older files: the newest sound test from before the cooling test that has all its fans. If there is
+none, the entry says so and can only be looked at.
+
+**Do the fans still match?** FanControl knows headers, not fans. Compared are the tested fans and the temperatures with a
+limit, by identifier and name, fans in use that were not tested, and the RPM now against the RPM measured at the same
+percentage, in the latest round that has it. Four answers:
+
+| Answer | When | What is offered |
+|---|---|---|
+| fits | nothing differs | what the pages offer anyway |
+| cannot tell | a fan shows no RPM, or runs at a percentage that was not measured | the same, and a line that names the fan and asks people to check that it is still the same one |
+| check | the RPM of a fan differs by more than it does from day to day | only to look, and "Check the new speeds" |
+| test | a fan or a temperature is missing, or one is new | only to look, and the way to a new test |
+
+The tolerance for the RPM comes from recordings of real fans, not from a guess. A result that was measured in this window is
+not compared. The same rule holds for the newest result, for a saved config, and for what an assistant asks for.
+
+**A stopped check.** If a check is stopped before it has measured anything, the earlier result stays, with its confirmed
+speeds, in the window and in its file. The page says so, and its main button leads back to the curves.
+
+**Interfaces.**
+
+```python
+# ui/library.py
+type Kind = Literal["sound", "cooling", "curves"]
+
+@dataclass(frozen=True)
+class SavedEntry:
+    key: str                          # the file's name; for curves, the path of the config
+    kind: Kind
+    made: datetime
+    name: str                         # what people called it; empty if nothing
+    fans: tuple[tuple[str, str], ...]  # identifier and name
+    limits: Mapping[str, float]       # by temperature; empty for a sound test
+    finished: bool
+    checked: bool                     # the speeds were confirmed together
+    sound: str = ""                   # keys of what it belongs to; empty if nobody knows
+    cooling: str = ""
+
+class Library(Protocol):              # any thread; raises OSError or ValueError
+    def entries(self) -> Sequence[SavedEntry]: ...      # skips what cannot be read
+    def open_sound(self, key: str) -> SavedResult: ...
+    def open_cooling(self, key: str) -> SavedCooling: ...
+    def rename(self, key: str, name: str) -> None: ...  # empty: no name
+    def opened(self) -> tuple[str, str]: ...            # sound, cooling; empty: the newest
+    def remember_opened(self, sound: str, cooling: str) -> None: ...
+
+# ui/fit.py
+@dataclass(frozen=True)
+class Fit:
+    answer: Literal["fits", "cannot-tell", "check", "test"]
+    why: tuple[str, ...] = ()         # sentences for people
+
+def fit_of(result: CoolingResult, fans: Sequence[Fan],
+           temperatures: Sequence[Temperature], readings: Readings) -> Fit: ...
+
+# CoolingResult gets sound_file: str = ""
+# OwnConfigs.remember(saved, own, sound="", cooling=""), and made_from(saved) -> tuple[str, str]
+```
+
+Not part of this: deleting entries, separate setups of a PC, and comparing two results.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
