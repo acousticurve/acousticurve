@@ -285,6 +285,16 @@ def test_whether_the_speeds_use_the_limits_is_kept(tmp_path: Path) -> None:
     assert not load_cooling(path).up_to_limits, "a file from before this"
 
 
+def test_the_file_of_the_sound_test_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "result.json"
+    save_cooling(replace(RESULT, sound_file="Results 28 December.json"), path)
+    assert load_cooling(path).sound_file == "Results 28 December.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["sound_file"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert load_cooling(path).sound_file == "", "a file from before this"
+
+
 @pytest.mark.parametrize("has_gpu", [True, False, None])
 def test_whether_there_is_a_gpu_is_kept(tmp_path: Path, has_gpu: bool | None) -> None:
     path = tmp_path / "result.json"
