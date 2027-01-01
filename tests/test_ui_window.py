@@ -316,6 +316,43 @@ def test_everything_in_a_footer_has_its_own_place(
         )
 
 
+@pytest.mark.parametrize(
+    ("state", "button"),
+    [
+        ("curves-same-fans", "Save as a new config"),
+        ("cooling-same-fans", "Check the new speeds"),
+        ("saved-same-fans", "Use these curves"),
+    ],
+)
+def test_people_say_with_the_keyboard_that_the_fans_are_the_same(
+    opened: Open, state: str, button: str
+) -> None:
+    window = opened(state)
+    window.refresh()
+    assert not window.find(button).isEnabled()
+    (question,) = [name for name in window.names() if "Rear exhaust shows no" in name]
+    assert "cannot compare it with this test" in question
+    window.tab_to("No, I changed them")
+    window.tab_to("Yes, the same fans")
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    assert window.find(button).isEnabled()
+    assert "Yes, the same fans" not in window.names()
+
+
+@pytest.mark.parametrize("text_scale", [1.0, 2.25])
+def test_both_answers_about_the_fans_are_inside_the_page(
+    opened: Open, text_scale: float
+) -> None:
+    window = opened("curves-same-fans")
+    window.view.resize(900, 640)
+    window.bridge.shown.insert("text_scale", text_scale)
+    wait(100)
+    for name in ("No, I changed them", "Yes, the same fans"):
+        item = window.find(name)
+        assert item.mapRectToScene(item.boundingRect()).right() < 900 - 24
+
+
 def footer_parts(item: QQuickItem) -> list[QQuickItem]:
     """Its buttons and texts."""
     if not item.isVisible():

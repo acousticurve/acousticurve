@@ -82,6 +82,10 @@ class DemoLibrary:
         )
         return str(config)
 
+    def change(self, key: str) -> None:
+        """As if somebody had edited the config in FanControl."""
+        self._entries[key] = replace(self._entries[key], changed=True, checked=False)
+
     def free(self, folder: Path, name: str) -> Path:
         """As the app names its files: one for each test."""
         path, number = folder / f"{name}.json", 1

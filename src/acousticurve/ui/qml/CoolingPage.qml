@@ -134,6 +134,18 @@ PageFrame {
     }
 
     Gap {
+        size: 12
+        visible: page.cooling.same_fans ? true : false
+    }
+
+    SameFans {
+        asked: page.cooling.same_fans
+        width: parent.width
+
+        onSaid: same => page.actions.answer_same_fans(same)
+    }
+
+    Gap {
         size: page.cooling.messages.length > 0 ? 12 : 16
         visible: page.cooling.question ? true : false
     }

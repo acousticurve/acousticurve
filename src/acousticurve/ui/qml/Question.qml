@@ -31,9 +31,10 @@ Rectangle {
             width: parent.width
         }
 
-        Row {
+        Flow {
             spacing: Theme.px(12)
             visible: question.answer === "ask"
+            width: parent.width - x
             x: Theme.px(32) // below the words, not below their mark
 
             Push {

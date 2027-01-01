@@ -134,6 +134,7 @@ PageFrame {
         onOpens: key => page.actions.open_entry(key)
         onRevealed: row => page.reveal(row)
         onRenames: (key, name) => page.actions.rename_entry(key, name)
+        onSaysOfFans: same => page.actions.answer_same_fans(same)
         onUses: key => page.actions.use_entry(key)
     }
 }

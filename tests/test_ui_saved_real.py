@@ -148,7 +148,7 @@ def test_half_a_minute_of_steady_readings_tells_the_fans(
     now = _Now()
     seconds = 0.0
     comparison = Comparison(fit_of, now, lambda: seconds)
-    result = _with_rpm(CHECKED)
+    result = SavedCooling(_with_rpm(CHECKED), Path("Cooling 1 May.json"))
     answers: list[str] = []
     for _ in range(40):
         now.readings = Readings({"a": rpm, "b": 800.0}, {"a": 80.0, "b": 80.0}, {})

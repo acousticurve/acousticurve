@@ -316,6 +316,10 @@ class Bridge(QObject):
         self._do(lambda: self._pages.use_entry(key))
 
     @Slot(bool)
+    def answer_same_fans(self, same: bool) -> None:
+        self._do(lambda: self._pages.answer_same_fans(same))
+
+    @Slot(bool)
     def ask_to_go_back(self, asks: bool) -> None:
         self._do(lambda: self._pages.ask_to_go_back(asks))
 

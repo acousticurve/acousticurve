@@ -9,12 +9,15 @@ from assistants import accept, ask, let_in, number_of_request, refused
 from cooling_rig import CHECKED, HALF, WHOLE, CoolingRig
 
 from acousticurve.measure.cooling_model import CoolingResult
-from acousticurve.ui.fit import Fit
+from acousticurve.ui.comparison import ANSWER_FIRST, COMPARING
+from acousticurve.ui.fit import FanFit, Fit
 from acousticurve.ui.pages import CurvesPage, Next
 
 CHECK = Fit("check", ("Exhaust runs at 900 instead of 800 RPM at 50%.",))
 TEST = Fit("test", ("FanControl no longer shows Intake.",))
-UNSEEN = Fit("cannot-tell", ("Intake shows no RPM.",))
+MOVING = Fit("cannot-tell")
+NO_RPM = FanFit("b", "Intake", "cannot-tell", "Intake shows no RPM.", waits=False)
+UNSEEN = Fit("cannot-tell", (NO_RPM.why,), (NO_RPM,))
 
 
 @pytest.fixture
@@ -52,20 +55,149 @@ def test_a_result_of_the_same_fans_is_as_before(rig: CoolingRig) -> None:
     assert {id(one.result) for one in rig.compared} == {id(CHECKED)}
 
 
-def test_where_nobody_can_tell_a_line_says_which_fan(rig: CoolingRig) -> None:
+def test_curves_wait_until_every_fan_was_compared(rig: CoolingRig) -> None:
+    """Also those that an assistant asks for."""
+    rig.fit = MOVING
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    assert session.cooling_page().next == Next("Create curves"), "to look at them"
+    page = curves(rig)
+    assert page.next == Next("Save as a new config", COMPARING, enabled=False)
+    assert page.fans and page.same_fans is None
+    assert "still comparing" in session.why_not_save()
+    let_in(session)
+    assert "still comparing" in refused(session, "request-save-curves")
+    session.save_curves()
+    session.show_next()
+    session.pump()
+    assert rig.asked.saved == 0
+    says(rig, Fit("fits"))
+    assert session.curves_page().next == Next("Save as a new config")
+    assert session.why_not_save() == ""
+
+
+def test_so_does_the_switch_to_them(rig: CoolingRig) -> None:
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    curves(rig)
+    session.show_next()
+    rig.until(lambda: session.curves_page().state == "saved")
+    before, rig.fit = session.found, MOVING
+    session.connect()
+    rig.until(lambda: session.found is not None and session.found is not before)
+    rig.read(2)
+    following = session.curves_page().next
+    assert following == Next("Switch to it now", COMPARING, enabled=False)
+    assert "still comparing" in session.why_not_switch()
+    session.use_new_curves()
+    session.show_next()
+    session.pump()
+    assert rig.asked.used == 0
+
+
+@pytest.mark.parametrize("result", [HALF, WHOLE])
+def test_a_test_goes_on_only_with_fans_that_were_compared(
+    rig: CoolingRig, result: CoolingResult
+) -> None:
+    rig.fit = MOVING
+    rig.with_cooling(result)
+    session = rig.session
+    session.show("cooling")
+    following = session.cooling_page().next
+    assert (following.enabled, following.note) == (False, COMPARING)
+    session.show_next()
+    session.pump()
+    assert not session.testing
+    says(rig, Fit("fits"))
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].earlier is not None
+
+
+def test_a_new_test_does_not_wait_for_it(rig: CoolingRig) -> None:
+    rig.fit = MOVING
+    rig.with_cooling(CHECKED)
+    rig.session.begin_cooling_afresh()
+    assert rig.session.cooling_page().next.enabled
+
+
+def test_people_are_asked_about_a_fan_without_rpm(rig: CoolingRig) -> None:
     rig.fit = UNSEEN
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    assert session.cooling_page().same_fans is None, "nothing there waits for it"
+    page = curves(rig)
+    assert page.next == Next("Save as a new config", ANSWER_FIRST, enabled=False)
+    assert page.same_fans is not None
+    assert "Intake shows no RPM." in page.same_fans.text
+    session.show_next()
+    session.pump()
+    assert rig.asked.saved == 0
+    session.answer_same_fans(True)
+    page = session.curves_page()
+    assert page.same_fans is None and page.next == Next("Save as a new config")
+    rig.until(lambda: dict(rig.library.same_fans()) != {})
+    assert [*rig.library.same_fans()] == [("b", "Intake")]
+
+
+def test_an_assistant_cannot_answer_for_people(rig: CoolingRig) -> None:
+    rig.fit = UNSEEN
+    rig.with_cooling(CHECKED)
+    let_in(rig.session)
+    curves(rig)
+    said_no = refused(rig.session, "request-save-curves")
+    assert "a person has to answer" in said_no and "Intake shows no RPM." in said_no
+
+
+def test_a_fan_that_people_changed_needs_a_check(rig: CoolingRig) -> None:
+    rig.fit = UNSEEN
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    curves(rig)
+    session.answer_same_fans(False)
+    page = session.curves_page()
+    assert page.same_fans is None
+    assert page.next is not None and page.next.label == "Check the new speeds"
+    assert page.next.enabled
+    assert any("Intake is another fan now" in m.text for m in page.messages)
+    assert "another fan" in session.why_not_save()
+    session.pump()
+    assert dict(rig.library.same_fans()) == {}, "the next start asks again"
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_an_unfinished_test_asks_on_its_own_page(rig: CoolingRig, same: bool) -> None:
+    rig.fit = UNSEEN
+    rig.with_cooling(HALF)
+    session = rig.session
+    session.show("cooling")
+    rig.until(lambda: session.cooling_page().same_fans is not None)
+    assert session.cooling_page().next.note == ANSWER_FIRST
+    session.answer_same_fans(same)
+    page = session.cooling_page()
+    assert page.same_fans is None and page.next.enabled
+    assert page.next.label == ("Continue the test" if same else "Start a new test")
+
+
+def test_the_page_with_only_the_limits_asks_too(rig: CoolingRig) -> None:
+    """Its button would begin the check."""
+    rig.fit = UNSEEN
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    session.show("cooling")
+    session.change_cooling_limits()
+    page = session.cooling_page()
+    assert page.state == "before" and page.next.note == ANSWER_FIRST
+    assert page.same_fans is not None
+
+
+def test_what_was_noticed_besides_is_a_line(rig: CoolingRig) -> None:
+    note = "No curve watches Portable SSD yet."
+    rig.fit = Fit("fits", notes=(note,))
     rig.with_cooling(CHECKED)
     assert rig.session.cooling_page().next == Next("Create curves")
     assert curves(rig).next == Next("Save as a new config")
-    assert said(rig, "Intake shows no RPM.")
-    assert rig.session.why_not_save() == ""
-
-
-def test_a_fan_that_only_changes_its_speed_is_not_worth_a_line(rig: CoolingRig) -> None:
-    rig.with_cooling(CHECKED)
-    before = (rig.session.cooling_page(), curves(rig))
-    says(rig, Fit("cannot-tell"))
-    assert (rig.session.cooling_page(), rig.session.curves_page()) == before
+    assert said(rig, note)
 
 
 def test_another_rpm_leads_to_a_check_of_the_new_speeds(rig: CoolingRig) -> None:
@@ -144,26 +276,24 @@ def test_other_fans_lead_to_a_new_test(
     assert rig.setups[0].earlier is None
 
 
-def test_the_sound_test_of_the_same_result_helps_to_compare(rig: CoolingRig) -> None:
-    """A newer one could be of other fans."""
-    rig.with_cooling(replace(CHECKED, sound_file="Results 28 December.json"))
+def test_fans_are_compared_with_the_sound_test_that_is_open(rig: CoolingRig) -> None:
+    """The curves are made with it, whichever one the result began with."""
+    rig.with_cooling(replace(CHECKED, sound_file="Results 1 December.json"))
     assert rig.compared[-1].sound is rig.session.sound
-    rig.session.close()
-    other = CoolingRig(rig.folder)
-    other.with_cooling(replace(CHECKED, sound_file="Results 1 December.json"))
-    assert other.compared[-1].sound is None
-    other.session.close()
 
 
-def test_what_was_measured_in_this_window_is_not_compared(rig: CoolingRig) -> None:
-    rig.fit = TEST
-    rig.with_sound()
-    rig.begin_cooling()
-    rig.end_cooling(CHECKED)
-    rig.read(2)
-    assert rig.session.cooling_page().next == Next("Create curves")
-    assert curves(rig).next == Next("Save as a new config")
-    assert rig.compared == []
+def test_what_was_measured_in_this_window_is_of_these_fans(rig: CoolingRig) -> None:
+    for fit in (TEST, MOVING, UNSEEN):
+        rig.fit = fit
+        if rig.session.cooling_result is None:
+            rig.with_sound()
+            rig.begin_cooling()
+            rig.end_cooling(CHECKED)
+        rig.read(2)
+        assert rig.session.cooling_page().next == Next("Create curves")
+        page = curves(rig)
+        assert page.next == Next("Save as a new config") and page.same_fans is None
+        assert rig.session.why_not_save() == ""
 
 
 def test_curves_that_are_saved_already_are_not_used_for_other_fans(

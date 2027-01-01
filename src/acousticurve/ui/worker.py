@@ -2,7 +2,9 @@
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from pathlib import Path
 from queue import SimpleQueue
 
 from ..audio.capture import MicrophoneError
@@ -25,6 +27,18 @@ _FOR_THE_USER = (
     OSError,
 )
 """Their texts can be shown as they are."""
+
+
+@contextmanager
+def in_words() -> Generator[None]:
+    """What is wrong with a file, for people."""
+    try:
+        yield
+    except FileNotFoundError as error:
+        name = Path(error.filename or "").name
+        raise OSError(f"{name or 'The file'} is not there any more.") from error
+    except ValueError as error:
+        raise OSError(f"{error}") from error
 
 
 class Worker:

@@ -22,6 +22,7 @@ Item {
     signal renames(string name)
     signal asksToUse(bool asks)
     signal uses
+    signal saysOfFans(bool same)
 
     height: button.height + (actions.active ? actions.height : 0)
 
@@ -180,6 +181,7 @@ Item {
             onAsksToUse: asks => entryItem.asksToUse(asks)
             onOpens: entryItem.opens()
             onRenames: name => entryItem.renames(name)
+            onSaysOfFans: same => entryItem.saysOfFans(same)
             onUses: entryItem.uses()
         }
     }

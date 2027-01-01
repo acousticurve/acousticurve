@@ -570,6 +570,8 @@ class CoolingPage:
     steps_title: str = "What happens"
     fans_text: str = ""
     """Which fans are in the test, and which are not."""
+    same_fans: Message | None = None
+    """Whether the fans are still those of the test, if only people can say so."""
     question: Message | None = None
     """Whether the PC has a separate GPU, or what people answered."""
     gpu: GpuAnswer | Literal[""] = ""
@@ -641,6 +643,8 @@ class CurvesPage:
     """Of all fans together under that load."""
     notes: tuple[str, ...] = ()
     can_change_limits: bool = False
+    same_fans: Message | None = None
+    """Whether the fans are still those of the test, if only people can say so."""
 
 
 @dataclass(frozen=True)
@@ -708,6 +712,8 @@ class SavedChoice:
     asks: bool
     """People have to say again that FanControl is to switch."""
     messages: tuple[Message, ...]
+    same_fans: Message | None = None
+    """Whether the fans are still those of the test, if only people can say so."""
 
 
 @dataclass(frozen=True)
@@ -972,6 +978,10 @@ class Pages(Protocol):
         ...
 
     def use_entry(self, key: str) -> None: ...
+    def answer_same_fans(self, same: bool) -> None:
+        """To the question of the page that is open."""
+        ...
+
     def ask_to_go_back(self, asks: bool) -> None: ...
     def go_back_to_own(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...

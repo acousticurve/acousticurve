@@ -13,7 +13,13 @@ from ..limits import FITS_C
 from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from ..units import format_temperature
-from .comparison import COMPARING, fit_message, only_to_look
+from .comparison import (
+    fit_message,
+    fit_notes,
+    only_to_look,
+    question,
+    waits_for_fans,
+)
 from .cooling import Way
 from .cooling_advice import unconfirmed_advice
 from .cooling_results import (
@@ -25,7 +31,7 @@ from .cooling_results import (
     kept_cooler,
 )
 from .fans import Fans
-from .fit import Fit
+from .fit import FanFit, Fit
 from .gpu import Gpu
 from .heat import along_bar
 from .pages import CurveChart, CurvesPage, HeatRow, Message, Next, Points
@@ -38,7 +44,7 @@ from .services import (
     SavedCurves,
 )
 from .state import isolated, listed
-from .worker import Worker
+from .worker import Worker, in_words
 
 _LEAST_DB = 0.5
 _COLDEST_C = 20.0
@@ -86,6 +92,7 @@ class Curves:
         can_change_limits: Callable[[CoolingResult], bool],
         files: Callable[[], tuple[str, str]],
         fit: Callable[[], Fit | None],
+        asked: Callable[[], Sequence[FanFit]],
     ) -> None:
         """worker: the thread that FanControl has. sound, cooling: the latest tests.
         way_to_check: what the cooling page offers for trying the speeds together.
@@ -94,8 +101,9 @@ class Curves:
         can_change_limits: whether the cooling page offers that for this test.
         files: the names of the files that sound and cooling are in.
         fit: whether the fans of now are those of the cooling test. None while that is
-        not known."""
+        not known. asked: those of which only people can say so."""
         self._fit = fit
+        self._asked = asked
         self._files = files
         self._can_change_limits = can_change_limits
         self._too_high = too_high
@@ -235,6 +243,21 @@ class Curves:
             return ""
         return f"{message.fact} {message.text}"
 
+    def _not_compared(self) -> str:
+        """Why an assistant has to wait for an answer about the fans."""
+        asked = self._asked()
+        if not waits_for_fans(self._fit(), asked):
+            return ""
+        if not asked:
+            return (
+                "AcoustiCurve is still comparing the fans with this test. Try again in "
+                "a minute."
+            )
+        return (
+            "First a person has to answer in AcoustiCurve whether these are still the "
+            f"same fans. {' '.join(fan.why for fan in asked)}"
+        )
+
     # For an assistant's request, which a person has to accept
 
     def proposed(self) -> ProposedCurves | str | None:
@@ -252,6 +275,8 @@ class Curves:
             return why
         if page.state == "making":
             return "The curves are still being calculated. Try again in a few seconds."
+        if page.state == "ready" and (why := self._not_compared()):
+            return why
         if page.state == "ready" and page.next is not None:
             if not page.next.enabled:
                 why = [m.text for m in page.messages if m.mark == "problem"]
@@ -273,6 +298,8 @@ class Curves:
         if self._saved is None:
             return "No new curves have been saved since AcoustiCurve was opened."
         if why := self._only_to_look():
+            return why
+        if page.state == "saved" and (why := self._not_compared()):
             return why
         if page.state == "saved" and page.next is not None:
             return "" if page.next.enabled else page.next.note
@@ -343,9 +370,11 @@ class Curves:
             self._state = before
             done(text)
 
-        self._worker.submit(
-            lambda: self._services.use_curves(found.link, saved), used, failed
-        )
+        def work() -> None:
+            with in_words():
+                self._services.use_curves(found.link, saved)
+
+        self._worker.submit(work, used, failed)
 
     def why_not_go_back(self) -> str:
         if self.is_busy:
@@ -382,9 +411,11 @@ class Curves:
             self._state = before
             done(text)
 
-        self._worker.submit(
-            lambda: self._services.use_own_config(found.link, own), went_back, failed
-        )
+        def work() -> None:
+            with in_words():
+                self._services.use_own_config(found.link, own)
+
+        self._worker.submit(work, went_back, failed)
 
     # What the button does
 
@@ -433,9 +464,11 @@ class Curves:
         def failed(text: str) -> None:
             self._state, self._failed = "saved", text
 
-        self._worker.submit(
-            lambda: self._services.use_curves(found.link, saved), switched, failed
-        )
+        def work() -> None:
+            with in_words():
+                self._services.use_curves(found.link, saved)
+
+        self._worker.submit(work, switched, failed)
 
     # The page
 
@@ -550,7 +583,8 @@ class Curves:
         few = few_cores_notes(cooling, fahrenheit=fahrenheit)
         notes = (*_not_known(cooling), *few, *proposed.notes)
         fit = self._fit()
-        waits = self._fans.why_not_ready() or (COMPARING if fit is None else None)
+        asked = self._asked()
+        waits = self._fans.why_not_ready() or waits_for_fans(fit, asked) or None
         state: Literal["ready", "saving", "saved", "switching", "in-use"] = (
             self._state or "ready"
         )
@@ -648,6 +682,7 @@ class Curves:
                 text = "They are for the fans and temperatures that your PC had then."
         if about_fans := fit_message(fit):
             messages.insert(0, about_fans)
+        messages += fit_notes(fit)
         heat = _expected(proposed.expected, fahrenheit=fahrenheit)
         return CurvesPage(
             state,
@@ -660,6 +695,7 @@ class Curves:
             _loudness(proposed),
             notes,
             can_change_limits=not self.is_busy and self._can_change_limits(cooling),
+            same_fans=question(asked, following),
         )
 
 

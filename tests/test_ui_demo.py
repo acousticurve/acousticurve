@@ -506,6 +506,18 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: s.curves_page().title,
         "The curves of this test",
     ),
+    "curves-same-fans": (
+        lambda s: s.curves_page().same_fans is not None,
+        True,
+    ),
+    "cooling-same-fans": (
+        lambda s: s.cooling_page().same_fans is not None,
+        True,
+    ),
+    "saved-same-fans": (
+        lambda s: (choice := s.saved_page().choice) and choice.use.enabled,
+        False,
+    ),
     "cooling-other-fan": (
         lambda s: s.cooling_page().next.label,
         "Check the new speeds",

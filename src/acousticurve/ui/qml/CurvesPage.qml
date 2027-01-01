@@ -64,6 +64,18 @@ PageFrame {
         width: parent.width
     }
 
+    Gap {
+        size: 12
+        visible: page.curves.same_fans ? true : false
+    }
+
+    SameFans {
+        asked: page.curves.same_fans
+        width: parent.width
+
+        onSaid: same => page.actions.answer_same_fans(same)
+    }
+
     HeatPanel {
         heat: page.curves.heat
         text: "Under full load, parts can get as warm as their limits. Above a limit, the fans that cool this part speed up to 100%. If that is not enough, all fans do. " + page.curves.loudness

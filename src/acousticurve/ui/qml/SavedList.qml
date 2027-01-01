@@ -15,6 +15,7 @@ Panel {
     signal renames(string key, string name)
     signal asksToUse(bool asks)
     signal uses(string key)
+    signal saysOfFans(bool same)
 
     // The row that people have just selected. Only then may the page move.
     signal revealed(Item row)
@@ -72,6 +73,7 @@ Panel {
                 onHeightChanged: reveal()
                 onOpens: list.opens(entry.key)
                 onRenames: name => list.renames(entry.key, name)
+                onSaysOfFans: same => list.saysOfFans(same)
                 onUses: list.uses(entry.key)
                 onYChanged: reveal()
 

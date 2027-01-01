@@ -88,6 +88,7 @@ from .services import (
     CoolingSetup,
     LiveMicrophone,
     ProposedCurves,
+    SavedCooling,
     SavedCurves,
     SavedResult,
     Services,
@@ -184,6 +185,7 @@ class Session:
             self._sound_profile,
             self._sound_file,
             self._compared,
+            self._comparison.asked,
         )
         self._curves = Curves(
             services.cooling,
@@ -198,6 +200,7 @@ class Session:
             self._cooling.can_change_limits,
             self._files,
             lambda: self._cooling.fit,
+            lambda: self._cooling.asked,
         )
         self._kept = Saved(
             services.library,
@@ -208,6 +211,7 @@ class Session:
             today,
             self._files,
             lambda: self._cooling.fit,
+            lambda: self._cooling.asked,
             self._open,
             self._why_busy,
         )
@@ -250,6 +254,8 @@ class Session:
         self._restart_covered = True
 
         self._result: SoundTestResult | None = None
+        self._loaded_sound: SavedResult | None = None
+        """The latest one from a file. A test in this window has another result."""
         self._file = _File()
         self._last_saved: SoundTestResult | None = None
         self._can_save = False
@@ -310,6 +316,7 @@ class Session:
             if (sound := self._sound_profile()) is not None and sound.fans:
                 self._gpu.look_once()  # the cooling test comes next
             self._comparison.look()
+            self._cooling.compare()
             self._kept.look()
             if self.page == "curves":
                 self._curves.look()
@@ -332,11 +339,13 @@ class Session:
     def _sound_file(self) -> str:
         return "" if self._saved_file is None else self._saved_file.name
 
-    def _compared(self, result: CoolingResult) -> Fit | None:
-        """A newer sound test than that of the result may be of other fans."""
-        own = result.sound_file or self._kept.sound_of(self._cooling.file_name)
-        same = own and own == self._sound_file()
-        return self._comparison.of(result, self._sound_profile() if same else None)
+    def _compared(self, cooling: SavedCooling) -> Fit | None:
+        """With the sound test that the curves are made with."""
+        sound = self._loaded_sound
+        if self._result is None or (sound and sound.result is self._result):
+            return self._comparison.of(cooling, sound if self._result else None)
+        heard = SavedResult(self._result, self._saved_file or Path())
+        return self._comparison.of(cooling, heard, just_heard=True)
 
     def _sound_profile(self) -> Profile | None:
         return None if self._result is None else self._result.profile
@@ -1316,6 +1325,7 @@ class Session:
             self._go("results")
 
     def _open_sound(self, saved: SavedResult | None) -> None:
+        self._loaded_sound = saved
         self._result = None if saved is None else saved.result
         self._file = _File(None if saved is None else saved.path)
         self._saved_file = None if saved is None else saved.path
@@ -1370,6 +1380,14 @@ class Session:
 
     def use_entry(self, key: str) -> None:
         self._kept.use(key)
+
+    def answer_same_fans(self, same: bool) -> None:
+        if self.testing:
+            return
+        if self.page == "saved" and not self._kept.chose_the_open_one:
+            self._kept.answer_same_fans(same)
+        else:
+            self._cooling.say_of_fans(self._kept.say_of_fans, same=same)
 
     def ask_to_go_back(self, asks: bool) -> None:
         self._kept.ask_to_go_back(asks)
