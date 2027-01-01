@@ -207,6 +207,8 @@ def _with_many_cooled(state: str, folder: Path, turn: Callable[[], object]) -> S
     session.show("cooling")
     if state == "many-cooling-running":
         there = Event()
+        # It looks for the GPU first, and takes no press until then.
+        until(session, lambda: session.cooling_page().next.enabled, turn)
 
         def arrived() -> None:
             pc.pace = 0.05
