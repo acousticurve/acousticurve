@@ -313,7 +313,7 @@ fan.
 | Where | What |
 | --- | --- |
 | `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, the recording of normal use, and the name of the file with your sound test. It is saved after every step. A check of the new speeds gets a file of its own. |
-| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path, and the files of the two tests that it was made from. |
+| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path, the files of the two tests that it was made from, and a checksum that shows whether the config was changed later. If this file is damaged, it is kept as `own-configs (damaged).json` and a new one is started. |
 | `saved-results.json` in the same folder | The names that you gave your results, and which result was open last. |
 | FanControl's folder for configs | The new config, once you save it. |
 
