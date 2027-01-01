@@ -32,6 +32,7 @@ from acousticurve.measure.cooling_model import (
     Load,
     TemperatureLog,
 )
+from acousticurve.measure.cooling_store import load_cooling
 from acousticurve.ui import desktop, real_cooling
 from acousticurve.ui.cooling_results import spins_from
 from acousticurve.ui.own_config import OWN_CONFIGS, OwnConfigs
@@ -237,15 +238,11 @@ def test_results_are_kept_by_day_and_the_latest_is_loaded(
     assert latest.measured == date.today()
 
 
-def test_of_two_results_of_one_second_the_later_one_is_the_latest(
-    tmp_path: Path,
-) -> None:
+def test_two_results_of_one_second_have_their_own_times(tmp_path: Path) -> None:
+    """Else it depends on the drive which of them is the latest."""
     services = real_cooling.real_cooling(tmp_path, tmp_path, lambda: tmp_path / "x")
-    paths = [services.save(CHECKED, None) for _ in range(6)]
-    for last in (*paths, *reversed(paths)):
-        services.save(CHECKED, last)
-        latest = services.load_latest()
-        assert latest is not None and latest.path == last
+    times = [load_cooling(services.save(CHECKED, None)).measured for _ in range(6)]
+    assert len({*times}) == 6 and times == sorted(times)
 
 
 @pytest.mark.parametrize(
