@@ -592,6 +592,15 @@ def test_shows_every_state_of_the_design(tmp_path: Path, state: DemoState) -> No
         session.close()
 
 
+def test_lost_fans_of_the_demo_do_not_hold_up_its_end(tmp_path: Path) -> None:
+    session = DemoSession(tmp_path, "cooling-lost")
+    session.start()
+    until(session, lambda: session.arrived, 120)
+    before = time.monotonic()
+    session.close()
+    assert time.monotonic() - before < 30
+
+
 def test_every_state_is_looked_at() -> None:
     states: tuple[DemoState, ...] = get_args(DemoState.__value__)
     assert set(LOOKS) == set(states)

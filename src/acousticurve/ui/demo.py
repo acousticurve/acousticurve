@@ -1150,6 +1150,12 @@ class DemoSession(Session):
         elif state != "cooling-stopping":
             yield lambda: not self.testing
 
+    @override
+    def close(self) -> None:
+        if self._pc.hangs is not None:
+            self._pc.hangs.set()
+        super().close()
+
     def _go_to(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         """Yields what to wait for before the next step."""
         if (before := _LIKE.get(state)) is not None:
