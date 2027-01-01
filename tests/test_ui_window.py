@@ -290,15 +290,17 @@ FOOTERS = (
 )
 
 
-@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.25])
 @pytest.mark.parametrize("state", FOOTERS)
-def test_everything_in_a_footer_has_its_own_place(
-    opened: Open, state: str, text_scale: float
-) -> None:
+def test_everything_in_a_footer_has_its_own_place(opened: Open, state: str) -> None:
     window = opened(state)
     window.view.resize(900, 640)
-    window.bridge.shown.insert("text_scale", text_scale)
-    wait(100)
+    for text_scale in (1.0, 1.5, 2.25):
+        window.bridge.shown.insert("text_scale", text_scale)
+        wait(100)
+        check_footer(window)
+
+
+def check_footer(window: Opened) -> None:
     page = next(i for i in window.items() if i.property("viewHeight") is not None)
     foot = page.childItems()[-1]
     inside = foot.mapRectToScene(foot.boundingRect())

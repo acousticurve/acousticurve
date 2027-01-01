@@ -1,5 +1,7 @@
+import gc
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,14 @@ def no_startup_entry(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(RunKey, "add", refuse)
     monkeypatch.setattr(RunKey, "remove", nothing)
+
+
+@pytest.fixture(autouse=True)
+def no_garbage_stays() -> Iterator[None]:
+    """After a test with a window, Python's own collector is off in this process."""
+    yield
+    if not gc.isenabled():
+        gc.collect()
 
 
 @pytest.fixture(scope="session")

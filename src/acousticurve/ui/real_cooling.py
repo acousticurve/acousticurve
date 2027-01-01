@@ -186,7 +186,7 @@ class _Run:
 
 
 def _with_time(result: CoolingResult) -> CoolingResult:
-    return replace(result, measured=datetime.now().isoformat(timespec="seconds"))
+    return replace(result, measured=datetime.now().isoformat())
 
 
 def _save(result: CoolingResult, path: Path | None, folder: Path) -> Path:
