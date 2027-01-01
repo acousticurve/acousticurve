@@ -1527,3 +1527,93 @@ def test_people_hear_that_fancontrol_started_without_their_config(
     nowhere.unlink()
     with pytest.raises(FanControlError, match="Load your config in FanControl"):
         remind(setup.fake, setup.work, setup.startup)
+
+
+@pytest.mark.parametrize("unreadable", [1, 2])
+def test_a_note_that_cannot_be_read_is_looked_at_again(
+    setup: Setup, unreadable: int
+) -> None:
+    setup.link.begin([EXHAUST], 25)
+    setup.fake.held, setup.fake.unreadable = 1, unreadable
+    setup.link.end()
+    assert setup.fake.remembered_config() == setup.fake.config
+    setup.assert_given_back()
+
+
+def test_a_note_that_cannot_be_read_keeps_nobody_from_connecting(
+    setup: Setup,
+) -> None:
+    setup.fake.unreadable = 1
+    remind(setup.fake, setup.work, setup.startup)
+    assert setup.fake.loads == []
+
+
+def test_nothing_is_said_while_fancontrol_is_still_starting(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It has no config yet, and then takes up the one that it noted."""
+    gone = setup.fake.config.with_name("acousticurve-test-1.json")
+    monkeypatch.setattr(setup.fake, "remembered_config", lambda: gone)
+    monkeypatch.setattr(setup.fake, "current_config", lambda: gone.parent)
+    remind(setup.fake, setup.work, setup.startup)
+    assert setup.fake.loads == []
+
+
+def test_the_users_config_is_found_when_fancontrol_started_without_any(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The PC restarted after the test's config was deleted, and before all was done."""
+    setup.link.begin([EXHAUST], 25)
+    nowhere = setup.fake.config.with_name("userConfig.json")
+    nowhere.write_bytes(setup.before)
+    setup.fake.load_config(nowhere)
+    nowhere.unlink()
+    monkeypatch.setattr(link_module, "connect_rpc", lambda: setup.fake)
+    setup.watchdog.stop()
+    assert recover(setup.work)
+    assert setup.fake.current_config() == setup.fake.config
+
+
+class Died(BaseException):
+    pass
+
+
+def test_a_config_that_people_chose_is_found_after_a_crash_too(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.link.begin([EXHAUST], 25)
+    other = setup.fake.config.with_name("other.json")
+    other.write_bytes(setup.before)
+    setup.fake.held = 1
+    setup.fake.load_config(other)
+
+    def die(path: Path) -> None:
+        if path != other:
+            setup.fake.on_load = lambda path: None
+            raise Died
+
+    setup.fake.on_load = die
+    with pytest.raises(Died):
+        setup.link.end()
+    assert setup.fake.current_config() != other, "it died with the copy loaded"
+    monkeypatch.setattr(link_module, "connect_rpc", lambda: setup.fake)
+    assert recover(setup.work)
+    assert setup.fake.current_config() == setup.fake.remembered_config() == other
+
+
+def test_a_config_that_people_load_meanwhile_stays(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    other = setup.fake.config.with_name("other.json")
+    other.write_bytes(setup.before)
+    setup.fake.held = 1
+    looks = setup.fake.current_config
+
+    def switch(path: Path) -> None:
+        # The copy of their config is there, and they load another one.
+        if path.name.startswith("acousticurve-test-") and looks() == path:
+            setup.fake.on_load = lambda path: None
+            setup.fake.load_config(other)
+
+    setup.fake.on_load = switch
+    setup.link.end()
+    assert setup.fake.current_config() == setup.fake.remembered_config() == other

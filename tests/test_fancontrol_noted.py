@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from acousticurve.fancontrol.model import FanControlError
 from acousticurve.fancontrol.noted import noted_config
 
 
@@ -29,9 +30,27 @@ def test_a_config_in_fancontrols_own_folder(
     assert written(tmp_path, json.dumps(noted)) == there
 
 
-@pytest.mark.parametrize("content", ["", "{", "[]", "{}"])
-def test_nobody_can_tell(tmp_path: Path, content: str) -> None:
-    assert written(tmp_path, content) is None
+def test_another_fancontrol_may_note_something_else(tmp_path: Path) -> None:
+    assert written(tmp_path, "{}") is None
+
+
+@pytest.mark.parametrize("content", ["", "{"])
+def test_a_file_that_is_being_written_can_be_read_later(
+    tmp_path: Path, content: str
+) -> None:
+    with pytest.raises(FanControlError):
+        written(tmp_path, content)
+
+
+def test_a_file_that_another_program_has_for_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object, **_known: object) -> str:
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+    with pytest.raises(FanControlError):
+        noted_config(tmp_path)
 
 
 def test_there_is_no_such_file(tmp_path: Path) -> None:

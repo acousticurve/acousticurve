@@ -179,12 +179,18 @@ def remind(
 
     loaded: the app itself has just loaded the one in use, so that any other is wrong.
     """
-    noted = rpc.remembered_config()
-    if noted is None or not (loaded or is_test_config(noted)):
+    try:
+        noted = rpc.remembered_config()
+    except FanControlError as error:
+        _logger.warning("%s", error)
+        noted = None
+    if not loaded and (noted is None or not is_test_config(noted)):
         return
     current = rpc.current_config()
     if is_test_config(current):
         return  # whoever asks for the user's config hears about it
+    if not current.name or current.is_dir():
+        return  # it is still starting
     if not current.is_file():
         raise FanControlError(
             "FanControl started without your config, so it doesn't control your fans. "

@@ -176,6 +176,10 @@ class FakeFanControl:
         notes the config that it starts with. It goes without the note, says nothing,
         and does not catch up when the same config is loaded again."""
         self._noted = folder / "noted.txt"
+        self.unreadable = 0
+        """So many looks at that file fail."""
+        self.on_load: Callable[[Path], None] = lambda path: None
+        """After each load that worked."""
         self.load_is_lost = False
         """It says yes, but goes on with the config it had."""
         self.drops_on_load = False
@@ -241,6 +245,9 @@ class FakeFanControl:
         return self.loads[-1] if self.loads else self.config
 
     def remembered_config(self) -> Path | None:
+        if self.unreadable:
+            self.unreadable -= 1
+            raise FanControlError("The file cannot be read now.")
         if self._noted.exists():
             return Path(self._noted.read_text(encoding="utf-8"))
         return self.config
@@ -260,6 +267,7 @@ class FakeFanControl:
                 self.held -= 1
             else:
                 self._noted.write_text(str(path), encoding="utf-8")
+        self.on_load(path)
         if self.drops_on_load:
             self.answers = False
             raise FanControlError("FanControl is not answering.")

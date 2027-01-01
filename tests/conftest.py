@@ -5,7 +5,22 @@ from pathlib import Path
 import pytest
 from PySide6.QtGui import QGuiApplication
 
+from acousticurve.fancontrol.startup import RunKey
 from acousticurve.ui.window import make_application
+
+
+@pytest.fixture(autouse=True)
+def no_startup_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test changes what Windows starts on this PC. A real test may need it."""
+
+    def refuse(_key: RunKey, _command: str) -> None:
+        raise OSError("not in a test")
+
+    def nothing(_key: RunKey) -> None:
+        pass
+
+    monkeypatch.setattr(RunKey, "add", refuse)
+    monkeypatch.setattr(RunKey, "remove", nothing)
 
 
 @pytest.fixture(scope="session")
