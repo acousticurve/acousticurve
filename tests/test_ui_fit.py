@@ -1,0 +1,392 @@
+"""Whether the PC still has the fans and parts that a saved result is from."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+
+import pytest
+from cooling_results import CPU, EVERYTHING, FULL_C, GPU, NOTHING
+
+from acousticurve.analysis import FanResult, StepResult
+from acousticurve.fancontrol.model import Fan, Readings, Temperature
+from acousticurve.measure.cooling_model import CoolingResult, CoolingTestPlan
+from acousticurve.measure.cooling_step import MeasuredStep
+from acousticurve.profile.store import Profile
+from acousticurve.ui.fit import Fit, SteadyReadings, fit_of
+
+INTAKE: Mapping[float, float] = {100: 2000, 80: 1670, 60: 1330, 40: 915}
+EXHAUST: Mapping[float, float] = {100: 1480, 80: 1260, 60: 1010, 40: 710}
+SLOW_MODEL: Mapping[float, float] = {100: 1470, 80: 1180, 60: 890, 40: 590}
+NAMES = {"in": "Intake", "out": "Exhaust"}
+SOUND_PERCENTS = (100.0, 90.0, 80.0, 70.0, 60.0, 50.0, 40.0, 30.0, 25.0, 20.0)
+
+
+def step(percent: float, rpm: Mapping[str, float]) -> MeasuredStep:
+    """All fans at the same percentage. The pump is not in the test."""
+    return MeasuredStep(
+        EVERYTHING,
+        dict.fromkeys(NAMES, percent),
+        FULL_C,
+        settled=True,
+        asked=percent,
+        rpm={**rpm, "pump": 2800.0},
+        others={"pump": 100.0},
+    )
+
+
+def saved(
+    intake: Mapping[float, float] = INTAKE,
+    exhaust: Mapping[float, float] = EXHAUST,
+    *,
+    keeps_rpm: bool = True,
+) -> CoolingResult:
+    """keeps_rpm: not if an earlier version made the test."""
+    steps = [step(p, {"in": intake[p], "out": exhaust[p]}) for p in intake]
+    if not keeps_rpm:
+        steps = [replace(one, rpm={}, others={}) for one in steps]
+    return CoolingResult(
+        CoolingTestPlan.quick(tuple(NAMES)),
+        NAMES,
+        {CPU: "CPU Package", GPU: "GPU Core", "/lpc/x/temperature/0": "Board"},
+        {CPU: 85.0, GPU: 80.0},
+        steps,
+        NOTHING,
+        (),
+    )
+
+
+FANS = [
+    Fan("in", "Intake", has_speed_signal=True, maybe_pump=False),
+    Fan("out", "Exhaust", has_speed_signal=True, maybe_pump=False),
+    Fan("pump", "Pump", has_speed_signal=True, maybe_pump=True),
+]
+PARTS = [
+    Temperature(CPU, "CPU Package", 85),
+    Temperature(GPU, "GPU Core", 80),
+    Temperature("/lpc/x/temperature/0", "Board", 80, guarded=False),
+]
+
+
+def now(**fans: tuple[float | None, float | None]) -> Readings:
+    """percent and RPM of each fan."""
+    shown = {"in": (40.0, 915.0), "out": (40.0, 710.0), "pump": (100.0, 2800.0)} | fans
+    return Readings(
+        {fan: rpm for fan, (_, rpm) in shown.items()},
+        {fan: percent for fan, (percent, _) in shown.items()},
+        {CPU: 45.0, GPU: 40.0},
+    )
+
+
+def fit(readings: Readings, sound: Profile | None = None) -> Fit:
+    return fit_of(saved(), FANS, PARTS, readings, sound)
+
+
+def heard(rpm: Mapping[float, float | None], fan: str = "in") -> Profile:
+    steps = [
+        StepResult(p, r, -60, 1, at_background=False, steady=True, tones=[], pulses=[])
+        for p, r in rpm.items()
+    ]
+    result = FanResult(NAMES[fan], fan, steps, [], [], [], [], [])
+    return Profile("Desk Mic", "desk", "shared", None, [result])
+
+
+def test_the_same_fans_fit() -> None:
+    assert fit(now()) == Fit("fits")
+
+
+@pytest.mark.parametrize("off", [0.95, 0.97, 1.03, 1.05])
+def test_what_changes_from_day_to_day_still_fits(off: float) -> None:
+    assert fit(now(**{"in": (40, 915 * off), "out": (80, 1260 * off)})).answer == "fits"
+
+
+def test_a_model_with_another_speed_is_noticed() -> None:
+    found = fit(now(**{"in": (40, 590)}))
+    assert found.answer == "check"
+    assert found.why == (
+        "Intake runs at about 590 RPM at 40%. In the test it was about 920 RPM.",
+    )
+
+
+def test_two_fans_on_each_others_headers_are_both_named() -> None:
+    found = fit(now(**{"in": (40, 710), "out": (40, 915)}))
+    assert found.answer == "check"
+    assert [text.split()[0] for text in found.why] == ["Intake", "Exhaust"]
+
+
+def test_two_models_can_have_one_speed_at_one_percentage() -> None:
+    """These two only differ by 1% at 100%, and by 17% at 40%."""
+    result = saved(intake=EXHAUST)
+    assert fit_of(result, FANS, PARTS, now(**{"in": (100, 1470)})).answer == "fits"
+    assert fit_of(result, FANS, PARTS, now(**{"in": (40, 590)})).answer == "check"
+
+
+def test_another_fan_of_the_same_model_fits() -> None:
+    assert fit(now(**{"in": (40, 921)})).answer == "fits"
+
+
+def test_the_latest_round_counts() -> None:
+    """Somebody cleaned the filter, and checked the speeds again."""
+    result = saved()
+    result = replace(result, checks=[step(40, {"in": 1100, "out": 710})])
+    again = now(**{"in": (40, 1090)})
+    assert fit_of(result, FANS, PARTS, again).answer == "fits"
+    assert fit_of(saved(), FANS, PARTS, again).answer == "check"
+
+
+@pytest.mark.parametrize(("rpm", "answer"), [(1130, "fits"), (700, "check")])
+def test_between_two_measured_percentages_the_line_counts(
+    rpm: float, answer: str
+) -> None:
+    assert fit(now(**{"in": (50, rpm)})).answer == answer
+
+
+@pytest.mark.parametrize("percent", [39.0, 25.0, 0.0])
+def test_nothing_is_compared_beyond_what_was_measured(percent: float) -> None:
+    found = fit(now(**{"in": (percent, 600)}))
+    assert found.answer == "cannot-tell"
+    assert found.why == (
+        f"Intake runs at {percent:.0f}%, and the tests have no RPM for that. "
+        + "Check that it is still the same fan.",
+    )
+
+
+def test_the_sound_test_knows_the_slow_speeds() -> None:
+    sound = heard({40: 925, 30: 700, 20: 478})
+    assert fit(now(**{"in": (25, 588)}), sound).answer == "fits"
+    assert fit(now(**{"in": (25, 380)}), sound).answer == "check"
+    assert fit(now(**{"in": (18, 380)}), sound).answer == "cannot-tell"
+
+
+def test_the_cooling_test_counts_before_the_sound_test() -> None:
+    """It is the later one, with all fans running."""
+    assert fit(now(), heard({50: 1300, 40: 1200, 30: 1000})).answer == "fits"
+
+
+@pytest.mark.parametrize("percent", [25.0, 32.0, 20.0])
+def test_nothing_is_compared_where_the_fan_stood_still(percent: float) -> None:
+    """Whether it turns there depends on the speed that it had before."""
+    sound = heard({40: 925, 35: 820, 30: 0, 25: 0, 20: 0})
+    for rpm in (0.0, 640.0):
+        assert fit(now(**{"in": (percent, rpm)}), sound).answer == "cannot-tell"
+
+
+def test_a_step_in_which_the_fan_stood_still_is_no_speed_of_it() -> None:
+    """The cooling test keeps 0% for it, whatever the fan was asked for."""
+    stood = replace(step(25, {"in": 3, "out": 500}), percents={"in": 0.0, "out": 25.0})
+    result = replace(saved(), checks=[stood])
+    for shown in ((0.0, 500.0), (20.0, 480.0), (0.0, 0.0)):
+        found = fit_of(result, FANS, PARTS, now(**{"in": shown}))
+        assert found.answer == "cannot-tell"
+
+
+def test_a_fan_that_no_longer_turns_is_noticed() -> None:
+    found = fit(now(**{"in": (80, 0)}))
+    assert found.answer == "check"
+    assert found.why == (
+        "Intake does not turn at 80%. In the test it ran at about 1670 RPM.",
+    )
+
+
+def test_a_slow_fan_that_has_not_started_says_nothing() -> None:
+    """It turned at 40% in the test, as it came from a faster speed."""
+    found = fit(now(**{"in": (40, 0)}))
+    assert found.answer == "cannot-tell" and "stands still" in found.why[0]
+
+
+@pytest.mark.parametrize("rpm", [None, 0.0])
+def test_a_fan_without_rpm_cannot_be_told(rpm: float | None) -> None:
+    silent = dict.fromkeys(INTAKE, 0.0)
+    for result in (saved(), saved(intake=silent)):
+        if rpm is not None and result.steps[0] != saved(intake=silent).steps[0]:
+            continue
+        found = fit_of(result, FANS, PARTS, now(**{"in": (80, rpm)}))
+        assert found.answer == "cannot-tell"
+        assert found.why == (
+            "FanControl shows no RPM for Intake. Check that it is still the same fan.",
+        )
+
+
+def test_a_result_without_any_rpm_cannot_be_told() -> None:
+    """Of an earlier version, and of fans that had no RPM then."""
+    found = fit_of(saved(keeps_rpm=False), FANS, PARTS, now())
+    assert found.answer == "cannot-tell" and len(found.why) == 2
+    assert found.why[0].startswith("The tests have no RPM of Intake.")
+
+
+def test_a_fan_that_changes_its_speed_never_counts_as_another_one() -> None:
+    """Nor does it need a sentence, as that is over soon."""
+    assert fit(now(**{"in": (None, 1900)})) == Fit("cannot-tell")
+    assert fit(SteadyReadings().latest()) == Fit("cannot-tell")
+    found = fit(now(**{"in": (None, 1900), "out": (None, None)}))
+    assert found.why == (
+        "FanControl shows no RPM for Exhaust. Check that it is still the same fan.",
+    )
+
+
+@pytest.mark.parametrize(("rpm", "answer"), [(430, "fits"), (480, "check")])
+def test_a_slow_fan_may_be_off_by_more_percent(rpm: float, answer: str) -> None:
+    """A real one had these 430 RPM after 380 at the same percentage."""
+    sound = heard({25: 380, 20: 341})
+    assert fit(now(**{"in": (25, rpm)}), sound).answer == answer
+
+
+# Fans and parts that are there or not
+
+
+def test_a_fan_that_is_gone_needs_a_new_test() -> None:
+    found = fit_of(saved(), FANS[1:], PARTS, now())
+    assert found == Fit("test", ("FanControl no longer shows Intake.",))
+
+
+def test_a_new_fan_needs_a_new_test() -> None:
+    more = [*FANS, Fan("x", "Side fan", has_speed_signal=True, maybe_pump=False)]
+    found = fit_of(saved(), more, PARTS, now(x=(40, 700)))
+    assert found == Fit("test", ("Side fan was not there in the test.",))
+
+
+def test_a_pump_that_was_left_out_of_the_test_is_not_new() -> None:
+    assert fit(now(pump=(70, 1900))).answer == "fits"
+
+
+def test_an_old_result_does_not_call_other_fans_new() -> None:
+    """It does not say which fans were there and not in the test."""
+    found = fit_of(saved(keeps_rpm=False), FANS, PARTS, now())
+    assert not any("Pump" in text for text in found.why)
+
+
+def test_another_name_on_the_same_header_needs_a_new_test() -> None:
+    """FanControl can number its sensors anew after an update."""
+    other = [replace(FANS[0], name="Radiator"), *FANS[1:]]
+    found = fit_of(saved(), other, PARTS, now())
+    assert found.answer == "test"
+    assert found.why == (
+        'FanControl now shows "Radiator" in place of "Intake". If you only '
+        + "renamed it, give it its old name in FanControl.",
+    )
+
+
+def test_a_part_that_is_gone_or_another_one_needs_a_new_test() -> None:
+    gone = fit_of(saved(), FANS, PARTS[:1], now())
+    assert gone == Fit("test", ("FanControl no longer shows GPU Core.",))
+    other = [PARTS[0], replace(PARTS[1], name="Other GPU Core"), PARTS[2]]
+    found = fit_of(saved(), FANS, other, now())
+    assert found.answer == "test" and '"Other GPU Core"' in found.why[0]
+
+
+def test_only_a_new_part_that_would_get_a_limit_counts() -> None:
+    drive = Temperature("/nvme/3/temperature/0", "New Drive", 70)
+    found = fit_of(saved(), FANS, [*PARTS, drive], now())
+    assert found == Fit("test", ("New Drive was not there in the test.",))
+    board = Temperature("/lpc/x/temperature/7", "Temperature #7", 80, guarded=False)
+    mixed = Temperature("Mix/My mix", "My mix", 80)
+    assert fit_of(saved(), FANS, [*PARTS, board, mixed], now()).answer == "fits"
+
+
+def test_a_part_without_a_limit_may_go() -> None:
+    assert fit_of(saved(), FANS, PARTS[:2], now()).answer == "fits"
+
+
+def test_the_worst_answer_counts() -> None:
+    both = now(**{"in": (40, 590), "out": (25, 400)})
+    assert fit(both).answer == "check" and len(fit(both).why) == 1
+    assert fit_of(saved(), FANS[1:], PARTS, both).answer == "test"
+
+
+def test_a_result_that_names_no_fans_cannot_be_told() -> None:
+    plan = replace(saved().plan, fans=())
+    nothing = replace(saved(), fans={}, plan=plan)
+    assert fit_of(nothing, FANS, PARTS, now()).answer == "cannot-tell"
+
+
+# The readings to compare
+
+
+def after(
+    seconds: int, percent: float, rpm: float, more: SteadyReadings | None = None
+) -> SteadyReadings:
+    readings = more or SteadyReadings()
+    start = 0 if more is None else 1000
+    for second in range(seconds):
+        readings.add(now(**{"in": (percent, rpm)}), float(start + second))
+    return readings
+
+
+def shown(readings: SteadyReadings) -> tuple[float | None, float | None]:
+    found = readings.latest()
+    return found.percent["in"], found.rpm["in"]
+
+
+def test_a_short_look_decides_nothing() -> None:
+    assert SteadyReadings().latest().percent == {}
+    assert shown(after(20, 40, 590)) == (None, 590)
+    assert fit(after(20, 40, 590).latest()).answer == "cannot-tell"
+    assert shown(after(32, 40, 590)) == (40, 590)
+    assert fit(after(32, 40, 590).latest()).answer == "check"
+
+
+def test_a_fan_on_its_way_to_another_speed_waits_again() -> None:
+    readings = after(60, 100, 2000)
+    for second in range(60, 120):
+        slowing = 915 + 1085 * 0.8 ** (second - 60)
+        readings.add(now(**{"in": (40, slowing)}), float(second))
+        assert fit(readings.latest()).answer in ("fits", "cannot-tell")
+    assert fit(readings.latest()).answer == "fits"
+
+
+def test_one_strange_reading_decides_nothing() -> None:
+    readings = after(60, 40, 915)
+    readings.add(now(**{"in": (40, 0)}), 60.0)
+    readings.add(now(**{"in": (40, 30000)}), 61.0)
+    assert fit(readings.latest()).answer == "fits"
+
+
+@pytest.mark.parametrize("seconds", [1, 3, 6, 9, 15, 25])
+@pytest.mark.parametrize("wrong", [0.0, 450.0, 30000.0])
+def test_an_rpm_that_drops_out_never_counts_as_another_fan(
+    seconds: int, wrong: float
+) -> None:
+    readings = after(60, 80, 1670)
+    for second in range(60, 120):
+        out = second < 60 + seconds
+        rpm = wrong if out and (wrong == 0 or second % 2) else 1670
+        readings.add(now(**{"in": (80, rpm)}), float(second))
+        assert fit(readings.latest()).answer in ("fits", "cannot-tell")
+    assert fit(readings.latest()).answer == "fits"
+
+
+def test_a_fan_that_stopped_for_good_is_noticed() -> None:
+    readings = after(100, 80, 0)
+    assert fit(readings.latest()).answer == "check"
+
+
+def test_a_curve_that_moves_by_a_percent_is_steady_enough() -> None:
+    readings = SteadyReadings()
+    for second in range(60):
+        percent = 50.0 + second // 8 % 2
+        readings.add(now(**{"in": (percent, 20.8 * percent + 82)}), float(second))
+    assert fit(readings.latest()).answer == "fits"
+
+
+def test_a_pause_begins_again() -> None:
+    """The PC slept, or FanControl was gone."""
+    readings = after(60, 40, 915)
+    readings.add(now(**{"in": (40, 2000)}), 500.0)
+    assert shown(readings) == (None, 2000)
+
+
+def test_a_gap_in_the_readings_of_one_fan_is_no_speed() -> None:
+    readings = after(60, 40, 915)
+    for second in range(60, 72):
+        readings.add(now(**{"in": (None, None)}), float(second))
+    assert shown(readings) == (None, None)
+
+
+def test_swaps_of_all_fans_are_noticed_at_the_speeds_of_an_idle_pc() -> None:
+    """The sound test measured each of them every few percent."""
+    curves: Sequence[Mapping[float, float]] = (INTAKE, EXHAUST, SLOW_MODEL)
+    for old in curves:
+        for new in curves:
+            sound = heard({p: old[40] * p / 40 for p in SOUND_PERCENTS if p < 40})
+            result = saved(intake=old)
+            turning = now(**{"in": (27, new[40] * 27 / 40)})
+            found = fit_of(result, FANS, PARTS, turning, sound)
+            assert (found.answer == "fits") == (old is new)
