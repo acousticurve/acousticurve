@@ -114,8 +114,8 @@ _SLEPT_S = 30.0
 """Without a look at the clock, which goes on while Windows sleeps."""
 _SAME_PLACE = Message(
     "unknown",
-    "Is the microphone still in the same place?",
-    "If so, the test does not check its position again.",
+    "Are the microphone's position and input volume still the same?",
+    "If so, the test does not check the position again.",
 )
 
 _FIND, _QUIET = "Find the hum", "Make it quiet"
@@ -603,7 +603,7 @@ class Session:
                 ),
             )
 
-        self._on_fan_worker(link, check, self._position_ended)
+        self._on_fan_worker(link, check, self._position_ended, "check")
 
     def _position_ended(self, ended: _Ended) -> None:
         test = self._position.running
@@ -775,6 +775,8 @@ class Session:
         before = self._heard
         if before is None or before.found is not self._fans.found:
             return None
+        if self._clock() - self._pumped_at > _SLEPT_S:
+            return None  # the PC has only just woken up
         fans = tuple(f.identifier for f in self._fans.chosen)
         now = fans, self._microphones.sounds_like
         return before.heard if now == (before.fans, before.microphone) else None
@@ -999,9 +1001,10 @@ class Session:
         link: SharedLink,
         work: Callable[[], _Ended],
         ended: Callable[[_Ended], None],
+        what: str = "test",
     ) -> None:
         def run() -> _Ended:
-            how = self._run(link, work)
+            how = self._run(link, work, what)
             self._inbox.put(lambda: self._covered(link.restart_covered))
             return replace(how, still=link.still)
 
@@ -1046,8 +1049,8 @@ class Session:
         )
         return self._link
 
-    def _run(self, link: FanLink, work: Callable[[], _Ended]) -> _Ended:
-        """On the worker's thread."""
+    def _run(self, link: FanLink, work: Callable[[], _Ended], what: str) -> _Ended:
+        """On the worker's thread. what: of the two that people started."""
         try:
             return work()
         except SoundTestError as error:
@@ -1055,12 +1058,12 @@ class Session:
                 error.result, str(error), error.fans_back, error.by_microphone
             )
         except Exception as error:
-            _logger.exception("the test failed")
+            _logger.exception("the %s failed", what)
             try:
                 link.end()
             except FanControlError as failure:
                 return _Ended(None, str(failure), False)
-            return _Ended(None, f"The test stopped because of an error: {error}.")
+            return _Ended(None, f"The {what} stopped because of an error: {error}.")
 
     def _covered(self, covered: bool) -> None:
         self._restart_covered = covered
@@ -1886,7 +1889,7 @@ def _steps(
     if checked:
         first = StepOfTest(
             "Selected fans run at full speed, if needed",
-            "Only if you have moved the microphone or the PC is warm.",
+            "Only if the microphone's position or volume changed, or the PC is warm.",
             "1 minute",
         )
     return (

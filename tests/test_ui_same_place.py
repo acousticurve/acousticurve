@@ -27,7 +27,14 @@ __all__ = ["rig"]
 
 NOISE = np.random.default_rng(1).normal(size=16000) * 0.01
 HEARD = HeardBefore(
-    record(NOISE, 8000), Surroundings(), NOISE, 8000, frozenset(), (), usable=True
+    record(NOISE, 8000),
+    Surroundings(),
+    NOISE,
+    NOISE,
+    8000,
+    frozenset(),
+    (),
+    usable=True,
 )
 
 
@@ -61,11 +68,13 @@ def test_it_asks_before_the_test_and_waits_for_the_answer(checked: Rig) -> None:
     checked.session.show_next()
     asked = question(checked)
     assert asked is not None
-    assert asked.fact == "Is the microphone still in the same place?"
+    assert (
+        asked.fact == "Are the microphone's position and input volume still the same?"
+    )
     checked.session.show_next()
     checked.session.pump()
     assert not checked.session.testing and question(checked) is not None
-    assert "same place" in str(live.open_questions(checked.session))
+    assert "still the same?" in str(live.open_questions(checked.session))
 
 
 def test_after_a_yes_the_check_is_not_repeated(checked: Rig) -> None:
@@ -196,10 +205,24 @@ def test_what_keeps_a_test_from_starting_still_does(checked: Rig) -> None:
     assert not checked.session.testing
 
 
+def test_a_yes_before_the_first_look_after_a_sleep_does_not_count(checked: Rig) -> None:
+    """The press can arrive before the window has looked at the clock again."""
+    checked.session.show_next()
+    checked.ahead_s += 120
+    checked.session.answer_same_place(True)
+    assert begun(checked) is None
+
+
+def test_a_press_before_the_first_look_after_a_sleep_asks_nothing(checked: Rig) -> None:
+    checked.ahead_s += 120
+    checked.session.show_next()
+    assert question(checked) is None and begun(checked) is None
+
+
 def test_the_steps_say_what_really_happens(checked: Rig) -> None:
     page = checked.session.test_page()
     assert page.steps[0].title == "Selected fans run at full speed, if needed"
-    assert "moved the microphone" in page.steps[0].text
+    assert "position or volume" in page.steps[0].text
     assert "PC is warm" in page.steps[0].text
 
 

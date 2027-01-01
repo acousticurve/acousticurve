@@ -46,10 +46,14 @@ because the sound test checks the position too.
 The page then says what was found. Your fan settings are restored in every case, and [the same
 protections](safety.md) apply as in the sound test. The check doesn't save anything.
 
-**When you start the sound test afterwards,** the app asks whether the microphone is still in the same place. After a
-**Yes**, the test doesn't check the position again and only records the background noise. If that has become too loud, the
-app says so and helps you as usual. The app doesn't ask if something has changed, such as the microphone, its type or the
-selected fans, or if the PC was asleep. The test then checks the position itself.
+**When you start the sound test afterwards,** the app asks whether the microphone's position and its input volume in
+Windows are still the same. After a **Yes**, the test doesn't check the position again and only records the background
+noise. If that has become too loud, the app says so and helps you as usual. If the microphone hears much less than before,
+or the fans sound much louder or quieter while the PC cools down, the app says so and checks the position after all. It
+can't notice every change, so answer **No** if you aren't sure.
+
+The app doesn't ask if it knows of a change, such as another microphone, another type or other selected fans, or if the PC
+was asleep. The test then checks the position itself.
 
 ## Turn off noise suppression
 

@@ -496,7 +496,7 @@ def test_people_say_with_the_keyboard_whether_the_microphone_was_moved(
     window.refresh()
     asked = window.view.activeFocusItem()
     assert asked is not None
-    assert spoken(asked).startswith("Is the microphone still in the same place?")
+    assert spoken(asked).startswith("Are the microphone's position and input volume")
     place = asked.mapRectToScene(asked.boundingRect())
     assert place.top() >= 0 and place.bottom() <= window.view.height()
     window.press(Qt.Key.Key_Return)
@@ -518,6 +518,38 @@ def test_people_say_with_the_keyboard_whether_the_microphone_was_moved(
     assert window.focused() not in ("Stop the test", "")
 
 
+@pytest.mark.parametrize("size", [(1100, 760), (900, 640)])
+@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.0, 2.25])
+def test_the_question_before_the_test_comes_into_sight(
+    opened: Open, size: tuple[int, int], text_scale: float
+) -> None:
+    window = opened("position-good")
+    window.view.resize(*size)
+    window.session.show("test")
+    window.until(lambda: window.session.test_page().next.enabled)
+    window.refresh()
+    window.bridge.shown.insert("text_scale", text_scale)
+    wait(100)
+    for _ in range(2):  # the second time, it is where it was before
+        window.tab_to("Start the sound test")
+        window.press(Qt.Key.Key_Return)
+        window.refresh()
+        wait(200)
+        asked = window.view.activeFocusItem()
+        assert asked is not None
+        assert spoken(asked).startswith("Are the microphone's position")
+        place = asked.mapRectToScene(asked.boundingRect())
+        button = window.find("Start the sound test")
+        bottom = button.mapRectToScene(button.boundingRect()).top()
+        whole = place.top() >= 0 and place.bottom() <= bottom
+        assert whole or 0 <= place.top() <= 0.1 * size[1], (place, bottom)
+        window.session.show("fans")
+        window.refresh()
+        window.session.show("test")
+        window.refresh()
+        wait(100)
+
+
 def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
     window = opened("position-place")
     window.refresh()
@@ -531,11 +563,17 @@ def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
 
 @pytest.mark.parametrize("size", [(1100, 760), (900, 640)])
 @pytest.mark.parametrize("meanwhile", ["microphone", "live"])
+@pytest.mark.parametrize("text_scale", [1.0, 2.0, 2.25])
 def test_what_was_found_comes_into_sight(
-    opened: Open, meanwhile: Page, size: tuple[int, int]
+    opened: Open, meanwhile: Page, size: tuple[int, int], text_scale: float
 ) -> None:
     window = opened("microphone")
     window.view.resize(*size)
+    window.session.show("start")
+    window.refresh()
+    window.bridge.shown.insert("text_scale", text_scale)
+    window.session.show("microphone")
+    window.refresh()
     wait(100)
     window.session.check_position()
     window.session.show(meanwhile)
@@ -545,7 +583,9 @@ def test_what_was_found_comes_into_sight(
     wait(200)
     found = next(i for i in window.items() if spoken(i).startswith("Good position."))
     place = found.mapRectToScene(found.boundingRect())
-    assert place.top() >= 0 and place.bottom() <= size[1] - 64
+    button = window.find("Select the fans")
+    bottom = button.mapRectToScene(button.boundingRect()).top()
+    assert place.top() >= 0 and place.bottom() <= bottom
     assert window.focused() == "Check the position (optional)"
 
 

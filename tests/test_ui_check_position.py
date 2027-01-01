@@ -240,7 +240,8 @@ def test_an_error_nobody_expected_gives_the_fans_back(rig: Rig) -> None:
     rig.ready()
     begin(rig)
     end(rig, ZeroDivisionError("oh"))
-    assert rig.link.ends >= 1 and "oh" in said(rig)
+    assert rig.link.ends >= 1
+    assert "The check stopped because of an error: oh." in said(rig)
 
 
 def test_fans_that_do_not_come_back_are_said_there(rig: Rig) -> None:
