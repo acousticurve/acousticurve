@@ -35,7 +35,7 @@ You don't need administrator rights.
 Windows may show "Windows protected your PC" because the app is not code-signed. Choose **More info**, then **Run
 anyway**.
 
-The app then guides you through choosing a microphone, selecting fans and running the test. [Getting
+The app then guides you through selecting fans, choosing a microphone and running the test. [Getting
 started](docs/getting-started.md) describes each step.
 
 ## What happens in the sound test

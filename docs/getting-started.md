@@ -24,18 +24,6 @@ anyway**.
 The Start page shows whether everything is ready: FanControl, a microphone and a cool PC. The bottom left corner of
 every page shows whether your fans are using your own settings.
 
-## Choose the microphone
-
-Pick your microphone and its type. The app then suggests where to put it. Press **Start listening** and tap the desk.
-The level bar should jump. Other programs may not be able to use the microphone while AcoustiCurve is listening. The app
-stops listening once all selected fans are tested.
-
-<!-- Screenshot: Microphone page, listening, "The microphone works". -->
-
-**Placement guide** opens [Choose and position a microphone](microphone.md). If you want to know how good the position is
-before the sound test, press [**Check position**](microphone.md#check-the-position). The selected fans then run at full
-speed and stop, for about 1 to 2 minutes. You can skip this, as the sound test checks the position too.
-
 ## Select the fans
 
 **Is your CPU water-cooled?** The page asks this because a water-cooling pump must keep running, and it can be connected
@@ -53,6 +41,18 @@ tested together.
 
 **The selected fans stop for minutes at a time.** Deselect any fan that must not stop. Fans you leave out keep running
 and add to the background noise. For the clearest result, test all case fans together.
+
+## Choose the microphone
+
+Pick your microphone and its type. The app then suggests where to put it. Press **Start listening** and tap the desk.
+The level bar should jump. Other programs may not be able to use the microphone while AcoustiCurve is listening. The app
+stops listening once all selected fans are tested.
+
+<!-- Screenshot: Microphone page, listening, "The microphone works". -->
+
+**Placement guide** opens [Choose and position a microphone](microphone.md). If you want to know how good the position is
+before the sound test, press [**Check position**](microphone.md#check-the-position). The selected fans then run at full
+speed and stop, for about 1 to 2 minutes. You can skip this, as the sound test checks the position too.
 
 ## Run the sound test
 

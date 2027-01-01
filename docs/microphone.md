@@ -36,7 +36,7 @@ can't tell whether air is blowing on them, and says so. Check with your hand ins
 **Check position** on the Microphone page tells you how good the position is, before you run a sound test. It is optional,
 because the sound test checks the position too.
 
-1. Press **Start listening**, and select your fans on the Fans page first if the app asks you to.
+1. Select your fans on the Fans page, then press **Start listening** on the Microphone page.
 2. Press **Check position**. The selected fans run at full speed, then stop while the background noise is recorded. This
    takes about 1 to 2 minutes.
 3. If the position isn't good, the fans run at full speed while you move the microphone, with a bar and a hint as

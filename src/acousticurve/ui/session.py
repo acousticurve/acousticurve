@@ -121,8 +121,8 @@ _SAME_PLACE = Message(
 _FIND, _QUIET = "Find the hum", "Make it quiet"
 _STEPS: tuple[tuple[Page, str, str], ...] = (
     ("start", "Start", _FIND),
-    ("microphone", "Microphone", _FIND),
     ("fans", "Fans", _FIND),
+    ("microphone", "Microphone", _FIND),
     ("test", "Sound test", _FIND),
     ("results", "Results", _FIND),
     ("cooling", "Cooling test", _QUIET),
@@ -405,10 +405,11 @@ class Session:
 
     def rail(self) -> tuple[RailStep, ...]:
         here = "results" if self.page == "fan" else self.page
+        past_fans = not {"microphone", "test"}.isdisjoint((here, self._came_from))
         done = {
             "start": self._fans.found is not None,
+            "fans": bool(self._fans.chosen) and past_fans,
             "microphone": self._microphones.hears or self._microphones.rested,
-            "fans": bool(self._fans.chosen) and "test" in (here, self._came_from),
             "test": self._result is not None and self._test is None,
             "results": False,
             "cooling": self._cooling.is_done,
@@ -443,14 +444,17 @@ class Session:
     def show_next(self) -> None:
         match self.page:
             case "start" if self.start_page().next.enabled:
-                self._go("microphone")
-            case "microphone" if self.microphone_page().next.enabled:
-                if self._resuming:
+                # What is left of a test has its fans already.
+                self._go("microphone" if self._goes_on else "fans")
+            case "fans" if self.fans_page().next.enabled:
+                if self._goes_on:
                     self.resume_test()
                 else:
-                    self._go("fans")
-            case "fans" if self.fans_page().next.enabled:
-                if self._resuming:
+                    self._go("microphone")
+            case "microphone" if self.microphone_page().next.enabled:
+                if (missing := self._missing_before_microphone()) is not None:
+                    self._go(missing[0])
+                elif self._goes_on:
                     self.resume_test()
                 else:
                     self._go("test")
@@ -464,6 +468,28 @@ class Session:
                 self._press_curves()
             case _:
                 pass
+
+    @property
+    def _goes_on(self) -> bool:
+        """The main button of the steps before a test starts what is left of one."""
+        if not self._resuming:
+            return False
+        if self._checking:
+            return self._pairs_plan() is not None
+        return bool(self._remaining_label())
+
+    def _missing_before_microphone(self) -> tuple[Page, str] | None:
+        """The step that has to come first, and why. It is there only if people came by
+        the side of the window, or if something changed since."""
+        if self._fans.is_missing:
+            return "start", self._fans.why_not_ready() or ""
+        if self._fans.found is None or self._goes_on:
+            return None
+        if self._resuming and (waiting := self._waiting()):
+            return "fans", self._fans.why_not_go_on(waiting, elsewhere=True)
+        if not self._fans.chosen:
+            return "fans", self._fans.why_none_chosen(elsewhere=True)
+        return None
 
     def show_fan(self, index: int) -> None:
         if self._result is None:
@@ -515,9 +541,10 @@ class Session:
             note = "You can set everything up while the PC cools down."
             if found.can_retry:
                 note = found.note
+        label = "Set up the microphone" if self._goes_on else "Select the fans"
         return StartPage(
             (fancontrol, self._microphones.need(), cool),
-            Next("Set up the microphone", waits or note, waits is None),
+            Next(label, waits or note, waits is None),
         )
 
     def status(self) -> FansStatus:
@@ -544,17 +571,47 @@ class Session:
         page = self._microphones.page()
         check = self._position.page(
             self._plan(),
-            self._why_not_start(),
+            self._why_not_check(),
             self._heard_with,
             stopping=self._stopping,
         )
-        page = replace(page, check=self._with_fans(check))
         if check.running:
-            return replace(page, next=check.next)
-        label = _CHECK_TOGETHER if self._checking else self._remaining_label()
-        if self._resuming and label:
+            return replace(page, check=self._with_fans(check), next=check.next)
+        if (missing := self._missing_before_check()) is not None:
+            check = replace(check, next=_go_there(*missing))
+        page = replace(page, check=self._with_fans(check))
+        if (missing := self._missing_before_microphone()) is not None:
+            return replace(page, next=_go_there(*missing))
+        if self._goes_on:
+            label = _CHECK_TOGETHER if self._checking else self._remaining_label()
             return replace(page, next=replace(page.next, label=label))
         return page
+
+    def _why_not_check(self) -> str | None:
+        """As _why_not_start, for beside the button on the Microphone page. That page
+        shows the temperature nowhere else."""
+        why = self._why_not_start()
+        if why is None:
+            return None
+        found = self._fans.obstacle()
+        if found is not None and why == found.note:
+            return f"{found.fact} {found.note}"
+        if why == self._microphones.why_not_ready():
+            return self._microphones.why_not_ready(elsewhere=False)
+        return why
+
+    def _missing_before_check(self) -> tuple[Page, str] | None:
+        """Where the button goes instead, as waiting does not help."""
+        if self._fans.is_missing:
+            return "start", self._fans.why_not_ready() or ""
+        if self._fans.found is None:
+            return None
+        if not self._fans.chosen:
+            return "fans", self._fans.why_none_chosen(elsewhere=True)
+        found = self._fans.obstacle()
+        if found is not None and found.can_retry:
+            return "start", found.note
+        return None
 
     @property
     def _heard_with(self) -> Heard:
@@ -573,10 +630,13 @@ class Session:
         return replace(check, messages=(*check.messages, *fans))
 
     def check_position(self) -> None:
-        microphone, found = self._microphones.running, self._fans.found
-        if self.testing or self.closing or microphone is None or found is None:
+        if self.testing or self.closing:
             return
-        if self._why_not_start() is not None:
+        if (missing := self._missing_before_check()) is not None:
+            self._go(missing[0])
+            return
+        microphone, found = self._microphones.running, self._fans.found
+        if microphone is None or found is None or self._why_not_start() is not None:
             return
         plan = self._told_of_heard(self._plan(), found)
         names = {f.identifier: f.name for f in found.fans}
@@ -664,6 +724,12 @@ class Session:
         page = self._fans.page()
         if not self._resuming:
             return page
+        if self._checking:
+            pairs = self._pairs_plan()
+            if pairs is None:
+                return page
+            note = range_text(estimate_range(pairs)).capitalize()
+            return replace(page, next=Next(_CHECK_TOGETHER, note))
         if waiting := self._waiting():
             count = len(waiting)
             why = self._fans.why_not_go_on(waiting, elsewhere=False)
@@ -1245,9 +1311,11 @@ class Session:
             return "microphone"
         if self._nothing is None and self._waiting():
             return "fans"
+        if not self._fans.chosen:
+            return "fans"
         if self._microphones.why_not_ready() is not None:
             return "microphone"
-        return None if self._fans.chosen else "fans"
+        return None
 
     def _go_on(self) -> None:
         following, _ = self._following()
@@ -1871,6 +1939,10 @@ def _remaining_button(count: int) -> str:
     if count == 1:
         return "Test the remaining fan"
     return f"Test the {count} remaining fans"
+
+
+def _go_there(page: Page, why: str) -> Next:
+    return Next(f"Go to the {_NAMES[page]} page", why)
 
 
 def _steps(

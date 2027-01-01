@@ -18,7 +18,7 @@ from acousticurve.assistant import live
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.model import STOPPED, Place, Progress, SoundTestError
 from acousticurve.measure.soundtest import CheckedPlace
-from acousticurve.ui.pages import PositionCheck
+from acousticurve.ui.pages import Next, PositionCheck
 
 __all__ = ["rig"]
 
@@ -71,39 +71,92 @@ def test_says_before_the_press_what_will_happen(rig: Rig) -> None:
     assert panel(rig).text.startswith("The selected fan runs at full speed, then stops")
 
 
-def test_select_the_fans_stays_the_main_button(rig: Rig) -> None:
+def test_the_sound_test_stays_the_main_button(rig: Rig) -> None:
     rig.ready()
     rig.session.show("microphone")
     page = rig.session.microphone_page()
-    assert page.next.label == "Select the fans" and page.next.enabled
+    assert page.next == Next("Continue to the sound test")
     rig.session.show_next()
-    assert rig.session.page == "fans"
+    assert rig.session.page == "test"
 
 
 def test_what_keeps_a_test_from_starting_keeps_the_check_too(rig: Rig) -> None:
     rig.connected(answer=False)
     rig.listen()
     rig.session.show("microphone")
-    assert panel(rig).next.note == (
-        "Answer the question about your CPU cooler on the Fans page first."
-    )
+    why = "Answer the question about your CPU cooler on the Fans page first."
+    there = Next("Go to the Fans page", why)
+    assert panel(rig).next == rig.session.microphone_page().next == there
+    rig.session.check_position()
+    assert rig.session.page == "fans" and rig.checks == 0
     rig.session.answer_water("no")
-    assert panel(rig).next.enabled
+    rig.session.show("microphone")
+    assert panel(rig).next.enabled and panel(rig).next.label == "Check position"
+
+
+def test_without_selected_fans_it_leads_to_them(rig: Rig) -> None:
+    rig.ready()
+    rig.session.tick("a", False)
+    rig.session.tick("b", False)
+    rig.session.show("microphone")
+    assert panel(rig).next == Next(
+        "Go to the Fans page", "Select at least one fan on the Fans page first."
+    )
+    rig.session.show_next()
+    assert rig.session.page == "fans"
+
+
+def test_without_fancontrol_it_leads_to_start(rig: Rig) -> None:
+    rig.connect_error = FanControlError("FanControl is not answering.")
+    rig.session.start()
+    rig.session.show("microphone")
+    looking = panel(rig).next
+    assert (looking.note, looking.enabled) == ("Looking for FanControl...", False)
+    assert rig.session.microphone_page().next.label == "Continue to the sound test"
+    rig.until(lambda: rig.session.status().lamp == "lost")
+    there = Next("Go to the Start page", "Start FanControl first.")
+    assert panel(rig).next == rig.session.microphone_page().next == there
+    rig.session.check_position()
+    assert rig.session.page == "start"
+
+
+def test_too_warm_says_how_warm_and_gets_ready_by_itself(rig: Rig) -> None:
+    rig.ready()
+    rig.session.show("microphone")
     rig.link.cpu_c = 84
     rig.read(2)
-    waits = rig.session.test_page().next
-    assert not waits.enabled and panel(rig).next.note == waits.note
-    assert not panel(rig).next.enabled
+    warm = panel(rig).next
+    assert (warm.label, warm.enabled) == ("Check position", False)
+    assert warm.note.startswith("The CPU is at 84 °C. You can start once the CPU is")
+    assert rig.session.microphone_page().next.enabled, "as the Fans page does"
     rig.session.check_position()
     assert not rig.session.testing and rig.checks == 0
+    rig.link.cpu_c = 82
+    rig.read(2)
+    assert "82 °C" in panel(rig).next.note
+    rig.link.cpu_c = 50
+    rig.read(2)
+    assert panel(rig).next == Next("Check position")
+
+
+def test_without_a_cpu_temperature_it_leads_to_where_the_help_is(rig: Rig) -> None:
+    rig.ready()
+    rig.session.show("microphone")
+    rig.link.cpu_c = None
+    rig.read(2)
+    assert panel(rig).next == Next(
+        "Go to the Start page", "The test needs a CPU temperature."
+    )
+    rig.session.check_position()
+    assert rig.session.page == "start" and rig.checks == 0
 
 
 def test_without_a_microphone_that_listens_it_cannot_start(rig: Rig) -> None:
     rig.connected()
     rig.session.show("microphone")
-    assert "Start listening" in panel(rig).next.note
+    assert panel(rig).next == Next("Check position", "Start listening first.", False)
     rig.session.check_position()
-    assert rig.checks == 0
+    assert rig.checks == 0 and rig.session.page == "microphone"
 
 
 def test_while_it_runs_the_microphone_page_shows_it(rig: Rig) -> None:
