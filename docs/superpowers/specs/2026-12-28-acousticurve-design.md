@@ -1735,8 +1735,22 @@ version wrote a later check into the same file, so the day in its name counts an
 none, the entry says so and can only be looked at. An older config names no tests, and nobody guesses them.
 
 **The list** never opens the spectra (20 MB each) and reads a file again only when it has changed: 100 results took 1.1 s the
-first time and 3 ms after that. The names and what was opened last are in `saved-results.json`. The name of a deleted file is
-forgotten, as a new test on the same day gets the same file name.
+first time and 3 ms after that. The names and what was opened last are in `saved-results.json`. The name that people gave a
+deleted file is forgotten.
+
+**A file name is used once.** A new test does not get the file name of a deleted one that any JSON file in the app's folder
+still mentions. Else the curves of the old test would count as made from the new one.
+
+**A config that people changed after it was saved** stays usable, but does not say any more that its speeds were confirmed.
+`own-configs.json` has a checksum of what the fans do with it: each fan that FanControl controls, its settings, and its curve
+and temperatures in place of their names. So another order of the entries, 20 or 20.0, other names, hidden entries, and curves
+that no fan uses change nothing, and neither do keys that are empty, zero or off, or a maximum of 100%, which version 285 of
+FanControl does not have. A number before the checksum says how it was calculated. Nobody knows the answer for older entries,
+and then neither "changed" nor "confirmed" is shown.
+
+**If `own-configs.json` is damaged**, the next save keeps it as `own-configs (damaged).json` and begins a new one with what can
+still be understood. If another program holds it, it is not written. It is read, and what is new is added, as soon as it is
+free.
 
 **Do the fans still match?** FanControl knows headers, not fans. Compared are the tested fans and the temperatures with a
 limit, by identifier and name, fans in use that were not tested, and the RPM now against the RPM measured at the same
@@ -1838,6 +1852,7 @@ class SteadyReadings:                 # one for each connection
 
 # CoolingResult gets sound_file: str = ""
 # OwnConfigs.remember(saved, own, sound="", cooling=""), and made_from(saved) -> tuple[str, str]
+# OwnConfigs.is_changed(saved) -> bool | None: None if nobody knows
 ```
 
 Not part of this: deleting entries, separate setups of a PC, and comparing two results.

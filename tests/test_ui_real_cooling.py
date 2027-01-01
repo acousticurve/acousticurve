@@ -34,6 +34,7 @@ from acousticurve.measure.cooling_model import (
 )
 from acousticurve.ui import desktop, real_cooling
 from acousticurve.ui.cooling_results import spins_from
+from acousticurve.ui.own_config import OWN_CONFIGS, OwnConfigs
 from acousticurve.ui.services import CoolingSetup, GpuFound, InUse, SavedCurves
 
 GONE = "/gone"
@@ -117,6 +118,16 @@ def test_curves_are_not_saved_over_a_config_that_changed(
     assert own.read_bytes() == before
 
 
+def change_a_point(path: Path) -> None:
+    """Of the curve that a tested fan got."""
+    config = json.loads(path.read_text(encoding="utf-8"))
+    curves = [c for c in config["FanControl"]["FanCurves"] if c.get("Points")]
+    for curve in curves:
+        degrees, _ = curve["Points"][-1].split(",")
+        curve["Points"][-1] = f"{degrees},20"
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+
 def test_going_back_loads_the_config_that_the_curves_were_made_for(
     pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,6 +147,10 @@ def test_going_back_loads_the_config_that_the_curves_were_made_for(
     saved = services.save_curves(pc.link, proposed, "", "")
     services.use_curves(pc.link, saved)
     assert pc.link.user_config() == saved.path
+    configs = OwnConfigs(tmp_path / OWN_CONFIGS)
+    assert configs.is_changed(saved.path) is False
+    change_a_point(saved.path)
+    assert configs.is_changed(saved.path) is True
     with pytest.raises(FanControlError, match='made for "Another"'):
         services.use_own_config(pc.link, "Another")
     assert pc.link.user_config() == saved.path

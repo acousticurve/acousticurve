@@ -31,6 +31,7 @@ from ..measure.processor_power import ProcessorPower
 from ..profile.store import Profile
 from .cooling_results import spins_from
 from .desktop import on_battery
+from .free_name import free_path
 from .own_config import OWN_CONFIGS, OwnConfigs, Used
 from .services import (
     CoolingServices,
@@ -185,11 +186,7 @@ class _Run:
 
 def _save(result: CoolingResult, path: Path | None, folder: Path) -> Path:
     if path is None:
-        name = f"Cooling {day_name(date.today())}"
-        path, number = folder / f"{name}.json", 1
-        while path.exists():
-            number += 1
-            path = folder / f"{name} ({number}).json"
+        path = free_path(folder, f"Cooling {day_name(date.today())}")
     save_cooling(result, path)
     return path
 
