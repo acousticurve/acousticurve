@@ -16,6 +16,7 @@ from .config import (
     text,
 )
 from .explain import listed
+from .fewer import with_fewer_cards
 from .followers import Kept, keep_speeds
 from .plan import (
     AveragedSensor,
@@ -104,6 +105,7 @@ def export_config(
             "FanControl is using now."
         )
     section = section_of(config)
+    plan = with_fewer_cards(plan)
     _check_names(plan, names_now)
     _check_fans(plan, section)
     _check_cards(plan, config)

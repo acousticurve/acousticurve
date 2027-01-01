@@ -130,6 +130,11 @@ already calculated the curves again. Look at them, then save.
 They are still in your own config. Other new curves and sensors are only hidden. [Hidden curves and
 sensors](fancontrol-settings.md#hidden-curves-and-sensors) explains how to see them.
 
+**FanControl's window reacts slowly with the new config.** Known issue: FanControl draws a card for every curve and every
+sensor, also for hidden ones, and a PC with many fans and temperatures needs many of them. Opening its Home page can take a
+second. Your fans are controlled as usual, and you can close the window. A config that you save with version 0.1.3 or later
+has fewer cards, so save your curves again if yours is older.
+
 **The fans run at 100% in a game, although the CPU isn't very busy.** On some CPUs, a few busy cores get hotter than all
 of them together, and faster fans hardly change that. [Read the result](cooling-and-curves.md#read-the-result) shows how
 the cooling test tells you. Choose higher limits if the page still offers them, then press **Check the new speeds**.

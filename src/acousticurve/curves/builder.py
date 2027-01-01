@@ -489,6 +489,7 @@ def _net(
         _SLOW_UP_S,
         _SLOW_DOWN_S,
         _SLOWER_AFTER_C,
+        late=True,
     )
 
 

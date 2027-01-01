@@ -1954,6 +1954,22 @@ nobody can tell them from the user's.
 
 **Names** only have to differ from what stays, so new curves for a config of the app get the same names again.
 
+**Shared curves** (`curves/fewer.py`, only in the export, so the app goes on naming each part). Parts of a fan with the same
+points, response times and hysteresis get one curve on the hottest of them, and fans with the same curve share it. Points on
+a line are left out first, as they make equal curves look different. A "hottest" sensor is a card too, so the groups are
+chosen for the fewest cards in all, and a sensor that saves no more than itself is not made. An exact solver found nothing
+better for the real result. There, 102 curves and 28 sensors become 65 and 32.
+
+What differs is the hysteresis. Without it, all speeds are the same. With it, the group waits as one part does: it may run
+at the speed for up to 2 °C less than its hottest part has, where another part's own curve could have been further. Once the
+hottest part has cooled down far enough, the speed goes to what the group needs now. 100% never comes later. In 5.7 hours of
+recorded temperatures, 0.65% of the speeds differed by more than one point, three times in all, for at most 150 s, and
+then the fans ran slower.
+
+**Not done.** Curves that are the same after a shift, as for RAM with a limit of 65 and an SSD with 70 °C: FanControl has a
+sensor that adds an offset, but its documentation does not say what it does when its source is missing, and it would save
+about 4 more cards.
+
 **Checked** with the 11 simulated PCs with fans, each with its own config, with unused curves in it, and with a config of 0.1.2:
 all 32 295 speeds were the same as with the earlier export, with all temperatures alike and with each one alone warmer.
 
