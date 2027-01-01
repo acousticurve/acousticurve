@@ -47,7 +47,7 @@ jobs:
           $name = "AcoustiCurve-$(uv version --short)-win64.zip"
           $folder = Join-Path $env:RUNNER_TEMP 'an empty folder'
           Expand-Archive "dist\$name" $folder
-          & "$folder\AcoustiCurve\acousticurve-cli.exe" self-check
+          & "$folder\AcoustiCurve\internal-cli.exe" self-check
           if ($LASTEXITCODE -ne 0) { throw 'The packaged program failed its own check' }
           $hash = (Get-FileHash "dist\$name" -Algorithm SHA256).Hash.ToLower()
           Set-Content "dist\$name.sha256" "$hash  $name`n" -NoNewline

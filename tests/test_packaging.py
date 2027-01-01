@@ -1,3 +1,4 @@
+import re
 import runpy
 import subprocess
 import sys
@@ -57,7 +58,7 @@ def test_the_window_program_is_also_its_own_helper(
     [
         (["--launch", "state.json", "1", "2"], "launch", 0),
         (["--watchdog", "state.json", "1", "2"], "main", 0),
-        ([], None, 2),
+        (["--other"], None, 2),
     ],
 )
 def test_the_safety_helpers_program(
@@ -81,6 +82,26 @@ def test_the_safety_helpers_program(
     assert seen == ([(started, given[1:])] if started else [])
 
 
+def test_people_who_open_the_helper_hear_what_to_open_instead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shown: list[str] = []
+    monkeypatch.setattr(watchdog, "show_message", shown.append)
+    monkeypatch.setattr(sys, "argv", ["internal-safety-helper.exe"])
+    with pytest.raises(SystemExit) as ended:
+        runpy.run_path(str(PACKAGING / "entry_helper.py"), run_name="__main__")
+    assert ended.value.code == 2
+    (text,) = shown
+    assert "AcoustiCurve.exe" in text
+
+
+def test_only_the_window_has_a_name_that_invites_people_to_open_it() -> None:
+    spec = (PACKAGING / "acousticurve.spec").read_text("utf-8")
+    assert watchdog.HELPER == "internal-safety-helper"
+    names = re.findall(r'^ {4}program\((?:"([^"]+)"|(HELPER_NAME))', spec, re.MULTILINE)
+    assert names == [("AcoustiCurve", ""), ("internal-cli", ""), ("", "HELPER_NAME")]
+
+
 @pytest.mark.parametrize(
     ("given", "started"), [(["mcp"], ("server", [])), (["self-check"], ("cli", None))]
 )
@@ -100,7 +121,7 @@ def test_the_command_line_program_is_also_the_mcp_server(
 
     monkeypatch.setattr(server, "main", note("server"))
     monkeypatch.setattr(cli, "main", note("cli"))
-    monkeypatch.setattr(sys, "argv", ["acousticurve-cli.exe", *given])
+    monkeypatch.setattr(sys, "argv", ["internal-cli.exe", *given])
     with pytest.raises(SystemExit) as ended:
         runpy.run_path(str(PACKAGING / "entry_cli.py"), run_name="__main__")
     assert ended.value.code == 0 and seen == [started]

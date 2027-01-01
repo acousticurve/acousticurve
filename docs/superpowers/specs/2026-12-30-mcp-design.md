@@ -70,7 +70,7 @@ only the user's own SID access (`qlocalserver_win.cpp`). It does not claim the n
 skills itself: `Skills` in `mcp.extensions.skills.server`, with skills/list, skills/get, digests and the files as
 ordinary resources.
 
-- **No third program.** `acousticurve-cli.exe` is already a console program beside the window. `acousticurve-cli.exe mcp` is
+- **No third program.** `internal-cli.exe` is already a console program beside the window. `internal-cli.exe mcp` is
   the server, and its entry starts it before anything large is imported. Each program in the package carries its own copy of
   all Python modules, so another one would cost more than the server itself.
 - **The pipe has a new, random name each time**, in `data/assistant.json`. That keeps two copies of the app apart, and no

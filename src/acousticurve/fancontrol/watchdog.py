@@ -32,8 +32,9 @@ from .restore import (
 from .rpc import Rpc
 from .startup import RunKey, Startup
 
-HELPER = "AcoustiCurve safety helper"
-"""The name of its program, which is what Task Manager shows."""
+HELPER = "internal-safety-helper"
+"""The name of its program, which is what Task Manager shows. It tells people that they
+have no reason to open it, and comes after AcoustiCurve.exe in the folder."""
 HEARTBEAT_LIMIT_S = 60.0
 _START_LIMIT_S = 30.0
 _KEEP_TRYING_S = 600.0
@@ -152,6 +153,15 @@ class _Child:
             self._process.stdin.close()
         self._process.kill()
         self._process.wait()
+
+
+def show_message(text: str) -> None:
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, "AcoustiCurve", 0x40)
+    else:
+        print(text, file=sys.stderr)
 
 
 def program() -> list[str]:

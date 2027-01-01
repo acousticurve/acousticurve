@@ -15,7 +15,7 @@ def server_command(folder: Path) -> tuple[str, ...]:
     """How to start the MCP server of this copy of the app. folder: with its data."""
     if getattr(sys, "frozen", False):
         # The window's own program has no console, and so no stdin and stdout.
-        program = Path(sys.executable).with_name("acousticurve-cli.exe")
+        program = Path(sys.executable).with_name("internal-cli.exe")
         return str(program), "mcp"
     place = str(folder.resolve())
     return sys.executable, "-m", "acousticurve.assistant", "--data", place

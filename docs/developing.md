@@ -98,7 +98,7 @@ packaging\build.ps1
 ```
 
 This runs the tests and writes `dist\AcoustiCurve-<version>-win64.zip`. To check it, unzip it into a new folder and
-run `.\acousticurve-cli self-check` there.
+run `.\internal-cli self-check` there.
 
 FanControl's libraries must never be in the zip. The app loads them from the user's own installation, because
 [FanControl's licence](https://github.com/Rem0o/FanControl.Releases/blob/master/LICENSE) does not allow others to

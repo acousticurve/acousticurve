@@ -412,7 +412,7 @@ def make_server(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="acousticurve-cli mcp",
+        prog="internal-cli mcp",
         description="The MCP server of AcoustiCurve, for AI assistants on this PC. The "
         "assistant starts it and talks to it over stdin and stdout.",
     )

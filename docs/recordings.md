@@ -34,7 +34,7 @@ One file can cover several fans.
 In a terminal, in the AcoustiCurve folder:
 
 ```powershell
-.\acousticurve-cli analyse sweep.csv --out result.json
+.\internal-cli analyse sweep.csv --out result.json
 ```
 
 If you run it from the source code, use `uv run acousticurve analyse` instead. The output looks like this:
@@ -51,7 +51,7 @@ If there is a problem with the CSV file or a recording, the error message shows 
 ## Check your copy of the app
 
 ```powershell
-.\acousticurve-cli self-check
+.\internal-cli self-check
 ```
 
 This loads the required libraries, lists your microphones and analyses a simulated fan. If everything works, the last

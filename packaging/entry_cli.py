@@ -1,4 +1,4 @@
-"""acousticurve-cli.exe: the command line, and the MCP server for AI assistants."""
+"""internal-cli.exe: the command line, and the MCP server for AI assistants."""
 
 import io
 import sys

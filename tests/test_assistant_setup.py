@@ -15,11 +15,11 @@ from acousticurve.assistant.setup_text import (
 )
 
 PROGRAMS = [
-    r"C:\Tools\AcoustiCurve\acousticurve-cli.exe",
-    r"C:\My Programs\AcoustiCurve 0.1\acousticurve-cli.exe",
-    r"D:\100% $HOME `quiet` & (co)\acousticurve-cli.exe",
-    r"C:\Users\O'Brien\it’s\acousticurve-cli.exe",
-    r"C:\Users\Jürgen\机箱\acousticurve-cli.exe",
+    r"C:\Tools\AcoustiCurve\internal-cli.exe",
+    r"C:\My Programs\AcoustiCurve 0.1\internal-cli.exe",
+    r"D:\100% $HOME `quiet` & (co)\internal-cli.exe",
+    r"C:\Users\O'Brien\it’s\internal-cli.exe",
+    r"C:\Users\Jürgen\机箱\internal-cli.exe",
 ]
 
 
@@ -27,15 +27,15 @@ def test_a_plain_path_is_quoted_too() -> None:
     """Pasted into bash, as in WSL, its backslashes would vanish without a word."""
     assert for_claude_code([PROGRAMS[0], "mcp"]) == (
         r"claude mcp add --scope user acousticurve "
-        r"'C:\Tools\AcoustiCurve\acousticurve-cli.exe' mcp"
+        r"'C:\Tools\AcoustiCurve\internal-cli.exe' mcp"
     )
 
 
 def test_a_path_with_spaces_or_signs_is_quoted_for_powershell() -> None:
     assert for_claude_code([PROGRAMS[1], "mcp"]).endswith(
-        r" 'C:\My Programs\AcoustiCurve 0.1\acousticurve-cli.exe' mcp"
+        r" 'C:\My Programs\AcoustiCurve 0.1\internal-cli.exe' mcp"
     )
-    assert r"'C:\Users\O''Brien\it’’s\acousticurve-cli.exe'" in for_claude_code(
+    assert r"'C:\Users\O''Brien\it’’s\internal-cli.exe'" in for_claude_code(
         [PROGRAMS[3], "mcp"]
     )
 
@@ -73,7 +73,7 @@ def test_the_package_names_its_console_program(
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(tmp_path / "AcoustiCurve.exe"))
     assert server_command(tmp_path / "data") == (
-        str(tmp_path / "acousticurve-cli.exe"),
+        str(tmp_path / "internal-cli.exe"),
         "mcp",
     )
 

@@ -133,7 +133,7 @@ def test_the_helper_has_a_program_of_its_own(monkeypatch: pytest.MonkeyPatch) ->
     assert watchdog.program() == watchdog.helper_program() == python
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert watchdog.program() == [sys.executable]
-    own = Path(sys.executable).with_name("AcoustiCurve safety helper.exe")
+    own = Path(sys.executable).with_name("internal-safety-helper.exe")
     assert watchdog.helper_program() == [str(own)]
 
 

@@ -126,7 +126,7 @@ def program(name, entry, console=False):
 
 COLLECT(
     program("AcoustiCurve", WINDOW),
-    program("acousticurve-cli", CLI, console=True),
+    program("internal-cli", CLI, console=True),
     program(HELPER_NAME, HELPER),
     analysis.binaries,
     analysis.datas,

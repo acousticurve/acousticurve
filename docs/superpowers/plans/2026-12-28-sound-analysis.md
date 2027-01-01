@@ -324,10 +324,10 @@ def test_baselines_posing_as_a_sweep(owner):
 
 **Files:** Create `packaging/acousticurve.spec`, `packaging/build.ps1`, `packaging/entry.py`. Modify `cli.py`, `README.md`, `tests/test_cli.py`.
 
-**Produces:** `dist/AcoustiCurve-<version>-win64.zip`, one folder holding `AcoustiCurve.exe` (no console, opens the window) and `acousticurve-cli.exe` (console). `acousticurve self-check` imports every dependency, lists inputs, analyses a short generated sweep, prints "OK" and exits 0; on Linux it skips the Windows parts.
+**Produces:** `dist/AcoustiCurve-<version>-win64.zip`, one folder holding `AcoustiCurve.exe` (no console, opens the window) and `internal-cli.exe` (console). `acousticurve self-check` imports every dependency, lists inputs, analyses a short generated sweep, prints "OK" and exits 0; on Linux it skips the Windows parts.
 
 - [ ] **Step 1: Write the failing test** for `self-check` on Linux (exit 0, "OK"); run; expect failure; implement; run; expect passed.
 - [ ] **Step 2: Write the PyInstaller spec** (one-folder, both programs sharing files, no UPX) and `build.ps1`: `uv sync`, `uv run pytest`, build, zip. It stops at the first failure.
 - [ ] **Step 3: Build** in the Windows copy. Expect the zip.
-- [ ] **Step 4: Check the zip.** Unzip into a new folder whose path contains a space. With `PATH` set to only `C:\Windows\System32`, run `acousticurve-cli.exe self-check`; expect "OK" and exit code 0. Run its `analyse` on a synthetic sweep; expect the same bad ranges as Linux. Start `AcoustiCurve.exe`; expect the window. Record the zip's size.
+- [ ] **Step 4: Check the zip.** Unzip into a new folder whose path contains a space. With `PATH` set to only `C:\Windows\System32`, run `internal-cli.exe self-check`; expect "OK" and exit code 0. Run its `analyse` on a synthetic sweep; expect the same bad ranges as Linux. Start `AcoustiCurve.exe`; expect the window. Record the zip's size.
 - [ ] **Step 5:** Add to the README: unzip and run, the possible SmartScreen warning because the program is unsigned, and delete the folder to remove it. Commit "Package as a portable zip". Copy the zip to the owner's Downloads, then delete the build tree.

@@ -288,7 +288,7 @@ If FanControl shows no RPM for a fan, the app can't check whether it is spinning
 
 ## The safety helper
 
-During a test, Task Manager shows a second program under **Background processes**: **AcoustiCurve safety helper**. It
+During a test, Task Manager shows a second program under **Background processes**: **internal-safety-helper**. It
 has no window and only watches the app. If AcoustiCurve crashes or hangs, the helper loads your own config in FanControl
 and then closes. It also closes when a test is over.
 

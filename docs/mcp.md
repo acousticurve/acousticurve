@@ -53,7 +53,7 @@ Leave the setting off if you don't want that.
 
 ## How it is protected
 
-- The assistant starts a small program, `acousticurve-cli.exe mcp`, which talks to the window over a local connection.
+- The assistant starts a small program, `internal-cli.exe mcp`, which talks to the window over a local connection.
   Only programs that run under your own Windows account can use it. Other computers can't, and no network port is opened.
 - Any program under your account could connect while the setting is on. That is why requests need a press of a button in
   the window.
@@ -67,11 +67,11 @@ Leave the setting off if you don't want that.
 | The assistant says that AcoustiCurve doesn't let assistants connect | Turn on **Let AI assistants connect (MCP)** in Settings. |
 | The assistant doesn't list AcoustiCurve | Copy the setup again, and restart the assistant. |
 | The assistant can't start the program | The AcoustiCurve folder was moved or deleted. Copy the setup again. |
-| Claude Code runs in WSL and can't start the program | WSL needs its own form of the path. Remove the entry with `claude mcp remove --scope user acousticurve`, then run `claude mcp add --scope user acousticurve -- "$(wslpath 'C:\path\to\AcoustiCurve\acousticurve-cli.exe')" mcp` with your own folder. |
+| Claude Code runs in WSL and can't start the program | WSL needs its own form of the path. Remove the entry with `claude mcp remove --scope user acousticurve`, then run `claude mcp add --scope user acousticurve -- "$(wslpath 'C:\path\to\AcoustiCurve\internal-cli.exe')" mcp` with your own folder. |
 | The assistant can only read saved results | Open AcoustiCurve, or let the assistant open it. |
 | It says that a request is already open | Accept or decline that one in the window first. |
 
-To check the program itself, run `.\acousticurve-cli self-check` in the AcoustiCurve folder. One of its lines should say
+To check the program itself, run `.\internal-cli self-check` in the AcoustiCurve folder. One of its lines should say
 "MCP server: acousticurve answers".
 
 ## Remove it

@@ -1,4 +1,4 @@
-"""AcoustiCurve safety helper.exe: gives the fans back when the app cannot.
+"""internal-safety-helper.exe: gives the fans back when the app cannot.
 
 A program of its own, so that Task Manager shows it under its own name.
 """
@@ -12,5 +12,11 @@ match sys.argv[1:]:
         sys.exit(watchdog.launch(rest))
     case ["--watchdog", *rest]:
         sys.exit(watchdog.main(rest))
-    case _:  # AcoustiCurve starts it; by itself it has nothing to do
+    case []:  # somebody opened it
+        watchdog.show_message(
+            "This program is a part of AcoustiCurve, which starts it during a test. "
+            "You don't need to open it. Open AcoustiCurve.exe instead."
+        )
+        sys.exit(2)
+    case _:
         sys.exit(2)
