@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .cooling_results import is_whole
-from .fit import FanKey
+from .fit import FanKey, SameFan
 from .library import SavedEntry
 from .services import SavedCooling, SavedResult
 
@@ -20,7 +20,7 @@ class DemoLibrary:
         self.sounds: dict[str, SavedResult] = {}
         self.coolings: dict[str, SavedCooling] = {}
         self._opened = ("", "")
-        self._same: dict[FanKey, datetime] = {}
+        self._same: dict[FanKey, SameFan] = {}
 
     def add_sound(self, saved: SavedResult, made: datetime, name: str = "") -> str:
         """One that is there already keeps its time and name."""
@@ -108,11 +108,14 @@ class DemoLibrary:
     def remember_opened(self, sound: str, cooling: str) -> None:
         self._opened = sound, cooling
 
-    def same_fans(self) -> Mapping[FanKey, datetime]:
+    def same_fans(self) -> Mapping[FanKey, SameFan]:
         return dict(self._same)
 
-    def remember_same_fans(self, fans: Collection[FanKey]) -> None:
-        self._same |= dict.fromkeys(fans, datetime.now())
+    def remember_same_fans(self, fans: Collection[FanKey], result: datetime) -> None:
+        self._same |= dict.fromkeys(fans, SameFan(result, datetime.now()))
+
+    def forget_same_fans(self, fans: Collection[FanKey]) -> None:
+        self._same = {fan: one for fan, one in self._same.items() if fan not in fans}
 
     def _there[T](self, those: Mapping[str, T], key: str) -> T:
         if key not in those:

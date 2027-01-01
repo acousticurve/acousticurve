@@ -48,6 +48,15 @@ type FanKey = tuple[str, str]
 
 
 @dataclass(frozen=True)
+class SameFan:
+    """People said that a fan is still the one of a test."""
+
+    result: datetime
+    """When that test was made. Before it, there may have been another fan."""
+    said: datetime
+
+
+@dataclass(frozen=True)
 class FanFit:
     """Of one fan."""
 
@@ -58,6 +67,8 @@ class FanFit:
     """A sentence. Empty while the fan only has to get steady."""
     waits: bool = True
     """False: waiting does not help, as the tests have no RPM of it."""
+    said: datetime | None = None
+    """It only fits because people said so then."""
 
     @property
     def key(self) -> FanKey:
@@ -86,10 +97,15 @@ class FansSeen:
         self._fits: set[FanKey] = set()
         self._check: dict[FanKey, FanFit] = {}
         self._since: float | None = None
+        self._now = 0.0
+        self._began: float | None = None
 
-    def add(self, fit: Fit, now: float) -> None:
-        """now: as for SteadyReadings."""
-        self._latest = fit
+    def add(self, fit: Fit, now: float, began: float | None) -> None:
+        """now: as for SteadyReadings. began: what these say. Another beginning, such as
+        after a sleep, starts anew."""
+        if began != self._began:
+            self.connected_anew()
+        self._latest, self._now, self._began = fit, now, began
         if self._since is None:
             self._since = now
         if fit.answer == "test":
@@ -112,45 +128,67 @@ class FansSeen:
             said = f"You said that {isolated(name)} is another fan now."
             self._check[identifier, name] = FanFit(identifier, name, "check", said)
 
-    def fit(self, same: Collection[FanKey] = ()) -> Fit:
-        """same: those of which people said so. Their RPM still counts more."""
+    def fit(self, same: Mapping[FanKey, datetime] | None = None) -> Fit:
+        """same: the fans of which people said so earlier, and when. Any of them may
+        have been changed since. So that only counts where people would be asked now,
+        and their RPM counts more."""
         latest = self._latest
         if latest.answer == "test":
             return latest
-        fans = [self._known(fan, same) for fan in _fans_of(latest)]
+        fans = [self._known(fan, same or {}) for fan in _fans_of(latest)]
         return replace(
             _all(fans), fans=tuple(fans) if latest.fans else (), notes=latest.notes
         )
 
-    def to_ask(self, now: float, same: Collection[FanKey] = ()) -> tuple[FanFit, ...]:
+    def to_ask(
+        self, same: Mapping[FanKey, datetime] | None = None
+    ) -> tuple[FanFit, ...]:
         """The fans of which only people can say whether they are still the same. Each
         has a sentence. Empty for "check" and "test", where that would not help."""
         fit = self.fit(same)
-        if fit.answer != "cannot-tell" or self._since is None:
+        if fit.answer != "cannot-tell":
             return ()
-        late = now - self._since >= _ASK_AFTER_S
         moving = "{} did not keep one speed for long enough."
         return tuple(
             replace(fan, why=fan.why or moving.format(isolated(fan.name)))
             for fan in fit.fans
-            if fan.answer == "cannot-tell" and (late or not fan.waits)
+            if self._needs_people(fan)
         )
 
-    def _known(self, fan: FanFit, same: Collection[FanKey]) -> FanFit:
+    def _known(self, fan: FanFit, same: Mapping[FanKey, datetime]) -> FanFit:
         if fan.key in self._check:
             return self._check[fan.key]
-        if fan.key in self._fits or fan.key in same:
+        if fan.key in self._fits:
             return FanFit(fan.identifier, fan.name, "fits")
+        if fan.key in same and self._needs_people(fan):
+            return FanFit(fan.identifier, fan.name, "fits", said=same[fan.key])
         return fan
+
+    def _needs_people(self, fan: FanFit) -> bool:
+        if fan.answer != "cannot-tell" or self._since is None:
+            return False
+        return not fan.waits or self._now - self._since >= _ASK_AFTER_S
 
 
 def said_the_same(
-    answers: Mapping[FanKey, datetime], made: datetime | None
-) -> frozenset[FanKey]:
-    """Which ones count for a result from then: it must be from before the answer."""
+    answers: Mapping[FanKey, SameFan], made: datetime | None
+) -> Mapping[FanKey, datetime]:
+    """Which ones count for a result from then, and when people said so. It must be from
+    between the result at which they were asked and their answer."""
     if made is None:
-        return frozenset()
-    return frozenset(fan for fan, said in answers.items() if said >= made)
+        return {}
+    return {
+        fan: one.said for fan, one in answers.items() if one.result <= made <= one.said
+    }
+
+
+def disproved(
+    answers: Mapping[FanKey, SameFan], made: datetime | None, fit: Fit
+) -> frozenset[FanKey]:
+    """Which ones are wrong, by how well the fans fit to a result from then. One that
+    does not count for it can still be right."""
+    others = {fan.key for fan in fit.fans if fan.answer == "check"}
+    return frozenset(others & said_the_same(answers, made).keys())
 
 
 def _fans_of(fit: Fit) -> Sequence[FanFit]:
@@ -174,11 +212,19 @@ class SteadyReadings:
 
     def __init__(self) -> None:
         self._seen: deque[tuple[float, Readings]] = deque()
+        self._began: float | None = None
+
+    @property
+    def began(self) -> float | None:
+        """Since when they have come without a pause, such as a sleep."""
+        return self._began
 
     def add(self, readings: Readings, now: float) -> None:
         """now: in seconds, from a clock that only goes forward."""
         if self._seen and now - self._seen[-1][0] > _PAUSE_S:
             self._seen.clear()
+        if not self._seen:
+            self._began = now
         self._seen.append((now, readings))
         # The first one that is old enough stays, to show how far they go back.
         while len(self._seen) > 1 and now - self._seen[1][0] >= _STEADY_S:
@@ -273,11 +319,26 @@ def fit_of(
         if one.identifier not in result.names and _gets_a_limit(one)
     ]
     if others := [isolated(fan.name) for fan, one in known.items() if one.other]:
-        notes.append(
-            f"The sound test seems to be from other fans: {joined(others)} ran at "
-            "another RPM there. Other speeds can hum now. Run the sound test again."
-        )
+        notes.append(_two_tests(joined(others), sound_is_newer))
     return replace(_all(looks), notes=tuple(notes))
+
+
+def _two_tests(others: str, sound_is_newer: bool | None) -> str:
+    """others: the fans that were not the same in both."""
+    if sound_is_newer is None:
+        return (
+            f"The sound test and the cooling test differ: {others} did not have the "
+            "same RPM in both."
+        )
+    if sound_is_newer:
+        return (
+            f"The cooling test seems to be from before the fans were changed: {others} "
+            "ran at another RPM in the newer sound test."
+        )
+    return (
+        f"The sound test seems to be from other fans: {others} ran at another RPM "
+        "there. Other speeds can hum now. Run the sound test again."
+    )
 
 
 def _changed(

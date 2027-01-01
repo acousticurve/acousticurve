@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -16,7 +16,9 @@ from acousticurve.profile.store import Profile
 from acousticurve.ui.fit import (
     FansSeen,
     Fit,
+    SameFan,
     SteadyReadings,
+    disproved,
     fit_of,
     said_the_same,
 )
@@ -395,9 +397,15 @@ def test_a_newer_sound_test_of_other_fans_is_noticed_at_once(
     """Also if nobody can tell which one is newer. No fan has to run for that."""
     sound = heard({p: INTAKE[40] * 1.6 * p / 40 for p in SOUND_PERCENTS})
     result = rechecked(INTAKE[60], 60)
+    note = {
+        True: "The cooling test seems to be from before the fans were changed: Intake "
+        + "ran at another RPM in the newer sound test.",
+        None: "The sound test and the cooling test differ: Intake did not have the "
+        + "same RPM in both.",
+    }[newer]
     for readings in (now(), now(**{"in": (None, None)})):
         found = fit_of(result, FANS, PARTS, readings, sound, sound_is_newer=newer)
-        assert found.answer == "check"
+        assert found.answer == "check" and found.notes == (note,)
         assert found.why == (
             "Intake ran at about 2200 RPM at 60% in the sound test, and at about "
             + "1330 RPM in the cooling test.",
@@ -432,8 +440,12 @@ def seen(*several: Readings, sound: Profile | None = None) -> FansSeen:
     """One reading each second."""
     fans = FansSeen()
     for second, readings in enumerate(several):
-        fans.add(fit(readings, sound), float(second))
+        fans.add(fit(readings, sound), float(second), 0.0)
     return fans
+
+
+YESTERDAY = datetime(2026, 12, 31, 12)
+SAID = {("in", "Intake"): YESTERDAY, ("out", "Exhaust"): YESTERDAY}
 
 
 def test_every_fan_keeps_its_own_answer() -> None:
@@ -448,31 +460,72 @@ def test_every_fan_keeps_its_own_answer() -> None:
 def test_a_difference_counts_more_than_all_else() -> None:
     other = now(**{"in": (40, 590)})
     fans = seen(now(), other, now())
-    assert fans.fit([("in", "Intake"), ("out", "Exhaust")]).answer == "check"
-    assert fans.to_ask(100.0) == ()
+    fans.add(fit(now()), 100.0, 0.0)
+    assert fans.fit(SAID).answer == "check"
+    assert fans.to_ask() == ()
     fans.connected_anew()
-    fans.add(fit(MOVING), 200.0)
+    fans.add(fit(MOVING), 200.0, 200.0)
     assert fans.fit().answer == "check"
 
 
 def test_a_new_connection_compares_again() -> None:
     fans = seen(now())
     fans.connected_anew()
-    assert fans.fit().answer == "cannot-tell" and fans.to_ask(500.0) == ()
-    fans.add(fit(MOVING), 500.0)
+    assert fans.fit().answer == "cannot-tell" and fans.to_ask() == ()
+    fans.add(fit(MOVING), 500.0, 500.0)
     assert fans.fit().answer == "cannot-tell"
-    assert fans.to_ask(559.0) == () and len(fans.to_ask(560.0)) == 2
+    fans.add(fit(MOVING), 559.0, 500.0)
+    assert fans.to_ask() == ()
+    fans.add(fit(MOVING), 560.0, 500.0)
+    assert len(fans.to_ask()) == 2
+
+
+def test_after_a_sleep_everything_is_compared_again() -> None:
+    """Somebody may have changed a fan. Only what was different stays."""
+    steady, fans = after(40, 40, 915), FansSeen()
+    fans.add(fit(steady.latest()), 39.0, steady.began)
+    assert fans.fit().answer == "fits"
+    steady.add(now(**{"in": (40, 1550)}), 30000.0)
+    fans.add(fit(steady.latest()), 30000.0, steady.began)
+    assert fans.fit().answer == "cannot-tell"
+    assert fans.to_ask() == ()
+    other = seen(now(**{"in": (40, 590)}))
+    other.add(fit(MOVING), 30000.0, 30000.0)
+    assert other.fit().answer == "check"
+
+
+def test_results_that_are_looked_at_in_turn_do_not_begin_again() -> None:
+    """With many saved results, minutes can go by between two looks at the same one."""
+    fans = seen(now())
+    fans.add(fit(MOVING), 90.0, 0.0)
+    assert fans.fit().answer == "fits"
 
 
 def test_people_are_asked_about_a_fan_that_is_never_steady() -> None:
-    fans = seen(now(out=(None, 900)))
-    assert fans.to_ask(59.0) == ()
-    (asked,) = fans.to_ask(60.0)
+    readings = now(out=(None, 900))
+    fans = seen(readings)
+    fans.add(fit(readings), 59.0, 0.0)
+    assert fans.to_ask() == ()
+    fans.add(fit(readings), 60.0, 0.0)
+    (asked,) = fans.to_ask()
     assert asked.key == ("out", "Exhaust")
     assert asked.why == "Exhaust did not keep one speed for long enough."
-    assert fans.to_ask(60.0, [asked.key]) == ()
-    assert fans.fit([asked.key]).answer == "fits"
-    assert fans.fit([("out", "Another name")]).answer == "cannot-tell"
+    assert fans.to_ask(SAID) == ()
+    assert fans.fit(SAID).answer == "fits"
+    assert [fan.said for fan in fans.fit(SAID).fans] == [None, YESTERDAY]
+    assert fans.fit({("out", "Another name"): YESTERDAY}).answer == "cannot-tell"
+
+
+def test_what_people_said_waits_until_the_fans_were_compared() -> None:
+    """Somebody may have changed one since. Then its RPM shows that within a minute."""
+    fans = seen(MOVING)
+    assert fans.fit(SAID).answer == "cannot-tell"
+    fans.add(fit(MOVING), 59.0, 0.0)
+    assert fans.fit(SAID).answer == "cannot-tell" and fans.to_ask(SAID) == ()
+    fans.add(fit(MOVING), 60.0, 0.0)
+    assert fans.fit(SAID).answer == "fits"
+    fans.add(fit(now(**{"in": (40, 1550)})), 61.0, 0.0)
+    assert fans.fit(SAID).answer == "check"
 
 
 def test_people_are_asked_at_once_about_a_fan_without_rpm() -> None:
@@ -480,43 +533,64 @@ def test_people_are_asked_at_once_about_a_fan_without_rpm() -> None:
     for rpm in (None, 0.0):
         readings = now(**{"in": (80, rpm), "out": (None, 900)})
         fans = FansSeen()
-        fans.add(fit_of(silent, FANS, PARTS, readings), 0.0)
-        (asked,) = fans.to_ask(0.0)
+        found = fit_of(silent, FANS, PARTS, readings)
+        fans.add(found, 0.0, 0.0)
+        (asked,) = fans.to_ask()
         assert asked.why == "FanControl shows no RPM for Intake."
-        assert len(fans.to_ask(60.0)) == 2
+        assert fans.to_ask(SAID) == ()
+        assert [fan.answer for fan in fans.fit(SAID).fans] == ["fits", "cannot-tell"]
+        fans.add(found, 60.0, 0.0)
+        assert len(fans.to_ask()) == 2
 
 
 def test_who_says_that_a_fan_was_changed_is_right() -> None:
     fans = seen(now())
     fans.say_changed([("in", "Intake")])
-    found = fans.fit([("in", "Intake")])
+    found = fans.fit(SAID)
     assert found.answer == "check"
     assert found.why == ("You said that Intake is another fan now.",)
 
 
 def test_what_is_gone_counts_only_while_it_is_gone() -> None:
     fans = seen(now())
-    fans.add(fit_of(saved(), FANS[1:], PARTS, now()), 1.0)
-    assert fans.fit([("in", "Intake")]).answer == "test"
-    assert fans.to_ask(100.0) == ()
-    fans.add(fit(MOVING), 2.0)
+    fans.add(fit_of(saved(), FANS[1:], PARTS, now()), 100.0, 0.0)
+    assert fans.fit(SAID).answer == "test"
+    assert fans.to_ask() == ()
+    fans.add(fit(MOVING), 101.0, 0.0)
     assert fans.fit().answer == "fits"
 
 
 def test_an_answer_without_fans_counts_as_a_whole() -> None:
     fans = FansSeen()
-    fans.add(Fit("cannot-tell"), 0.0)
+    fans.add(Fit("cannot-tell"), 0.0, 0.0)
     assert fans.fit() == Fit("cannot-tell")
-    fans.add(Fit("fits", notes=("New.",)), 1.0)
+    fans.add(Fit("fits", notes=("New.",)), 1.0, 0.0)
     assert fans.fit() == Fit("fits", notes=("New.",))
 
 
-def test_an_answer_of_people_counts_for_results_from_before_it() -> None:
-    said = datetime(2027, 1, 1, 12)
-    answers = {("in", "Intake"): said}
-    assert said_the_same(answers, said - timedelta(days=1)) == {("in", "Intake")}
-    assert said_the_same(answers, said + timedelta(seconds=1)) == frozenset()
-    assert said_the_same(answers, None) == frozenset()
+@pytest.mark.parametrize(
+    ("made", "counts"),
+    [
+        (datetime(2026, 1, 5), False),
+        (datetime(2026, 2, 5), True),
+        (datetime(2026, 2, 20), True),
+        (datetime(2026, 3, 5), True),
+        (datetime(2026, 3, 6), False),
+        (None, False),
+    ],
+)
+def test_an_answer_counts_for_results_between_that_one_and_the_answer(
+    made: datetime | None, counts: bool
+) -> None:
+    """A Yes in March at a result from February. Before that, nobody knows."""
+    key = ("in", "Intake")
+    answers = {key: SameFan(result=datetime(2026, 2, 5), said=datetime(2026, 3, 5))}
+    assert said_the_same(answers, made) == (
+        {key: datetime(2026, 3, 5)} if counts else {}
+    )
+    other = fit(now(**{"in": (40, 590)}))
+    assert disproved(answers, made, other) == ({key} if counts else frozenset())
+    assert disproved(answers, made, fit(now())) == frozenset()
 
 
 # The readings to compare
@@ -593,6 +667,12 @@ def test_a_pause_begins_again() -> None:
     readings = after(60, 40, 915)
     readings.add(now(**{"in": (40, 2000)}), 500.0)
     assert shown(readings) == (None, 2000)
+    assert readings.began == 500.0
+
+
+def test_readings_without_a_pause_have_one_beginning() -> None:
+    assert SteadyReadings().began is None
+    assert after(200, 40, 915).began == 0.0
 
 
 def test_a_gap_in_the_readings_of_one_fan_is_no_speed() -> None:

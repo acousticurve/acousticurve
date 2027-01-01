@@ -18,7 +18,7 @@ from ..measure.model import SoundTestResult
 from ..profile.json_object import JsonObject
 from ..profile.store import Profile, load_profile, load_spectra, write_whole
 from .cooling_results import is_whole
-from .fit import FanKey
+from .fit import FanKey, SameFan
 from .services import SavedCooling, SavedResult
 from .state import MONTHS
 
@@ -80,13 +80,17 @@ class Library(Protocol):
 
     def remember_opened(self, sound: str, cooling: str) -> None: ...
 
-    def same_fans(self) -> Mapping[FanKey, datetime]:
-        """Those of which people said that they are still the same, and when. Empty if
-        that cannot be read."""
+    def same_fans(self) -> Mapping[FanKey, SameFan]:
+        """Those of which people said that they are still the same. Empty if that cannot
+        be read."""
         ...
 
-    def remember_same_fans(self, fans: Collection[FanKey]) -> None:
-        """People say so now."""
+    def remember_same_fans(self, fans: Collection[FanKey], result: datetime) -> None:
+        """People say so now. result: when the one was made at which they were asked."""
+        ...
+
+    def forget_same_fans(self, fans: Collection[FanKey]) -> None:
+        """One was changed after all."""
         ...
 
 
@@ -107,7 +111,7 @@ class _Record:
     names: Mapping[str, str]
     sound: str = ""
     cooling: str = ""
-    same: Mapping[FanKey, datetime] = field(default_factory=dict)
+    same: Mapping[FanKey, SameFan] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -190,7 +194,7 @@ class DataFolder:
         with self._lock:
             self._write(replace(self._read(), sound=sound, cooling=cooling))
 
-    def same_fans(self) -> Mapping[FanKey, datetime]:
+    def same_fans(self) -> Mapping[FanKey, SameFan]:
         with self._lock:
             try:
                 return self._read().same
@@ -198,11 +202,20 @@ class DataFolder:
                 _logger.warning("what people said of their fans: %s", error)
                 return {}
 
-    def remember_same_fans(self, fans: Collection[FanKey]) -> None:
+    def remember_same_fans(self, fans: Collection[FanKey], result: datetime) -> None:
         with self._lock:
             record = self._read()
-            same = {**record.same, **dict.fromkeys(fans, datetime.now())}
-            self._write(replace(record, same=same))
+            said = SameFan(result, datetime.now())
+            self._write(
+                replace(record, same={**record.same, **dict.fromkeys(fans, said)})
+            )
+
+    def forget_same_fans(self, fans: Collection[FanKey]) -> None:
+        with self._lock:
+            record = self._read()
+            same = {fan: one for fan, one in record.same.items() if fan not in fans}
+            if same != record.same:
+                self._write(replace(record, same=same))
 
     def _path(self, key: str, kind: Sequence[str]) -> Path:
         """Only of a result in the folder, as an assistant can ask for any name."""
@@ -328,15 +341,20 @@ class DataFolder:
             "names": dict(record.names),
             "opened": {"sound": record.sound, "cooling": record.cooling},
             "same_fans": [
-                {"identifier": identifier, "name": name, "said": said.isoformat()}
-                for (identifier, name), said in record.same.items()
+                {
+                    "identifier": identifier,
+                    "name": name,
+                    "result": one.result.isoformat(),
+                    "said": one.said.isoformat(),
+                }
+                for (identifier, name), one in record.same.items()
             ],
         }
         text = json.dumps(data, ensure_ascii=False, indent=2)
         write_whole(self._record, lambda file: file.write(f"{text}\n".encode()))
 
 
-def _read_same(data: JsonObject) -> Mapping[FanKey, datetime]:
+def _read_same(data: JsonObject) -> Mapping[FanKey, SameFan]:
     """Empty if there is anything strange. Then people are asked again."""
     try:
         return dict(
@@ -344,7 +362,12 @@ def _read_same(data: JsonObject) -> Mapping[FanKey, datetime]:
                 "same_fans",
                 lambda fan: (
                     (fan.text("identifier"), fan.text("name")),
-                    datetime.fromisoformat(fan.text("said")).replace(tzinfo=None),
+                    SameFan(
+                        *(
+                            datetime.fromisoformat(fan.text(key)).replace(tzinfo=None)
+                            for key in ("result", "said")
+                        )
+                    ),
                 ),
             )
         )
