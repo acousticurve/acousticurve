@@ -227,8 +227,8 @@ def test_a_limit_that_is_too_high_now_gives_no_curves(
     assert page.next.label == "Check the new speeds"
     rig.session.show_next()
     rig.until(lambda: rig.session.testing)
-    earlier = rig.setups[1].earlier
-    assert earlier is not None and earlier.steps == CHECKED.steps
+    goes_on_from = rig.setups[1].earlier
+    assert goes_on_from is not None and goes_on_from.steps == CHECKED.steps
 
 
 def test_speeds_that_got_too_hot_are_a_result(rig: CoolingRig) -> None:
