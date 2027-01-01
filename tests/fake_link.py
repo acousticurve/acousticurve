@@ -248,7 +248,9 @@ class FakeMicrophone:
         self.near = 1.0
         """How loud the fans are in its place."""
         self.room = 1.0
-        """How loud everything else is."""
+        """How loud everything else is, and the microphone's own hiss with it."""
+        self.air_con = False
+        """It is loud at low pitches, and hardly at high ones."""
         self._later: list[tuple[int, Callable[[], None]]] = []
         self.heard: list[dict[str, float]] = []
         """The speed of each fan in rpm, for each take."""
@@ -269,6 +271,8 @@ class FakeMicrophone:
         sound = fan_audio(2, seed=1000 + self.takes, seconds=whole)
         sound += room_rumble(2000 + self.takes, len(sound))
         sound *= self.room
+        if self.air_con:
+            sound += _air_con(3000 + self.takes, len(sound))
         for number, f in enumerate(self._link.turning()):
             if f.rpm > 0:
                 sound += self.near * _sound(f, 100 * number + self.takes, whole)
@@ -279,6 +283,12 @@ class FakeMicrophone:
         self._clock.now += seconds
         self._link.catch_up()
         return sound * self.volume, RATE
+
+
+def _air_con(seed: int, n: int) -> Floats:
+    noise = np.fft.rfft(np.random.default_rng(seed).normal(size=n))
+    freqs = np.fft.rfftfreq(n, 1 / RATE)
+    return np.fft.irfft(noise / (1 + (freqs / 600) ** 2), n) * 2e-2
 
 
 def _sound(f: SimulatedFan, seed: int, seconds: int) -> Floats:

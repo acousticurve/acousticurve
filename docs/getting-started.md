@@ -59,7 +59,7 @@ and add to the background noise. For the clearest result, test all case fans tog
 Press **Start the sound test**, then stay quiet and leave the PC alone. After a short countdown:
 
 1. The selected fans run at full speed for up to 2 minutes. This cools the PC and checks the microphone. If you have
-   checked the position before and the microphone is still in the same place, this is skipped while the PC is cool.
+   checked the position before and neither it nor the input volume has changed, this is skipped while the PC is cool.
 2. They all stop, and the background noise is recorded for 10 seconds. If the fans are barely louder than that, the app
    helps you find a [better microphone position](microphone.md#what-the-test-checks). It waits up to 10 minutes for you.
 3. Each fan runs from 20 to 100% in steps of 5%, one at a time. The other selected fans are stopped.

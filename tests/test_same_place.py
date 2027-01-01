@@ -2,6 +2,7 @@
 microphone is still in the same place."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
@@ -10,15 +11,17 @@ from test_check_place import USABLE
 from test_find_place import FAR, NEAR, Person
 from test_soundtest import PC
 
+from acousticurve.fancontrol.model import Fan
 from acousticurve.measure import soundtest
 from acousticurve.measure.model import (
     STOPPED,
     HeardBefore,
+    Progress,
     SoundTestError,
     SoundTestPlan,
     SoundTestResult,
 )
-from acousticurve.measure.soundtest import estimate_range, estimate_seconds
+from acousticurve.measure.soundtest import SoundTest, estimate_range, estimate_seconds
 from acousticurve.profile.store import Profile
 
 HARDLY = 0.06
@@ -236,3 +239,156 @@ def test_without_what_was_heard_the_test_begins_as_ever(pc: PC) -> None:
     person = Person(pc)
     pc.sound_test(person.wishes).run(person.see, pc.cancelled)
     assert person.stages[:4] == ["countdown", "microphone", "flush", "room"]
+
+
+WHOLE = ["microphone", "flush", "room", "step"]
+"""How every test begins that checks the position."""
+
+
+def test_a_microphone_that_was_turned_down_is_noticed(pc: PC) -> None:
+    (heard,) = learnt(pc)
+    pc.microphone.volume = 0.3
+    found: list[HeardBefore] = []
+    pc.plan = replace(pc.plan, on_heard=found.append)
+    person = Person(pc)
+    short = again(pc, heard, person).profile
+    assert person.stages[:6] == ["countdown", "room", *WHOLE]
+    assert person.told[2].startswith(
+        "The background noise is much quieter than when the position was checked, "
+        "so the app checks it again."
+    )
+    assert person.opened == 0
+    whole = two_fans(pc.plan.percents)
+    whole.microphone.volume = 0.3
+    expected = whole.run().profile
+    assert verdicts(short) == verdicts(expected)
+    assert short.full_speed_db is not None and expected.full_speed_db is not None
+    assert abs(short.full_speed_db - expected.full_speed_db) < 1
+    (new,) = found
+    fell = heard.recording.loudness.level_db - new.recording.loudness.level_db
+    assert 8 < fell < 13
+
+
+def test_the_background_of_the_last_position_is_the_one_that_counts(pc: PC) -> None:
+    pc.microphone.near = USABLE
+
+    def turn_down_and_move() -> None:
+        pc.microphone.volume, pc.microphone.near = 0.3, NEAR
+        person.wishes.put("check")
+
+    person = Person(pc, turn_down_and_move)
+    (heard,) = learnt(pc, person)
+    second = Person(pc)
+    again(pc, heard, second)
+    assert second.stages[:3] == ["countdown", "room", "step"]
+
+
+def test_a_muted_microphone_is_told_by_the_check_itself(pc: PC) -> None:
+    (heard,) = learnt(pc)
+    pc.microphone.volume = 0
+    person = Person(pc)
+    with pytest.raises(SoundTestError, match="No sound"):
+        again(pc, heard, person)
+    assert person.stages[:5] == ["countdown", "room", *WHOLE[:3]]
+
+
+@pytest.mark.parametrize("room", [0.65, 1.5])
+def test_a_slightly_other_background_is_normal(pc: PC, room: float) -> None:
+    (heard,) = learnt(pc)
+    pc.microphone.room = room
+    person = Person(pc)
+    again(pc, heard, person)
+    assert person.stages[:3] == ["countdown", "room", "step"]
+
+
+def test_an_air_conditioner_that_went_off_is_normal(pc: PC) -> None:
+    """It is much quieter then, but what the microphone hisses stays."""
+    pc.microphone.air_con, pc.microphone.near = True, 4
+    (heard,) = learnt(pc)
+    noisy = again(pc, heard).profile.room_db
+    pc.link.ended = 0
+    pc.microphone.air_con = False
+    person = Person(pc)
+    quiet = again(pc, heard, person).profile.room_db
+    assert person.stages[:3] == ["countdown", "room", "step"]
+    assert noisy is not None and quiet is not None and noisy - quiet > 8
+
+
+def flush_s(pc: PC, first: int) -> float:
+    """How long the fans ran at full speed from this command on."""
+    commands = pc.link.commands[first:]
+    return next(at for at, _, percent in commands if not percent) - commands[0][0]
+
+
+@pytest.mark.parametrize(("near", "how"), [(0.4, "quieter"), (2.5, "louder")])
+def test_a_moved_microphone_is_heard_while_a_warm_pc_cools(
+    pc: PC, near: float, how: str
+) -> None:
+    (heard,) = learnt(pc)
+    pc.link.cpu_c = 76
+    pc.microphone.near *= near
+    person = Person(pc)
+    again(pc, heard, person)
+    assert person.stages[:7] == ["countdown", "flush", "room", *WHOLE]
+    assert person.told[3].startswith(
+        f"The fans are much {how} than when the position was checked, "
+        "so the app checks it again."
+    )
+
+
+def test_listening_while_it_cools_takes_no_longer(
+    pc: PC, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (heard,) = learnt(pc)
+    pc.link.cpu_c = 76
+    took: list[float] = []
+
+    def only_flush(test: SoundTest, _: HeardBefore, fans: Sequence[Fan]) -> None:
+        test._flush(fans)
+
+    for listens in (True, False):
+        if not listens:
+            monkeypatch.setattr(SoundTest, "_flush_and_listen", only_flush)
+        first, person = len(pc.link.commands), Person(pc)
+        again(pc, heard, person)
+        pc.link.ended = 0
+        assert person.stages[:4] == ["countdown", "flush", "room", "step"]
+        took.append(flush_s(pc, first))
+    assert took[0] == took[1]
+
+
+def test_another_fan_that_is_louder_while_it_cools_says_nothing(pc: PC) -> None:
+    """Such as that of a graphics card that is still warm."""
+    card = pc.link.card = simulated_fan("Card fan")
+    card.full_rpm = 4000
+    card.percent = card.rpm = 0
+    (heard,) = learnt(pc)
+    pc.link.cpu_c = 76
+    card.percent, card.rpm = 100, 4000
+    person = Person(pc)
+    see = person.see
+
+    def calm_down(progress: Progress) -> None:
+        see(progress)
+        if progress.stage == "room":
+            card.percent = 0
+
+    pc.plan = replace(pc.plan, heard=heard)
+    pc.sound_test(person.wishes).run(calm_down, pc.cancelled)
+    assert person.stages[:4] == ["countdown", "flush", "room", "step"]
+
+
+def test_a_position_that_was_accepted_is_not_once_it_is_another(pc: PC) -> None:
+    pc.microphone.near = HARDLY
+    person = Person(pc)
+    person.acts = [lambda: person.wishes.put("go on")]
+    found: list[HeardBefore] = []
+    pc.plan = replace(pc.plan, on_heard=found.append)
+    pc.sound_test(person.wishes).run(person.see, pc.cancelled)
+    pc.link.ended = 0
+    pc.microphone.volume = 0.3
+    second = Person(pc, pc.cancelled.set)
+    with pytest.raises(SoundTestError, match=STOPPED):
+        again(pc, found[0], second)
+    assert second.opened == 1
+    assert "louder than when" not in second.reasons[0]

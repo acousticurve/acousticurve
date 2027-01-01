@@ -103,6 +103,15 @@ PageFrame {
             width: parent.width
             yes: "Yes, start the test"
 
+            // It has its place only after the press, and its height after that.
+            onHeightChanged: {
+                if (activeFocus)
+                    page.reveal(asked);
+            }
+            onYChanged: {
+                if (activeFocus)
+                    page.reveal(asked);
+            }
             onAnswered: answer => {
                 page.actions.answer_same_place(answer === "yes");
                 now.forceActiveFocus(Qt.OtherFocusReason);
