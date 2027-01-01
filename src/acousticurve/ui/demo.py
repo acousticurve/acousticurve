@@ -1352,8 +1352,11 @@ class DemoSession(Session):
             self.ask_to_close()
             yield lambda: not self.testing
             return
-        if state != "running":
-            self.stop_test()
+        if state == "running":
+            # The title comes before the first reading at this speed.
+            yield lambda: self.test_page().fans[1].message.text.endswith(" 750 RPM")
+            return
+        self.stop_test()
         if state == "stopped":
             yield lambda: not self.testing
 
