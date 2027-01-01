@@ -54,6 +54,32 @@ with the background noise. Each fan is then only compared with its own slowest s
 without a background noise recording. If the microphone may have filtered out steady noise, a warning tells you, and the
 fans may be louder than shown.
 
+## Open an earlier result
+
+**Saved results** on the left lists every sound test, every cooling test and all curves that you have saved, the newest
+first. Each row shows the date, the fans, the temperature limits, and whether the new speeds were confirmed under load.
+
+- **Open** shows the result on the Results, Cooling test and Curves pages. A sound test and its cooling test open
+  together. A line above these pages says from when the result is, and **Open the newest** leads back. Opening a result
+  doesn't change your fans.
+- **Name** helps you to tell results apart, such as "Old case".
+- The app opens the same result again the next time you start it. A new test takes its place.
+
+You can't open another result while a test runs. Nothing is overwritten by a new test, and the app never deletes a
+result. To delete one, close the app and delete its files in the `data` folder next to the program.
+
+The marks in the list:
+
+| Mark | Meaning |
+| --- | --- |
+| **Open now** | The other pages show this result. |
+| **In use** | FanControl is using these curves. |
+| **Matches your fans** | Your fans have the same names as in the cooling test, and about the same RPM. |
+| **Other fans** | Your fans or temperatures have changed since this test. You can look at the result. |
+
+A row with neither of the last two means that the app can't tell yet. See [If you have changed your
+fans](cooling-and-curves.md#if-you-have-changed-your-fans).
+
 ## If the test didn't finish
 
 The Results page still opens, with the reason and the next step. Finished fans have a full result. The fan that was
