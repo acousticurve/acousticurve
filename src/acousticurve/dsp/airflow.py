@@ -125,6 +125,16 @@ def judge_airflow(full: Moments, room: Moments, th: Thresholds) -> Airflow:
     return Airflow(state, state == "blowing" and reaches, rise, gusts, falls)
 
 
+def rumble_db(moments: Moments) -> float:
+    """How far the lowest pitches stand above the middle ones."""
+    return _typical(moments.lowest_db) - _typical(moments.middle_db)
+
+
+def has_gusts(moments: Moments, th: Thresholds) -> bool:
+    """A rumble that comes and goes. Without the room, nobody knows what makes it."""
+    return _gusts_db(moments.lowest_db) >= th.air_gusts_db
+
+
 def _gusts_db(levels: Floats) -> float:
     """How far all frequencies together stray over time.
 

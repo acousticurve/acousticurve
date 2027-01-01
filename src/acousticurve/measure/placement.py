@@ -125,6 +125,8 @@ class Placement:
     cutoff_hz: float | None = None
     ignoring: tuple[str, ...] = ()
     """The fans whose speed signal shows that they stayed as they were."""
+    tones_hz: tuple[float, ...] = ()
+    """Those counted above, from low to high."""
 
     @property
     def can_go_on(self) -> bool:
@@ -146,7 +148,8 @@ def judge_place(
 
     stands_out = _typical(after.fans_db) - _typical(before.fans_db)
     quiet, loud = (record(x, rate) for x in (room, full))
-    tones = len(_new_tones(loud.spectrum, quiet.spectrum, th))
+    heard = _new_tones(loud.spectrum, quiet.spectrum, th)
+    tones = len(heard)
     blowing = airflow.state == "blowing"
     fades = faults.fades and not blowing and (_faded(before, th) or _faded(after, th))
     even = is_unspoiled(quiet, th) and (blowing or is_unspoiled(loud, th))
@@ -194,6 +197,7 @@ def judge_place(
         tuple(findings),
         faults.cutoff_hz,
         tuple(ignoring),
+        tuple(sorted(tone.freq_hz for tone in heard)),
     )
 
 
@@ -361,9 +365,14 @@ def _finding_text(finding: Finding, placement: Placement, kind: MicrophoneKind) 
 
 
 def _louder(placement: Placement, are: str = "are") -> str:
+    return f"{are} {louder_text(placement)}"
+
+
+def louder_text(placement: Placement) -> str:
+    """Of the fans."""
     if placement.stands_out_db < 1:
-        return f"{are} no louder than the background noise"
-    return f"{are} {placement.stands_out_db:.0f} dB louder than the background noise"
+        return "no louder than the background noise"
+    return f"{placement.stands_out_db:.0f} dB louder than the background noise"
 
 
 def _rank(placement: Placement) -> tuple[int, bool, float]:
