@@ -14,6 +14,9 @@ out steady noise. The closer it is to the PC, the better.
 
 Don't move the microphone until the test is finished, because the speeds are compared with each other.
 
+If you plug in a microphone while AcoustiCurve is open, it appears in the list after a few seconds. While the app is
+listening, that waits until you stop listening or press **Refresh**.
+
 ## Find a good position
 
 Start about 30 cm to the side of the case, with the microphone pointed at it. Keep it away from the front of intake fans

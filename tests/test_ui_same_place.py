@@ -1,6 +1,7 @@
 """Before a sound test: whether the microphone is still where it was at the check."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,7 @@ from test_ui_session import (
     CALIBRATION,
     EXHAUST,
     INTAKE,
+    UMIK,
     USB,
     WEBCAM,
     Rig,
@@ -19,6 +21,7 @@ from test_ui_session import (
 
 from acousticurve.analysis import record
 from acousticurve.assistant import live
+from acousticurve.audio.devices import InputDevice
 from acousticurve.measure.disturbance import Surroundings
 from acousticurve.measure.model import HeardBefore
 from acousticurve.ui.pages import Message
@@ -174,6 +177,30 @@ def test_a_change_after_the_question_counts_too(
     checked.until(lambda: checked.session.test_page().next.enabled)
     checked.session.answer_same_place(True)
     assert begun(checked) is None
+
+
+def plugged(rig: Rig, *devices: InputDevice) -> None:
+    looks, rig.devices = rig.refreshed, [*devices]
+    rig.devices_changed()
+    rig.until(lambda: rig.refreshed > looks)
+    rig.until(lambda: len(rig.session.microphone_page().real) == len(devices))
+
+
+@pytest.mark.parametrize("went", [False, True])
+def test_only_another_device_may_come_meanwhile(checked: Rig, went: bool) -> None:
+    """All numbers change with it. But if the microphone itself was away, it is not in
+    the same place for sure."""
+    checked.session.stop_microphone()
+    checked.until(lambda: checked.session.microphone_page().state == "off")
+    if went:
+        plugged(checked, USB)
+    plugged(checked, UMIK, USB, replace(WEBCAM, index=9))
+    checked.session.start_microphone()
+    checked.until(lambda: checked.session.microphone_page().state == "on")
+    checked.hear(0.01)
+    checked.until(lambda: checked.session.test_page().next.enabled)
+    checked.session.show_next()
+    assert (question(checked) is None) == went
 
 
 def test_another_calibration_file_is_a_change(checked: Rig, tmp_path: Path) -> None:

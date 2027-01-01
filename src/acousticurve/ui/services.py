@@ -263,6 +263,11 @@ class CoolingServices:
     """Quick."""
 
 
+def _nothing_changes(changed: Callable[[], None]) -> Callable[[], None]:
+    """For the demo and the tests."""
+    return lambda: None
+
+
 def _stay_offline(ended: threading.Event) -> Release | None:
     """For the demo and the tests."""
     return None
@@ -302,3 +307,8 @@ class Services:
     look_for_update: Callable[[threading.Event], Release | None] = _stay_offline
     """Goes online, until the event is set. On a thread of its own. Raises
     UpdateError."""
+    watch_microphones: Callable[[Callable[[], None]], Callable[[], None]] = (
+        _nothing_changes
+    )
+    """Calls what it is given, on another thread, when audio devices come or go. Returns
+    what ends that. Both are quick."""

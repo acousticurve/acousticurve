@@ -2,6 +2,8 @@
 
 import logging
 import threading
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from queue import SimpleQueue
 from time import monotonic
@@ -36,7 +38,10 @@ _LISTEN_AGAIN_S = 0.1
 """While there is nothing to show yet."""
 _SHOWN_NAMES = 2
 
-_PLUG_IN = "Plug in a webcam or a headset, then press Refresh."
+_PLUG_IN = (
+    "Plug in a webcam or a headset. If it does not appear in a few seconds, press "
+    "Refresh."
+)
 _ONLY_VIRTUAL = (
     "Only virtual microphones were found, which are created by "
     "other programs. They can filter out the hum you are looking "
@@ -83,6 +88,12 @@ class Microphones:
         self.watched = False
         """People look at the live spectrum."""
         self._listed_once = False
+        self._may_differ = False
+        """Devices came or went since the list was made."""
+        self._looking = False
+        """For them, while people can go on."""
+        self._start_after = False
+        self._end_watch: Callable[[], None] = lambda: None
         self._devices: list[InputDevice] = []
         self._device: InputDevice | None = None
         self._error: str | None = None
@@ -99,6 +110,9 @@ class Microphones:
 
     def start(self) -> None:
         self._listener.start()
+        self._end_watch = self._services.watch_microphones(
+            lambda: self._inbox.put(self._devices_changed)
+        )
         self.state = "busy"
         self._worker.submit(
             self._services.list_microphones, self._listed, self._listing_failed
@@ -106,16 +120,21 @@ class Microphones:
 
     @property
     def has_failed(self) -> bool:
-        return self._error is not None
+        return self._error is not None or self._is_gone
+
+    @property
+    def _is_gone(self) -> bool:
+        """The chosen one is not connected. It stays chosen, for when it comes back."""
+        return self._device is not None and self._device not in self._devices
 
     @property
     def sounds_like(self) -> tuple[object, ...] | None:
         """All that is known of what changes a recording. None while it is off."""
-        if self.running is None:
+        if self.running is None or self._device is None:
             return None
         used = self._used_calibration()
         return (
-            self._device,
+            replace(self._device, index=0),  # changes with what else is plugged in
             self.running.mode,
             self.running.rate,
             self.kind,
@@ -148,6 +167,7 @@ class Microphones:
     def refresh(self) -> None:
         if self.state == "busy":
             return
+        self._may_differ = False
         old = self._let_go()
 
         def refresh() -> list[InputDevice]:
@@ -165,6 +185,12 @@ class Microphones:
     def switch_on(self) -> None:
         device = self._device
         if self.state == "busy" or device is None:
+            return
+        if self._looking or self._is_gone:
+            # Its number is only known after a look.
+            self._start_after = True
+            self.state = "busy"
+            self._look()
             return
         old = self._let_go()
 
@@ -198,6 +224,12 @@ class Microphones:
         return True
 
     # For the session
+
+    def look_if_changed(self) -> None:
+        """Call it often, but not during a test. People see nothing of it but another
+        list. It waits while the microphone is open, which a look would close."""
+        if self._may_differ and self.state == "off" and self.running is None:
+            self._look()
 
     def watch(self, *, testing: bool) -> None:
         """Notice a microphone that goes away. A running test has its own say on it."""
@@ -243,6 +275,7 @@ class Microphones:
         return None
 
     def close(self, patience_s: float) -> None:
+        self._end_watch()
         self._worker.finish(patience_s)
         self._closed.set()
         if self._listener.is_alive():
@@ -262,7 +295,7 @@ class Microphones:
     def page(self) -> MicrophonePage:
         labels = device_labels(self._devices)
         rows = [
-            MicrophoneRow(i, label, guess_kind(d.name), d is self._device)
+            MicrophoneRow(i, label, guess_kind(d.name), d == self._device)
             for i, (d, label) in enumerate(zip(self._devices, labels, strict=True))
         ]
         real = [not is_virtual(d.name) for d in self._devices]
@@ -271,7 +304,7 @@ class Microphones:
             note = _HAS_TO_HEAR
             if self.running is None:
                 note = "Start listening to check the microphone."
-            if self._device is None:
+            if self._device is None or self._is_gone:
                 note = "Choose a microphone first."
         meter = self._meter if self.hears else None
         live = self._live if self.hears else None
@@ -282,7 +315,7 @@ class Microphones:
             advice(self.kind),
             self.state,
             self._message(),
-            self._error is not None and self._device is not None,
+            self._is_gone or (self._error is not None and self._device is not None),
             None if live is None else level_fraction(live.snapshot.level_db),
             None
             if meter is None or meter.highest_db is None
@@ -335,6 +368,13 @@ class Microphones:
         virtual = is_virtual(self._device.name)
         if self.state == "busy":
             return Message("unknown", "", "Starting the microphone...")
+        if self._is_gone:
+            return Message(
+                "problem",
+                "",
+                f"{short_name(self._device.name)} is not connected. Plug it in again, "
+                "or choose another microphone.",
+            )
         if self.running is None:
             mark = "problem" if virtual else "unknown"
             return Message(mark, "", _VIRTUAL if virtual else _OFF)
@@ -353,16 +393,52 @@ class Microphones:
     # What follows from the workers
 
     def _listed(self, devices: list[InputDevice]) -> None:
-        self._devices = devices
-        self._listed_once = True
         self.state = "off"
         self._error = None
+        self._take(devices)
+        if self._is_gone or self._device is None:
+            real = [d for d in devices if not is_virtual(d.name)]
+            self._use(next(iter(real), None))
+
+    def _take(self, devices: list[InputDevice]) -> None:
+        """Find the chosen one in a new list, where it may have another number."""
+        self._devices = devices
+        self._listed_once = True
         old = self._device
-        if old in devices:
+        if old is not None and old not in devices:
+            self._device = next((d for d in devices if d.name == old.name), old)
+
+    def _devices_changed(self) -> None:
+        self._may_differ = True
+
+    def _look(self) -> None:
+        if self._looking:
             return
-        same = [d for d in devices if old is not None and d.name == old.name]
-        real = [d for d in devices if not is_virtual(d.name)]
-        self._use(next(iter(same or real), None))
+        self._looking, self._may_differ = True, False
+
+        def found(devices: list[InputDevice]) -> None:
+            if self._device is None and self.state == "off":
+                self._listed(devices)
+            else:
+                was_gone = self._is_gone
+                self._take(devices)
+                if was_gone and not self._is_gone:
+                    self._error = None
+            ended()
+
+        def failed(why: str) -> None:
+            _logger.warning("Microphones: %s", why)
+            ended()
+
+        def ended() -> None:
+            self._looking = False
+            if self._start_after:
+                self._start_after = False
+                self.state = "off"
+                if not self._is_gone:
+                    self.switch_on()
+
+        self._worker.submit(self._services.refresh_microphones, found, failed)
 
     def _listing_failed(self, message: str) -> None:
         self._listed_once = True

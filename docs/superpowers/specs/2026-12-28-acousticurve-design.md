@@ -185,7 +185,9 @@ chosen microphone live. No fan is moved.
 
 ### 8.1 Recording
 
-- List only WASAPI input devices, with a Refresh button (PortAudio must be restarted to see new devices).
+- List only WASAPI input devices, with a Refresh button (PortAudio must be restarted to see new devices). Windows tells when
+  a device comes or goes (audio-hotplug). The app then restarts PortAudio by itself, but never while a microphone is open or
+  a test runs.
 - Open in exclusive mode, because Windows' noise suppression removes exactly the steady noise being measured. If that
   fails, use shared mode with a visible warning. The profile records which was used. (Windows' RAW shared mode would be
   better than plain shared, but the released `sounddevice` 0.5.6 cannot request it.)

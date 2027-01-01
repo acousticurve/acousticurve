@@ -173,8 +173,12 @@ noise suppression and automatic gain. See [Choose and position a microphone](mic
 **"The microphone cuts out when the sound is quiet or steady."** Something is filtering out quiet or steady sounds, and
 that includes fan noise. Turn off noise suppression, or use another microphone.
 
-**A microphone I just plugged in isn't listed.** Press **Refresh**. If it still isn't there, check that it isn't
-disabled in Windows' sound settings.
+**A microphone I just plugged in isn't listed.** The list updates by itself after a few seconds, but not while AcoustiCurve
+is listening or testing. Stop listening or press **Refresh**. If it still isn't there, check that it isn't disabled in
+Windows' sound settings.
+
+**"... is not connected."** The microphone that you chose was unplugged. Plug it in again, and it is selected with the same
+settings. Windows can give it another name at another USB port. Then choose it in the list.
 
 **Other programs can't use the microphone.** AcoustiCurve opens it in exclusive mode to get the audio before Windows
 processes it. Other programs can use it again when AcoustiCurve stops listening. It does so once all selected fans are

@@ -362,6 +362,8 @@ class Session:
             self._kept.look()
             if self.page == "curves":
                 self._curves.look()
+            if not self._fans_lost:
+                self._microphones.look_if_changed()
             if not self._may_test_next():
                 self._updates.look_if_due()
         self.desk.look()
