@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from cooling_results import CHECKED, HALF, NOTHING
-from fake_fancontrol import Clock
+from fake_fancontrol import Clock, FakeStartup
 from running_pc import RunningPC
 from test_curves_samples import FRONT, profile, sound
 from typical_pcs import TYPICAL_PCS
@@ -139,6 +139,31 @@ def test_going_back_loads_the_config_that_the_curves_were_made_for(
     assert pc.link.user_config() == saved.path
     services.use_own_config(pc.link, own.stem)
     assert pc.link.user_config() == own
+
+
+def test_fancontrol_starts_with_the_curves_that_the_app_loaded(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock()
+    monkeypatch.setattr(restore, "sleep", clock.sleep)
+    monkeypatch.setattr(restore, "monotonic", clock)
+    monkeypatch.setattr(real_cooling, "connect_rpc", lambda: pc.fake)
+    monkeypatch.setattr(real_cooling, "RunKey", FakeStartup)
+    services = real_cooling.real_cooling(
+        tmp_path, tmp_path / "work", pc.link.user_config
+    )
+    own = pc.link.user_config()
+    fan = pc.pc.fans[0]
+    known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
+    proposed = services.propose_curves(pc.link, profile(known), measured(pc))
+    saved = services.save_curves(pc.link, proposed)
+    # Another program has FanControl's file open, which then notes nothing.
+    pc.fake.held = 1
+    services.use_curves(pc.link, saved)
+    assert pc.link.user_config() == pc.fake.remembered_config() == saved.path
+    pc.fake.held = 1
+    services.use_own_config(pc.link, own.stem)
+    assert pc.link.user_config() == pc.fake.remembered_config() == own
 
 
 def test_a_config_that_fancontrol_does_not_load_is_told(

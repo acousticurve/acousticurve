@@ -171,6 +171,11 @@ class FakeFanControl:
         """What a fan shows and runs at when a curve asks for a percent."""
         self.on_look: Callable[[Mapping[str, float | None]], None] = lambda now: None
         """Gets what each fan on a curve is asked for, before any value is shown."""
+        self.held = 0
+        """For so many loads, another program has the file open in which FanControl
+        notes the config that it starts with. It goes without the note, says nothing,
+        and does not catch up when the same config is loaded again."""
+        self._noted = folder / "noted.txt"
         self.load_is_lost = False
         """It says yes, but goes on with the config it had."""
         self.drops_on_load = False
@@ -235,8 +240,14 @@ class FakeFanControl:
         self._check()
         return self.loads[-1] if self.loads else self.config
 
+    def remembered_config(self) -> Path | None:
+        if self._noted.exists():
+            return Path(self._noted.read_text(encoding="utf-8"))
+        return self.config
+
     def load_config(self, path: Path) -> None:
         self._check()
+        before = self.current_config()
         if self.refuses and self.refuses.pop(0):
             raise FanControlError("FanControl did not accept the config.")
         json.loads(path.read_text(encoding="utf-8-sig"))
@@ -244,6 +255,11 @@ class FakeFanControl:
             return
         with self._log.open("a", encoding="utf-8") as file:
             file.write(f"{path}\n")
+        if path != before:
+            if self.held:
+                self.held -= 1
+            else:
+                self._noted.write_text(str(path), encoding="utf-8")
         if self.drops_on_load:
             self.answers = False
             raise FanControlError("FanControl is not answering.")

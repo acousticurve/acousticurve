@@ -1691,6 +1691,23 @@ hunting on 234 other simulated PCs that had a limit for one: 129 PCs if the VRM 
 17 with 10 °C. In a room 8 °C warmer it was 12, 6 and 1. It took 1.99 instead of 1.95 minutes until the fans were quiet.
 In the same review, 7 of 205 PCs hunted while their RAM had its own load (1 before), and 4 of 212 with a drive (0 before).
 
+### 9.24 Which config FanControl starts with (2027-01-01)
+
+On the real PC, FanControl once started on an empty config after its restart, with every control off: its file
+`Configurations\CACHE` still named the config of the last test, which was deleted. FanControl writes that file whenever it
+loads another config. But while another program has the file open, it goes without, answers that all is well, and does not
+make up for it. Loading the same config again changes nothing, as FanControl only writes when the name is a new one.
+
+Measured with FanControl 291: 17 of 17 switches were noted while nothing else used the file. With the file held open for
+0.3 to 5 s by another program, 0 of 6 were. Loading the user's config again did not help (0 of 6), loading a copy of it and
+then the original did (6 of 6).
+
+So after each test, when the app loads curves, and when it connects, it reads the file. If that names another config than
+the one in use, or one that doesn't exist, FanControl loads a copy of the config in use under the name of the test's, and
+then the config itself, up to three times. An interruption in between is like one during a test, and is made up for in the
+same way. When connecting, this happens only if the file names the config of a test, as people may have their reasons for
+any other. If the file can't be read, nothing is done.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |

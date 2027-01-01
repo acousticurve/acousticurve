@@ -8,9 +8,11 @@ import json
 import logging
 import math
 import os
+import secrets
+import shutil
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 from pathlib import Path
 from time import monotonic, sleep, time_ns
@@ -33,6 +35,9 @@ _SECOND_START_S = 6.0
 _STANDS_S = 10.0
 """A fan at 0 rpm for this long does not turn. It is also how long FanControl may show
 the same values before they count as old."""
+_NOTE_AGAIN_AFTER_S = (0.0, 2.0, 5.0)
+"""Another program has FanControl's file open only for a moment."""
+_TEST_NAME = "acousticurve-test-"
 _SWITCH_CHECKS = 20
 _SWITCH_CHECK_S = 0.25
 
@@ -72,6 +77,16 @@ class Session:
     test_config: Path
     """Its name is unique, so it cannot be mistaken for another config."""
     fans: tuple[TestedFan, ...] = ()
+
+
+def test_config(work_folder: Path) -> Path:
+    """Of a new test, which does not exist yet."""
+    token = secrets.token_hex(4)
+    return work_folder / f"test-{token}" / f"{_TEST_NAME}{token}.json"
+
+
+def is_test_config(path: Path) -> bool:
+    return path.name.startswith(_TEST_NAME)
 
 
 def state_path(work_folder: Path) -> Path:
@@ -299,10 +314,57 @@ def _make_sure(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) -> 
         )
 
     load_own()
+    _make_it_note(rpc, state_file, session, trouble)
     with suppress(OSError):
         session.test_config.unlink(missing_ok=True)
     # Now nobody can load it any more, and this finds out if somebody just has.
     load_own()
+
+
+def _make_it_note(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) -> None:
+    """That FanControl starts with the config that it uses now.
+
+    It notes that in a file whenever it loads another one. But while some program has
+    this file open, such as a virus scanner, it goes without, says nothing, and does not
+    try again. After a restart it would look for the test's config, which is gone, and
+    control no fan. So it loads the same config under the test's name, and then again
+    under its own."""
+    for wait_s in _NOTE_AGAIN_AFTER_S:
+        sleep(wait_s)
+        try:
+            current = _current(rpc)
+            if _notes(rpc, current):
+                return
+            _logger.warning("FanControl would start with another config: once more")
+            session.test_config.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(current, session.test_config)
+        except (FanControlError, OSError) as error:
+            _logger.warning("FanControl's note could not be renewed: %s", error)
+            continue
+        with suppress(FanControlError):
+            rpc.load_config(session.test_config)
+            switched_to(rpc, session.test_config)
+        _load_own(
+            rpc,
+            state_file,
+            replace(session, user_config=current),
+            0.0,  # no fan has to start: the curves are the same
+            trouble,
+            reload=True,
+            most_s=_MAKE_SURE_S,
+        )
+    with suppress(FanControlError):
+        if not _notes(rpc, _current(rpc)):
+            _logger.warning("FanControl would still start with another config")
+
+
+def _notes(rpc: Rpc, current: Path) -> bool:
+    """It notes the name and the folder apart, so one of them can be old. Two ways to
+    write the same folder are no difference."""
+    noted = rpc.remembered_config()
+    if noted is None:
+        return True
+    return _same(Path(noted.name), Path(current.name)) and noted.is_file()
 
 
 class _Once:
