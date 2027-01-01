@@ -64,6 +64,11 @@ class JsonObject:
         inner = JsonObject(self._get(key))
         return {str(k): read(JsonObject(v)) for k, v in inner._values.items()}
 
+    def named_texts(self, key: str) -> dict[str, str]:
+        """An object of texts, whose keys are names."""
+        inner = JsonObject(self._get(key))
+        return {str(k): inner.text(str(k)) for k in inner._values}
+
     def optional[T](self, key: str, read: Callable[[JsonObject], T]) -> T | None:
         value = self._get(key)
         return None if value is None else read(JsonObject(value))
