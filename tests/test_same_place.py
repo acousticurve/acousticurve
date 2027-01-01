@@ -205,12 +205,24 @@ def test_only_the_last_position_counts(pc: PC) -> None:
 
 
 def test_what_follows_the_fans_is_taken_over(pc: PC) -> None:
+    """Such as a fan on a splitter that FanControl shows by itself. It moves along with
+    the tested one, which is no disturbance."""
+    other = simulated_fan("Second exhaust")
+    pc.link.card = other
+
+    def follow(fan: str, percent: float) -> float:
+        if fan == "/exhaust":
+            other.percent = percent
+        return percent
+
+    pc.link.guard = follow
     (heard,) = learnt(pc)
-    marked = replace(heard, linked=frozenset({"Some other fan"}))
-    found: list[HeardBefore] = []
-    pc.plan = replace(pc.plan, on_heard=found.append)
-    again(pc, marked)
-    assert found[0].linked == {"Some other fan"}
+    assert heard.linked == {"Second exhaust"}
+    for fan in again(pc, heard).profile.fans:
+        assert not any("changed speed" in note for note in fan.notes)
+    pc.link.ended = 0
+    unknown = again(pc, replace(heard, linked=frozenset())).profile.fans
+    assert any("changed speed" in note for fan in unknown for note in fan.notes)
 
 
 def test_a_stop_gives_the_fans_back_there_too(pc: PC) -> None:

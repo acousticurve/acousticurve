@@ -9,8 +9,22 @@ Rectangle {
     required property string answer
     property string no: "No"
     property string yes: "Yes"
+    readonly property string words: [message.fact, message.text].filter(t => t).join(" ")
 
     signal answered(string answer)
+
+    // For one that comes up after a press. Not on a button, where a stray key would be
+    // an answer.
+    function ask() {
+        forceActiveFocus(Qt.OtherFocusReason);
+        Accessible.announce(words, Accessible.Assertive);
+    }
+
+    Accessible.focusable: true
+    // Else the statement in it says the same once more.
+    Accessible.name: activeFocus ? words : ""
+    Accessible.role: Accessible.Grouping
+    activeFocusOnTab: activeFocus
 
     border.color: Theme.line
     border.width: Theme.contrast ? 1 : 0

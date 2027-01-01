@@ -89,6 +89,8 @@ def open_questions(session: Session) -> list[Facts]:
                 "Sound test",
             )
         )
+    if (same_place := session.test_page().same_place) is not None:
+        questions.append((same_place.fact, "Sound test"))
     if microphone.check is not None and microphone.check.place is not None:
         questions.append(("Is there a better microphone position?", "Microphone"))
     return [

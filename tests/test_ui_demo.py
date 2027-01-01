@@ -210,6 +210,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "too-warm": (lambda s: s.status().too_warm, "CPU too hot to test"),
     "no-cpu": (lambda s: s.start_page().needs[2].button, "try-again"),
     "microphone": (lambda s: s.microphone_page().message.mark, "good"),
+    "same-place": (lambda s: s.test_page().same_place is not None, True),
     "position-running": (
         lambda s: (s.page, position(s).title),
         ("microphone", "Selected fans stopped"),

@@ -107,6 +107,7 @@ type DemoState = Literal[
     "before",
     "before-warm",
     "before-busy",
+    "same-place",
     "room",
     "place",
     "place-good",
@@ -1261,6 +1262,11 @@ class DemoSession(Session):
                 self.show_fan(2)
             case "fan-fine":
                 self.show_fan(0)
+            case "same-place":
+                yield from self._check_position("position-good")
+                self.show("test")
+                yield lambda: self.test_page().next.enabled
+                self.show_next()
             case "before" | "before-warm" | "before-busy":
                 yield from self._listen()
                 self.show("test")

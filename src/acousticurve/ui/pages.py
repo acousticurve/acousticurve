@@ -342,6 +342,9 @@ class SoundTestPage:
     place: PlaceNow | None = None
     can_skip: bool = False
     """What is left does not belong to a single fan."""
+    same_place: Message | None = None
+    """The question whether the microphone is still where it was, once the button was
+    pressed. Nothing starts before the answer."""
 
 
 @dataclass(frozen=True)
@@ -933,6 +936,11 @@ class Pages(Protocol):
         ...
 
     def start_test(self) -> None: ...
+    def answer_same_place(self, same: bool) -> None:
+        """Whether the microphone is still where it was when its position was checked.
+        Starts the test, which checks it again after a no."""
+        ...
+
     def stop_test(self) -> None: ...
     def check_position(self) -> None:
         """Run only the first part of the sound test, on the Microphone page."""

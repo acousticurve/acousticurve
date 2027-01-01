@@ -483,6 +483,41 @@ def test_the_position_is_checked_with_the_keyboard_alone(opened: Open) -> None:
     window.tab_to("Check again")
 
 
+@pytest.mark.parametrize("answer", ["Yes, start the test", "No, check it again"])
+def test_people_say_with_the_keyboard_whether_the_microphone_was_moved(
+    opened: Open, answer: str
+) -> None:
+    window = opened("position-good")
+    window.session.show("test")
+    window.until(lambda: window.session.test_page().next.enabled)
+    window.refresh()
+    window.tab_to("Start the sound test")
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    asked = window.view.activeFocusItem()
+    assert asked is not None
+    assert spoken(asked).startswith("Is the microphone still in the same place?")
+    place = asked.mapRectToScene(asked.boundingRect())
+    assert place.top() >= 0 and place.bottom() <= window.view.height()
+    window.press(Qt.Key.Key_Return)
+    window.press(Qt.Key.Key_Space)
+    assert not window.session.testing, "a stray key is no answer"
+    window.tab_to(answer)
+    window.press(Qt.Key.Key_Return)
+    window.until(lambda: window.session.testing)
+    window.refresh()
+    assert "Stop the test" in window.names()
+    titles: list[str] = []
+
+    def measures() -> bool:
+        titles.append(window.session.test_page().title)
+        return titles[-1].startswith("Measuring")
+
+    window.until(measures)
+    assert ("Checking your microphone" in titles) == answer.startswith("No")
+    assert window.focused() not in ("Stop the test", "")
+
+
 def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
     window = opened("position-place")
     window.refresh()

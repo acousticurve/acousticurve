@@ -88,6 +88,8 @@ class Microphones:
         self._error: str | None = None
         self._calibration: Calibration | None = None
         self._calibration_name: str | None = None
+        self._calibrations = 0
+        """How many were loaded, as two files can have the same name."""
 
         self._view: LiveView | None = None
         self._live: LiveFrame | None = None
@@ -100,6 +102,25 @@ class Microphones:
         self.state = "busy"
         self._worker.submit(
             self._services.list_microphones, self._listed, self._listing_failed
+        )
+
+    @property
+    def has_failed(self) -> bool:
+        return self._error is not None
+
+    @property
+    def sounds_like(self) -> tuple[object, ...] | None:
+        """All that is known of what changes a recording. None while it is off."""
+        if self.running is None:
+            return None
+        used = self._used_calibration()
+        return (
+            self._device,
+            self.running.mode,
+            self.running.rate,
+            self.kind,
+            None if used is None else self._calibrations,
+            self.volume_confirmed,
         )
 
     @property
@@ -172,6 +193,7 @@ class Microphones:
         except OSError, ValueError:
             return False
         self._calibration_name = path.name
+        self._calibrations += 1
         self._new_view()
         return True
 

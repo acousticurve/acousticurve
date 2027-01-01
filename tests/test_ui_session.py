@@ -34,6 +34,7 @@ from acousticurve.fancontrol.model import (
 from acousticurve.measure.heat_history import HeatHistory, HeatPhase, PartHeat
 from acousticurve.measure.model import (
     STOPPED,
+    HeardBefore,
     Place,
     Progress,
     SoundTestError,
@@ -220,6 +221,8 @@ class Rig:
         self.checked: CheckedPlace | Exception = GOOD_PLACE
         """What a check of the position finds."""
         self.checks = 0
+        self.heard: HeardBefore | None = None
+        """What a check or a test leaves for the next one."""
         self.ahead_s = 0.0
         self.connects = 0
         self.told = Told()
@@ -299,6 +302,7 @@ class Rig:
         step = Progress("step", "Measuring Exhaust at 45%", 9, 39, fan="a", percent=45)
         pair = Progress("pair", "Listening to Exhaust and Intake together", 3, 4)
         on_progress(step if plan.still_to_test else pair)
+        self.tell_heard(plan)
         while not self.release.wait(0.005):
             if cancelled.is_set() and not self.hangs:
                 if self.link.stands_still:
@@ -314,6 +318,10 @@ class Rig:
             raise self.outcome
         assert self.outcome is not None
         return self.outcome
+
+    def tell_heard(self, plan: SoundTestPlan) -> None:
+        if self.heard is not None and plan.on_heard is not None:
+            plan.on_heard(self.heard)
 
     def check(
         self,
@@ -335,6 +343,7 @@ class Rig:
         link.end()
         if isinstance(self.checked, Exception):
             raise self.checked
+        self.tell_heard(plan)
         return self.checked
 
     def save(self, result: SoundTestResult, path: Path | None) -> Path:

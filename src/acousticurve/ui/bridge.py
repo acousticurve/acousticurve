@@ -183,6 +183,10 @@ class Bridge(QObject):
     def stop_test(self) -> None:
         self._do(self._pages.stop_test)
 
+    @Slot(bool)
+    def answer_same_place(self, same: bool) -> None:
+        self._do(lambda: self._pages.answer_same_place(same))
+
     @Slot()
     def check_position(self) -> None:
         self._do(self._pages.check_position)
