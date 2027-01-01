@@ -1,0 +1,218 @@
+"""Results and curves of fans that are not those of now: only to look at."""
+
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from assistants import accept, ask, let_in, number_of_request, refused
+from cooling_rig import CHECKED, HALF, WHOLE, CoolingRig
+
+from acousticurve.measure.cooling_model import CoolingResult
+from acousticurve.ui.fit import Fit
+from acousticurve.ui.pages import CurvesPage, Next
+
+CHECK = Fit("check", ("Exhaust runs at 900 instead of 800 RPM at 50%.",))
+TEST = Fit("test", ("FanControl no longer shows Intake.",))
+UNSEEN = Fit("cannot-tell", ("Intake shows no RPM.",))
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Iterator[CoolingRig]:
+    rig = CoolingRig(tmp_path)
+    yield rig
+    rig.let_go.set()
+    rig.session.close()
+
+
+def curves(rig: CoolingRig) -> CurvesPage:
+    rig.session.show("curves")
+    rig.until(lambda: rig.session.curves_page().state != "making")
+    return rig.session.curves_page()
+
+
+def says(rig: CoolingRig, fit: Fit) -> None:
+    """From the next reading on."""
+    rig.fit = fit
+    rig.read(2)
+
+
+def said(rig: CoolingRig, text: str) -> bool:
+    session = rig.session
+    return all(
+        any(text in m.text for m in page.messages)
+        for page in (session.cooling_page(), session.curves_page())
+    )
+
+
+def test_a_result_of_the_same_fans_is_as_before(rig: CoolingRig) -> None:
+    rig.with_cooling(CHECKED)
+    assert rig.session.cooling_page().next == Next("Create curves")
+    assert curves(rig).next == Next("Save as a new config")
+    assert {id(one.result) for one in rig.compared} == {id(CHECKED)}
+
+
+def test_where_nobody_can_tell_a_line_says_which_fan(rig: CoolingRig) -> None:
+    rig.fit = UNSEEN
+    rig.with_cooling(CHECKED)
+    assert rig.session.cooling_page().next == Next("Create curves")
+    assert curves(rig).next == Next("Save as a new config")
+    assert said(rig, "Intake shows no RPM.")
+    assert rig.session.why_not_save() == ""
+
+
+def test_a_fan_that_only_changes_its_speed_is_not_worth_a_line(rig: CoolingRig) -> None:
+    rig.with_cooling(CHECKED)
+    before = (rig.session.cooling_page(), curves(rig))
+    says(rig, Fit("cannot-tell"))
+    assert (rig.session.cooling_page(), rig.session.curves_page()) == before
+
+
+def test_another_rpm_leads_to_a_check_of_the_new_speeds(rig: CoolingRig) -> None:
+    rig.fit = CHECK
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    following = session.cooling_page().next
+    assert (following.label, following.enabled) == ("Check the new speeds", True)
+    page = curves(rig)
+    assert page.fans, "people can look at them"
+    assert page.next == following
+    assert said(rig, "900 instead of 800 RPM")
+    assert "save" in session.why_not_save() and "900 instead" in session.why_not_save()
+    session.save_curves()
+    assert rig.asked.saved == 0
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].earlier is not None
+    assert rig.setups[0].earlier.steps == CHECKED.steps
+    assert not rig.setups[0].earlier.checked
+
+
+def test_so_does_the_button_of_the_cooling_page(rig: CoolingRig) -> None:
+    rig.fit = CHECK
+    rig.with_cooling(CHECKED)
+    rig.session.show("cooling")
+    rig.session.show_next()
+    rig.until(lambda: rig.session.testing)
+    assert rig.setups[0].earlier is not None
+
+
+@pytest.mark.parametrize(
+    ("result", "fit"), [(CHECKED, TEST), (WHOLE, TEST), (HALF, TEST), (HALF, CHECK)]
+)
+def test_other_fans_lead_to_a_new_test(
+    rig: CoolingRig, result: CoolingResult, fit: Fit
+) -> None:
+    """Nor does a test go on that began with another fan."""
+    rig.fit = fit
+    rig.with_cooling(result)
+    session = rig.session
+    session.show("cooling")
+    page = session.cooling_page()
+    assert page.next == Next("Start a new test")
+    assert not page.can_change_limits
+    session.change_cooling_limits()
+    assert session.cooling_page().title == page.title
+    following = curves(rig).next
+    assert following is not None and following.label == "Go to the cooling test"
+    assert not session.curves_page().can_change_limits
+    assert session.why_not_save() != ""
+    session.show_next()
+    assert session.page == "cooling" and session.cooling_page().state == "after"
+    session.show_next()
+    assert session.cooling_page().state == "before"
+    session.show_next()
+    rig.until(lambda: session.testing)
+    assert rig.setups[0].earlier is None
+
+
+def test_the_sound_test_of_the_same_result_helps_to_compare(rig: CoolingRig) -> None:
+    """A newer one could be of other fans."""
+    rig.with_cooling(replace(CHECKED, sound_file="Results 28 December.json"))
+    assert rig.compared[-1].sound is rig.session.sound
+    rig.session.close()
+    other = CoolingRig(rig.folder)
+    other.with_cooling(replace(CHECKED, sound_file="Results 1 December.json"))
+    assert other.compared[-1].sound is None
+    other.session.close()
+
+
+def test_what_was_measured_in_this_window_is_not_compared(rig: CoolingRig) -> None:
+    rig.fit = TEST
+    rig.with_sound()
+    rig.begin_cooling()
+    rig.end_cooling(CHECKED)
+    rig.read(2)
+    assert rig.session.cooling_page().next == Next("Create curves")
+    assert curves(rig).next == Next("Save as a new config")
+    assert rig.compared == []
+
+
+def test_curves_that_are_saved_already_are_not_used_for_other_fans(
+    rig: CoolingRig,
+) -> None:
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    curves(rig)
+    session.show_next()
+    rig.until(lambda: session.curves_page().state == "saved")
+    says(rig, CHECK)
+    following = session.curves_page().next
+    assert following is not None and following.label == "Check the new speeds"
+    assert "900 instead" in session.why_not_switch()
+    session.use_new_curves()
+    session.pump()
+    assert rig.asked.used == 0
+
+
+def test_the_rule_is_the_same_for_assistants(rig: CoolingRig) -> None:
+    rig.fit = CHECK
+    rig.with_cooling(CHECKED)
+    let_in(rig.session)
+    curves(rig)
+    assert "900 instead of 800 RPM" in refused(rig.session, "request-save-curves")
+    assert rig.session.desk.shown().request is None
+
+
+def test_a_request_that_is_open_waits_when_a_fan_turns_out_different(
+    rig: CoolingRig,
+) -> None:
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    let_in(session)
+    curves(rig)
+    ask(session, "request-save-curves")
+    says(rig, CHECK)
+    request = session.desk.shown().request
+    assert request is not None and not request.accept.enabled
+    assert "900 instead" in request.accept.note
+    accept(session)
+    assert number_of_request(session) == request.number
+    assert rig.asked.saved == 0
+
+
+def test_an_assistant_sees_why(rig: CoolingRig) -> None:
+    rig.fit = TEST
+    rig.with_cooling(CHECKED)
+    let_in(rig.session)
+    cooling = ask(rig.session, "status")["cooling_test"]
+    assert isinstance(cooling, dict)
+    assert cooling["fans_since_this_test"] == (
+        "Your fans or temperatures have changed since this test. FanControl no longer "
+        "shows Intake. You can look at the result. For new curves, run a new test."
+    )
+
+
+def test_going_back_to_the_own_config_is_always_possible(rig: CoolingRig) -> None:
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    curves(rig)
+    session.show_next()
+    rig.until(lambda: session.curves_page().state == "saved")
+    session.show_next()
+    rig.until(lambda: session.curves_page().state == "in-use")
+    says(rig, TEST)
+    page = session.curves_page()
+    assert page.messages[0].mark == "problem"
+    assert any("To go back, load Mine" in m.text for m in page.messages)
+    assert session.why_not_go_back() == ""

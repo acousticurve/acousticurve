@@ -33,10 +33,12 @@ from ..sensors.export import Period
 from ..settings import Settings, load_settings, save_settings
 from ..units import TemperatureUnit
 from .card import cards
+from .comparison import Comparison, fit_message
 from .cooling import Cooling, CoolingEnded
 from .cooling_running import LOST
 from .curves import Curves
 from .fans import Fans, Found
+from .fit import Fit
 from .gpu import Gpu
 from .heat_chart import heat_chart, spoken_whole
 from .microphones import Microphones
@@ -168,6 +170,7 @@ class Session:
             services.recorder, self._inbox, today, services.style_of_this_pc
         )
         self._gpu = Gpu(services.cooling.look_for_gpu, self._fans, self._inbox)
+        self._comparison = Comparison(services.cooling.fit, self._fans, clock)
         self._cooling = Cooling(
             services.cooling,
             self._fans,
@@ -176,6 +179,8 @@ class Session:
             clock,
             today,
             self._sound_profile,
+            self._sound_file,
+            self._compared,
         )
         self._curves = Curves(
             services.cooling,
@@ -188,6 +193,8 @@ class Session:
             self._cooling.too_high,
             self._cooling.own_limits,
             self._cooling.can_change_limits,
+            self._files,
+            lambda: self._cooling.fit,
         )
         self._settings = Settings()
 
@@ -232,6 +239,8 @@ class Session:
         self._can_save = False
         self._saved = ""
         self._saved_file: Path | None = None
+        self._saved_in: _File | None = None
+        """What `_saved_file` is of. Another one once a new test has a result."""
         self._sound_curves: tuple[SoundTestResult, SoundCurves | None] | None = None
         """Of this result, as drawing asks 30 times a second."""
         self._heat: tuple[HeatHistory, bool, HeatChart] | None = None
@@ -287,6 +296,7 @@ class Session:
                 self._fans.keep_trying(_NOT_URGENT_S)
             if (sound := self._sound_profile()) is not None and sound.fans:
                 self._gpu.look_once()  # the cooling test comes next
+            self._comparison.look()
             if self.page == "curves":
                 self._curves.look()
         self.desk.look()
@@ -299,6 +309,19 @@ class Session:
     def _tested_page(self) -> Page:
         """Where the test runs."""
         return "test" if self._cooling.running is None else "cooling"
+
+    def _files(self) -> tuple[str, str]:
+        """The names of those that the sound test and the cooling test are in. Empty
+        for one that is not there or not saved."""
+        return self._sound_file(), self._cooling.file_name
+
+    def _sound_file(self) -> str:
+        return "" if self._saved_file is None else self._saved_file.name
+
+    def _compared(self, result: CoolingResult) -> Fit | None:
+        """A newer sound test than that of the result may be of other fans."""
+        same = result.sound_file and result.sound_file == self._sound_file()
+        return self._comparison.of(result, self._sound_profile() if same else None)
 
     def _sound_profile(self) -> Profile | None:
         return None if self._result is None else self._result.profile
@@ -1238,6 +1261,8 @@ class Session:
         file = self._file
         self._can_save = False
         self._saved = ""
+        if file is not self._saved_in:
+            self._saved_file = None
 
         def save() -> Path:
             file.path = self._services.save_profile(result, file.path)
@@ -1246,7 +1271,7 @@ class Session:
         def saved(path: Path) -> None:
             if file is self._file:
                 self._saved = f"Saved as {path.stem}."
-                self._saved_file = path
+                self._saved_file, self._saved_in = path, file
 
         def failed(message: str) -> None:
             if file is self._file:
@@ -1260,7 +1285,7 @@ class Session:
             return
         self._result = latest.result
         self._file = _File(latest.path)
-        self._saved_file = latest.path
+        self._saved_file, self._saved_in = latest.path, self._file
         if self.page == "start":
             self._go("results")
 
@@ -1284,6 +1309,10 @@ class Session:
     @property
     def cooling_result(self) -> CoolingResult | None:
         return self._cooling.result
+
+    def about_other_fans(self) -> Message | None:
+        """What the pages of the cooling test and the curves say of the fans of now."""
+        return fit_message(self._cooling.fit)
 
     @property
     def limits(self) -> tuple[LimitRow, ...]:

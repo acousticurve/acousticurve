@@ -349,10 +349,12 @@ def _cooling(session: Session) -> Facts:
     result = session.cooling_result
     fans = session.cooling_fans()
     setup = session.cooling_test_of(fans, {}, full=False)
+    about_fans = session.about_other_fans()
     return {
         "has_result": result is not None,
         "result_is_complete": result is not None and is_whole(result),
         "new_speeds_tried_together": result is not None and bool(result.checked),
+        "fans_since_this_test": "" if about_fans is None else said(about_fans),
         "waits_for": session.why_not_cool(setup) if not session.testing else "",
     }
 

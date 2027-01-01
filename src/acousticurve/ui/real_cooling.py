@@ -30,13 +30,14 @@ from ..measure.processor_power import ProcessorPower
 from ..profile.store import Profile
 from .cooling_results import spins_from
 from .desktop import on_battery
-from .own_config import OwnConfigs, Used
+from .own_config import OWN_CONFIGS, OwnConfigs, Used
 from .services import (
     CoolingServices,
     CoolingSetup,
     ExpectedHeat,
     FanCurve,
     GpuFound,
+    InUse,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
@@ -57,7 +58,7 @@ def real_cooling(
     """folder: for the results. work: the one that the fans were connected with.
     own_config: the one that FanControl uses, as FanControlLink.user_config tells it. It
     can be one that the app has saved."""
-    configs = OwnConfigs(folder / "own-configs.json")
+    configs = OwnConfigs(folder / OWN_CONFIGS)
 
     def used() -> Used:
         return configs.look(own_config())
@@ -71,11 +72,18 @@ def real_cooling(
         proposed = propose(plan, config, link, read_config(own_config()))
         return replace(proposed, ours=found.ours, own=found.own)
 
-    def save_curves(link: FanLink, proposed: ProposedCurves) -> SavedCurves:
+    def save_curves(
+        link: FanLink, proposed: ProposedCurves, sound: str, cooling: str
+    ) -> SavedCurves:
         found = used()
         saved = _save_curves(link, proposed, found)
-        configs.remember(saved.path, found.base if found.own else None)
+        own = found.base if found.own else None
+        configs.remember(saved.path, own, sound=sound, cooling=cooling)
         return saved
+
+    def in_use() -> InUse:
+        found = used()
+        return InUse(own_config(), found.own, bool(found.ours))
 
     def use_own_config(name: str) -> None:
         found = used()
@@ -93,6 +101,7 @@ def real_cooling(
         load_latest=lambda: _load_latest(folder),
         propose_curves=propose_curves,
         save_curves=save_curves,
+        in_use=lambda link: in_use(),
         use_curves=lambda link, saved: _use(saved, work),
         use_own_config=lambda link, name: use_own_config(name),
         look_for_gpu=_look_for_gpu,

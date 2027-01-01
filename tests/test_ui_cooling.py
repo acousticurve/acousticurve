@@ -27,6 +27,11 @@ LOWER = {CPU: 75.0, GPU: 75.0}
 """The page of this rig allows 80 °C for the CPU."""
 
 
+def with_sound(result: CoolingResult) -> CoolingResult:
+    """As it is once it was measured with the sound test of this rig."""
+    return replace(result, sound_file="Results 28 December.json")
+
+
 @pytest.fixture
 def rig(tmp_path: Path) -> Iterator[CoolingRig]:
     rig = CoolingRig(tmp_path)
@@ -218,7 +223,7 @@ def test_while_it_runs(rig: CoolingRig) -> None:
     assert chart is not None and [line.name for line in chart.lines] == ["CPU", "GPU"]
     rig.keep(HALF)
     rig.until(lambda: "6 °C" in session.cooling_page().fans[0].message.text)
-    assert rig.kept == [(HALF, None)]
+    assert rig.kept == [(with_sound(HALF), None)]
 
 
 def test_every_step_is_saved_in_one_file(rig: CoolingRig) -> None:
@@ -228,7 +233,8 @@ def test_every_step_is_saved_in_one_file(rig: CoolingRig) -> None:
     rig.keep(WHOLE)
     rig.end_cooling(CHECKED)
     path = rig.folder / "Cooling 28 December.json"
-    assert rig.kept == [(HALF, None), (WHOLE, path), (CHECKED, path)]
+    half, whole, checked = map(with_sound, (HALF, WHOLE, CHECKED))
+    assert rig.kept == [(half, None), (whole, path), (checked, path)]
     assert rig.session.cooling_page().measured == "Measured today"
 
 
@@ -271,7 +277,8 @@ def test_a_stopped_test_goes_on_where_it_was(rig: CoolingRig) -> None:
     assert page.fans[0].message.text == "CPU 6 °C warmer at 40%."
     rig.session.show_next()
     rig.until(lambda: rig.session.testing)
-    assert rig.setups[-1].earlier == HALF and rig.setups[-1].plan == HALF.plan
+    assert rig.setups[-1].earlier == with_sound(HALF)
+    assert rig.setups[-1].plan == HALF.plan
     assert rig.setups[-1].limits[CPU] == 78.0
     rig.end_cooling(CHECKED)
     assert {path for _, path in rig.kept[1:]} == {

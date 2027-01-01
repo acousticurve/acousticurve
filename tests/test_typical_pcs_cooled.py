@@ -29,6 +29,7 @@ from acousticurve.measure.model import SoundTestResult
 from acousticurve.sensors.recorder import Recorder
 from acousticurve.settings import Settings, save_settings
 from acousticurve.ui import real_cooling
+from acousticurve.ui.demo_library import DemoLibrary
 from acousticurve.ui.pages import CurvesPage, Next
 from acousticurve.ui.services import SavedResult, Services
 from acousticurve.ui.session import Session
@@ -118,6 +119,7 @@ class Window:
                 cooling=real_cooling.real_cooling(
                     folder, folder / "pc" / "work", pc.link.user_config
                 ),
+                library=DemoLibrary(),
                 recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
             ),

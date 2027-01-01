@@ -8,6 +8,8 @@ from pathlib import Path
 
 from ..profile.json_object import JsonObject
 
+OWN_CONFIGS = "own-configs.json"
+"""The file's name in the app's folder."""
 _OURS = "acousticurve quiet"
 """How the names begin that save_beside gives, in lower case."""
 

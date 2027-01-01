@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Literal, get_args, override
@@ -550,6 +550,7 @@ def demo_services(
 ) -> Services:
     """folder: for settings and results. pace: 1 records as slowly as a real test."""
     pc = pc or DemoPc(pace=pace)
+    library = pc.cooling.library
     recorder = Recorder(
         folder / "sensors.sqlite3",
         free_bytes=lambda _: 0 if pc.full_disk else 10**12,
@@ -580,8 +581,9 @@ def demo_services(
         return test.run(on_progress, cancelled)
 
     def save(result: SoundTestResult, path: Path | None) -> Path:
-        path = path or folder / "Results 28 December.json"
+        path = path or library.free(folder, "Results 28 December")
         save_profile(result.profile, result.spectra, path)
+        library.add_sound(SavedResult(result, path), datetime.now())
         return path
 
     return Services(
@@ -596,6 +598,7 @@ def demo_services(
             place, folder, result, said
         ),
         cooling=cooling_services(pc.cooling, folder),
+        library=library,
         recorder=recorder,
         settings_path=folder / "settings.json",
         style_of_this_pc=lambda: Style(",", ";") if pc.decimal_comma else Style(),
@@ -888,6 +891,11 @@ class DemoSession(Session):
             path = folder / "Results 28 December.json"
             save_profile(latest.profile, latest.spectra, path)
             pc.latest = SavedResult(latest, path)
+            library = pc.cooling.library
+            sound = library.add_sound(pc.latest, datetime.now() - timedelta(hours=3))
+            if pc.cooling.latest is not None:
+                measured = datetime.now() - timedelta(hours=1)
+                library.add_cooling(pc.cooling.latest, measured, sound)
 
     def _change_cooling(self, state: DemoState, folder: Path) -> None:
         cooling = self._pc.cooling

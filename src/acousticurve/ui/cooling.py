@@ -33,6 +33,7 @@ from ..measure.cooling_time import (
 from ..measure.cooling_together import speeds_of_one
 from ..measure.heat_history import HeatHistory
 from ..profile.store import Profile
+from .comparison import COMPARING, fit_message, only_to_look
 from .cooling_advice import (
     can_rise,
     heat_advice,
@@ -58,6 +59,7 @@ from .cooling_results import (
 )
 from .cooling_running import CoolingHeat, RunningCooling
 from .fans import Fans, Found
+from .fit import Fit
 from .gpu import Gpu
 from .gpu_help import NOT_SEEN, GpuHelp
 from .maximums import ask_for_maximums
@@ -155,8 +157,15 @@ class Cooling:
         clock: Callable[[], float],
         today: Callable[[], date],
         sound: Callable[[], Profile | None],
+        sound_file: Callable[[], str],
+        compared: Callable[[CoolingResult], Fit | None],
     ) -> None:
-        """sound: the latest sound test."""
+        """sound: the sound test that is open, and the name of its file.
+        compared: whether the fans of now are those of a saved result."""
+        self._sound_file = sound_file
+        self._compared = compared
+        self._from_file: CoolingResult | None = None
+        """The result as it was loaded. One of this window is not the same any more."""
         self._services = services
         self._fans = fans
         self._gpu = gpu
@@ -212,6 +221,7 @@ class Cooling:
             if latest is None or self.result is not None or self.running is not None:
                 return
             self.result, self._path = latest.result, latest.path
+            self._from_file = latest.result
             # Only older versions, which did not save the maximums, kept what people
             # chose nowhere else.
             if not self._limits.is_chosen and latest.result.maximums is None:
@@ -286,11 +296,32 @@ class Cooling:
         self._gpu.left()
 
     @property
+    def file_name(self) -> str:
+        """Of the result. Empty if it is not saved, or if there is none."""
+        return "" if self._path is None or self.result is None else self._path.name
+
+    @property
+    def fit(self) -> Fit | None:
+        """Whether the result is of the fans of now. None while that is not known."""
+        if self.result is None or self.result is not self._from_file:
+            return Fit("fits")
+        return self._compared(self.result)
+
+    @property
+    def _ends_here(self) -> bool:
+        """No test goes on with the result: it would mix two sets of fans."""
+        fit = self.fit
+        if fit is None or self.result is None:
+            return False
+        different = fit.answer == "check" and not is_whole(self.result)
+        return fit.answer == "test" or different
+
+    @property
     def is_done(self) -> bool:
         result = self.result
         if self.running is not None or result is None:
             return False
-        if self.too_high(result):
+        if self.too_high(result) or only_to_look(self.fit):
             return False
         return bool(result.checked) and self._gpu.gives_curves(result)
 
@@ -552,17 +583,26 @@ class Cooling:
         limits, air = self._limits_now(), self._fans.air_cooled
         gpu = self._gpu.separate
         if self._goes_on and self.result is not None:
-            if self._waiting():
+            if self._waiting() or self._ends_here or self.fit is None:
                 return None
             plan = self.result.plan
             earlier = self.result
             if is_whole(earlier):
                 # Else there would be nothing left to do.
                 earlier = replace(earlier, checks=(), checked={})
-            return CoolingSetup(plan, limits, sound, earlier, air, gpu)
+            return CoolingSetup(
+                plan, limits, sound, earlier, air, gpu, self._sound_file()
+            )
         if not (plan := self._plan(full=self._full)).fans:
             return None
-        return CoolingSetup(plan, limits, sound, air_cooled=air, has_gpu=gpu)
+        return CoolingSetup(
+            plan,
+            limits,
+            sound,
+            air_cooled=air,
+            has_gpu=gpu,
+            sound_file=self._sound_file(),
+        )
 
     def setup_for(
         self, fans: Sequence[str], limits_c: Mapping[str, int], *, full: bool
@@ -583,6 +623,7 @@ class Cooling:
             sound,
             air_cooled=self._fans.air_cooled,
             has_gpu=self._gpu.separate,
+            sound_file=self._sound_file(),
         )
 
     def why_not_start(self, setup: CoolingSetup | None) -> str:
@@ -867,7 +908,11 @@ class Cooling:
         if not self._gpu.gives_curves(result):
             messages.insert(0, _NO_CURVES)
             again = ""  # that is what the main button does
+        if self._ends_here:
+            again = ""
         messages[:0] = self.too_high(result)
+        if about_fans_now := fit_message(self.fit):
+            messages.insert(0, about_fans_now)
         heat_title, heat = under_load(result, fahrenheit=fahrenheit)
         way = self._way_after(result)
         if way.leads_to == "begin":
@@ -892,7 +937,9 @@ class Cooling:
         return way.leads_to != "limits" and self.can_change_limits(result)
 
     def can_change_limits(self, result: CoolingResult) -> bool:
-        return self._fans.found is not None and self._gpu.gives_curves(result)
+        if self._fans.found is None or self._ends_here:
+            return False
+        return self._gpu.gives_curves(result)
 
     def too_high(self, result: CoolingResult) -> tuple[Message, ...]:
         """No curves come from a limit that is too close to the maximum. It can be known
@@ -986,6 +1033,10 @@ class Cooling:
         if not self._gpu.gives_curves(result):
             return Way(Next("Start a new test"), "choose")
         whole = is_whole(result)
+        if self._ends_here:
+            return Way(Next("Start a new test"), "choose")
+        if only_to_look(self.fit):
+            return self.way_to_check(result)
         if self.too_high(result):
             return self._way_to_go_on(result)
         if whole and result.checked:
@@ -1017,6 +1068,8 @@ class Cooling:
         waits = self._why_not_run()
         if missing == "looking":
             waits = waits or "Looking for your GPU..."
+        if self.fit is None:
+            waits = waits or COMPARING
         note = waits or _capital(time_text)
         return Way(Next(label, note, waits is None), "begin")
 

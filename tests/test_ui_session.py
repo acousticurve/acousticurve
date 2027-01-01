@@ -43,6 +43,7 @@ from acousticurve.profile.store import FanToTest, Profile
 from acousticurve.sensors.recorder import Recorder
 from acousticurve.settings import Settings, load_settings, save_settings
 from acousticurve.ui import microphones
+from acousticurve.ui.demo_library import DemoLibrary
 from acousticurve.ui.pages import Message, Next, Page, Pages
 from acousticurve.ui.services import (
     CoolingServices,
@@ -213,6 +214,7 @@ class Rig:
         """What the window last connected with."""
         self.hangs = False
         """The test takes long to end, as FanControl does not answer."""
+        self.library = DemoLibrary()
         self.session = Session(
             Services(
                 list_microphones=lambda: self.devices,
@@ -224,6 +226,7 @@ class Rig:
                 load_latest=lambda: self.latest,
                 save_report=lambda place, result, said: None,
                 cooling=cooling or no_cooling(),
+                library=self.library,
                 recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
             ),

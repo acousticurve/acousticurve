@@ -12,6 +12,7 @@ from ..limits import FITS_C
 from ..measure.cooling_model import CoolingResult
 from ..profile.store import Profile
 from ..units import format_temperature
+from .comparison import COMPARING, fit_message, only_to_look
 from .cooling import Way
 from .cooling_advice import unconfirmed_advice
 from .cooling_results import (
@@ -23,6 +24,7 @@ from .cooling_results import (
     kept_cooler,
 )
 from .fans import Fans
+from .fit import Fit
 from .gpu import Gpu
 from .heat import along_bar
 from .pages import CurveChart, CurvesPage, HeatRow, Message, Next, Points
@@ -78,12 +80,19 @@ class Curves:
         too_high: Callable[[CoolingResult], Sequence[Message]],
         own_limits: Callable[[CoolingResult], Sequence[Message]],
         can_change_limits: Callable[[CoolingResult], bool],
+        files: Callable[[], tuple[str, str]],
+        fit: Callable[[], Fit | None],
     ) -> None:
         """worker: the thread that FanControl has. sound, cooling: the latest tests.
         way_to_check: what the cooling page offers for trying the speeds together.
         too_high: why a limit of the test gives no curves, if one is too high.
         own_limits: with which it would go on, if they are not those of the page.
-        can_change_limits: whether the cooling page offers that for this test."""
+        can_change_limits: whether the cooling page offers that for this test.
+        files: the names of the files that sound and cooling are in.
+        fit: whether the fans of now are those of the cooling test. None while that is
+        not known."""
+        self._fit = fit
+        self._files = files
         self._can_change_limits = can_change_limits
         self._too_high = too_high
         self._own_limits = own_limits
@@ -184,6 +193,8 @@ class Curves:
                 self.again()
                 return ""
             return "start" if self._made_from is None else "cooling"
+        if only_to_look(self._fit()):
+            return self._leads_on()
         if page.state == "ready":
             cooling = self._cooling()
             if cooling is not None and not self._is_checked(cooling):
@@ -195,6 +206,22 @@ class Curves:
         elif page.state == "saved":
             self._switch()
         return ""
+
+    def _leads_on(self) -> Literal["cooling", "check", "fans", "limits"]:
+        """From curves of other fans."""
+        cooling, fit = self._cooling(), self._fit()
+        if cooling is None or fit is None or fit.answer == "test":
+            return "cooling"
+        leads_to = self._way_to_check(cooling).leads_to
+        return leads_to if leads_to in ("fans", "limits") else "check"
+
+    def _only_to_look(self) -> str:
+        """Why nobody may save or use these curves now. Empty if they may."""
+        fit = self._fit()
+        message = fit_message(fit)
+        if message is None or not only_to_look(fit):
+            return ""
+        return f"{message.fact} {message.text}"
 
     # For an assistant's request, which a person has to accept
 
@@ -208,6 +235,8 @@ class Curves:
     def why_not_save(self) -> str:
         """Empty if the page offers to save the curves."""
         page = self.page()
+        if why := self._only_to_look():
+            return why
         if page.state == "making":
             return "The curves are still being calculated. Try again in a few seconds."
         if page.state == "ready" and page.next is not None:
@@ -230,6 +259,8 @@ class Curves:
         page = self.page()
         if self._saved is None:
             return "No new curves have been saved since AcoustiCurve was opened."
+        if why := self._only_to_look():
+            return why
         if page.state == "saved" and page.next is not None:
             return "" if page.next.enabled else page.next.note
         return f"{page.title}."
@@ -298,6 +329,7 @@ class Curves:
         if found is None or proposed is None or isinstance(proposed, str):
             return
         self._state, self._failed = "saving", ""
+        files = self._files()
 
         def saved(curves: SavedCurves) -> None:
             self._state, self._saved = "saved", curves
@@ -307,7 +339,9 @@ class Curves:
             self._made_from = None  # whatever has changed, they fit again
 
         self._worker.submit(
-            lambda: self._services.save_curves(found.link, proposed), saved, failed
+            lambda: self._services.save_curves(found.link, proposed, *files),
+            saved,
+            failed,
         )
 
     def _switch(self) -> None:
@@ -434,7 +468,8 @@ class Curves:
         messages: list[Message] = []
         few = few_cores_notes(cooling, fahrenheit=fahrenheit)
         notes = (*_not_known(cooling), *few, *proposed.notes)
-        waits = self._fans.why_not_ready()
+        fit = self._fit()
+        waits = self._fans.why_not_ready() or (COMPARING if fit is None else None)
         state: Literal["ready", "saving", "saved", "switching", "in-use"] = (
             self._state or "ready"
         )
@@ -523,6 +558,15 @@ class Curves:
                 else "The new config could not be saved."
             )
             messages.insert(0, Message("problem", fact, self._failed))
+        if only_to_look(fit) and not self.is_busy:
+            following = Next("Go to the cooling test")
+            if self._leads_on() != "cooling":
+                following = self._way_to_check(cooling).next
+            if state == "ready":
+                title = "The curves of this test"
+                text = "They are for the fans and temperatures that your PC had then."
+        if about_fans := fit_message(fit):
+            messages.insert(0, about_fans)
         heat = _expected(proposed.expected, fahrenheit=fahrenheit)
         return CurvesPage(
             state,
