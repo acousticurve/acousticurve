@@ -1734,7 +1734,7 @@ the app's own folder. For older files: the newest sound test from before the coo
 version wrote a later check into the same file, so the day in its name counts and not only the time of the file. If there is
 none, the entry says so and can only be looked at. An older config names no tests, and nobody guesses them.
 
-**The list** never opens the spectra (20 MB each) and reads a file again only when it has changed: 100 results took 1.1 s the
+**The list** never keeps the spectra (20 MB each) and reads a file again only when it has changed: 100 results took 1.1 s the
 first time and 3 ms after that. The names and what was opened last are in `saved-results.json`. The name that people gave a
 deleted file is forgotten.
 
@@ -1797,7 +1797,8 @@ is newer (`sound_is_newer`): a cooling test is newer than the sound test that it
 count, then the days in their names, and the times of the files only if both are from that day and a minute apart. People copy
 their data folder, and then all files have the same time. So a cooling test has its own time since 0.1.2.
 
-A result that was measured in this window is not compared. The same rule holds for the newest result, for a saved config,
+For a result that was measured in this window, nobody has to wait or to answer. But a fan or an RPM that differs counts there
+too: people can change a fan while the PC sleeps and the window stays open. The same rule holds for the newest result, for a saved config,
 and for what an assistant asks for.
 
 **The tolerance is 10% of the RPM, and at least 70 RPM.** It comes from one PC: five fans that report their RPM, in 14

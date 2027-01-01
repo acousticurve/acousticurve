@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
@@ -453,7 +453,9 @@ class Saved:
             sound: SavedResult | None = None
             if entry.sound:
                 try:
-                    sound = self._library.open_sound(entry.sound)
+                    whole = self._library.open_sound(entry.sound)
+                    # Only to compare the fans, and the spectra have about 20 MB.
+                    sound = replace(whole, result=replace(whole.result, spectra={}))
                 except (OSError, ValueError) as error:
                     _logger.warning("a sound test is missing: %s", error)
             with in_words():

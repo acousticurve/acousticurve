@@ -332,8 +332,11 @@ class Cooling:
             return Fit("fits")
         if (saved := self._loaded) is not None:
             return self._compared(saved)
-        # Nobody has changed a fan since, but the sound test can be of other ones.
+        # Nobody has to wait or to answer, as the fans were there a moment ago. But they
+        # can be others after a sleep, and the sound test can be of other ones.
         of_now = self._compared(SavedCooling(self.result, self._path or Path()))
+        if of_now is not None and only_to_look(of_now):
+            return of_now
         return Fit("fits", notes=() if of_now is None else of_now.notes)
 
     def compare(self) -> None:

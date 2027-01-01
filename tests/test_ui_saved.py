@@ -1,5 +1,7 @@
 """The page Saved results, and a window that works with an earlier one."""
 
+import gc
+import weakref
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -11,6 +13,7 @@ from assistants import ask, let_in
 from cooling_rig import CHECKED, HALF, WHOLE, CoolingRig
 from test_ui_session import EXHAUST, INTAKE, result_with
 
+from acousticurve.dsp.spectrum import Spectrum
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.ui import session
@@ -583,3 +586,28 @@ def test_going_away_forgets_questions_and_news(full: SavedRig) -> None:
     full.settle()
     choice = full.session.saved_page().choice
     assert choice is None or not choice.asks
+
+
+class _Spectra(dict[str, Spectrum]):
+    """About 20 MB in a real one."""
+
+
+def test_visits_do_not_keep_the_spectra_of_every_sound_test(
+    full: SavedRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library, seen = full.library, list[weakref.ref[_Spectra]]()
+    open_sound = library.open_sound
+
+    def from_the_file(key: str) -> SavedResult:
+        saved, spectra = open_sound(key), _Spectra()
+        seen.append(weakref.ref(spectra))
+        return replace(saved, result=replace(saved.result, spectra=spectra))
+
+    full.open_page()
+    monkeypatch.setattr(library, "open_sound", from_the_file)
+    for _ in range(3):
+        full.session.back()
+        full.session.show("saved")
+        full.settle()
+    gc.collect()
+    assert len(seen) >= 6 and [ref for ref in seen if ref() is not None] == []

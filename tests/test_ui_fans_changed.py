@@ -282,8 +282,24 @@ def test_fans_are_compared_with_the_sound_test_that_is_open(rig: CoolingRig) -> 
     assert rig.compared[-1].sound is rig.session.sound
 
 
-def test_what_was_measured_in_this_window_is_of_these_fans(rig: CoolingRig) -> None:
-    for fit in (TEST, MOVING, UNSEEN):
+@pytest.mark.parametrize("fit", [CHECK, TEST])
+def test_fans_can_be_changed_while_the_window_stays_open(
+    rig: CoolingRig, fit: Fit
+) -> None:
+    """Such as while the PC sleeps after the test."""
+    rig.with_sound()
+    rig.begin_cooling()
+    rig.end_cooling(CHECKED)
+    assert curves(rig).next == Next("Save as a new config")
+    says(rig, fit)
+    following = curves(rig).next
+    assert following is not None and following.label != "Save as a new config"
+    assert rig.session.why_not_save() != ""
+    assert rig.asked.saved == 0
+
+
+def test_what_was_measured_in_this_window_waits_for_nothing(rig: CoolingRig) -> None:
+    for fit in (MOVING, UNSEEN):
         rig.fit = fit
         if rig.session.cooling_result is None:
             rig.with_sound()
