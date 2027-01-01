@@ -121,6 +121,7 @@ def test_other_fans_lead_to_a_new_test(
     assert session.page == "cooling" and session.cooling_page().state == "after"
     session.show_next()
     assert session.cooling_page().state == "before"
+    rig.until(lambda: session.cooling_page().next.enabled)
     session.show_next()
     rig.until(lambda: session.testing)
     assert rig.setups[0].earlier is None

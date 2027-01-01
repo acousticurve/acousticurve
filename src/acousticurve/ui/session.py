@@ -56,11 +56,13 @@ from .pages import (
     Message,
     MicrophonePage,
     Next,
+    OpenedLine,
     Page,
     RailStep,
     RecordingPage,
     ReportPanel,
     ResultsPage,
+    SavedPage,
     SharePanel,
     SoundCurves,
     SoundTestPage,
@@ -81,6 +83,7 @@ from .results import (
     split_reason,
 )
 from .running import RunningTest
+from .saved import Opened, Saved
 from .services import (
     CoolingSetup,
     LiveMicrophone,
@@ -114,7 +117,7 @@ _STEPS: tuple[tuple[Page, str, str], ...] = (
 )
 _PATH = [page for page, _, _ in _STEPS]
 _NAMES = {page: name for page, name, _ in _STEPS}
-_ASIDE: tuple[Page, ...] = ("live", "recording", "settings")
+_ASIDE: tuple[Page, ...] = ("live", "recording", "saved", "settings")
 """Not on the path. They lead back to where people came from."""
 _HELPER = (
     "AcoustiCurve keeps trying while this window is open. A "
@@ -196,6 +199,19 @@ class Session:
             self._files,
             lambda: self._cooling.fit,
         )
+        self._kept = Saved(
+            services.library,
+            self._file_worker,
+            self._fans,
+            self._comparison,
+            self._curves,
+            today,
+            self._files,
+            lambda: self._cooling.fit,
+            self._open,
+            self._why_busy,
+        )
+        """Everything that is saved."""
         self._settings = Settings()
 
         self.page: Page = "start"
@@ -266,10 +282,7 @@ class Session:
             )
         if self._settings.calibration_file is not None:
             self._use_calibration(Path(self._settings.calibration_file))
-        self._file_worker.submit(
-            self._services.load_latest, self._loaded, _logger.warning
-        )
-        self._cooling.load(self._file_worker)
+        self._kept.open_last(self._load_newest)
         if self._settings.recording:
             self._recording.switch(True)
         self._microphones.start()
@@ -297,6 +310,7 @@ class Session:
             if (sound := self._sound_profile()) is not None and sound.fans:
                 self._gpu.look_once()  # the cooling test comes next
             self._comparison.look()
+            self._kept.look()
             if self.page == "curves":
                 self._curves.look()
         self.desk.look()
@@ -320,7 +334,8 @@ class Session:
 
     def _compared(self, result: CoolingResult) -> Fit | None:
         """A newer sound test than that of the result may be of other fans."""
-        same = result.sound_file and result.sound_file == self._sound_file()
+        own = result.sound_file or self._kept.sound_of(self._cooling.file_name)
+        same = own and own == self._sound_file()
         return self._comparison.of(result, self._sound_profile() if same else None)
 
     def _sound_profile(self) -> Profile | None:
@@ -341,7 +356,9 @@ class Session:
         }
         sound = self._sound_profile()
         # Without a fan whose sound is known, there is nothing to do in these two yet.
-        early = () if sound is not None and sound.fans else ("cooling", "curves")
+        known = sound is not None and bool(sound.fans)
+        known = known or self._cooling.result is not None
+        early = () if known else ("cooling", "curves")
         return tuple(
             RailStep(
                 page,
@@ -416,6 +433,10 @@ class Session:
             self._curves.again()
         if page == "recording" and self.page != page:
             self._recording.opened()
+        if page == "saved" and self.page != page:
+            self._kept.opened()
+        elif page != "saved":
+            self._kept.left()
         self.page = page
         if page in ("start", "microphone", "fans") and not self._fans_lost:
             self._nothing = None
@@ -1280,14 +1301,78 @@ class Session:
 
         self._file_worker.submit(save, saved, failed)
 
+    def _load_newest(self) -> None:
+        self._file_worker.submit(
+            self._services.load_latest, self._loaded, _logger.warning
+        )
+        self._cooling.load(self._file_worker)
+
     def _loaded(self, latest: SavedResult | None) -> None:
         if latest is None or self._result is not None:
             return
-        self._result = latest.result
-        self._file = _File(latest.path)
-        self._saved_file, self._saved_in = latest.path, self._file
+        self._open_sound(latest)
         if self.page == "start":
             self._go("results")
+
+    def _open_sound(self, saved: SavedResult | None) -> None:
+        self._result = None if saved is None else saved.result
+        self._file = _File(None if saved is None else saved.path)
+        self._saved_file = None if saved is None else saved.path
+        self._saved_in = self._file
+
+    # The saved results
+
+    def _why_busy(self) -> str:
+        """Why nothing else can be opened now. Empty if it can."""
+        if self.testing or self.closing:
+            return "Wait until the test has ended."
+        if self._curves.is_busy:
+            return "FanControl is busy. Try again in a few seconds."
+        return ""
+
+    def _open(self, opened: Opened, page: Page | None) -> None:
+        """Work with these tests from now on. page: to show them, if people asked."""
+        self._open_sound(opened.sound)
+        self._cooling.open(opened.cooling)
+        self._curves.forget()
+        self._nothing, self._not_checked = None, ""
+        self._resuming = self._checking = self._just_ended = False
+        self._can_save, self._saved, self._fan_shown = False, "", 0
+        if page is not None:
+            self._go(page)
+        elif self.page == "start":
+            self._go("cooling" if opened.sound is None else "results")
+
+    def saved_page(self) -> SavedPage:
+        return self._kept.page()
+
+    def opened_line(self) -> OpenedLine | None:
+        return None if self.testing else self._kept.line(self.page)
+
+    def choose_entry(self, key: str) -> None:
+        self._kept.choose(key)
+
+    def open_entry(self, key: str) -> None:
+        self._kept.open(key)
+
+    def open_newest(self) -> None:
+        self._kept.open_newest(self.page)
+
+    def rename_entry(self, key: str, name: str) -> None:
+        if not self.testing:
+            self._kept.rename(key, name)
+
+    def ask_to_use(self, asks: bool) -> None:
+        self._kept.ask_to_use(asks)
+
+    def use_entry(self, key: str) -> None:
+        self._kept.use(key)
+
+    def ask_to_go_back(self, asks: bool) -> None:
+        self._kept.ask_to_go_back(asks)
+
+    def go_back_to_own(self) -> None:
+        self._kept.go_back()
 
     # What an assistant can see and ask for. Each of these that starts something is only
     # called once a person has accepted it, and it is the same as with the buttons.

@@ -220,18 +220,27 @@ class Cooling:
         def loaded(latest: SavedCooling | None) -> None:
             if latest is None or self.result is not None or self.running is not None:
                 return
-            self.result, self._path = latest.result, latest.path
-            self._from_file = latest.result
             # Only older versions, which did not save the maximums, kept what people
             # chose nowhere else.
             if not self._limits.is_chosen and latest.result.maximums is None:
                 self._limits.remember(latest.result.limits)
-            self._lent = self._limits.no_higher_than(latest.result.limits)
-            if latest.measured is not None:
-                day = day_text(latest.measured, self._today())
-                self._measured = f"Measured {day}"
+            self.open(latest)
 
         worker.submit(self._services.load_latest, loaded, _logger.warning)
+
+    def open(self, saved: SavedCooling | None) -> None:
+        """Work with this one from now on. None without any. Not during a test."""
+        self._why = self._trouble = self._save_error = self._measured = ""
+        self._choosing = self._limits_only = False
+        self._nothing = self._only_check = self._has_news = False
+        self._chart = self._lent = None
+        self.result = self._from_file = None if saved is None else saved.result
+        self._path = None if saved is None else saved.path
+        if saved is None:
+            return
+        self._lent = self._limits.no_higher_than(saved.result.limits)
+        if saved.measured is not None:
+            self._measured = f"Measured {day_text(saved.measured, self._today())}"
 
     # Before a test
 
@@ -940,7 +949,7 @@ class Cooling:
         return way.leads_to != "limits" and self.can_change_limits(result)
 
     def can_change_limits(self, result: CoolingResult) -> bool:
-        if self._fans.found is None or self._ends_here:
+        if self._fans.found is None or self._sound() is None or self._ends_here:
             return False
         return self._gpu.gives_curves(result)
 
@@ -1038,6 +1047,9 @@ class Cooling:
         whole = is_whole(result)
         if self._ends_here:
             return Way(Next("Start a new test"), "choose")
+        if self._sound() is None:
+            why = "The sound test of this cooling test is not known."
+            return Way(Next("Go to the sound test", why), "test")
         if only_to_look(self.fit):
             return self.way_to_check(result)
         if self.too_high(result):

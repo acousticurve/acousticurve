@@ -1,5 +1,6 @@
 """The new fan curves: what they do, and what became of them."""
 
+import logging
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -32,6 +33,7 @@ from .services import (
     CoolingServices,
     ExpectedHeat,
     FanCurve,
+    InUse,
     ProposedCurves,
     SavedCurves,
 )
@@ -61,6 +63,8 @@ def _keep_running(sensor: str) -> Message:
 
 _OTHERS = {"the RAM": {"RAM"}, "the drives": {"SSD", "Drive"}}
 """Parts that a test can do without."""
+
+_logger = logging.getLogger(__name__)
 
 type _State = Literal["", "saving", "saved", "switching", "in-use"]
 
@@ -115,6 +119,9 @@ class Curves:
         """Why the last thing that people asked for did not work."""
         self._went_back = False
         """FanControl has the user's own config again, by a request from here."""
+        self.in_use: InUse | None = None
+        """What FanControl has now. None while nobody has asked, or if it did not
+        say."""
 
     def look(self) -> None:
         """While the page is open: calculate what is missing. If a limit was too high,
@@ -140,13 +147,17 @@ class Curves:
             except CurveError as error:
                 return str(error)
 
+        for_these = self._made_from
+
         def made(proposed: ProposedCurves | str) -> None:
             self._making = False
-            self._proposed = proposed
+            if self._made_from is for_these:  # else people have opened others
+                self._proposed = proposed
 
         def failed(text: str) -> None:
             self._making = False
-            self._broken = text
+            if self._made_from is for_these:
+                self._broken = text
 
         self._worker.submit(make, made, failed)
 
@@ -273,8 +284,68 @@ class Curves:
         Empty if it does not, or if nobody knows the name."""
         if self._state == "in-use" and self._saved is not None:
             return self._saved.before
+        if self.in_use is not None:
+            return self.in_use.own if self.in_use.ours else ""
         made = self._proposed
         return made.own if isinstance(made, ProposedCurves) and made.ours else ""
+
+    @property
+    def own_before(self) -> str:
+        """The user's own config, to go back to after the next switch."""
+        return "" if self.in_use is None else self.in_use.own
+
+    def look_in_use(self) -> None:
+        found = self._fans.found
+        if found is None:
+            return
+
+        def done(used: InUse) -> None:
+            self.in_use = used
+
+        def failed(why: str) -> None:
+            _logger.warning("the config in use is not known: %s", why)
+            self.in_use = None
+
+        self._worker.submit(lambda: self._services.in_use(found.link), done, failed)
+
+    def forget(self) -> None:
+        """The window works with other tests now. What FanControl uses stays."""
+        self._made_from = self._proposed = None
+        self._broken = self._failed = ""
+        self._state, self._saved = "", None
+
+    def why_not_use(self, cooling: CoolingResult) -> str:
+        """Why FanControl may not switch to earlier curves from this test now, besides
+        its fans. Empty if it may."""
+        if not self._gpu.is_known:
+            return "Looking for your GPU..."
+        if not self._gpu.gives_curves(cooling):
+            return _unseen_text(cooling)
+        if why_not := self._too_high(cooling):
+            return " ".join(f"{m.fact} {m.text}" for m in why_not)
+        return self._gpu.not_shown()
+
+    def use(self, saved: SavedCurves, done: Callable[[str], None]) -> None:
+        """Curves from earlier on. done: gets what went wrong, or nothing."""
+        found = self._fans.found
+        if found is None or self.is_busy:
+            return
+        before, self._state = self._state, "switching"
+
+        def used(_: None) -> None:
+            self.forget()
+            self._went_back = False
+            self.look_in_use()
+            self._fans.connect(quietly=True)  # its fans have other curves now
+            done("")
+
+        def failed(text: str) -> None:
+            self._state = before
+            done(text)
+
+        self._worker.submit(
+            lambda: self._services.use_curves(found.link, saved), used, failed
+        )
 
     def why_not_go_back(self) -> str:
         if self.is_busy:
@@ -303,6 +374,7 @@ class Curves:
             self._state, self._saved, self._failed = "", None, ""
             self._made_from, self._went_back = None, True
             self._proposed = None
+            self.look_in_use()
             self._fans.connect(quietly=True)  # its fans have other curves now
             done("")
 
@@ -355,6 +427,7 @@ class Curves:
         def switched(_: None) -> None:
             self._state = "in-use"
             self._went_back = False
+            self.look_in_use()
             self._fans.connect(quietly=True)  # its fans have other curves now
 
         def failed(text: str) -> None:
@@ -368,7 +441,15 @@ class Curves:
 
     def page(self) -> CurvesPage:
         cooling = self._cooling()
-        if self._sound() is None or cooling is None:
+        if self._sound() is None and cooling is not None:
+            return CurvesPage(
+                "none",
+                "No curves from this test",
+                "The sound test of this cooling test is not known, so AcoustiCurve "
+                "cannot tell which speeds hum.",
+                Next("Go to the cooling test"),
+            )
+        if cooling is None:
             return CurvesPage(
                 "none",
                 "No curves yet",
@@ -437,7 +518,7 @@ class Curves:
                 f'FanControl is using "{self._saved.name}", which was made with this '
                 "limit."
             )
-            return (Message("problem", fact, _to_go_back(self._saved.before)),)
+            return (Message("problem", fact, to_go_back(self._saved.before)),)
         made = self._proposed
         ours = made.ours if isinstance(made, ProposedCurves) else ""
         if not ours:
@@ -447,7 +528,7 @@ class Curves:
                 "problem",
                 f'FanControl is using "{ours}" from AcoustiCurve.',
                 "If it was made from this test, its limit is too high. "
-                f"{_to_go_back(self.own_config)}",
+                f"{to_go_back(self.own_config)}",
             ),
         )
 
@@ -503,7 +584,7 @@ class Curves:
         elif self._saved is not None:
             saved = self._saved
             notes = (*saved.notes, *notes)
-            back = _to_go_back(saved.before)
+            back = to_go_back(saved.before)
             if state == "in-use":
                 title, text = "Your new curves are in use", ""
                 messages.append(
@@ -611,7 +692,7 @@ def _unseen_text(cooling: CoolingResult) -> str:
     return f"{why} Run a new cooling test."
 
 
-def _to_go_back(own: str) -> str:
+def to_go_back(own: str) -> str:
     """own: the name of the user's own config, or empty."""
     if own:
         return f"To go back, load {isolated(own)} in FanControl."
@@ -632,7 +713,7 @@ def _about_configs(proposed: ProposedCurves) -> list[Message]:
             "Changes that you have made to the config in use are not in them."
         )
     fact = f'FanControl is using "{proposed.ours}" from AcoustiCurve.'
-    return [Message("unknown", fact, f"{base} {_to_go_back(proposed.own)}")]
+    return [Message("unknown", fact, f"{base} {to_go_back(proposed.own)}")]
 
 
 def _parts_known(cooling: CoolingResult) -> set[str]:
