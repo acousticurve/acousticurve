@@ -145,6 +145,10 @@ much. [How your fans are protected](safety.md#the-cooling-test) explains the res
 kept. **Continue the test** measures what is missing, also on another day. It first measures all fans at 100% again,
 because the room may be warmer or cooler than before.
 
+**Checking the new speeds again**, also with other limits, begins a new file, and the earlier result stays as it is. If
+you stop such a check before its first round is over, your earlier result also stays on the page. If its speeds were
+confirmed, **Back to your curves** leads back to them.
+
 You can't continue if the fans or temperatures in FanControl have changed in the meantime. The page then tells you what
 is different, and you start a new test.
 
@@ -289,8 +293,8 @@ again so you can look at them once more.
 
 | Where | What |
 | --- | --- |
-| `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, and the recording of normal use. It is saved after every step. |
-| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path. |
+| `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, the recording of normal use, and the name of the file with your sound test. It is saved after every step. A check of the new speeds gets a file of its own. |
+| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path, and the files of the two tests that it was made from. |
 | FanControl's folder for configs | The new config, once you save it. |
 
 ## Test again

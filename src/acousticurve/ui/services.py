@@ -69,6 +69,8 @@ class CoolingSetup:
     """People have said that no water cools the processor."""
     has_gpu: bool | None = None
     """A separate one, as Windows or people have said."""
+    sound_file: str = ""
+    """The name of the file that has the sound test. Empty if it is not saved."""
 
 
 @dataclass(frozen=True)
