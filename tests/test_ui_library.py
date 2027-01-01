@@ -2,6 +2,7 @@
 
 import logging
 import os
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -24,7 +25,7 @@ from acousticurve.profile.store import (
     spectra_path,
 )
 from acousticurve.ui import library as module
-from acousticurve.ui.library import DataFolder, SavedEntry
+from acousticurve.ui.library import DataFolder, SavedEntry, sound_is_newer
 
 SPECTRA = {"room": Spectrum(np.arange(3.0), np.array([-90.0, -80.0, -85.0]))}
 FANS = (("a", "Exhaust"), ("b", "Intake"))
@@ -35,12 +36,18 @@ class Configs:
     """Of FanControl, as OwnConfigs remembers them."""
 
     made: dict[Path, tuple[str, str]] = field(default_factory=dict)
+    changed: dict[Path, bool | None] = field(default_factory=dict)
+    compared: int = 0
 
     def saved(self) -> Sequence[Path]:
         return [path for path in self.made if path.exists()]
 
     def made_from(self, saved: Path) -> tuple[str, str]:
         return self.made[saved]
+
+    def is_changed(self, saved: Path) -> bool | None:
+        self.compared += 1
+        return self.changed.get(saved, False)
 
 
 class Folder:
@@ -69,10 +76,16 @@ class Folder:
         return path.name
 
     def cooling(
-        self, name: str, saved: str, result: CoolingResult = CHECKED, sound: str = ""
+        self,
+        name: str,
+        saved: str,
+        result: CoolingResult = CHECKED,
+        sound: str = "",
+        measured: str = "",
     ) -> str:
+        """saved: the time of the file. measured: the one inside it."""
         path = self.path / f"{name}.json"
-        save_cooling(replace(result, sound_file=sound), path)
+        save_cooling(replace(result, sound_file=sound, measured=measured), path)
         at(path, saved)
         return path.name
 
@@ -235,6 +248,168 @@ def test_the_list_opens_no_spectra_and_reads_each_file_once(
     assert folder.entries()[cooling].finished, "it has changed"
 
 
+def test_a_copied_result_keeps_its_time(folder: Folder) -> None:
+    """All files of a copied folder can have the same one."""
+    now = "2027-01-01T13:00"
+    old = folder.cooling("Cooling 1 May", now, measured="2026-05-01T10:00:09")
+    new = folder.cooling("Cooling 9 July", now, measured="2026-07-09T10:00:09")
+    assert [one.key for one in folder.library.entries()] == [new, old]
+    opened = folder.library.open_cooling(old)
+    assert opened.saved == folder.entries()[old].made == datetime(2026, 5, 1, 10, 0, 9)
+    assert str(opened.measured) == "2026-05-01"
+
+
+def test_a_config_that_was_changed_is_not_confirmed(folder: Folder) -> None:
+    cooling = folder.cooling("Cooling 29 December", "2026-12-29T20:00")
+    key = folder.config("Mine", "2026-12-29T20:10", "", cooling)
+    for known, changed, checked in (
+        (False, False, True),
+        (True, True, False),
+        (None, False, False),
+    ):
+        folder.configs.changed[Path(key)] = known
+        folder.library = folder.opened_again()
+        found = folder.entries()[key]
+        assert (found.changed, found.checked) == (changed, checked)
+
+
+def test_a_config_is_compared_once_as_long_as_its_file_stays(folder: Folder) -> None:
+    key = folder.config("Mine", "2026-12-29T20:10")
+    for _ in range(3):
+        folder.library.entries()
+    assert folder.configs.compared == 1
+    folder.configs.changed[Path(key)] = True
+    at(Path(key), "2026-12-30T10:00")
+    assert folder.entries()[key].changed
+
+
+# Which of two tests is the newer one
+
+
+def order(folder: Folder, cooling: str, sound: str) -> bool | None:
+    library = folder.library
+    return sound_is_newer(library.open_cooling(cooling), library.open_sound(sound))
+
+
+def test_a_cooling_test_is_newer_than_the_sound_test_that_it_names(
+    folder: Folder,
+) -> None:
+    """Also if somebody has set the clock back in between."""
+    sound = folder.sound("Results 9 July", "2026-07-09T10:00")
+    cooling = folder.cooling(
+        "Cooling 1 May", "2026-05-01T10:00", sound=sound, measured="2026-05-01T10:00"
+    )
+    assert order(folder, cooling, sound) is False
+
+
+@pytest.mark.parametrize(
+    ("measured", "newer"), [("2026-05-01T10:00", True), ("2026-05-01T14:00", False)]
+)
+def test_the_times_inside_count_before_those_of_the_files(
+    folder: Folder, measured: str, newer: bool
+) -> None:
+    sound = folder.sound("Results 1 May", "2026-05-01T12:00")
+    cooling = folder.cooling("Cooling 1 May", "2027-01-01T10:00", measured=measured)
+    assert order(folder, cooling, sound) is newer
+
+
+@pytest.mark.parametrize(
+    ("cooling", "sound", "newer"),
+    [
+        ("Cooling 30 April", "Results 1 May", True),
+        ("Cooling 30 December (2)", "Results 1 January", True),
+        ("Cooling 2 May", "Results 1 May", False),
+        ("Cooling 1 January", "Results 31 December", False),
+    ],
+)
+def test_the_days_in_the_names_count_for_older_files(
+    folder: Folder, cooling: str, sound: str, newer: bool
+) -> None:
+    """They were copied in one second."""
+    now = "2027-02-01T13:00"
+    day = {"Results 31 December": "2026-12-31", "Results 1 January": "2027-01-01"}
+    heard = folder.sound(sound, f"{day.get(sound, '2026-05-01')}T10:00")
+    at(folder.path / heard, now)
+    assert order(folder, folder.cooling(cooling, now), heard) is newer
+
+
+@pytest.mark.parametrize(
+    ("cooled", "heard", "newer"),
+    [
+        ("2026-05-01T18:00", "2026-05-01T12:00", False),
+        ("2026-05-01T12:00", "2026-05-01T18:00", True),
+        ("2026-05-01T12:00", "2026-05-01T12:00:30", None),
+        ("2027-01-01T18:00", "2027-01-01T12:00", None),
+    ],
+)
+def test_the_times_of_the_files_count_on_that_day_only(
+    folder: Folder, cooled: str, heard: str, newer: bool | None
+) -> None:
+    """A copy is from later, and then nobody can tell."""
+    sound = folder.sound("Results 1 May", "2026-05-01T10:00")
+    at(folder.path / sound, heard)
+    assert order(folder, folder.cooling("Cooling 1 May", cooled), sound) is newer
+
+
+# The same fans, as people say
+
+INTAKE_FAN = ("b", "Intake")
+
+
+def test_what_people_say_about_their_fans_stays(folder: Folder) -> None:
+    assert folder.library.same_fans() == {}
+    before = datetime.now()
+    folder.library.remember_same_fans([INTAKE_FAN])
+    folder.library.remember_same_fans([("c", "Für vorne")])
+    sound = folder.sound("Results 1 May", "2026-05-01T10:00")
+    folder.library.rename(sound, "Old case")
+    folder.library.remember_opened(sound, "")
+    found = folder.opened_again().same_fans()
+    assert found.keys() == {INTAKE_FAN, ("c", "Für vorne")}
+    assert all(before <= said <= datetime.now() for said in found.values())
+    assert folder.opened_again().opened() == (sound, "")
+
+
+def test_people_can_say_it_again_for_a_later_result(
+    folder: Folder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder.library.remember_same_fans([INTAKE_FAN])
+    (first,) = folder.library.same_fans().values()
+    folder.library.remember_same_fans([INTAKE_FAN])
+    (second,) = folder.library.same_fans().values()
+    assert second > first
+
+
+@pytest.mark.parametrize(
+    "same",
+    ["5", "[5]", '[{"identifier": "a", "name": "A", "said": "soon"}]', "[{}]", "null"],
+)
+def test_strange_answers_lose_no_names(folder: Folder, same: str) -> None:
+    sound = folder.sound("Results 1 May", "2026-05-01T10:00")
+    text = (
+        f'{{"names": {{"{sound}": "Old case"}}, "opened": {{}}, "same_fans": {same}}}'
+    )
+    (folder.path / "saved-results.json").write_text(text, encoding="utf-8")
+    assert folder.library.same_fans() == {}
+    assert folder.entries()[sound].name == "Old case"
+
+
+def test_answers_that_cannot_be_read_now_are_no_answers(
+    folder: Folder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder.library.remember_same_fans([INTAKE_FAN])
+
+    def locked(path: Path) -> bytes:
+        raise PermissionError("in use")
+
+    with monkeypatch.context() as held:
+        held.setattr(Path, "read_bytes", locked)
+        assert folder.library.same_fans() == {}
+        with pytest.raises(PermissionError):
+            folder.library.remember_same_fans([("c", "Side")])
+    assert [*folder.library.same_fans()] == [INTAKE_FAN]
+
+
 # What belongs together
 
 
@@ -315,6 +490,9 @@ def test_a_sound_test_opens_without_its_spectra(folder: Folder) -> None:
     sound = folder.sound("Results 28 December", "2026-12-28T14:32")
     spectra_path(folder.path / sound).write_bytes(b"damaged")
     assert folder.library.open_sound(sound).result.spectra == {}
+    with zipfile.ZipFile(spectra_path(folder.path / sound), "w") as damaged:
+        damaged.writestr("room.npy", b"no array")
+    assert folder.library.open_sound(sound).result.spectra == {}
     spectra_path(folder.path / sound).unlink()
     assert folder.library.open_sound(sound).result.spectra == {}
 
@@ -372,6 +550,22 @@ def test_a_new_file_does_not_get_the_name_of_a_deleted_one(folder: Folder) -> No
     folder.sound("Results 28 December", "2026-12-28T18:00")
     folder.config("Mine", "2026-12-30T20:10")
     assert [one.name for one in folder.library.entries()] == ["", ""]
+
+
+def test_a_full_drive_hides_no_name(
+    folder: Folder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sound = folder.sound("Results 28 December", "2026-12-28T14:32")
+    gone = folder.sound("Results 29 December", "2026-12-29T14:32")
+    folder.library.rename(sound, "Old case")
+    folder.library.rename(gone, "Gone")
+    (folder.path / gone).unlink()
+
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(module, "write_whole", full)
+    assert folder.entries()[sound].name == "Old case"
 
 
 def test_names_stay_while_a_folder_cannot_be_reached(folder: Folder) -> None:

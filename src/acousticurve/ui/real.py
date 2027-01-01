@@ -26,7 +26,13 @@ from ..profile.store import Profile, load_profile, save_profile
 from ..report import save_report
 from ..sensors.recorder import Recorder as SensorRecorder
 from .free_name import free_path
-from .library import SOUND_TESTS, DataFolder, measured_at, with_spectra
+from .library import (
+    SOUND_TESTS,
+    DataFolder,
+    measured_at,
+    read_saved,
+    with_spectra,
+)
 from .own_config import OWN_CONFIGS, OwnConfigs
 from .real_cooling import real_cooling
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
@@ -134,9 +140,9 @@ def _load_latest(folder: Path) -> SavedResult | None:
     found: list[tuple[datetime, Path, Profile]] = []
     for path in (p for pattern in SOUND_TESTS for p in folder.glob(pattern)):
         try:
-            profile = load_profile(path)
+            profile = read_saved(path, load_profile)
             saved = datetime.fromtimestamp(path.stat().st_mtime)
-        except (OSError, ValueError) as error:
+        except (OSError, OverflowError, ValueError) as error:
             _logger.warning("skipped a result: %s", error)
         else:
             found.append((measured_at(profile) or saved, path, profile))
