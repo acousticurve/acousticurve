@@ -20,19 +20,14 @@ PageFrame {
     note: curves.next?.note ?? ""
     opening: title
 
-    footer: Row {
-        spacing: Theme.px(16)
-
+    footer: [
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             text: "Change the limits"
             visible: page.curves.can_change_limits
 
             onClicked: page.actions.change_cooling_limits()
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             enabled: page.curves.next?.enabled ?? false
             look: "primary"
             text: page.curves.next?.label ?? ""
@@ -43,7 +38,7 @@ PageFrame {
                 page.toTitle();
             }
         }
-    }
+    ]
 
     Title {
         id: title

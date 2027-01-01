@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace
 from typing import override
@@ -268,6 +269,60 @@ def test_nothing_shows_through_the_footer(opened: Open, state: str) -> None:
     for place in range(0, round(last), 40):
         scrolling.setProperty("contentY", place)
         assert footer() == alone, place
+
+
+# One state for each set of buttons and notes that a footer can have.
+FOOTERS = (
+    "fans",
+    "before-warm",
+    "place",
+    "results",
+    "ended",
+    "ended-microphone",
+    "unfinished",
+    "cooling",
+    "cooling-everyday",
+    "cooling-stopped",
+    "cooling-results",
+    "cooling-check-failed",
+    "curves",
+    "many-fans",
+)
+
+
+@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.25])
+@pytest.mark.parametrize("state", FOOTERS)
+def test_everything_in_a_footer_has_its_own_place(
+    opened: Open, state: str, text_scale: float
+) -> None:
+    window = opened(state)
+    window.view.resize(900, 640)
+    window.bridge.shown.insert("text_scale", text_scale)
+    wait(100)
+    page = next(i for i in window.items() if i.property("viewHeight") is not None)
+    foot = page.childItems()[-1]
+    inside = foot.mapRectToScene(foot.boundingRect())
+    assert inside.height() < 640 * 0.6  # the page above it can still be read
+    parts = footer_parts(foot)
+    assert any(part.property("look") in ("primary", "stop") for part in parts)
+    places = [part.mapRectToScene(part.boundingRect()) for part in parts]
+    for part, place in zip(parts, places, strict=True):
+        assert inside.contains(place), part.property("text")
+    for one, other in combinations(range(len(parts)), 2):
+        both = places[one].intersected(places[other])
+        assert both.isEmpty(), (
+            parts[one].property("text"),
+            parts[other].property("text"),
+        )
+
+
+def footer_parts(item: QQuickItem) -> list[QQuickItem]:
+    """Its buttons and texts."""
+    if not item.isVisible():
+        return []
+    if item.property("text"):
+        return [item]
+    return [part for child in item.childItems() for part in footer_parts(child)]
 
 
 def chart_of(window: Opened) -> QQuickItem:
