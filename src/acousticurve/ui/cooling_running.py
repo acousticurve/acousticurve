@@ -103,6 +103,7 @@ class RunningCooling:
     ) -> None:
         """names: of the fans. temperatures: the ones that the window shows."""
         self._setup = setup
+        self.sound_file = setup.sound_file
         self._spins = spins_from(setup.sound)
         self._names = names
         self._temperatures = [t for t in temperatures if t.identifier in setup.limits]

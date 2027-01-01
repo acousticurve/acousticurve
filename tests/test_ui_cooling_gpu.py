@@ -6,7 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from cooling_rig import CHECKED, GPU, HALF, WHOLE, CoolingRig
+from cooling_rig import CHECKED, GPU, HALF, PROPOSED, WHOLE, CoolingRig
+from test_ui_session import EXHAUST, INTAKE, result_with
 
 from acousticurve.fancontrol.model import FanControlError, Finding, Temperature
 from acousticurve.measure.cooling import GpuTrouble
@@ -17,7 +18,7 @@ from acousticurve.measure.cooling_model import (
 )
 from acousticurve.settings import load_settings
 from acousticurve.ui.pages import CoolingPage, Next
-from acousticurve.ui.services import GpuFound
+from acousticurve.ui.services import GpuFound, SavedCooling, SavedResult
 
 OFF = Finding("card-temperature", "protect", "It is off.", ("GPU", "NvAPI", "ADLX"))
 
@@ -231,7 +232,48 @@ def test_a_result_without_a_seen_gpu_gives_no_curves(rig: CoolingRig) -> None:
 def test_a_gpu_that_came_after_the_test_needs_a_new_one(rig: CoolingRig) -> None:
     rig.with_cooling(replace(unseen(CHECKED), has_gpu=False))
     rig.session.show("curves")
+    rig.until(lambda: rig.session.curves_page().state != "making")
     assert rig.session.curves_page().title == "No curves from this test"
+
+
+def test_no_curves_are_offered_before_windows_has_told_of_a_gpu(
+    rig: CoolingRig,
+) -> None:
+    """One may have been added since the test. Going back does not need to know."""
+    rig.gpu_is_known.clear()
+    rig.proposed = lambda: replace(PROPOSED, ours="AcoustiCurve quiet", own="Mine")
+    path = rig.folder / "Cooling 27 December.json"
+    rig.latest_cooling = SavedCooling(replace(unseen(CHECKED), has_gpu=False), path)
+    saved = result_with(EXHAUST, INTAKE)
+    rig.latest = SavedResult(saved, rig.folder / "Results 28 December.json")
+    rig.connected()
+    session = rig.session
+    rig.until(lambda: session.cooling_result is not None and session.sound is not None)
+    session.show("curves")
+    rig.until(lambda: session.own_config == "Mine")
+    page = session.curves_page()
+    assert (page.state, page.title) == ("making", "Calculating your new curves")
+    assert "still being calculated" in session.why_not_save()
+    assert session.proposed_curves() is None and session.why_not_switch()
+    session.show_next()
+    session.save_curves()
+    session.use_new_curves()
+    rig.later(0.1)
+    assert rig.asked.saved == rig.asked.used == 0
+    assert session.why_not_go_back() == ""
+    went_back: list[str] = []
+    session.use_own_config(went_back.append)
+    rig.until(lambda: went_back == [""])
+    rig.gpu_is_known.set()
+    rig.until(lambda: session.curves_page().state == "none")
+    assert session.curves_page().title == "No curves from this test"
+
+
+def test_if_windows_cannot_tell_the_curves_are_offered(rig: CoolingRig) -> None:
+    rig.gpu = GpuFound(None, runs_load=False)
+    rig.with_cooling(replace(unseen(CHECKED), has_gpu=False))
+    rig.session.show("curves")
+    rig.until(lambda: rig.session.curves_page().state == "ready")
 
 
 def test_nor_can_curves_be_saved_while_its_source_is_off(rig: CoolingRig) -> None:

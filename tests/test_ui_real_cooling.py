@@ -4,9 +4,11 @@ import ctypes
 import json
 import os
 import sys
+import time
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import numpy as np
@@ -32,7 +34,7 @@ from acousticurve.measure.cooling_model import (
 )
 from acousticurve.ui import desktop, real_cooling
 from acousticurve.ui.cooling_results import spins_from
-from acousticurve.ui.services import CoolingSetup, GpuFound, SavedCurves
+from acousticurve.ui.services import CoolingSetup, GpuFound, InUse, SavedCurves
 
 GONE = "/gone"
 
@@ -106,11 +108,11 @@ def test_curves_are_not_saved_over_a_config_that_changed(
     content = json.loads(before.decode("utf-8-sig"))
     own.write_text(json.dumps({**content, "New": 1}), encoding="utf-8-sig")
     with pytest.raises(CurveError, match="has changed since"):
-        services.save_curves(pc.link, proposed)
+        services.save_curves(pc.link, proposed, "", "")
     assert [*own.parent.glob("AcoustiCurve*")] == []
 
     own.write_bytes(before)
-    saved = services.save_curves(pc.link, proposed)
+    saved = services.save_curves(pc.link, proposed, "", "")
     assert saved.path.parent == own.parent and saved.before == own.stem
     assert own.read_bytes() == before
 
@@ -131,7 +133,7 @@ def test_going_back_loads_the_config_that_the_curves_were_made_for(
     fan = pc.pc.fans[0]
     known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
     proposed = services.propose_curves(pc.link, profile(known), measured(pc))
-    saved = services.save_curves(pc.link, proposed)
+    saved = services.save_curves(pc.link, proposed, "", "")
     services.use_curves(pc.link, saved)
     assert pc.link.user_config() == saved.path
     with pytest.raises(FanControlError, match='made for "Another"'):
@@ -139,6 +141,26 @@ def test_going_back_loads_the_config_that_the_curves_were_made_for(
     assert pc.link.user_config() == saved.path
     services.use_own_config(pc.link, own.stem)
     assert pc.link.user_config() == own
+
+
+def test_it_says_which_config_is_in_use_and_what_was_there_before(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock()
+    monkeypatch.setattr(restore, "sleep", clock.sleep)
+    monkeypatch.setattr(restore, "monotonic", clock)
+    monkeypatch.setattr(real_cooling, "connect_rpc", lambda: pc.fake)
+    services = real_cooling.real_cooling(
+        tmp_path, tmp_path / "work", pc.link.user_config
+    )
+    own = pc.link.user_config()
+    assert services.in_use(pc.link) == InUse(own, own.stem, ours=False)
+    fan = pc.pc.fans[0]
+    known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
+    proposed = services.propose_curves(pc.link, profile(known), measured(pc))
+    saved = services.save_curves(pc.link, proposed, "Results.json", "Cooling.json")
+    services.use_curves(pc.link, saved)
+    assert services.in_use(pc.link) == InUse(saved.path, own.stem, ours=True)
 
 
 def test_fancontrol_starts_with_the_curves_that_the_app_loaded(
@@ -156,7 +178,7 @@ def test_fancontrol_starts_with_the_curves_that_the_app_loaded(
     fan = pc.pc.fans[0]
     known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
     proposed = services.propose_curves(pc.link, profile(known), measured(pc))
-    saved = services.save_curves(pc.link, proposed)
+    saved = services.save_curves(pc.link, proposed, "", "")
     # Another program has FanControl's file open, which then notes nothing.
     pc.fake.held = 1
     services.use_curves(pc.link, saved)
@@ -289,3 +311,35 @@ def test_the_gpu_is_only_tried_in_the_app_where_windows_lists_one(
     found = services.look_for_gpu()
     assert found == GpuFound(separate, runs_load=separate is True)
     assert bool(tried) == (separate is True)
+
+
+def test_a_graphics_driver_that_hangs_ends_the_look_all_the_same(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else no curves could be saved, and no cooling test could start."""
+    over = Event()
+
+    def hangs() -> bool:
+        return over.wait(20)
+
+    monkeypatch.setattr(real_cooling, "has_separate_gpu", lambda: True)
+    monkeypatch.setattr(real_cooling, "has_graphics_card", hangs)
+    monkeypatch.setattr(real_cooling, "_LONGEST_TRY_S", 0.05)
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    began = time.monotonic()
+    found = services.look_for_gpu()
+    over.set()
+    assert found == GpuFound(separate=True, runs_load=False)
+    assert time.monotonic() - began < 10
+
+
+def test_what_goes_wrong_with_a_graphics_driver_is_not_lost(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def breaks() -> bool:
+        raise ZeroDivisionError("odd")
+
+    monkeypatch.setattr(real_cooling, "has_separate_gpu", lambda: True)
+    monkeypatch.setattr(real_cooling, "has_graphics_card", breaks)
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    assert services.look_for_gpu() == GpuFound(separate=True, runs_load=False)

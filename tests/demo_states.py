@@ -3,7 +3,7 @@
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from threading import Event
 from typing import get_args
@@ -31,7 +31,7 @@ MANY_COOLED = (
     "many-curves",
 )
 """In Fahrenheit too, which makes the longest texts."""
-STATES: tuple[str, ...] = (*DEMO, *MANY, *MANY_COOLED)
+STATES: tuple[str, ...] = (*DEMO, *MANY, *MANY_COOLED, "many-saved")
 LONG_NAME = "Gehäuselüfter <b>hinten</b> & oben, 机箱风扇, вентилятор корпуса"
 RIGHT_TO_LEFT = ("مروحة الهيكل الأمامية", "מאוורר אחורי 2")
 
@@ -41,6 +41,8 @@ def session_in(state: str, folder: Path, turn: Callable[[], object] = bool) -> S
     known = next((s for s in DEMO if s == state), None)
     if state in MANY_COOLED:
         return _with_many_cooled(state, folder, turn)
+    if state == "many-saved":
+        return _with_many_saved(folder, turn)
     if known is None:
         return _with_many(state, folder, turn)
     session = DemoSession(folder, known)
@@ -127,6 +129,33 @@ def _with_many(state: str, folder: Path, turn: Callable[[], object]) -> Session:
         session.start_test()
         until(session, lambda: session.test_page().title.startswith("Measuring"), turn)
         pc.pace = 1
+    return session
+
+
+def _with_many_saved(folder: Path, turn: Callable[[], object]) -> Session:
+    """A hundred, with the longest names that people can give."""
+    session = DemoSession(folder, "saved-in-use")
+    session.start()
+    until(session, lambda: session.arrived, turn)
+    library = session.demo_library
+    newest = library.entries()[0]
+    test = library.coolings[
+        next(e.key for e in library.entries() if e.kind == "cooling")
+    ]
+    for day in range(92):
+        saved = replace(
+            test,
+            result=replace(test.result),
+            path=folder / f"Cooling {day}.json",
+        )
+        name = f"{LONG_NAME} {day}"[:60] if day % 3 else ""
+        made = newest.made - timedelta(days=1 + day)
+        library.add_cooling(saved, made, name=name)
+    session.show("settings")
+    session.show("saved")
+    until(session, lambda: len(session.saved_page().rows) == 100, turn)
+    until(session, lambda: all(r.limits for r in session.saved_page().rows[3:9]), turn)
+    session.choose_entry(session.saved_page().rows[4].key)
     return session
 
 

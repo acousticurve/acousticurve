@@ -33,6 +33,7 @@ from ..measure.cooling_time import (
 from ..measure.cooling_together import speeds_of_one
 from ..measure.heat_history import HeatHistory
 from ..profile.store import Profile
+from .comparison import COMPARING, fit_message, only_to_look
 from .cooling_advice import (
     can_rise,
     heat_advice,
@@ -54,9 +55,12 @@ from .cooling_results import (
     notes,
     spins_from,
     under_load,
+    why_not_checked,
+    without_new_speeds,
 )
 from .cooling_running import CoolingHeat, RunningCooling
 from .fans import Fans, Found
+from .fit import Fit
 from .gpu import Gpu
 from .gpu_help import NOT_SEEN, GpuHelp
 from .maximums import ask_for_maximums
@@ -103,6 +107,7 @@ _NO_CURVES = Message(
     "It did not measure a separate GPU under load, or it is from before AcoustiCurve "
     "asked for one.",
 )
+_CURVES_STAY = "Your curves are still there."
 _NO_SOUND = "Run the sound test first."
 _WHAT_HAPPENS = (
     "Your PC runs under heavy load while AcoustiCurve slows down your fans, together "
@@ -151,8 +156,15 @@ class Cooling:
         clock: Callable[[], float],
         today: Callable[[], date],
         sound: Callable[[], Profile | None],
+        sound_file: Callable[[], str],
+        compared: Callable[[CoolingResult], Fit | None],
     ) -> None:
-        """sound: the latest sound test."""
+        """sound: the sound test that is open, and the name of its file.
+        compared: whether the fans of now are those of a saved result."""
+        self._sound_file = sound_file
+        self._compared = compared
+        self._from_file: CoolingResult | None = None
+        """The result as it was loaded. One of this window is not the same any more."""
         self._services = services
         self._fans = fans
         self._gpu = gpu
@@ -187,6 +199,12 @@ class Cooling:
         """How the latest test in this window ended, if that was early."""
         self._nothing = False
         """The latest test ended before it measured anything."""
+        self._only_check = False
+        """The latest test only tries new speeds, so the result that it began with stays
+        as it is, in its file as well."""
+        self._has_news = False
+        """It has measured something that is not in that result. While a test runs, only
+        its thread looks here."""
         self._choosing = False
         """People want to begin afresh, although there is a result."""
         self._limits_only = False
@@ -201,17 +219,27 @@ class Cooling:
         def loaded(latest: SavedCooling | None) -> None:
             if latest is None or self.result is not None or self.running is not None:
                 return
-            self.result, self._path = latest.result, latest.path
             # Only older versions, which did not save the maximums, kept what people
             # chose nowhere else.
             if not self._limits.is_chosen and latest.result.maximums is None:
                 self._limits.remember(latest.result.limits)
-            self._lent = self._limits.no_higher_than(latest.result.limits)
-            if latest.measured is not None:
-                day = day_text(latest.measured, self._today())
-                self._measured = f"Measured {day}"
+            self.open(latest)
 
         worker.submit(self._services.load_latest, loaded, _logger.warning)
+
+    def open(self, saved: SavedCooling | None) -> None:
+        """Work with this one from now on. None without any. Not during a test."""
+        self._why = self._trouble = self._save_error = self._measured = ""
+        self._choosing = self._limits_only = False
+        self._nothing = self._only_check = self._has_news = False
+        self._chart = self._lent = None
+        self.result = self._from_file = None if saved is None else saved.result
+        self._path = None if saved is None else saved.path
+        if saved is None:
+            return
+        self._lent = self._limits.no_higher_than(saved.result.limits)
+        if saved.measured is not None:
+            self._measured = f"Measured {day_text(saved.measured, self._today())}"
 
     # Before a test
 
@@ -268,6 +296,7 @@ class Cooling:
 
     def change_limits(self) -> None:
         self._choosing = self._limits_only = True
+        self._nothing = False
 
     def left(self) -> None:
         """People went to another page."""
@@ -275,13 +304,40 @@ class Cooling:
         self._gpu.left()
 
     @property
+    def file_name(self) -> str:
+        """Of the result. Empty if it is not saved, or if there is none."""
+        return "" if self._path is None or self.result is None else self._path.name
+
+    @property
+    def fit(self) -> Fit | None:
+        """Whether the result is of the fans of now. None while that is not known."""
+        if self.result is None or self.result is not self._from_file:
+            return Fit("fits")
+        return self._compared(self.result)
+
+    @property
+    def _ends_here(self) -> bool:
+        """No test goes on with the result: it would mix two sets of fans."""
+        fit = self.fit
+        if fit is None or self.result is None:
+            return False
+        different = fit.answer == "check" and not is_whole(self.result)
+        return fit.answer == "test" or different
+
+    @property
     def is_done(self) -> bool:
         result = self.result
         if self.running is not None or result is None:
             return False
-        if self.too_high(result):
+        if only_to_look(self.fit):
             return False
-        return bool(result.checked) and self._gpu.gives_curves(result)
+        return bool(result.checked) and self._has_curves(result)
+
+    def _has_curves(self, result: CoolingResult) -> bool:
+        """The page of the curves shows some for it, confirmed or not."""
+        if not is_whole(result) or self.too_high(result):
+            return False
+        return self._gpu.gives_curves(result)
 
     @property
     def is_choosing(self) -> bool:
@@ -541,17 +597,26 @@ class Cooling:
         limits, air = self._limits_now(), self._fans.air_cooled
         gpu = self._gpu.separate
         if self._goes_on and self.result is not None:
-            if self._waiting():
+            if self._waiting() or self._ends_here or self.fit is None:
                 return None
             plan = self.result.plan
             earlier = self.result
             if is_whole(earlier):
                 # Else there would be nothing left to do.
                 earlier = replace(earlier, checks=(), checked={})
-            return CoolingSetup(plan, limits, sound, earlier, air, gpu)
+            return CoolingSetup(
+                plan, limits, sound, earlier, air, gpu, self._sound_file()
+            )
         if not (plan := self._plan(full=self._full)).fans:
             return None
-        return CoolingSetup(plan, limits, sound, air_cooled=air, has_gpu=gpu)
+        return CoolingSetup(
+            plan,
+            limits,
+            sound,
+            air_cooled=air,
+            has_gpu=gpu,
+            sound_file=self._sound_file(),
+        )
 
     def setup_for(
         self, fans: Sequence[str], limits_c: Mapping[str, int], *, full: bool
@@ -572,6 +637,7 @@ class Cooling:
             sound,
             air_cooled=self._fans.air_cooled,
             has_gpu=self._gpu.separate,
+            sound_file=self._sound_file(),
         )
 
     def why_not_start(self, setup: CoolingSetup | None) -> str:
@@ -630,7 +696,8 @@ class Cooling:
     def _goes_on(self) -> bool:
         """The page shows a result, and a test would go on with it."""
         begins = self._choosing and not self._limits_only
-        return self.result is not None and not begins and not self._nothing
+        nothing = self._nothing and not self._only_check
+        return self.result is not None and not begins and not nothing
 
     def _waiting(self) -> list[str]:
         """Fans of the earlier test that could be a pump for all that is known."""
@@ -641,14 +708,22 @@ class Cooling:
     def begin(self, setup: CoolingSetup, found: Found, link: SharedLink) -> None:
         names = {f.identifier: f.name for f in found.fans}
         self._path_before, self._lent_before = self._path, self._lent
+        self._only_check = setup.earlier is not None and is_whole(setup.earlier)
+        self._has_news = not self._only_check
         if setup.earlier is not None:
             names = {**setup.earlier.fans, **names}
+            confirmed = self.result is not None and bool(self.result.checked)
+            if self._only_check and (confirmed or not ended_early(setup.earlier)):
+                # Else the test goes on where it was stopped.
+                self._path = None
         else:
             self._path = None
             own = setup.limits == self._limits.by_sensor(found.with_board)
             self._lent = None if own else self._requested
         self._requested = None
-        self._why = self._save_error = self._measured = ""
+        self._why = self._save_error = ""
+        if not self._only_check:
+            self._measured = ""
         self._nothing = self._choosing = self._limits_only = False
         self._trouble = ""
         self.running = self._chart = RunningCooling(
@@ -679,10 +754,12 @@ class Cooling:
             self._show_heat(heat.history())
             progressed(now)
 
+        def keep(result: CoolingResult) -> None:
+            self._has_news = True
+            self._keep(running, result)
+
         try:
-            ended = CoolingEnded(
-                run.run(told, cancelled, lambda result: self._keep(running, result))
-            )
+            ended = CoolingEnded(run.run(told, cancelled, keep))
         except CoolingTestError as error:
             # What became of the fans has its own place on the page.
             rest = str(error)
@@ -697,15 +774,20 @@ class Cooling:
                 None, f"The test stopped because of an error: {error}."
             )
         link.make_sure()
-        if ended.result is not None:
-            try:
-                self._keep(running, ended.result)
-            except OSError as error:
-                _logger.warning("The cooling test could not be saved: %s", error)
-        return replace(ended, lost=link.lost, still=link.still)
+        if (result := ended.result) is not None:
+            result = replace(result, sound_file=running.sound_file)
+            # Of a check, only what it tried together is new.
+            self._has_news = self._has_news or bool(result.checks)
+            if self._has_news:
+                try:
+                    self._keep(running, result)
+                except OSError as error:
+                    _logger.warning("The cooling test could not be saved: %s", error)
+        return replace(ended, result=result, lost=link.lost, still=link.still)
 
     def _keep(self, running: RunningCooling, result: CoolingResult) -> None:
         """On the thread of the test: a crash of the window then loses nothing."""
+        result = replace(result, sound_file=running.sound_file)
         error = ""
         try:
             self._path = self._services.save(result, self._path)
@@ -719,8 +801,7 @@ class Cooling:
                 running.measured(result)
                 self.result = result
                 self._save_error = error
-                if not error and path is not None:
-                    self._measured = "Measured today"
+                self._measured = "" if path is None else "Measured today"
 
             self._inbox.put(show)
 
@@ -754,7 +835,17 @@ class Cooling:
         )
         self._why, self._trouble = ended.why, ended.trouble
         self._gpu.refused(ended.gpu)
-        if ended.result is not None:
+        if not self._has_news:
+            self._path = self._path_before
+            has_curves = self.result is not None and self._has_curves(self.result)
+            if ended.result is not None:
+                self._why = ended.why or why_not_checked(ended.result)
+                has_curves = has_curves and not without_new_speeds(ended.result)
+            # Else there is no more to say than what the page says of the result.
+            self._nothing = has_curves or (
+                self.result is not None and bool(self.result.checked)
+            )
+        elif ended.result is not None:
             self.result = ended.result
         elif running is not None and running.result is not None:
             # From before a stop, or saved after a step before something broke.
@@ -787,16 +878,26 @@ class Cooling:
         return self._after(self.result, about_fans, back)
 
     def _nothing_page(self, about_fans: Message | None, back: str) -> CoolingPage:
-        messages = () if about_fans is None else (about_fans,)
+        messages: list[Message] = [] if about_fans is None else [about_fans]
+        result = self.result if self._only_check else None
+        messages += how_it_ended(self._with_advice(self._why, result), back=back)
+        text = "Nothing was measured."
+        if result is not None:
+            text = "No new speeds were measured, so your earlier result stays."
+            if about_fans_now := fit_message(self.fit):
+                messages.append(about_fans_now)
+            if self._has_curves(result) and not only_to_look(self.fit):
+                messages.append(_curves_stay(result))
+            messages += self.too_high(result)
+        if self._trouble:
+            messages.append(Message("problem", "", self._trouble))
         return CoolingPage(
             state="after",
             title=ended_title(self._why),
-            text="Nothing was measured.",
+            text=text,
             next=self._way_from_nothing().next,
-            messages=(
-                *messages,
-                *how_it_ended(self._with_advice(self._why, None), back=back),
-            ),
+            messages=tuple(messages),
+            can_change_limits=result is not None and self.can_change_limits(result),
         )
 
     def _after(
@@ -831,7 +932,11 @@ class Cooling:
         if not self._gpu.gives_curves(result):
             messages.insert(0, _NO_CURVES)
             again = ""  # that is what the main button does
+        if self._ends_here:
+            again = ""
         messages[:0] = self.too_high(result)
+        if about_fans_now := fit_message(self.fit):
+            messages.insert(0, about_fans_now)
         heat_title, heat = under_load(result, fahrenheit=fahrenheit)
         way = self._way_after(result)
         if way.leads_to == "begin":
@@ -856,7 +961,9 @@ class Cooling:
         return way.leads_to != "limits" and self.can_change_limits(result)
 
     def can_change_limits(self, result: CoolingResult) -> bool:
-        return self._fans.found is not None and self._gpu.gives_curves(result)
+        if self._fans.found is None or self._sound() is None or self._ends_here:
+            return False
+        return self._gpu.gives_curves(result)
 
     def too_high(self, result: CoolingResult) -> tuple[Message, ...]:
         """No curves come from a limit that is too close to the maximum. It can be known
@@ -930,6 +1037,10 @@ class Cooling:
         return self._way_after(self.result)
 
     def _way_from_nothing(self) -> Way:
+        if self._only_check and self.result is not None:
+            if self._has_curves(self.result) and not only_to_look(self.fit):
+                return Way(Next("Back to your curves"), "curves")
+            return self._way_after(self.result)
         if (why := self._fans.why_not_ready()) is not None:
             return Way(Next("Go to the Start page", why), "start")
         if self._gpu.help() is not None:
@@ -946,6 +1057,13 @@ class Cooling:
         if not self._gpu.gives_curves(result):
             return Way(Next("Start a new test"), "choose")
         whole = is_whole(result)
+        if self._ends_here:
+            return Way(Next("Start a new test"), "choose")
+        if self._sound() is None:
+            why = "The sound test of this cooling test is not known."
+            return Way(Next("Go to the sound test", why), "test")
+        if only_to_look(self.fit):
+            return self.way_to_check(result)
         if self.too_high(result):
             return self._way_to_go_on(result)
         if whole and result.checked:
@@ -977,6 +1095,8 @@ class Cooling:
         waits = self._why_not_run()
         if missing == "looking":
             waits = waits or "Looking for your GPU..."
+        if self.fit is None:
+            waits = waits or COMPARING
         note = waits or _capital(time_text)
         return Way(Next(label, note, waits is None), "begin")
 
@@ -992,6 +1112,20 @@ class Cooling:
         live = self.running is not None
         chart = self._chart.temperatures(fahrenheit=self._fans.fahrenheit, live=live)
         return chart if live or chart.lines else None
+
+
+def _curves_stay(result: CoolingResult) -> Message:
+    if result.checked:
+        return Message("good", _CURVES_STAY, "The check has not changed them.")
+    missing = "have not been tried together under load yet"
+    if result.checks or is_unconfirmed(result):
+        missing = "are not confirmed yet"
+    return Message(
+        "good",
+        _CURVES_STAY,
+        f"Their speeds {missing}. You can save the curves once a check has confirmed "
+        "them.",
+    )
 
 
 def _capital(text: str) -> str:

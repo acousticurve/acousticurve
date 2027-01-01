@@ -2,7 +2,7 @@
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -13,20 +13,25 @@ from test_ui_session import EXHAUST, INTAKE, Rig, result_with
 from acousticurve.analysis import FanResult
 from acousticurve.curves.plan import CurveError
 from acousticurve.fancontrol.model import (
+    Fan,
     FanControlError,
     FanLink,
     FansStandStillError,
     LongTestLink,
+    Readings,
+    Temperature,
 )
 from acousticurve.measure.cooling import CoolingProgress, CoolingTestError, GpuTrouble
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.profile.store import Profile
+from acousticurve.ui.fit import Fit
 from acousticurve.ui.services import (
     CoolingServices,
     CoolingSetup,
     ExpectedHeat,
     FanCurve,
     GpuFound,
+    InUse,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
@@ -138,6 +143,13 @@ class Asked:
     used: int = 0
 
 
+@dataclass
+class Compared:
+    result: CoolingResult
+    readings: Readings
+    sound: Profile | None
+
+
 class CoolingRig(Rig):
     def __init__(self, folder: Path) -> None:
         self.setups: list[CoolingSetup] = []
@@ -156,9 +168,18 @@ class CoolingRig(Rig):
         self.asked = Asked()
         self.gpu = GpuFound(separate=True, runs_load=True)
         self.looks_for_gpu = 0
+        self.gpu_is_known = threading.Event()
+        self.gpu_is_known.set()
         self.gpu_trouble: GpuTrouble | None = None
         self.proposed: Callable[[], ProposedCurves] = lambda: PROPOSED
         self.curve_error: Exception | None = None
+        self.made_from = ("", "")
+        """The files that the saved curves are from."""
+        self.used = InUse(folder / "Mine.json", "Mine", ours=False)
+        self.fit = Fit("fits")
+        self.fits: list[tuple[CoolingResult, Fit]] = []
+        """Of these results, if not the one above."""
+        self.compared: list[Compared] = []
         super().__init__(
             folder,
             CoolingServices(
@@ -169,6 +190,8 @@ class CoolingRig(Rig):
                 save_curves=self.save_curves,
                 use_curves=self.use_curves,
                 use_own_config=self.use_own_config,
+                in_use=self.in_use,
+                fit=self.compare,
                 look_for_gpu=self.look_for_gpu,
                 on_battery=lambda: self.battery,
             ),
@@ -176,6 +199,7 @@ class CoolingRig(Rig):
 
     def look_for_gpu(self) -> GpuFound:
         self.looks_for_gpu += 1
+        self.gpu_is_known.wait(10)
         return self.gpu
 
     def prepare(self, link: LongTestLink, setup: CoolingSetup) -> _Run:
@@ -195,8 +219,11 @@ class CoolingRig(Rig):
         proposed = self.proposed()
         return replace(proposed, checked=proposed.checked and bool(cooling.checked))
 
-    def save_curves(self, link: FanLink, proposed: ProposedCurves) -> SavedCurves:
+    def save_curves(
+        self, link: FanLink, proposed: ProposedCurves, sound: str, cooling: str
+    ) -> SavedCurves:
         self.asked.saved += 1
+        self.made_from = sound, cooling
         if self.curve_error is not None:
             raise self.curve_error
         name = "AcoustiCurve quiet (28 December)"
@@ -206,10 +233,26 @@ class CoolingRig(Rig):
         self.asked.used += 1
         if self.curve_error is not None:
             raise self.curve_error
+        self.used = InUse(saved.path, saved.before, ours=True)
 
     def use_own_config(self, link: FanLink, name: str) -> None:
         if self.curve_error is not None:
             raise self.curve_error
+        self.used = InUse(self.folder / f"{name}.json", name, ours=False)
+
+    def in_use(self, link: FanLink) -> InUse:
+        return self.used
+
+    def compare(
+        self,
+        result: CoolingResult,
+        fans: Sequence[Fan],
+        temperatures: Sequence[Temperature],
+        readings: Readings,
+        sound: Profile | None = None,
+    ) -> Fit:
+        self.compared.append(Compared(result, readings, sound))
+        return next((fit for one, fit in self.fits if one is result), self.fit)
 
     def with_sound(self, *fans: FanResult) -> None:
         """Both fans have a finished sound test."""
@@ -226,6 +269,9 @@ class CoolingRig(Rig):
         self.latest_cooling = SavedCooling(result, path, date(2026, 12, 27))
         self.with_sound()
         self.until(lambda: self.session.cooling_page().fans != ())
+        if self.gpu_is_known.is_set():
+            # The page with a result does not say that the look goes on.
+            self.until(lambda: "Looking" not in self.session.why_not_cool(None))
 
     def begin_cooling(self) -> None:
         self.session.show("cooling")

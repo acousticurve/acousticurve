@@ -338,6 +338,8 @@ def _sound(session: Session) -> Facts:
     complete = sound is not None and bool(sound.fans) and not sound.remaining
     return {
         "has_result": sound is not None and bool(sound.fans),
+        # People can open an earlier one than the newest.
+        "name_of_result_in_window": session.open_results()[0],
         "result_is_complete": complete,
         "fans_left_to_test": list(session.left_to_test()),
         # Only another test would need the microphone again.
@@ -349,10 +351,13 @@ def _cooling(session: Session) -> Facts:
     result = session.cooling_result
     fans = session.cooling_fans()
     setup = session.cooling_test_of(fans, {}, full=False)
+    about_fans = session.about_other_fans()
     return {
         "has_result": result is not None,
+        "name_of_result_in_window": session.open_results()[1],
         "result_is_complete": result is not None and is_whole(result),
         "new_speeds_tried_together": result is not None and bool(result.checked),
+        "fans_since_this_test": "" if about_fans is None else said(about_fans),
         "waits_for": session.why_not_cool(setup) if not session.testing else "",
     }
 

@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
+from queue import Empty, SimpleQueue
 
 from ..curves.builder import build_plan
 from ..curves.check import CurveCheck
@@ -30,13 +31,14 @@ from ..measure.processor_power import ProcessorPower
 from ..profile.store import Profile
 from .cooling_results import spins_from
 from .desktop import on_battery
-from .own_config import OwnConfigs, Used
+from .own_config import OWN_CONFIGS, OwnConfigs, Used
 from .services import (
     CoolingServices,
     CoolingSetup,
     ExpectedHeat,
     FanCurve,
     GpuFound,
+    InUse,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
@@ -47,6 +49,7 @@ _CHANGED = (
     "Your FanControl config has changed since these curves were calculated, so they "
     "are calculated again. Look at them once more, then save."
 )
+_LONGEST_TRY_S = 20.0
 
 _logger = logging.getLogger(__name__)
 
@@ -57,7 +60,7 @@ def real_cooling(
     """folder: for the results. work: the one that the fans were connected with.
     own_config: the one that FanControl uses, as FanControlLink.user_config tells it. It
     can be one that the app has saved."""
-    configs = OwnConfigs(folder / "own-configs.json")
+    configs = OwnConfigs(folder / OWN_CONFIGS)
 
     def used() -> Used:
         return configs.look(own_config())
@@ -71,11 +74,18 @@ def real_cooling(
         proposed = propose(plan, config, link, read_config(own_config()))
         return replace(proposed, ours=found.ours, own=found.own)
 
-    def save_curves(link: FanLink, proposed: ProposedCurves) -> SavedCurves:
+    def save_curves(
+        link: FanLink, proposed: ProposedCurves, sound: str, cooling: str
+    ) -> SavedCurves:
         found = used()
         saved = _save_curves(link, proposed, found)
-        configs.remember(saved.path, found.base if found.own else None)
+        own = found.base if found.own else None
+        configs.remember(saved.path, own, sound=sound, cooling=cooling)
         return saved
+
+    def in_use() -> InUse:
+        found = used()
+        return InUse(own_config(), found.own, bool(found.ours))
 
     def use_own_config(name: str) -> None:
         found = used()
@@ -93,6 +103,7 @@ def real_cooling(
         load_latest=lambda: _load_latest(folder),
         propose_curves=propose_curves,
         save_curves=save_curves,
+        in_use=lambda link: in_use(),
         use_curves=lambda link, saved: _use(saved, work),
         use_own_config=lambda link, name: use_own_config(name),
         look_for_gpu=_look_for_gpu,
@@ -104,7 +115,27 @@ def _look_for_gpu() -> GpuFound:
     separate = has_separate_gpu()
     # This one asks the driver from within the app, and a broken driver can crash it. So
     # only where the other one, in a process of its own, got an answer.
-    return GpuFound(separate, runs_load=bool(separate) and has_graphics_card())
+    return GpuFound(separate, runs_load=bool(separate) and _runs_load())
+
+
+def _runs_load() -> bool:
+    """Whether wgpu can use a card. A driver that hangs or fails counts as no, as the
+    window waits for the answer."""
+    answers: SimpleQueue[bool] = SimpleQueue()
+
+    def ask() -> None:
+        try:
+            answers.put(has_graphics_card())
+        except Exception:
+            _logger.exception("the graphics card could not be tried")
+            answers.put(False)
+
+    threading.Thread(target=ask, name="graphics card", daemon=True).start()
+    try:
+        return answers.get(timeout=_LONGEST_TRY_S)
+    except Empty:
+        _logger.warning("the graphics driver did not answer")
+        return False
 
 
 class _Run:

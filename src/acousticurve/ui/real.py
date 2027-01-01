@@ -8,11 +8,9 @@ from collections.abc import Callable
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
-from zipfile import BadZipFile
 
 from ..audio.devices import InputDevice, list_inputs, refresh_inputs
 from ..audio.recorder import Recorder
-from ..dsp.spectrum import Spectrum
 from ..dsp.thresholds import Thresholds
 from ..fancontrol import link as fancontrol
 from ..fancontrol import single
@@ -24,16 +22,15 @@ from ..measure.power import NvidiaPower
 from ..measure.processor_cores import ProcessorCores
 from ..measure.soundtest import SoundTest
 from ..paths import DataFolderError, data_folder
-from ..profile.store import Profile, load_profile, load_spectra, save_profile
+from ..profile.store import Profile, load_profile, save_profile
 from ..report import save_report
 from ..sensors.recorder import Recorder as SensorRecorder
+from .library import SOUND_TESTS, DataFolder, measured_at, with_spectra
+from .own_config import OWN_CONFIGS, OwnConfigs
 from .real_cooling import real_cooling
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
 from .state import day_name
-
-_RESULTS = ("Results *.json", "sound-test-*.json")
-"""The second is how earlier versions named them."""
 
 _logger = logging.getLogger(__name__)
 
@@ -101,6 +98,7 @@ def real_services(folder: Path) -> Services:
             place, folder, result, said
         ),
         cooling=real_cooling(folder, work, own_config),
+        library=DataFolder(folder, lambda: OwnConfigs(folder / OWN_CONFIGS)),
         recorder=recorder,
         settings_path=folder / "settings.json",
     )
@@ -125,7 +123,7 @@ def _run_sound_test(
 
 def _save(result: SoundTestResult, path: Path | None, folder: Path) -> Path:
     if path is None:
-        name = f"Results {day_name(_measured(result.profile) or datetime.now())}"
+        name = f"Results {day_name(measured_at(result.profile) or datetime.now())}"
         path, number = folder / f"{name}.json", 1
         while path.exists():
             number += 1
@@ -136,30 +134,18 @@ def _save(result: SoundTestResult, path: Path | None, folder: Path) -> Path:
 
 def _load_latest(folder: Path) -> SavedResult | None:
     found: list[tuple[datetime, Path, Profile]] = []
-    for path in (p for pattern in _RESULTS for p in folder.glob(pattern)):
+    for path in (p for pattern in SOUND_TESTS for p in folder.glob(pattern)):
         try:
             profile = load_profile(path)
             saved = datetime.fromtimestamp(path.stat().st_mtime)
         except (OSError, ValueError) as error:
             _logger.warning("skipped a result: %s", error)
         else:
-            found.append((_measured(profile) or saved, path, profile))
+            found.append((measured_at(profile) or saved, path, profile))
     if not found:
         return None
     _, path, profile = max(found, key=lambda one: one[0])
-    spectra: dict[str, Spectrum] = {}
-    try:
-        spectra = load_spectra(path)
-    except (OSError, ValueError, KeyError, BadZipFile) as error:
-        _logger.warning("a result has lost its spectra: %s", error)
-    return SavedResult(SoundTestResult(profile, spectra), path)
-
-
-def _measured(profile: Profile) -> datetime | None:
-    try:
-        return datetime.fromisoformat(profile.measured or "")
-    except ValueError:
-        return None
+    return SavedResult(with_spectra(profile, path), path)
 
 
 def _show_error(text: str) -> None:

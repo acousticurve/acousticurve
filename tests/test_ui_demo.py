@@ -502,6 +502,41 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: s.curves_page().title,
         "No curves from this test",
     ),
+    "curves-other-fans": (
+        lambda s: s.curves_page().title,
+        "The curves of this test",
+    ),
+    "cooling-other-fan": (
+        lambda s: s.cooling_page().next.label,
+        "Check the new speeds",
+    ),
+    "cooling-earlier": (
+        lambda s: (line := s.opened_line()) and "Window open, summer" in line.text,
+        True,
+    ),
+    "saved": (
+        lambda s: [row.marks for row in s.saved_page().rows],
+        [
+            ("Open now", "Matches your fans"),
+            ("Open now",),
+            ("Matches your fans",),
+            ("Matches your fans",),
+            (),
+            ("Other fans",),
+            ("Other fans",),
+            ("Other fans",),
+        ],
+    ),
+    "saved-none": (lambda s: s.saved_page().rows, ()),
+    "saved-other-fans": (
+        lambda s: (choice := s.saved_page().choice) and choice.use.enabled,
+        False,
+    ),
+    "saved-use": (
+        lambda s: (choice := s.saved_page().choice) and choice.asks,
+        True,
+    ),
+    "saved-in-use": (lambda s: s.saved_page().go_back.enabled, True),
     "curves-impossible": (
         lambda s: s.curves_page().title,
         "The curves could not be created",

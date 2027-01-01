@@ -24,6 +24,7 @@ from acousticurve.measure.model import (
 )
 from acousticurve.measure.soundtest import SoundTest
 from acousticurve.sensors.recorder import Recorder
+from acousticurve.ui.demo_library import DemoLibrary
 from acousticurve.ui.services import OnBlock, Services
 from acousticurve.ui.session import Session
 
@@ -85,6 +86,7 @@ class App:
                 load_latest=lambda: None,
                 save_report=lambda place, result, said: None,
                 cooling=no_cooling(),
+                library=DemoLibrary(),
                 recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
             )

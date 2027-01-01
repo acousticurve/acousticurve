@@ -5,18 +5,29 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from ..audio.devices import InputDevice
 from ..curves.plan import CurvePlan, Point
 from ..dsp.arrays import Floats
-from ..fancontrol.model import FanLink, LongTestLink, Told
+from ..fancontrol.model import (
+    Fan,
+    FanLink,
+    LongTestLink,
+    Readings,
+    Temperature,
+    Told,
+)
 from ..measure.cooling import CoolingProgress
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.model import Microphone, Progress, SoundTestPlan, SoundTestResult
 from ..profile.store import Profile
 from ..sensors.recorder import Recorder
 from ..sensors.style import Style, style_of_this_pc
+from .fit import Fit, fit_of
+
+if TYPE_CHECKING:
+    from .library import Library
 
 type OnBlock = Callable[[Floats, bool], None]
 """Gets each block of samples and whether it clipped, on any thread."""
@@ -69,6 +80,8 @@ class CoolingSetup:
     """People have said that no water cools the processor."""
     has_gpu: bool | None = None
     """A separate one, as Windows or people have said."""
+    sound_file: str = ""
+    """The name of the file that has the sound test. Empty if it is not saved."""
 
 
 @dataclass(frozen=True)
@@ -180,6 +193,30 @@ class SavedCurves:
 
 
 @dataclass(frozen=True)
+class InUse:
+    """The config that FanControl has now."""
+
+    path: Path
+    own: str
+    """The name of the user's own. Empty if nobody knows it."""
+    ours: bool
+    """The app has saved it, and it is not the user's own."""
+
+
+class FitOf(Protocol):
+    """As fit.fit_of."""
+
+    def __call__(
+        self,
+        result: CoolingResult,
+        fans: Sequence[Fan],
+        temperatures: Sequence[Temperature],
+        readings: Readings,
+        sound: Profile | None = None,
+    ) -> Fit: ...
+
+
+@dataclass(frozen=True)
 class CoolingServices:
     """What the cooling test and the curves need. See Services for the threads."""
 
@@ -190,18 +227,23 @@ class CoolingServices:
     load_latest: Callable[[], SavedCooling | None]
     propose_curves: Callable[[FanLink, Profile, CoolingResult], ProposedCurves]
     """Raises CurveError with a text for the user."""
-    save_curves: Callable[[FanLink, ProposedCurves], SavedCurves]
-    """As a new config beside the user's own, which does not change. Raises CurveError
-    or OSError."""
+    save_curves: Callable[[FanLink, ProposedCurves, str, str], SavedCurves]
+    """As a new config beside the user's own, which does not change. With the names of
+    the files of the sound test and the cooling test that it is made from. Raises
+    CurveError or OSError."""
     use_curves: Callable[[FanLink, SavedCurves], None]
     """Has FanControl load that config. Raises FanControlError."""
     use_own_config: Callable[[FanLink, str], None]
     """Has FanControl load the user's own config of that name again, while it uses one
     that the app has saved. Raises FanControlError, also if it does not."""
+    in_use: Callable[[FanLink], InUse]
+    """Raises FanControlError."""
     look_for_gpu: Callable[[], GpuFound]
     """Takes about a second. On a thread of its own."""
     on_battery: Callable[[], bool]
     """Asked every second or so on the window's own thread."""
+    fit: FitOf = fit_of
+    """Quick."""
 
 
 @dataclass(frozen=True)
@@ -227,6 +269,8 @@ class Services:
     save_report: Callable[[Path, Path | None, Sequence[str]], None]
     """Where to, the file of the result, and what Results says. Raises OSError."""
     cooling: CoolingServices
+    library: Library
+    """Everything that is saved."""
     recorder: Recorder
     """Hears what the connection reads. It has a thread of its own."""
     settings_path: Path

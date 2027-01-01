@@ -145,6 +145,10 @@ much. [How your fans are protected](safety.md#the-cooling-test) explains the res
 kept. **Continue the test** measures what is missing, also on another day. It first measures all fans at 100% again,
 because the room may be warmer or cooler than before.
 
+**Checking the new speeds again**, also with other limits, begins a new file, and the earlier result stays as it is. If
+you stop such a check before its first round is over, your earlier result also stays on the page, and **Back to your curves**
+leads back to its curves. If their speeds were never confirmed, **Check them now** is still there.
+
 You can't continue if the fans or temperatures in FanControl have changed in the meantime. The page then tells you what
 is different, and you start a new test.
 
@@ -269,6 +273,9 @@ You can't edit curves here. Save them, then change them in FanControl.
 2. **Switch to it now** loads the new config in FanControl. Unsaved changes in FanControl are lost.
 3. **To go back**, load your own config in FanControl. The page shows its name.
 
+**Curves that you saved earlier** are on the page **Saved results**. Select them, then press **Use these curves**. **Go back
+to your own config** is on the same page while FanControl is using curves from AcoustiCurve.
+
 You can save curves after a new test or with other limits while FanControl is using a config from AcoustiCurve. The
 new ones are then made for the config that you had before, and leave out changes that you have made to the one in use.
 The page still shows the name of your own config, also after AcoustiCurve was closed. If the app doesn't know which one
@@ -285,12 +292,29 @@ was left out.
 If you change your config in FanControl after the curves were calculated, the app doesn't save them. It calculates them
 again so you can look at them once more.
 
+## If you have changed your fans
+
+When you open a saved result, the app compares it with the fans that FanControl shows now: their names, and their RPM at the
+same percentage. What you can do depends on what it finds:
+
+| The app finds | What you can do |
+| --- | --- |
+| The same fans | Save and use the curves. |
+| A fan that it can't compare, for example because it shows no RPM | The same. The page names the fan, so that you can check whether it is still the same one. |
+| A fan with a different RPM at the same percentage | Look at the result. Press **Check the new speeds** before you save or use its curves. If the test wasn't finished, start a new one. |
+| A fan or a temperature that is gone, new or has another name | Look at the result. For new curves, start a new test. If you only renamed it, give it its old name in FanControl. |
+
+The comparison takes about half a minute after you start the app, and only works while a fan keeps its speed. **It can't
+recognise every new fan:** one that runs at about the same RPM looks like the old one. Run both tests again after you change a
+fan.
+
 ## What is saved
 
 | Where | What |
 | --- | --- |
-| `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, and the recording of normal use. It is saved after every step. |
-| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path. |
+| `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, the recording of normal use, and the name of the file with your sound test. It is saved after every step. A check of the new speeds gets a file of its own. |
+| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path, and the files of the two tests that it was made from. |
+| `saved-results.json` in the same folder | The names that you gave your results, and which result was open last. |
 | FanControl's folder for configs | The new config, once you save it. |
 
 ## Test again

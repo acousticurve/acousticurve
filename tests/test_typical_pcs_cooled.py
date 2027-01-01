@@ -29,6 +29,7 @@ from acousticurve.measure.model import SoundTestResult
 from acousticurve.sensors.recorder import Recorder
 from acousticurve.settings import Settings, save_settings
 from acousticurve.ui import real_cooling
+from acousticurve.ui.demo_library import DemoLibrary
 from acousticurve.ui.pages import CurvesPage, Next
 from acousticurve.ui.services import SavedResult, Services
 from acousticurve.ui.session import Session
@@ -118,6 +119,7 @@ class Window:
                 cooling=real_cooling.real_cooling(
                     folder, folder / "pc" / "work", pc.link.user_config
                 ),
+                library=DemoLibrary(),
                 recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
             ),
@@ -381,9 +383,12 @@ def test_a_check_that_confirms_nothing_can_run_again(
         for row in rows:
             session.set_limit(row.part, row.highest)
     window.told.clear()
+    (first,) = window.saved()
+    before = first.read_bytes()
     window.run()
     assert not any(now.stage == "step" for now in window.told), "only the check runs"
     page = session.cooling_page()
     assert page.next.label == "Create curves", page
-    (path,) = window.saved()
+    (path,) = {*window.saved()} - {first}
+    assert first.read_bytes() == before, "a check has a file of its own"
     assert highest <= {*load_cooling(path).limits.values()}

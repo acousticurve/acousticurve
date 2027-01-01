@@ -13,6 +13,7 @@ Window {
     readonly property var assistants: shown.assistants
     readonly property bool asking: assistants.is_open
     readonly property var news: assistants.news ?? null
+    readonly property var opened: shown.opened ?? null
 
     color: Theme.canvas
     height: Math.min(760, shown.room_height)
@@ -76,7 +77,7 @@ Window {
             anchors.right: parent.right
             anchors.top: parent.top
             spacing: Theme.px(8)
-            visible: window.shown.problem !== "" || window.assistants.line !== "" || window.news !== null
+            visible: window.shown.problem !== "" || window.assistants.line !== "" || window.news !== null || window.opened !== null
 
             Notice {
                 message: ({
@@ -113,6 +114,20 @@ Window {
 
                 onPressed: window.actions.close_news()
             }
+
+            AssistantLine {
+                button: window.opened?.button.label ?? ""
+                canPress: window.opened?.button.enabled ?? false
+                message: ({
+                        "mark": "unknown",
+                        "fact": "",
+                        "text": window.opened?.text ?? ""
+                    })
+                visible: window.opened !== null
+                width: parent.width
+
+                onPressed: window.actions.open_newest()
+            }
         }
 
         Loader {
@@ -129,6 +144,7 @@ Window {
                     "curves": curvesPage,
                     "live": livePage,
                     "recording": recordingPage,
+                    "saved": savedPage,
                     "settings": settingsPage
                 })
 
@@ -272,6 +288,15 @@ Window {
         RecordingPage {
             actions: window.actions
             desktop: window.desktop
+            shown: window.shown
+        }
+    }
+
+    Component {
+        id: savedPage
+
+        SavedPage {
+            actions: window.actions
             shown: window.shown
         }
     }

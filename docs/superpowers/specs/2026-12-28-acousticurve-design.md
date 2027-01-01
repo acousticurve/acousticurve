@@ -1711,6 +1711,137 @@ that has it open may be the one that kept FanControl from writing. If people cho
 counts. In a review, the simulated app was ended at every line of this code, about 19,000 times with and without a restart
 of the PC: the user's config was never changed or lost.
 
+### 9.25 Saved results (2027-01-01)
+
+**Why.** People change fans, cases and seasons. The app opened only the newest sound test and the newest cooling test, and a
+check of the speeds overwrote the cooling result that it began with. People want to look at each one again, and use it.
+
+**What people get.** A page "Saved results", beside the path like the settings. One list, newest first, of every sound test,
+cooling test and set of curves. Each entry shows its date, the name that people gave it, its fans, and for the last two the
+limits and whether the speeds were confirmed together under load. Marks: "Open now", "In use" for the config that
+FanControl has, and "Matches your fans". People can name an entry, open it, use curves, and go back to their own config.
+
+**Opening** an entry makes it the result that the window works with, as the newest one is after a start: the pages Results,
+Cooling test and Curves show it. A line on them says from when it is, and leads back to the newest. A cooling test opens
+together with its sound test. The app opens it again at the next start. A new test takes its place.
+
+**Nothing is overwritten.** A test that goes on where it was stopped stays in its file. A check of the speeds, also with other
+limits, begins a new file once it has measured something, and the one before stays as it is. Curves already get a config of
+their own each time. A test that was stopped during its check, before any speeds were confirmed, goes on in its file as well.
+
+**What belongs together.** A cooling result keeps the file name of its sound test, and a saved config those of both tests, in
+the app's own folder. For older files: the newest sound test from before the cooling test that has all its fans. An earlier
+version wrote a later check into the same file, so the day in its name counts and not only the time of the file. If there is
+none, the entry says so and can only be looked at. An older config names no tests, and nobody guesses them.
+
+**The list** never opens the spectra (20 MB each) and reads a file again only when it has changed: 100 results took 1.1 s the
+first time and 3 ms after that. The names and what was opened last are in `saved-results.json`. The name of a deleted file is
+forgotten, as a new test on the same day gets the same file name.
+
+**Do the fans still match?** FanControl knows headers, not fans. Compared are the tested fans and the temperatures with a
+limit, by identifier and name, fans in use that were not tested, and the RPM now against the RPM measured at the same
+percentage: in the latest round of the cooling test that has it, or else in its sound test, which also has the slow speeds
+of an idle PC. Between two measured percentages a straight line counts. Nothing is compared beyond the slowest and the
+fastest one, or next to a speed at which the fan stood still. Four answers:
+
+| Answer | When | What is offered |
+|---|---|---|
+| fits | nothing differs | what the pages offer anyway |
+| cannot tell | a fan shows no RPM, stands still, or runs at a percentage for which the tests have no RPM | the same, and a line that names the fan and asks people to check that it is still the same one. No line while a fan only has to get steady |
+| check | the RPM of a fan differs by more than it does from day to day | only to look, and "Check the new speeds" |
+| test | a fan or a temperature is missing, or one is new | only to look, and the way to a new test |
+
+A result that was measured in this window is not compared. The same rule holds for the newest result, for a saved config,
+and for what an assistant asks for.
+
+**The tolerance is 10% of the RPM, and at least 70 RPM.** It comes from one PC: five fans that report their RPM, in 14
+recordings (4 hours on three days), four cooling tests, five sound tests, and averages of five minutes from a month
+before. So much was the same fan off at the same percentage, idle and under load:
+
+| Compared with | Most |
+|---|---|
+| The cooling test, same percentage | 3.1% |
+| The cooling test, between two percentages | 4.0% |
+| The sound test, in which the other fans stand still | 5.2% above 600 RPM |
+| The sound test, slow fans | 45 RPM: 430 instead of 380, which is 12% |
+| Any of them, 12 to 20 s after the percentage changed | 11% |
+| The same after 20 s | 3.2% |
+
+One step of a sound test of the first versions was 11% off, so the cooling test counts first. No slower fan than 295 RPM was
+measured. With this tolerance, none of the 140 000 comparisons in those recordings said "check", also with made-up dropouts
+of 1 to 8 s to 0, 450 or 30 000 RPM. The recordings themselves had no dropouts.
+
+**What it notices.** If the same fan is off by no more than here, one that differs by 17% at the percentage of now, or by
+115 RPM if it is slow, is always noticed, and one that differs by less than 4% never. Of these fans, two pairs differ by
+only 2 and 4%: nobody can tell them apart by their RPM. Another pair is within 3% at 80 and 100%, and 16% apart at 40%, so
+it depends on the speed. A swap does not show either behind a splitter, where one fan reports for all, or if a fan reports
+no RPM.
+
+**Never from a short look** (`SteadyReadings`). A fan is compared once its percentage has stayed within 2 points for 30 s,
+and all but two RPM of the last 20 s agree within 5%. One that stands still has to do so for all 30 s, and is only "check"
+from 60% on: a fan that has stopped may not start by itself at slower speeds.
+
+**Names.** Another name for the same identifier is "test", as a test cannot go on from such a result either. The sentence
+says what to do if people only renamed it. A temperature is new if it would get a limit: of a CPU, GPU, RAM or drive.
+
+**A stopped check.** If a check is stopped before it has measured anything, the earlier result stays, with its confirmed
+speeds, in the window and in its file. The same holds if the new speeds cannot be calculated. A round in which a part got too
+hot counts as measured. Whenever the earlier result gives curves, confirmed or not, the page says that they are still there,
+and its main button leads back to them. For unconfirmed ones it says what is missing. It promises none if the speeds of an
+unconfirmed result could not be calculated, as the curves could then be missing too.
+
+**A GPU that came after the test.** Curves wait until Windows has told whether there is a separate GPU, and cannot be saved
+or used before that. Each of the two steps of this look ends after about 20 seconds at most, also if a graphics driver hangs.
+Going back to one's own config does not wait.
+
+**Interfaces.**
+
+```python
+# ui/library.py
+type Kind = Literal["sound", "cooling", "curves"]
+
+@dataclass(frozen=True)
+class SavedEntry:
+    key: str                          # the file's name; for curves, the path of the config
+    kind: Kind
+    made: datetime
+    name: str                         # what people called it; empty if nothing
+    fans: tuple[tuple[str, str], ...]  # identifier and name
+    limits: Mapping[str, float]       # by temperature; empty for a sound test
+    finished: bool
+    checked: bool                     # the speeds were confirmed together
+    sound: str = ""                   # keys of what it belongs to; empty if nobody knows
+    cooling: str = ""
+
+class Library(Protocol):              # any thread; raises OSError or ValueError
+    def entries(self) -> Sequence[SavedEntry]: ...      # skips what cannot be read
+    def open_sound(self, key: str) -> SavedResult: ...
+    def open_cooling(self, key: str) -> SavedCooling: ...
+    def rename(self, key: str, name: str) -> None: ...  # empty: no name
+    # Sound, cooling. Both empty: the newest. One empty: there is none, or nobody knows it.
+    def opened(self) -> tuple[str, str]: ...            # both empty too if a file is gone
+    def remember_opened(self, sound: str, cooling: str) -> None: ...
+
+# ui/fit.py
+@dataclass(frozen=True)
+class Fit:
+    answer: Literal["fits", "cannot-tell", "check", "test"]
+    why: tuple[str, ...] = ()         # sentences for people
+
+def fit_of(result: CoolingResult, fans: Sequence[Fan],
+           temperatures: Sequence[Temperature], readings: Readings,
+           sound: Profile | None = None) -> Fit: ...
+
+class SteadyReadings:                 # one for each connection
+    def add(self, readings: Readings, now: float) -> None: ...  # every one, once a second
+    def latest(self) -> Readings: ...  # for fit_of; percent is None until a fan is steady
+
+# CoolingResult gets sound_file: str = ""
+# OwnConfigs.remember(saved, own, sound="", cooling=""), and made_from(saved) -> tuple[str, str]
+```
+
+Not part of this: deleting entries, separate setups of a PC, and comparing two results.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
