@@ -1769,10 +1769,16 @@ A new temperature, such as of a portable SSD, only gets a note: no curve watches
 
 **Each fan keeps its answer** (`FansSeen`) until the connection to FanControl is new, as fans are seldom steady all at the
 same time. A difference stays longer: until the window closes. After 60 s, or at once for a fan of which the tests have no
-RPM, the page names the fans that could not be compared and asks "Are these still the same fans?". A Yes is kept in
-`saved-results.json` with the fan's identifier, its name and the time, and counts for all results from before it. An RPM that
-differs counts more than a Yes. A No is the same as "check", and is not kept: the next start compares and asks again. Only
-people can answer this, no assistant.
+RPM, the page names the fans that could not be compared and asks "Are these still the same fans?". An RPM that differs counts
+more than a Yes, and a No is the same as "check". Only people can answer this, no assistant. After a pause in the readings,
+such as a sleep, everything but a difference is found out anew.
+
+**A Yes is kept** in `saved-results.json` with the fan's identifier, its name, the time of the result at which people were
+asked, and the time of the answer. It counts for the results between these two times: nobody asked about older ones, which
+may be from other fans. A fan can be changed after any Yes. So after each start it only counts where the question would come
+again, and that is after the 60 s in which a steady fan would have shown a difference. The page then says on which day people
+said it. A No deletes it, and so does a difference from a result for which it counts. A No itself is not kept: the next start
+compares and asks again.
 
 **After "Check the new speeds"** the RPM of the part of the test in which the speeds were confirmed counts first. Older steps
 and the sound test only count for a fan if they agree with it wherever both have a percentage. Else the warning came back at
@@ -1783,7 +1789,8 @@ have been changed before the check or after it, so the answer is "cannot tell".
 
 - It is the older one, and the speeds were confirmed: the curves can be used. A note says that the sound test seems to be from
   other fans, that other speeds can hum now, and to run it again.
-- It is the newer one, nobody can tell, or the speeds are not confirmed: "check".
+- It is the newer one, nobody can tell, or the speeds are not confirmed: "check". If it is newer, the note says that the
+  cooling test seems to be from before the fans were changed, and if nobody can tell, only that the two differ.
 
 They differ if two percentages do, or the only one by more than 15%: one step of a real sound test was off by 11%. Which one
 is newer (`sound_is_newer`): a cooling test is newer than the sound test that it names. Then the times inside both files
@@ -1868,13 +1875,19 @@ class Library(Protocol):              # any thread; raises OSError or ValueError
     # Sound, cooling. Both empty: the newest. One empty: there is none, or nobody knows it.
     def opened(self) -> tuple[str, str]: ...            # both empty too if a file is gone
     def remember_opened(self, sound: str, cooling: str) -> None: ...
-    def same_fans(self) -> Mapping[FanKey, datetime]: ...    # of which people said so, and when
-    def remember_same_fans(self, fans: Collection[FanKey]) -> None: ...
+    def same_fans(self) -> Mapping[FanKey, SameFan]: ...     # of which people said so
+    def remember_same_fans(self, fans: Collection[FanKey], result: datetime) -> None: ...
+    def forget_same_fans(self, fans: Collection[FanKey]) -> None: ...
 
 def sound_is_newer(cooling: SavedCooling, sound: SavedResult) -> bool | None: ...  # None: nobody can tell
 
 # ui/fit.py
 type FanKey = tuple[str, str]         # identifier and name
+
+@dataclass(frozen=True)
+class SameFan:                        # a Yes
+    result: datetime                  # when the result was made at which people were asked
+    said: datetime
 
 @dataclass(frozen=True)
 class FanFit:
@@ -1883,6 +1896,7 @@ class FanFit:
     answer: Literal["fits", "cannot-tell", "check"]
     why: str = ""
     waits: bool = True                # False: no use in waiting, as the tests have no RPM of it
+    said: datetime | None = None      # it only fits because people said so then
 
 @dataclass(frozen=True)
 class Fit:
@@ -1896,18 +1910,21 @@ def fit_of(result: CoolingResult, fans: Sequence[Fan],
            sound: Profile | None = None, sound_is_newer: bool | None = None) -> Fit: ...
 
 class FansSeen:                       # one for each result
-    def add(self, fit: Fit, now: float) -> None: ...
+    def add(self, fit: Fit, now: float, began: float | None) -> None: ...  # SteadyReadings.began
     def connected_anew(self) -> None: ...
     def say_changed(self, fans: Collection[FanKey]) -> None: ...
-    def fit(self, same: Collection[FanKey] = ()) -> Fit: ...  # same: of which people said so
-    def to_ask(self, now: float, same: Collection[FanKey] = ()) -> tuple[FanFit, ...]: ...
+    def fit(self, same: Mapping[FanKey, datetime] | None = None) -> Fit: ...  # same: from said_the_same
+    def to_ask(self, same: Mapping[FanKey, datetime] | None = None) -> tuple[FanFit, ...]: ...
 
-def said_the_same(answers: Mapping[FanKey, datetime],
-                  made: datetime | None) -> frozenset[FanKey]: ...  # that count for a result from then
+def said_the_same(answers: Mapping[FanKey, SameFan],  # those that count for a result from then
+                  made: datetime | None) -> Mapping[FanKey, datetime]: ...
+def disproved(answers: Mapping[FanKey, SameFan],      # those that are wrong by this fit
+              made: datetime | None, fit: Fit) -> frozenset[FanKey]: ...
 
 class SteadyReadings:                 # one for each connection
     def add(self, readings: Readings, now: float) -> None: ...  # every one, once a second
     def latest(self) -> Readings: ...  # for fit_of; percent is None until a fan is steady
+    began: float | None               # since when they have come without a pause
 
 # CoolingResult gets sound_file: str = "" and measured: str = "", when it was saved last
 # SavedCooling gets saved: datetime | None = None
