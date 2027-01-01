@@ -219,6 +219,10 @@ class Rig:
         self.library = DemoLibrary()
         self.looks = 0
         """How often GitHub would have been asked for a newer version."""
+        self.looks_ended = 0
+        self.answers = threading.Event()
+        self.answers.set()
+        """Cleared: GitHub does not answer."""
         self.newer: Release | Exception | None = None
         self.session = Session(
             Services(
@@ -241,8 +245,12 @@ class Rig:
             now=lambda: NOON + timedelta(seconds=self.ahead_s),
         )
 
-    def look_for_update(self) -> Release | None:
+    def look_for_update(self, ended: threading.Event) -> Release | None:
+        """Even if it is ended, the answer may just have come."""
         self.looks += 1
+        while not (self.answers.is_set() or ended.is_set()):
+            time.sleep(0.01)
+        self.looks_ended += ended.is_set()
         if isinstance(self.newer, Exception):
             raise self.newer
         return self.newer

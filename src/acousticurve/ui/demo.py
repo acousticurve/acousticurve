@@ -624,7 +624,7 @@ def demo_services(
         recorder=recorder,
         settings_path=folder / "settings.json",
         style_of_this_pc=lambda: Style(",", ";") if pc.decimal_comma else Style(),
-        look_for_update=lambda: pc.newer,
+        look_for_update=lambda ended: pc.newer,
     )
 
 

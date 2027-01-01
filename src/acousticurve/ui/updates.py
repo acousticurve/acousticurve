@@ -1,6 +1,7 @@
 """When to look for a newer version, and what to say of it."""
 
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -27,14 +28,14 @@ class Updates:
 
     def __init__(
         self,
-        ask: Callable[[], Release | None],
+        ask: Callable[[threading.Event], Release | None],
         inbox: SimpleQueue[Action],
         clock: Callable[[], float],
         now: Callable[[], datetime],
         changed: Callable[[UpdateState], None],
     ) -> None:
-        """ask: looks for a newer version, which takes a while. changed: gets what to
-        keep for the next start."""
+        """ask: looks for a newer version, which takes a while, or until the event is
+        set. changed: gets what to keep for the next start."""
         self._ask = ask
         self._inbox = inbox
         self._clock = clock
@@ -44,7 +45,9 @@ class Updates:
         self._begun = clock()
         self._worker: Worker | None = None
         """Only once it is needed."""
-        self._looking = False
+        self._ended: threading.Event | None = None
+        """Of the look that is running. Ends it."""
+        self._tried_before = ""
         self._why = ""
         """Why the latest look failed."""
         self.state = UpdateState()
@@ -62,14 +65,17 @@ class Updates:
             self.look()
 
     def look(self) -> None:
-        if self._looking:
+        if self._ended is not None:
             return
-        self._looking, self._why = True, ""
+        self._ended = ended = threading.Event()
+        self._tried_before, self._why = self.state.tried, ""
         # Before the answer, so that no start asks again if the app ends meanwhile.
         self._keep(replace(self.state, tried=self._now().isoformat(timespec="seconds")))
 
         def done(newer: Release | None) -> None:
-            self._looking = False
+            if self._ended is not ended:
+                return
+            self._ended = None
             self._keep(
                 replace(
                     self.state,
@@ -81,12 +87,22 @@ class Updates:
             )
 
         def failed(why: str) -> None:
+            if self._ended is not ended:
+                return
             _logger.info("the look for a newer version failed: %s", why)
-            self._looking, self._why = False, why
+            self._ended, self._why = None, why
 
         if self._worker is None:
             self._worker = Worker("updates", self._inbox)
-        self._worker.submit(self._ask, done, failed)
+        self._worker.submit(lambda: self._ask(ended), done, failed)
+
+    def stop(self) -> None:
+        """A test begins. If the look was due, it is due again after the test."""
+        if self._ended is None:
+            return
+        self._ended.set()
+        self._ended = None
+        self._keep(replace(self.state, tried=self._tried_before))
 
     def panel(self, *, testing: bool) -> UpdatePanel:
         """testing: nothing of this is shown then, and nobody may look."""
@@ -98,11 +114,11 @@ class Updates:
             found=f"Version {state.version} is available" if newer else "",
             url=state.url if newer else "",
             last=self._last(newer=newer),
-            can_check=not self._looking and not testing,
+            can_check=self._ended is None and not testing,
         )
 
     def _last(self, *, newer: bool) -> str:
-        if self._looking:
+        if self._ended is not None:
             return "Checking..."
         if self._why:
             when = self._when(self.state.tried)
