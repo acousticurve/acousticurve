@@ -98,7 +98,8 @@ Item {
         readonly property int margin: Theme.px(12)
         readonly property int gap: Theme.px(16)
         readonly property real backWidth: back.visible ? back.width - margin : 0
-        readonly property real buttonsWidth: Array.from(buttons.children).filter(b => b.visible).reduce((sum, b) => sum + b.width + gap, -gap)
+        readonly property var shown: Array.from(buttons.children).filter(button => button.visible)
+        readonly property real buttonsWidth: shown.reduce((sum, button) => sum + button.width + gap, -gap)
         // With large text, the buttons go below each other, and the note goes above them.
         readonly property bool stacked: backWidth + gap + buttonsWidth > frame.columnWidth
         readonly property bool noteAbove: reason.text !== "" && backWidth + Math.min(reason.implicitWidth, Theme.type(150)) + gap + buttonsWidth > frame.columnWidth
@@ -142,14 +143,14 @@ Item {
                 text: frame.note
                 width: parent.width - (foot.noteAbove ? 0 : foot.backWidth + foot.gap + buttons.width)
                 x: foot.noteAbove ? 0 : foot.backWidth
-                y: foot.noteAbove ? foot.margin : (parent.height - height) / 2
+                y: foot.noteAbove ? foot.margin : Math.floor((parent.height - height) / 2)
             }
 
             Grid {
                 id: buttons
 
                 anchors.right: parent.right
-                columns: foot.stacked ? 1 : Math.max(1, children.length)
+                columns: foot.stacked ? 1 : Math.max(1, foot.shown.length)
                 columnSpacing: foot.gap
                 horizontalItemAlignment: Grid.AlignRight
                 rowSpacing: foot.margin
