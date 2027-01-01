@@ -2,14 +2,21 @@
 
 import random
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from itertools import product
+from pathlib import Path
 
 import pytest
+from exported import sensors_of
+from fake_fancontrol import FakeFanControl
+from planned import never_slower
 from test_curves_export import plan as usual_plan
 from test_curves_export import user_config
 from test_curves_loop import FanControl
 from test_curves_samples import CPU, FRONT, GPU, RAM, RAM2, REAR, TODAY
 
+from acousticurve.curves import export
+from acousticurve.curves.config import objects, section_of
 from acousticurve.curves.export import export_config
 from acousticurve.curves.fewer import with_fewer_cards
 from acousticurve.curves.plan import (
@@ -20,8 +27,9 @@ from acousticurve.curves.plan import (
     HighestCurve,
     HottestSensor,
     Point,
-    Sensor,
 )
+from acousticurve.curves.plan import Sensor as NewSensor
+from acousticurve.fancontrol.rpc import Sensor
 
 SSD, SSD2 = "/nvme/0/temperature/0", "/nvme/1/temperature/0"
 NAMES = {CPU: "CPU", GPU: "GPU", RAM: "DIMM A", RAM2: "DIMM B", SSD: "S1", SSD2: "S2"}
@@ -33,13 +41,25 @@ type Parts = Mapping[str, tuple[str, Sequence[Point]]]
 
 
 def a_plan(
-    front: Parts, rear: Parts | None = None, sensors: Sequence[Sensor] = ()
+    front: Parts,
+    rear: Parts | None = None,
+    sensors: Sequence[NewSensor] = (),
+    kinds: Mapping[str, str] | None = None,
 ) -> CurvePlan:
+    """kinds: what each sensor measures, such as "CPU"."""
     made = usual_plan()
     curves: list[Curve] = []
     for name, parts in (("Front intakes", front), ("Exhaust", rear or front)):
         graphs = [
-            GraphCurve(f"{name} from {part}", sensor, tuple(points), 2, 10, 5)
+            GraphCurve(
+                f"{name} from {part}",
+                sensor,
+                tuple(points),
+                2,
+                10,
+                5,
+                part=(kinds or {}).get(sensor, ""),
+            )
             for part, (sensor, points) in parts.items()
         ]
         names = tuple(graph.name for graph in graphs)
@@ -174,14 +194,177 @@ def test_the_export_has_fewer_cards_and_hides_what_no_fan_has() -> None:
     assert len(made.sensors) == len(fewer.sensors)
 
 
+SSD3 = "/nvme/2/temperature/0"
+USUAL_CONTROL: Mapping[str, object] = {
+    "Enable": True,
+    "ManualControl": False,
+    "SelectedOffset": 0,
+    "MinimumPercent": 0,
+    "MaximumPercent": 100,
+}
+DRIVES = {SSD: "SSD", SSD2: "SSD", SSD3: "SSD"}
+EARLY: Sequence[Point] = ((20, 20), (50, 20), (60, 50), (73, 100))
+"""Faster than LOW below 70 °C, and slower above. Both reach 100% at 73 °C."""
+
+
+def under_load(plan: CurvePlan, degrees: Mapping[str, float]) -> CurvePlan:
+    """With what each part is expected to have."""
+    usual = plan.temperatures[0]
+    return replace(
+        plan,
+        temperatures=tuple(
+            replace(usual, name=NAMES[one], sensors=(one,), predicted_c=celsius)
+            for one, celsius in degrees.items()
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class Other:
+    """What differs in the curve of the second drive."""
+
+    points: Sequence[Point] = EARLY
+    response_up_s: float = 2
+    response_down_s: float = 10
+    slower_after_c: float = 5
+
+    def of(self, curve: GraphCurve) -> GraphCurve:
+        return replace(
+            curve,
+            points=tuple(self.points),
+            response_up_s=self.response_up_s,
+            response_down_s=self.response_down_s,
+            slower_after_c=self.slower_after_c,
+        )
+
+
+def test_like_parts_follow_the_fastest_of_their_curves() -> None:
+    both = {"CPU": (CPU, HIGH), "S3": (SSD3, LOW)}
+    front = {**both, "S1": (SSD, LOW), "S2": (SSD2, EARLY)}
+    rear = {**both, "S1": (SSD, EARLY), "S2": (SSD2, LOW)}
+    plan = a_plan(front, rear, kinds=DRIVES)
+    made = with_fewer_cards(plan)
+    points = parts_of(made, FRONT)[frozenset(DRIVES)]
+    assert points[0] == (20, 20) and points[-1] == (73, 100)
+    (shared,) = made.sensors
+    assert shared.name == "SSD (hottest)"
+    assert "Front intakes and Exhaust from SSD (hottest)" in {
+        curve.name for curve in made.curves
+    }
+    never_slower(plan, made)
+
+
+def test_like_parts_stay_apart_where_it_saves_nothing() -> None:
+    """Joined, they make a fan faster than each of them asks for."""
+    parts = {"CPU": (CPU, HIGH), "S1": (SSD, LOW), "S2": (SSD2, EARLY)}
+    other = {"CPU": (CPU, LOW)}
+    plan = a_plan(parts, other, kinds=DRIVES)
+    made = with_fewer_cards(plan)
+    assert cards(made) == cards(plan) - 1, "only the (highest) of a single curve goes"
+    assert parts_of(made, FRONT)[frozenset([SSD])] == LOW
+
+
+@pytest.mark.parametrize(
+    ("other", "kind"),
+    [
+        (Other(slower_after_c=7), "SSD"),
+        (Other(response_up_s=5), "SSD"),
+        (Other(response_down_s=30), "SSD"),
+        (Other(points=(*EARLY[:-1], (74, 100))), "SSD"),
+        (Other(points=(*EARLY[:-1], (72.4, 100), (73, 100))), "SSD"),
+        (Other(), "RAM"),
+        (Other(), ""),
+    ],
+)
+def test_unlike_parts_do_not_join(other: Other, kind: str) -> None:
+    """Another limit, another timing, full speed much sooner, or another part."""
+    parts = {"S1": (SSD, LOW), "S2": (SSD2, EARLY)}
+    plan = a_plan(parts, kinds={SSD: "SSD", SSD2: kind})
+    curves = [
+        other.of(c) if isinstance(c, GraphCurve) and c.sensor == SSD2 else c
+        for c in plan.curves
+    ]
+    made = with_fewer_cards(replace(plan, curves=tuple(curves)))
+    assert parts_of(made, FRONT).keys() == {frozenset([SSD]), frozenset([SSD2])}
+
+
+def test_sensors_that_are_gone_change_as_little_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One takes no other with it, and without any of a group the fans run at what their
+    other curves ask for."""
+    drives = {"S1": (SSD, LOW), "S2": (SSD2, EARLY), "S3": (SSD3, LOW)}
+    plan = a_plan({"CPU": (CPU, HIGH), **drives}, kinds=DRIVES)
+    plan = replace(plan, names={**NAMES, SSD3: "S3"})
+    shown = [Sensor(one, "Temperature", "", "", 30.0) for one in (CPU, *DRIVES)]
+    names = {**TODAY, **plan.names}
+    own = user_config()
+    section = section_of(own)
+    section["Controls"] = [{**USUAL_CONTROL, **c} for c in objects(section, "Controls")]
+    own = {**own, "FanControl": section}
+    fewer = export_config(plan, own, names).config
+
+    def as_planned(plan: CurvePlan) -> CurvePlan:
+        return plan
+
+    monkeypatch.setattr(export, "with_fewer_cards", as_planned)
+    usual = export_config(plan, own, names).config
+    assert len(sensors_of(fewer)) > len(sensors_of(usual))
+    before, after = (
+        FakeFanControl.with_config(tmp_path / name, config, shown)
+        for name, config in (("usual", usual), ("fewer", fewer))
+    )
+    for there in product((True, False), repeat=4):
+        for warm in (55, 65, 72, 73):
+            for sensor, known in zip((CPU, *DRIVES), there, strict=True):
+                for fake in (before, after):
+                    fake.set_value(sensor, warm if known else None)
+            old, new = (fake.values([FRONT, REAR]) for fake in (before, after))
+            for fan, percent in old.items():
+                found = new[fan]
+                assert (found is None) == (percent is None)
+                assert (found or 0) >= (percent or 0) - 0.001
+                if not any(there[1:]):
+                    assert found == percent
+
+
+def test_like_parts_join_only_if_no_fan_gets_faster_under_full_load() -> None:
+    """The check of the new speeds ran with what each part asks for by itself."""
+    drives = {"S1": (SSD, LOW), "S2": (SSD2, EARLY), "S3": (SSD3, LOW)}
+    plan = a_plan({"CPU": (CPU, HIGH), **drives}, kinds=DRIVES)
+    for load, join in (
+        ({SSD: 45.0, SSD2: 60.0}, True),  # the one with the faster curve is hotter
+        ({SSD: 60.0, SSD2: 40.0}, False),  # it would get the 50% of the other
+        ({SSD: 49.0, SSD2: 40.0}, False),  # the same in a warmer room
+        ({SSD: 60.0, SSD2: 40.0, CPU: 90.0}, True),  # which the CPU asks for anyway
+    ):
+        made = with_fewer_cards(under_load(plan, load))
+        assert (frozenset(DRIVES) in parts_of(made, FRONT)) == join, load
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_no_fan_gets_slower_at_any_temperature(seed: int) -> None:
+    plan = random_plan(random.Random(seed))
+    made = with_fewer_cards(plan)
+    never_slower(plan, made)
+    never_slower(made, with_fewer_cards(made))
+
+
 def random_plan(rng: random.Random) -> CurvePlan:
-    ramps = [LOW, HIGH, ((20, 25), (70, 25), (71, 40), (71.001, 60), (75, 100))]
+    ramps = [
+        LOW,
+        EARLY,
+        HIGH,
+        ((20, 25), (70, 25), (71, 40), (71.001, 60), (75, 100)),
+        ((20, 25), (62, 25), (72, 45), (72.001, 60), (75, 100)),
+    ]
     sensors = [CPU, GPU, RAM, RAM2, SSD, SSD2]
 
     def parts() -> Parts:
         return {NAMES[one]: (one, rng.choice(ramps)) for one in sensors}
 
-    return a_plan(parts(), parts())
+    kinds = {**DRIVES, RAM: "RAM", RAM2: "RAM", CPU: "CPU", GPU: "CPU"}
+    return a_plan(parts(), parts(), kinds=kinds)
 
 
 @pytest.mark.parametrize("seed", range(12))

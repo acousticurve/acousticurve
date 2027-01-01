@@ -1,19 +1,26 @@
-"""The same speeds with fewer curves and sensors. FanControl shows a card for each.
+"""The same cooling with fewer curves and sensors. FanControl shows a card for each.
 
-Parts with exactly the same curve share it: it then follows the hottest of them. That
-is a sensor more, so it is only made where it saves more than that.
+Temperatures with exactly the same curve share it: it then follows the hottest of them.
+That is a sensor more, so it is only made where it saves more than that.
+
+Those of one part, such as all cores of a CPU, can share one even if their curves
+differ, if they reach full speed at the same temperature and wait alike. At each
+temperature it has the speed of the fastest of them, so no fan gets slower. Under full
+load no fan may get faster either, as the speeds there are what the user has seen.
 """
 
+import math
 import re
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
-from itertools import combinations
+from itertools import combinations, pairwise
 
 from .explain import listed
 from .plan import (
     AveragedSensor,
     Curve,
     CurvePlan,
+    FanPlan,
     GraphCurve,
     HighestCurve,
     HottestSensor,
@@ -21,6 +28,7 @@ from .plan import (
     Sensor,
     unique_name,
 )
+from .speeds import FULL
 
 type _Group = frozenset[str]
 """Sensors, by identifier. None of them is a hottest one of the plan."""
@@ -28,6 +36,15 @@ type _Group = frozenset[str]
 _HOTTEST = re.compile(r" \(hottest\)( \d+)?$")
 _ON_THE_LINE = 1e-9
 """Percent."""
+_DIGITS = 3
+"""Of a temperature. Jumps in the curves are as narrow as that."""
+_SOONER_C = 0.5
+"""Full speed may come so much sooner than now, but never later. It comes above the
+limit, or close to it for a fan that hums just below full speed."""
+_FASTER = 0.5
+"""Percent. So much faster counts as the same speed."""
+_WARMER_C = 5
+"""Than the plan expects."""
 _MOST_AT_ONCE = 4
 """More groups than this hardly ever make up one curve."""
 
@@ -42,15 +59,46 @@ class _Shape:
     slower_after_c: float
 
 
+@dataclass(frozen=True)
+class _Kind:
+    """Curves of the same one can be joined."""
+
+    part: str
+    end_c: float
+    """Full speed from here at the latest."""
+    response_up_s: float
+    response_down_s: float
+    slower_after_c: float
+
+
 def with_fewer_cards(plan: CurvePlan) -> CurvePlan:
+    """Joins only the kinds of curves for which that saves cards, as a joined one can
+    make a fan faster."""
+    graphs = [graph for fan in plan.fans for graph in _graphs(plan, fan.curve)]
+    joined = [*dict.fromkeys(_kind(graph) for graph in graphs if graph.part)]
+    best = _shared(plan, joined)
+    for kind in tuple(joined):
+        fewer = [one for one in joined if one != kind]
+        without = _shared(plan, fewer)
+        if _cards(without) <= _cards(best):
+            joined, best = fewer, without
+    return best
+
+
+def _cards(plan: CurvePlan) -> int:
+    return len(plan.curves) + len(plan.sensors)
+
+
+def _shared(plan: CurvePlan, joined: Collection[_Kind]) -> CurvePlan:
     """What a fan runs at is the highest of its curves, so the hottest of some parts on
     one curve is the same as each of them on a curve like that."""
     parts = _Parts(plan)
     wanted = {
-        fan.identifier: parts.shapes(_graphs(plan, fan.curve)) for fan in plan.fans
+        fan.identifier: parts.shapes(_graphs(plan, fan.curve), joined)
+        for fan in plan.fans
     }
     chosen = _choose(
-        {(shape, group) for shapes in wanted.values() for shape, group in shapes},
+        [*wanted.values()],
         [parts.behind(s.identifier) for s in plan.sensors if _is_hottest(s)],
     )
     return _Writer(plan, parts, chosen).write(wanted)
@@ -80,8 +128,21 @@ class _Parts:
             for s in plan.sensors
             if isinstance(s, AveragedSensor)
         }
-        found = [c.sensor for c in plan.curves if isinstance(c, GraphCurve)]
-        self._order = [*dict.fromkeys(s for one in found for s in self._sources(one))]
+        graphs = [c for c in plan.curves if isinstance(c, GraphCurve)]
+        self._measures = {s: c.part for c in graphs for s in self._sources(c.sensor)}
+        self._order = [*self._measures]
+        expected = {
+            sensor: one.predicted_c
+            for one in plan.temperatures
+            for sensor in one.sensors
+            if one.predicted_c is not None
+        }
+        averaged = {
+            s.identifier: expected[s.source]
+            for s in plan.sensors
+            if isinstance(s, AveragedSensor) and s.source in expected
+        }
+        self._under_load = expected | averaged
 
     def _sources(self, sensor: str) -> tuple[str, ...]:
         made = self._hottest.get(sensor)
@@ -93,12 +154,50 @@ class _Parts:
     def in_order(self, group: _Group) -> tuple[str, ...]:
         return tuple(sensor for sensor in self._order if sensor in group)
 
-    def shapes(self, graphs: Sequence[GraphCurve]) -> list[tuple[_Shape, _Group]]:
+    def shapes(
+        self, graphs: Sequence[GraphCurve], joined: Collection[_Kind]
+    ) -> list[tuple[_Shape, _Group]]:
+        """Of one fan."""
+        alike: list[list[GraphCurve]] = []
+        for graph in sorted(graphs, key=_full_from):
+            kind, full = _kind(graph), _full_from(graph)
+            own = (
+                some
+                for some in alike
+                if kind in joined
+                and kind == _kind(some[0])
+                and round(full - _full_from(some[0]), _DIGITS) <= _SOONER_C
+                and self._is_as_quiet([*some, graph], graphs)
+            )
+            some = next(own, None)
+            if some is None:
+                alike.append([graph])
+            else:
+                some.append(graph)
         found: dict[_Shape, _Group] = {}
-        for graph in graphs:
-            shape = _shape(graph)
-            found[shape] = found.get(shape, frozenset()) | self.behind(graph.sensor)
+        for some in sorted(alike, key=lambda some: min(map(graphs.index, some))):
+            shape = _shape(replace(some[0], points=_fastest([g.points for g in some])))
+            group = frozenset[str]().union(*(self.behind(g.sensor) for g in some))
+            found[shape] = found.get(shape, frozenset()) | group
         return [*found.items()]
+
+    def _is_as_quiet(
+        self, joined: Sequence[GraphCurve], graphs: Sequence[GraphCurve]
+    ) -> bool:
+        """Whether the fan gets no faster under full load, also in a warmer room."""
+        for warmer in range(_WARMER_C + 1):
+            needed = max(self._asks_under_load([graph], warmer) for graph in graphs)
+            if self._asks_under_load(joined, warmer) > needed + _FASTER:
+                return False
+        return True
+
+    def _asks_under_load(self, joined: Sequence[GraphCurve], warmer: int) -> float:
+        """Zero if nobody knows how hot these parts get."""
+        sensors = {sensor for graph in joined for sensor in self.behind(graph.sensor)}
+        known = [self._under_load[one] for one in sensors if one in self._under_load]
+        if not known:
+            return 0.0
+        return max(_at(graph.points, max(known) + warmer) for graph in joined)
 
     def hottest_of(self, group: _Group) -> HottestSensor | None:
         """The one that the plan already has."""
@@ -107,6 +206,10 @@ class _Parts:
 
     def called(self, group: _Group) -> str:
         """Without that it is the hottest of them."""
+        parts = {self._measures[sensor] for sensor in group}
+        if len(group) > 1 and len(parts) == 1 and "" not in parts:
+            own = self.hottest_of(group)
+            return parts.pop() if own is None else _HOTTEST.sub("", own.name)
         names: dict[str, None] = {}
         known = [s for s in self._hottest.values() if group.issuperset(s.sources)]
         for sensor in self.in_order(group):
@@ -125,6 +228,44 @@ def _shape(graph: GraphCurve) -> _Shape:
     )
 
 
+def _kind(graph: GraphCurve) -> _Kind:
+    return _Kind(
+        graph.part,
+        graph.points[-1][0],
+        graph.response_up_s,
+        graph.response_down_s,
+        graph.slower_after_c,
+    )
+
+
+def _full_from(graph: GraphCurve) -> float:
+    """Before the end of the curve, if the fan hums just below full speed."""
+    return next((x for x, y in graph.points if y >= FULL), math.inf)
+
+
+def _fastest(curves: Sequence[Sequence[Point]]) -> tuple[Point, ...]:
+    """At each temperature the highest of these."""
+    if len(curves) == 1:
+        return tuple(curves[0])
+    corners = {x for points in curves for x, _ in points}
+    for left, right in pairwise(sorted(corners)):
+        ends = [(_at(points, left), _at(points, right)) for points in curves]
+        for (a0, a1), (b0, b1) in combinations(ends, 2):
+            if (a0 - b0) * (a1 - b1) < 0:
+                share = (a0 - b0) / ((a0 - b0) - (a1 - b1))
+                corners.add(round(left + (right - left) * share, _DIGITS))
+    return tuple((x, max(_at(points, x) for points in curves)) for x in sorted(corners))
+
+
+def _at(points: Sequence[Point], degrees: float) -> float:
+    before = [(x, y) for x, y in points if x <= degrees]
+    after = [(x, y) for x, y in points if x > degrees]
+    if not before or not after:
+        return points[-1][1] if before else points[0][1]
+    (x0, y0), (x1, y1) = before[-1], after[0]
+    return y0 + (y1 - y0) * (degrees - x0) / (x1 - x0)
+
+
 def _corners(points: Sequence[Point]) -> tuple[Point, ...]:
     """Without the points that lie on the line between their neighbours."""
     kept = [*points]
@@ -139,18 +280,35 @@ def _corners(points: Sequence[Point]) -> tuple[Point, ...]:
 
 
 def _choose(
-    wanted: Collection[tuple[_Shape, _Group]], now: Sequence[_Group]
+    wanted: Sequence[Sequence[tuple[_Shape, _Group]]], now: Sequence[_Group]
 ) -> list[_Group]:
-    """The groups that get a sensor, so that there are as few cards as possible. Of
-    equal answers the one closest to what the plan has now."""
-    groups = [*dict.fromkeys(group for _, group in wanted if len(group) > 1)]
+    """wanted: of each fan. The groups that get a sensor, so that there are as few cards
+    as possible. Of equal answers the one closest to what the plan has now."""
+    everything = dict.fromkeys(group for shapes in wanted for _, group in shapes)
+    groups = [group for group in everything if len(group) > 1]
     shared = (a & b for a, b in combinations(groups, 2))
     possible = {*groups, *now, *(group for group in shared if len(group) > 1)}
     # Sorted, as the answer must not differ from one run to the next.
     candidates = sorted(possible, key=lambda group: (-len(group), sorted(group)))
+    covers: dict[tuple[_Group, frozenset[_Group]], list[_Group]] = {}
+
+    def cover(group: _Group, chosen: Collection[_Group]) -> list[_Group]:
+        key = group, frozenset(one for one in chosen if one <= group)
+        if key not in covers:
+            covers[key] = _cover(group, [one for one in candidates if one in key[1]])
+        return covers[key]
 
     def cards(chosen: Collection[_Group]) -> int:
-        return len(chosen) + sum(len(_cover(group, chosen)) for _, group in wanted)
+        fans = {
+            tuple(
+                (shape, part)
+                for shape, group in shapes
+                for part in cover(group, chosen)
+            )
+            for shapes in wanted
+        }
+        curves = {curve for fan in fans for curve in fan}
+        return len(chosen) + len(curves) + sum(len(fan) > 1 for fan in fans)
 
     best = [group for group in candidates if group in now]
     none: list[_Group] = []
@@ -217,7 +375,7 @@ class _Writer:
         for fan, pieces in cut.items():
             for piece in pieces:
                 if piece not in named:
-                    curve = self._graph(piece, [fans[f].name for f in users[piece]])
+                    curve = self._graph(piece, [fans[f] for f in users[piece]])
                     source = sensors.get(piece[1])
                     if source is not None:
                         curve = replace(curve, sensor=source.identifier)
@@ -256,32 +414,35 @@ class _Writer:
             found[group] = own
         return found
 
-    def _graph(self, piece: tuple[_Shape, _Group], fans: Sequence[str]) -> GraphCurve:
+    def _graph(
+        self, piece: tuple[_Shape, _Group], fans: Sequence[FanPlan]
+    ) -> GraphCurve:
         """Its sensor is only right for a single part."""
         shape, group = piece
         same = [
             curve
-            for curve in self._plan.curves
-            if isinstance(curve, GraphCurve)
-            and _shape(curve) == shape
-            and self._parts.behind(curve.sensor) <= group
+            for fan in fans
+            for curve in _graphs(self._plan, fan.curve)
+            if self._parts.behind(curve.sensor) <= group
         ]
+        names = [fan.name for fan in fans]
         late = all(curve.late for curve in same)
         called = self._parts.called(group) + (" (hottest)" if len(group) > 1 else "")
         words = f" if {called} stays too hot" if late else f" from {called}"
         for curve in same:
-            whose = next((fan for fan in fans if curve.name.startswith(fan)), None)
+            whose = next((name for name in names if curve.name.startswith(name)), None)
             if whose and self._parts.behind(curve.sensor) == group:
                 words = curve.name.removeprefix(whose)  # as the plan calls it
                 break
         return GraphCurve(
-            self._new(f"{_shortly(fans)}{words}"),
+            self._new(f"{_shortly(names)}{words}"),
             min(group),
             shape.points,
             shape.response_up_s,
             shape.response_down_s,
             shape.slower_after_c,
             late,
+            same[0].part if len({curve.part for curve in same}) == 1 else "",
         )
 
     def _new(self, name: str) -> str:

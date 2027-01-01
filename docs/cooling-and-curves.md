@@ -287,9 +287,9 @@ many. They are still in your own config. If your config has something that Acous
 curve, all of your curves stay. Your sensors always stay.
 
 **In FanControl you see one new curve for each fan**, or one for several fans that need exactly the same. It is made of
-several curves and sensors. Parts that need the same speeds share a curve, which then follows the hottest of them. All of
-these are hidden. To see them, turn on **Show hidden cards** in FanControl. You can show or hide any
-card. That doesn't change how the fans run.
+several curves and sensors. Sensors of one kind of part, such as the cores of your CPU, often share a curve, which then
+follows the hottest of them. All of these are hidden. To see them, turn on **Show hidden cards** in FanControl. You can show
+or hide any card. That doesn't change how the fans run.
 
 FanControl runs the curves by itself, so AcoustiCurve doesn't have to be open. **Keep the GPU source turned on in
 FanControl.** Without it, your fans may not speed up when the GPU gets hot.

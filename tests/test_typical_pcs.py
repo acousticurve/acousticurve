@@ -15,6 +15,7 @@ import pytest
 from cooling_pc import FakeMeter
 from exported import curves_of, missing, speeds
 from fake_fancontrol import Clock, FakeFanControl, FakeStartup, graph
+from planned import never_slower, percents
 from running_pc import RunningPC, fan_sound
 from synth import room_rumble
 from test_curves_samples import FRONT, profile, sound
@@ -31,6 +32,7 @@ from typical_pcs import (
 from acousticurve.curves.builder import build_plan
 from acousticurve.curves.config import identifier, objects, section_of
 from acousticurve.curves.export import Export, export_config
+from acousticurve.curves.fewer import with_fewer_cards
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.fancontrol import link as link_module
@@ -260,9 +262,18 @@ def speeds_stay_without_unused_curves(
         assert speeds(folder / str(number), made.config, shown) == wanted
         assert curves_of(made.config).keys() == curves_of(export.config).keys()
         assert not missing(made.config, shown)
+    plan = build_plan(sounds, result, own)
+    fewer = with_fewer_cards(plan)
+    never_slower(plan, fewer)
+    load = {s: t.predicted_c for t in plan.temperatures for s in t.sensors}
+    warm = {**dict.fromkeys(today, 30.0), **{s: c for s, c in load.items() if c}}
+    assert any(load.values())
+    usual = percents(plan, warm)
+    for fan, percent in percents(fewer, warm).items():
+        assert percent <= usual[fan] + 1, "as loud as before under full load"
     planned = {fan.identifier for fan in sounds.fans}
-    for fan, percents in speeds(folder / "before", own, shown).items():
-        pairs = zip(percents, wanted[fan], strict=True)
+    for fan, before_it in speeds(folder / "before", own, shown).items():
+        pairs = zip(before_it, wanted[fan], strict=True)
         assert fan in planned or all((new or 0) >= (old or 0) for old, new in pairs)
     before, after = (
         {t.identifier for t in list_temperatures(config, shown) if t.guarded}
