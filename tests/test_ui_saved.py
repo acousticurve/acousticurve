@@ -116,9 +116,13 @@ class SavedRig(CoolingRig):
 
 
 @pytest.fixture
-def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SavedRig]:
+def counted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(session, "Worker", _Counted)
     _Counted.open_jobs.clear()
+
+
+@pytest.fixture
+def rig(tmp_path: Path, counted: None) -> Iterator[SavedRig]:
     rig = SavedRig(tmp_path)
     yield rig
     rig.let_go.set()

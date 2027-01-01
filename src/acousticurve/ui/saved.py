@@ -1,7 +1,8 @@
 """The page with everything that is saved, and which of it is open."""
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -253,10 +254,11 @@ class Saved:
 
     def _load(self, sound: str, cooling: str) -> Opened:
         """On the thread of the files."""
-        return Opened(
-            self._library.open_sound(sound) if sound else None,
-            self._library.open_cooling(cooling) if cooling else None,
-        )
+        with _in_words():
+            return Opened(
+                self._library.open_sound(sound) if sound else None,
+                self._library.open_cooling(cooling) if cooling else None,
+            )
 
     def _open(self, sound: str, cooling: str, page: Page) -> None:
         if self._why_busy() or not (sound or cooling):
@@ -323,9 +325,11 @@ class Saved:
         def failed(why: str) -> None:
             self._news = Message("problem", "The name was not saved.", why)
 
-        self._worker.submit(
-            lambda: self._library.rename(key, name), lambda _: self._refresh(), failed
-        )
+        def work() -> None:
+            with _in_words():
+                self._library.rename(key, name)
+
+        self._worker.submit(work, lambda _: self._refresh(), failed)
 
     def ask_to_use(self, asks: bool) -> None:
         self._asks = "use" if asks else ""
@@ -390,7 +394,8 @@ class Saved:
                     sound = self._library.open_sound(entry.sound).result.profile
                 except (OSError, ValueError) as error:
                     _logger.warning("a sound test is missing: %s", error)
-            return _Loaded(self._library.open_cooling(key).result, sound)
+            with _in_words():
+                return _Loaded(self._library.open_cooling(key).result, sound)
 
         def done(loaded: _Loaded) -> None:
             self._loading = False
@@ -543,6 +548,18 @@ class Saved:
         if not why and loaded is not None:
             why = self._curves.why_not_use(loaded.result)
         return Next(_USE, why, not why)
+
+
+@contextmanager
+def _in_words() -> Generator[None]:
+    """What is wrong with a file, for people. A worker shows an OSError as it is."""
+    try:
+        yield
+    except FileNotFoundError as error:
+        name = Path(error.filename or "").name
+        raise OSError(f"{name or 'The file'} is not there any more.") from error
+    except ValueError as error:
+        raise OSError(f"{error}") from error
 
 
 def _cooling_of(entry: SavedEntry) -> str:
