@@ -1,5 +1,6 @@
 """Hears from Windows when an audio device comes or goes."""
 
+import atexit
 import logging
 import threading
 from collections.abc import Callable
@@ -47,8 +48,12 @@ class DeviceWatch:
 
     def _begin(self) -> None:
         try:
+            import comtypes
             from audio_hotplug import create_monitor
 
+            # It would end COM on the program's first thread, where Qt still needs it:
+            # the program then crashes while it ends. Windows cleans up by itself.
+            atexit.unregister(comtypes._shutdown)
             monitor = create_monitor(debounce_ms=_QUIET_MS, logger=_silent)
             if monitor is None:
                 raise OSError("not on this system")

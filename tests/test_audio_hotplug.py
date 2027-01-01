@@ -1,7 +1,10 @@
 """Windows tells when a microphone is plugged in, through a library that only works
 there. Here it is a stand-in."""
 
+import atexit
 import logging
+import os
+import subprocess
 import sys
 import threading
 import time
@@ -22,6 +25,9 @@ class Monitor:
         self.waits: threading.Event | None = None
         self.quiet_ms = 0
         self.stopped = False
+
+    def end_com(self) -> None:
+        """The real one runs at the end of the program."""
 
     def start(self, on_change: Callable[[], None]) -> None:
         self.threads.append(threading.current_thread())
@@ -44,6 +50,9 @@ def monitor(monkeypatch: pytest.MonkeyPatch) -> Monitor:
         logger.error("The app has its own line for this.")
         return monitor
 
+    com = ModuleType("comtypes")
+    vars(com)["_shutdown"] = monitor.end_com
+    monkeypatch.setitem(sys.modules, "comtypes", com)
     library = ModuleType("audio_hotplug")
     vars(library)["create_monitor"] = create
     monkeypatch.setitem(sys.modules, "audio_hotplug", library)
@@ -69,6 +78,34 @@ def test_windows_own_interface_starts_on_a_thread_of_its_own(monitor: Monitor) -
     (thread,) = monitor.threads
     assert thread is not threading.current_thread()
     assert not thread.is_alive()
+
+
+def test_it_does_not_end_what_qt_needs(
+    monitor: Monitor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left: list[object] = []
+    monkeypatch.setattr(atexit, "unregister", left.append)
+    assert DeviceWatch(lambda: None).works()
+    assert left == [monitor.end_com]
+
+
+_A_WINDOW = """
+from PySide6.QtGui import QGuiApplication
+application = QGuiApplication([])
+from acousticurve.audio.hotplug import DeviceWatch
+watch = DeviceWatch(lambda: None)
+watch.works()
+watch.end()
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs Windows' own interface")
+def test_a_program_with_a_window_ends_without_a_crash() -> None:
+    given = {**os.environ, "QT_QPA_PLATFORM": "windows"}
+    done = subprocess.run(
+        [sys.executable, "-c", _A_WINDOW], check=False, env=given, timeout=60
+    )
+    assert done.returncode == 0
 
 
 @pytest.mark.parametrize("missing", [True, False])
