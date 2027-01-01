@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import override
 
 import pytest
+from fake_link import nobody_checks
 from test_typical_pcs_cooled import (
     Window,
     clock,
@@ -50,6 +51,7 @@ class Restarted(Window):
                 open_microphone=lambda device, on_block: pc,
                 connect=lambda told: pc.link,
                 run_sound_test=lambda *given: self._latest.result,
+                check_position=nobody_checks,
                 save_profile=lambda result, path: real._save(result, path, folder),
                 load_latest=lambda: real._load_latest(folder),
                 save_report=lambda place, result, said: None,

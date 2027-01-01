@@ -31,7 +31,7 @@ from acousticurve.ui import window as window_module
 from acousticurve.ui.bridge import Bridge
 from acousticurve.ui.demo import DemoSession, DemoState
 from acousticurve.ui.desktop import Desktop
-from acousticurve.ui.pages import FansStatus
+from acousticurve.ui.pages import FansStatus, Page
 from acousticurve.ui.session import Session
 from acousticurve.ui.window import Window, WindowError, check_qml, show_pages
 
@@ -463,6 +463,79 @@ def test_what_is_said_of_new_versions_is_inside_the_page(
     for item in found:
         place = item.mapRectToScene(item.boundingRect())
         assert place.left() >= 0 and place.right() <= 900, spoken(item)
+
+
+def test_the_position_is_checked_with_the_keyboard_alone(opened: Open) -> None:
+    window = opened("microphone")
+    window.refresh()
+    window.tab_to("Check position")
+    window.press(Qt.Key.Key_Return)
+    window.until(lambda: window.session.testing)
+    window.refresh()
+    assert window.focused() not in ("Stop the check", ""), "a stray key would end it"
+    assert "Select the fans" not in window.names()
+    assert "Back" not in window.names()
+    window.until(lambda: not window.session.testing)
+    window.refresh()
+    wait(100)
+    assert window.focused() == "Check the position (optional)"
+    assert any(name.startswith("Good position.") for name in window.names())
+    window.tab_to("Check again")
+
+
+def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
+    window = opened("position-place")
+    window.refresh()
+    window.tab_to("Check this position")
+    window.tab_to("Stop the check")
+    window.press(Qt.Key.Key_Return)
+    window.until(lambda: not window.session.testing)
+    window.refresh()
+    assert any(name.startswith("Usable, but") for name in window.names())
+
+
+@pytest.mark.parametrize("size", [(1100, 760), (900, 640)])
+@pytest.mark.parametrize("meanwhile", ["microphone", "live"])
+def test_what_was_found_comes_into_sight(
+    opened: Open, meanwhile: Page, size: tuple[int, int]
+) -> None:
+    window = opened("microphone")
+    window.view.resize(*size)
+    wait(100)
+    window.session.check_position()
+    window.session.show(meanwhile)
+    window.refresh()
+    window.until(lambda: not window.session.testing)
+    window.refresh()
+    wait(200)
+    found = next(i for i in window.items() if spoken(i).startswith("Good position."))
+    place = found.mapRectToScene(found.boundingRect())
+    assert place.top() >= 0 and place.bottom() <= size[1] - 64
+    assert window.focused() == "Check the position (optional)"
+
+
+def test_the_button_says_before_the_press_what_a_check_does(opened: Open) -> None:
+    window = opened("microphone")
+    window.view.resize(1100, 760)
+    wait(100)
+    button = window.find("Check position")
+    assert button.mapRectToScene(button.boundingRect()).bottom() <= 760 - 64
+    interface = QAccessible.queryAccessibleInterface(button)
+    assert interface is not None
+    description = interface.text(QAccessible.Text.Description)
+    assert "run at full speed, then stop" in description
+    assert "restored afterwards" in description
+
+
+def test_the_placement_guide_is_on_the_microphone_page(
+    opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown: list[Path] = []
+    monkeypatch.setattr(desktop_module, "_open", shown.append)
+    window = opened("microphone")
+    window.tab_to("Placement guide")
+    window.press(Qt.Key.Key_Return)
+    assert [path.name for path in shown] == ["microphone.md"] and shown[0].is_file()
 
 
 @pytest.mark.parametrize("text_scale", [1.0, 2.25])

@@ -80,7 +80,8 @@ AbstractButton {
             color: Theme.accent
             strong: true
             text: "Running"
-            visible: item.running
+            // Else the dot says it, rather than that the name breaks within a word.
+            visible: item.running && mark.x + mark.width + label.implicitWidth + implicitWidth + 3 * Theme.px(10) <= item.width
             width: implicitWidth
         }
     }

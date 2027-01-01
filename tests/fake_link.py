@@ -18,6 +18,7 @@ from acousticurve.fancontrol.model import (
     Temperature,
     UnusedHeader,
 )
+from acousticurve.measure.soundtest import CheckedPlace
 
 _COMMAND_DELAY_S = 1.5
 _INERTIA_S = 1.2
@@ -292,6 +293,11 @@ def _sound(f: SimulatedFan, seed: int, seconds: int) -> Floats:
         if abs(f.speed_percent - percent) < 1:
             sound += 3e-3 * np.sin(2 * np.pi * freq * time)
     return sound
+
+
+def nobody_checks(*given: object) -> CheckedPlace:
+    """For a PC on which the position is only checked by the test itself."""
+    raise AssertionError("nobody asked for a check of the position")
 
 
 def simulated_fan(

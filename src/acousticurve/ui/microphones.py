@@ -103,6 +103,10 @@ class Microphones:
         )
 
     @property
+    def device_name(self) -> str:
+        return "" if self._device is None else self._device.name
+
+    @property
     def hears(self) -> bool:
         return self._live is not None and not self._live.snapshot.silent
 

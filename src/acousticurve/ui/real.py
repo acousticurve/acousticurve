@@ -20,7 +20,7 @@ from ..measure.graphics_load import has_only_an_nvidia_card
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.power import NvidiaPower
 from ..measure.processor_cores import ProcessorCores
-from ..measure.soundtest import SoundTest
+from ..measure.soundtest import CheckedPlace, SoundTest
 from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, save_profile
 from ..report import save_report
@@ -100,6 +100,7 @@ def real_services(folder: Path) -> Services:
         open_microphone=_open_microphone,
         connect=connect,
         run_sound_test=_run_sound_test,
+        check_position=_check_position,
         save_profile=lambda result, path: _save(result, path, folder),
         load_latest=lambda: _load_latest(folder),
         save_report=lambda place, result, said: save_report(
@@ -128,6 +129,17 @@ def _run_sound_test(
 ) -> SoundTestResult:
     test = SoundTest(link, microphone, plan, Thresholds(), graphics_power=NvidiaPower())
     return test.run(on_progress, cancelled)
+
+
+def _check_position(
+    link: FanLink,
+    microphone: LiveMicrophone,
+    plan: SoundTestPlan,
+    on_progress: Callable[[Progress], None],
+    cancelled: threading.Event,
+) -> CheckedPlace:
+    test = SoundTest(link, microphone, plan, Thresholds())
+    return test.check_place(on_progress, cancelled)
 
 
 def _save(result: SoundTestResult, path: Path | None, folder: Path) -> Path:

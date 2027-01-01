@@ -146,6 +146,42 @@ class MicrophoneRow:
 
 
 @dataclass(frozen=True)
+class PlaceNow:
+    """While people look for a better place for the microphone."""
+
+    advice: str
+    share: float
+    """How far the fans stand out from the room, from 0 to 1."""
+    good_from: float
+    """On the same bar."""
+    good: bool
+    can_go_on: bool
+    hint: str
+    waits: str
+    """How long the fans run like this until the test ends by itself."""
+
+
+@dataclass(frozen=True)
+class PositionCheck:
+    """The first part of the sound test alone, which tells how good the microphone's
+    position is."""
+
+    running: bool
+    title: str
+    """What happens now. Empty before and after."""
+    text: str
+    """The details of that, or what would happen."""
+    messages: tuple[Message, ...]
+    """What the latest check found, until the microphone is another one."""
+    next: Next
+    """The button that starts it."""
+    place: PlaceNow | None = None
+    stopping: bool = False
+    fresh: bool = False
+    """The page is open for the first time since a check ended."""
+
+
+@dataclass(frozen=True)
 class MicrophonePage:
     real: tuple[MicrophoneRow, ...]
     virtual: tuple[MicrophoneRow, ...]
@@ -162,6 +198,7 @@ class MicrophonePage:
     """The file's name. Shown, like the volume tick, for a measurement microphone."""
     volume_confirmed: bool
     next: Next
+    check: PositionCheck | None = None
 
 
 @dataclass(frozen=True)
@@ -286,22 +323,6 @@ class StepOfTest:
     title: str
     text: str
     time: str
-
-
-@dataclass(frozen=True)
-class PlaceNow:
-    """While people look for a better place for the microphone."""
-
-    advice: str
-    share: float
-    """How far the fans stand out from the room, from 0 to 1."""
-    good_from: float
-    """On the same bar."""
-    good: bool
-    can_go_on: bool
-    hint: str
-    waits: str
-    """How long the fans run like this until the test ends by itself."""
 
 
 @dataclass(frozen=True)
@@ -913,6 +934,10 @@ class Pages(Protocol):
 
     def start_test(self) -> None: ...
     def stop_test(self) -> None: ...
+    def check_position(self) -> None:
+        """Run only the first part of the sound test, on the Microphone page."""
+        ...
+
     def check_place(self) -> None: ...
     def go_on_anyway(self) -> None:
         """Test although the microphone hears the fans only a little."""

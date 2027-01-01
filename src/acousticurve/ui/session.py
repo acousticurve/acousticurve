@@ -27,7 +27,7 @@ from ..measure.model import (
     SoundTestResult,
     Wish,
 )
-from ..measure.soundtest import estimate_range, fan_shares
+from ..measure.soundtest import CheckedPlace, estimate_range, fan_shares
 from ..profile.store import Profile
 from ..sensors.export import Period
 from ..settings import Settings, UpdateState, load_settings, save_settings
@@ -58,6 +58,7 @@ from .pages import (
     Next,
     OpenedLine,
     Page,
+    PositionCheck,
     RailStep,
     RecordingPage,
     ReportPanel,
@@ -71,6 +72,7 @@ from .pages import (
     UpdatePanel,
     Water,
 )
+from .position import Heard, Position
 from .recording import Recording
 from .report import Report
 from .results import (
@@ -87,7 +89,6 @@ from .running import RunningTest
 from .saved import Opened, Saved
 from .services import (
     CoolingSetup,
-    LiveMicrophone,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
@@ -152,6 +153,8 @@ class _Ended:
     by_microphone: bool = False
     still: str = ""
     """That a fan does not turn, although the user's settings are back."""
+    place: CheckedPlace | None = None
+    """Of a check of the microphone's position, which has no result."""
 
 
 class Session:
@@ -239,6 +242,8 @@ class Session:
         self.closing = False
 
         self._test: RunningTest | None = None
+        self._position = Position()
+        """The check of the microphone's position alone."""
         self._stopping = False
         self._wishes: SimpleQueue[Wish] = SimpleQueue()
         self._cancelled = threading.Event()
@@ -334,11 +339,18 @@ class Session:
 
     @property
     def testing(self) -> bool:
-        return self._test is not None or self._cooling.running is not None
+        return self._listening is not None or self._cooling.running is not None
+
+    @property
+    def _listening(self) -> RunningTest | None:
+        """The sound test, or only the first part of it."""
+        return self._test or self._position.running
 
     @property
     def _tested_page(self) -> Page:
         """Where the test runs."""
+        if self._position.running is not None:
+            return "microphone"
         return "test" if self._cooling.running is None else "cooling"
 
     def _files(self) -> tuple[str, str]:
@@ -445,6 +457,8 @@ class Session:
         if self.page not in _ASIDE:
             self._came_from = self.page
         self._sharing = False
+        if self.page == "microphone" != page:
+            self._position.fresh = False
         if page not in ("cooling", *_ASIDE):
             # Also by way of those, which lead back to it.
             self._cooling.left()
@@ -476,7 +490,7 @@ class Session:
         )
 
     def status(self) -> FansStatus:
-        if self._test is not None and self._test.lost:
+        if self._listening is not None and self._listening.lost:
             return FansStatus("lost", "Fans may be stopped", "Start FanControl now")
         cooling = self._cooling.running
         if cooling is not None and cooling.lost:
@@ -497,10 +511,81 @@ class Session:
 
     def microphone_page(self) -> MicrophonePage:
         page = self._microphones.page()
+        check = self._position.page(
+            self._plan(),
+            self._why_not_start(),
+            self._heard_with,
+            stopping=self._stopping,
+        )
+        page = replace(page, check=self._with_fans(check))
+        if check.running:
+            return replace(page, next=check.next)
         label = _CHECK_TOGETHER if self._checking else self._remaining_label()
         if self._resuming and label:
             return replace(page, next=replace(page.next, label=label))
         return page
+
+    @property
+    def _heard_with(self) -> Heard:
+        return self._microphones.device_name, self._microphones.kind
+
+    def _with_fans(self, check: PositionCheck) -> PositionCheck:
+        """What became of them after it, for as long as its finding is shown."""
+        if check.running or not self._position.was_latest:
+            return check
+        about = self._about_fans
+        if not self._position.is_shown and (about is None or about.mark != "problem"):
+            return check
+        fans = [about or Message("good", "", back_text(self._unseen))]
+        if not self._restart_covered:
+            fans.append(Message("unknown", "", _AFTER_A_RESTART))
+        return replace(check, messages=(*check.messages, *fans))
+
+    def check_position(self) -> None:
+        microphone, found = self._microphones.running, self._fans.found
+        if self.testing or self.closing or microphone is None or found is None:
+            return
+        if self._why_not_start() is not None:
+            return
+        plan = self._plan()
+        names = {f.identifier: f.name for f in found.fans}
+        tested = listed([names[fan] for fan in plan.fans])
+        _logger.info("Position check with %s, %s", tested, plan.microphone_kind)
+        test = RunningTest(plan, names, self._clock, only_position=True)
+        link = self._take(found, plan.fans, self._fans.show)
+        self._position.begin(test)
+        self._go("microphone")
+
+        def progressed(progress: Progress) -> None:
+            self._inbox.put(lambda: show(progress))
+
+        def show(progress: Progress) -> None:
+            test.add(progress)
+            if progress.lost:
+                self._go("microphone")
+
+        def check() -> _Ended:
+            return _Ended(
+                None,
+                place=self._services.check_position(
+                    link, microphone, plan, progressed, self._cancelled
+                ),
+            )
+
+        self._on_fan_worker(link, check, self._position_ended)
+
+    def _position_ended(self, ended: _Ended) -> None:
+        test = self._position.running
+        self._stopping = False
+        _logger.info("The position check ended: %s", ended.text or "finished.")
+        self._after_test(
+            "" if ended.fans_back else ended.text,
+            ended.still,
+            late=test is not None and test.lost,
+        )
+        why = ended.text if ended.fans_back else ""
+        self._position.ended(ended.place, why, self._heard_with)
+        self._go("microphone")
 
     def live_page(self) -> LivePage:
         return self._microphones.live_page()
@@ -823,13 +908,28 @@ class Session:
 
         plan = replace(plan, on_heat=warmed)
 
+        def test_them() -> _Ended:
+            return _Ended(
+                self._services.run_sound_test(
+                    link, microphone, plan, progressed, self._cancelled
+                )
+            )
+
+        self._on_fan_worker(link, test_them, self._ended)
+
+    def _on_fan_worker(
+        self,
+        link: SharedLink,
+        work: Callable[[], _Ended],
+        ended: Callable[[_Ended], None],
+    ) -> None:
         def run() -> _Ended:
-            ended = self._run(link, microphone, plan, progressed)
+            how = self._run(link, work)
             self._inbox.put(lambda: self._covered(link.restart_covered))
-            return replace(ended, still=link.still)
+            return replace(how, still=link.still)
 
         self._fan_worker.submit(
-            run, self._ended, lambda text: self._ended(_Ended(None, text, False))
+            run, ended, lambda text: ended(_Ended(None, text, False))
         )
 
     def _take(
@@ -848,6 +948,7 @@ class Session:
             take_down(now)
             self._inbox.put(lambda: show(now))
 
+        self._position.was_latest = False
         self._recording.stop_export()  # it keeps the CPU and the disk at work
         self._updates.stop()
         self._stopping = False
@@ -868,26 +969,16 @@ class Session:
         )
         return self._link
 
-    def _run(
-        self,
-        link: FanLink,
-        microphone: LiveMicrophone,
-        plan: SoundTestPlan,
-        progressed: Callable[[Progress], None],
-    ) -> _Ended:
+    def _run(self, link: FanLink, work: Callable[[], _Ended]) -> _Ended:
         """On the worker's thread."""
         try:
-            return _Ended(
-                self._services.run_sound_test(
-                    link, microphone, plan, progressed, self._cancelled
-                )
-            )
+            return work()
         except SoundTestError as error:
             return _Ended(
                 error.result, str(error), error.fans_back, error.by_microphone
             )
         except Exception as error:
-            _logger.exception("the sound test failed")
+            _logger.exception("the test failed")
             try:
                 link.end()
             except FanControlError as failure:
@@ -1649,8 +1740,8 @@ class Session:
     @property
     def fans_left(self) -> Message | None:
         """What happened and what to do, while the fans are not back after a test."""
-        if self._test is not None and self._test.lost:
-            return Message("problem", f"{self._test.title}.", self._test.text)
+        if (test := self._listening) is not None and test.lost:
+            return Message("problem", f"{test.title}.", test.text)
         if self._cooling.running is not None and self._cooling.running.lost:
             return LOST
         return self._about_fans if self._fans_lost or self._untold else None

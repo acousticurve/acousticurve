@@ -13,6 +13,7 @@ from fake_cooling import no_cooling
 from acousticurve.analysis import FanResult, StepResult
 from acousticurve.audio.capture import MicrophoneError
 from acousticurve.audio.devices import InputDevice
+from acousticurve.dsp.airflow import Airflow
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.dsp.following import Series
@@ -32,12 +33,15 @@ from acousticurve.fancontrol.model import (
 )
 from acousticurve.measure.heat_history import HeatHistory, HeatPhase, PartHeat
 from acousticurve.measure.model import (
+    STOPPED,
     Place,
     Progress,
     SoundTestError,
     SoundTestPlan,
     SoundTestResult,
 )
+from acousticurve.measure.placement import Placement
+from acousticurve.measure.soundtest import CheckedPlace
 from acousticurve.pairs import ListenedPair
 from acousticurve.profile.store import FanToTest, Profile
 from acousticurve.sensors.recorder import Recorder
@@ -61,6 +65,9 @@ WEBCAM = InputDevice(1, "Microphone (HD Webcam)", 1, RATE)
 UMIK = InputDevice(2, "Umik-1  Gain: 18dB", 1, RATE)
 USB = InputDevice(3, "Microphone (USB Audio Device)", 1, RATE)
 MIXER = InputDevice(4, "Mixer Out 1 (Virtual Audio)", 1, RATE)
+GOOD_PLACE = CheckedPlace(
+    Placement("good", 20.0, 3, Airflow("none", False, 0.0, 0.0), ())
+)
 CALIBRATION = '"Sens Factor =-18.0dB, SERNO: 0"\n10 6\n20000 6\n'
 CPU, GPU = "/amdcpu/0/temperature/0", "/gpu-nvidia/0/temperature/0"
 BACK = (
@@ -210,6 +217,9 @@ class Rig:
         self.on_progress: Callable[[Progress], None] = lambda progress: None
         self.outcome: SoundTestResult | Exception | None = None
         self.release = threading.Event()
+        self.checked: CheckedPlace | Exception = GOOD_PLACE
+        """What a check of the position finds."""
+        self.checks = 0
         self.ahead_s = 0.0
         self.connects = 0
         self.told = Told()
@@ -231,6 +241,7 @@ class Rig:
                 open_microphone=self.open,
                 connect=self.connect,
                 run_sound_test=self.run,
+                check_position=self.check,
                 save_profile=self.save,
                 load_latest=lambda: self.latest,
                 save_report=lambda place, result, said: None,
@@ -303,6 +314,28 @@ class Rig:
             raise self.outcome
         assert self.outcome is not None
         return self.outcome
+
+    def check(
+        self,
+        link: FanLink,
+        microphone: LiveMicrophone,
+        plan: SoundTestPlan,
+        on_progress: Callable[[Progress], None],
+        cancelled: threading.Event,
+    ) -> CheckedPlace:
+        self.checks += 1
+        self.plan, self.on_progress, self.cancelled = plan, on_progress, cancelled
+        link.read()
+        on_progress(Progress("microphone", "Checking your microphone", 0, 3, "Loud."))
+        while not self.release.wait(0.005):
+            if cancelled.is_set() and not self.hangs:
+                link.end()
+                raise SoundTestError(STOPPED)
+        self.release.clear()
+        link.end()
+        if isinstance(self.checked, Exception):
+            raise self.checked
+        return self.checked
 
     def save(self, result: SoundTestResult, path: Path | None) -> Path:
         if self.save_error is not None:

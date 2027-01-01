@@ -13,6 +13,7 @@ import pytest
 import running_pc
 from cooling_pc import FakeMeter
 from fake_fancontrol import Clock
+from fake_link import nobody_checks
 from running_pc import RunningPC
 from test_curves_samples import FRONT, profile, sound
 from typical_pcs import TYPICAL_PCS, UNSEEN_CARDS, TypicalPC
@@ -132,6 +133,7 @@ class Window:
                 open_microphone=lambda device, on_block: pc,
                 connect=lambda told: pc.link,
                 run_sound_test=lambda *given: latest.result,
+                check_position=nobody_checks,
                 save_profile=lambda result, path: folder / "Results.json",
                 load_latest=lambda: latest,
                 save_report=lambda place, result, said: None,
