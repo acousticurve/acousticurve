@@ -452,11 +452,11 @@ class Saved:
                 back = Next("Go back to your own config", why, not why)
             else:
                 config += f" {to_go_back('')}"
-        chosen = self._entry(self._chosen)
+        chosen, today = self._entry(self._chosen), self._today()
         return SavedPage(
             text=_TEXT if self._entries or not self._looked else _EMPTY,
             looking=not self._looked,
-            rows=tuple(self._row(entry) for entry in self._entries),
+            rows=tuple(self._row(entry, today) for entry in self._entries),
             chosen=self._chosen if chosen is not None else "",
             choice=None if chosen is None else self._choice(chosen),
             news=self._news,
@@ -465,18 +465,18 @@ class Saved:
             asks_to_go_back=self._asks == "back" and back.enabled,
         )
 
-    def _row(self, entry: SavedEntry) -> SavedRow:
+    def _row(self, entry: SavedEntry, today: date) -> SavedRow:
         marks = self._marks(entry)
         loaded = self._loaded.get(_cooling_of(entry))
         before = self._rows.known.get(entry.key)
         limits = "" if before is None else before[1].limits
         fahrenheit = self._fans.fahrenheit
-        made_from = (entry, marks, loaded is None, fahrenheit, self._today())
+        made_from = (entry, marks, loaded is None, fahrenheit, today)
         if before is not None and before[0] == made_from:
             return before[1]
         if loaded is not None:
             limits = _limits(entry, loaded.result, fahrenheit=fahrenheit)
-        row = _row(entry, marks, limits, self._today())
+        row = _row(entry, marks, limits, today)
         self._rows.known[entry.key] = made_from, row
         return row
 

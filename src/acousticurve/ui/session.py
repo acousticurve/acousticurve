@@ -1338,6 +1338,8 @@ class Session:
         self._curves.forget()
         self._nothing, self._not_checked = None, ""
         self._resuming = self._checking = self._just_ended = False
+        if self._about_fans is not None and self._about_fans.mark != "problem":
+            self._about_fans = None  # good news of the test that was shown before
         self._can_save, self._saved, self._fan_shown = False, "", 0
         if page is not None:
             self._go(page)

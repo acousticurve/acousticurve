@@ -385,6 +385,29 @@ def test_a_new_test_takes_the_place_of_an_opened_one(full: SavedRig) -> None:
     assert result is not None and result.sound_file == "Results 3 April.json"
 
 
+def test_what_became_of_an_earlier_test_is_not_said_of_an_opened_one(
+    full: SavedRig,
+) -> None:
+    full.open_page()
+    window = full.session
+    window.show("cooling")
+    window.begin_cooling_afresh()
+    window.show_next()
+    full.until(lambda: window.testing)
+    full.link.never_ends = True
+    full.end_cooling(CHECKED)
+    assert window.fans_left is not None
+    full.link.never_ends = False
+    full.later(20)
+    full.until(lambda: window.fans_left is None)
+    assert "restored" in f"{window.cooling_page().messages}"
+    window.show("saved")
+    full.settle()
+    full.open_entry("Cooling 3 April.json")
+    texts = [f"{m.fact} {m.text}" for m in window.cooling_page().messages]
+    assert not any("restored" in text for text in texts)
+
+
 def test_nothing_is_opened_while_a_test_runs(full: SavedRig) -> None:
     full.open_page()
     session = full.session
