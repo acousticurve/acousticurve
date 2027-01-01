@@ -164,13 +164,14 @@ def judge_place(
         verdict = "not usable"
     _logger.info(
         "Microphone position: %s, fans %.1f dB above background noise, "
-        "%d tones, airflow %s (%.1f dB, gusts %.1f dB), %s",
+        "%d tones, airflow %s (%.1f dB, gusts %.1f dB, falls %.1f dB), %s",
         verdict,
         stands_out,
         tones,
         airflow.state,
         airflow.rise_db,
         airflow.gusts_db,
+        airflow.falls_db,
         ", ".join(findings) or "nothing else",
     )
     return Placement(

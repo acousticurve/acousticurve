@@ -43,6 +43,8 @@ class Airflow:
     """The rumble at the lowest pitches, against the room."""
     gusts_db: float
     """Between its quiet and its strong moments."""
+    falls_db: float = 0.0
+    """How much less the fans raised the pitches a few octaves higher."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -120,7 +122,7 @@ def judge_airflow(full: Moments, room: Moments, th: Thresholds) -> Airflow:
     else:
         state = "none"
     reaches = strong or _gusts_db(full.low_db) > th.max_spread_db
-    return Airflow(state, state == "blowing" and reaches, rise, gusts)
+    return Airflow(state, state == "blowing" and reaches, rise, gusts, falls)
 
 
 def _gusts_db(levels: Floats) -> float:

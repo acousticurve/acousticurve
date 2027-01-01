@@ -34,8 +34,9 @@ class Thresholds:
     air_rise_db: float = 10.0
     """How far a rumble at the lowest pitches must stand above the room to be moving
     air. The fans recorded in November raised them by at most 6 dB."""
-    air_falls_db: float = 8.0
-    """How much weaker that rumble is a few octaves higher; of fans it is not."""
+    air_falls_db: float = 5.0
+    """How much weaker that rumble is a few octaves higher; of fans it is not. Rather
+    low: without gusts it only makes air possible, and that costs another check."""
     air_cut_db: float = 16.0
     """The same for a microphone that leaves out the lowest pitches: there fans raise
     them by 14 to 18 dB less than the pitches above, and air raises both alike."""

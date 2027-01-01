@@ -13,7 +13,12 @@ from placement_sounds import (
     recordings,
 )
 
-from acousticurve.dsp.airflow import Airflow, detect_airflow
+from acousticurve.dsp.airflow import (
+    Airflow,
+    Moments,
+    detect_airflow,
+    judge_airflow,
+)
 from acousticurve.dsp.thresholds import Thresholds
 
 SEEDS = range(2)
@@ -106,3 +111,21 @@ def test_the_microphones_volume_does_not_matter() -> None:
 def test_silence_says_nothing_about_air() -> None:
     silence = np.zeros(8 * RATE)
     assert detect_airflow(silence, silence, RATE, Thresholds()).state == "unknown"
+
+
+def steady(lowest_db: float, middle_db: float) -> Moments:
+    """Levels that hardly change from one moment to the next."""
+    spread = np.random.default_rng(1).normal(0, 1, (64, 15))
+    middle = np.full(64, middle_db)
+    return Moments(lowest_db + spread, lowest_db + spread, middle, middle)
+
+
+# Steady air need not be recognised for sure, but it must not be overlooked. 21.4 and
+# 8.4 are the lowest values of one microphone in one airstream; others may be lower.
+@pytest.mark.parametrize(
+    ("rise_db", "falls_db"), [(26.4, 11.0), (21.4, 8.4), (21.4, 6.0), (14.0, 6.0)]
+)
+def test_a_steady_airstream_is_not_overlooked(rise_db: float, falls_db: float) -> None:
+    room = steady(-59, -75)
+    full = steady(-59 + rise_db, -59 + rise_db - falls_db)
+    assert judge_airflow(full, room, Thresholds()).state in ("possible", "blowing")
