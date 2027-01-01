@@ -5,11 +5,11 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from cooling_rig import CHECKED, CPU, GPU, HALF, WHOLE, CoolingRig
+from cooling_rig import CHECKED, CPU, GPU, HALF, PROPOSED, WHOLE, CoolingRig
 
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.ui.cooling import Cooling
-from acousticurve.ui.pages import CoolingPage, Next
+from acousticurve.ui.pages import CoolingPage, Next, Page
 from acousticurve.ui.services import CoolingSetup
 
 LIMITS = {CPU: 80.0, GPU: 80.0}
@@ -152,17 +152,75 @@ def test_a_check_without_new_speeds_says_why(rig: CoolingRig) -> None:
     assert "No fan was measured well enough." in said(page)
 
 
-def test_without_confirmed_speeds_there_are_no_curves_to_go_back_to(
-    rig: CoolingRig,
+@pytest.mark.parametrize("begun_on", ["curves", "cooling"])
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_a_stopped_check_leads_back_to_the_curves(
+    rig: CoolingRig, begun_on: Page, *, confirmed: bool
 ) -> None:
-    check_again(rig, WHOLE)
+    """Also to those that were calculated and never tried, where people may think that
+    they are gone."""
+    if confirmed:
+        # Slower speeds than the confirmed ones, so the curves need another check.
+        rig.proposed = lambda: replace(PROPOSED, checked=False)
+    rig.with_cooling(CHECKED if confirmed else WHOLE)
+    session = rig.session
+    session.show("curves")
+    rig.until(lambda: session.curves_page().state == "ready")
+    offered = session.curves_page().next
+    assert offered is not None and offered.label == "Check them now"
+    if begun_on == "cooling":
+        session.show("cooling")
+        session.change_cooling_limits()
+        rig.until(lambda: session.cooling_page().next.enabled)
+    session.show_next()
+    rig.until(lambda: bool(rig.setups))
     page = stop(rig)
-    assert rig.kept == [] and "curves are still there" not in said(page)
+    assert rig.kept == [] and page.title == "You stopped the test"
+    (about,) = [m for m in page.messages if m.fact == "Your curves are still there."]
+    assert ("not been tried together" in about.text) == (not confirmed)
+    assert ("You can save" in about.text) == (not confirmed)
+    assert page.next == Next("Back to your curves") and page.can_change_limits
+    session.show_next()
+    assert session.page == "curves"
+    rig.until(lambda: session.curves_page().state == "ready")
+    assert session.curves_page().next == offered
+    session.show("cooling")
+    assert "still there" not in said(session.cooling_page())
+
+
+def test_curves_that_cannot_be_calculated_are_not_promised(rig: CoolingRig) -> None:
+    check_again(rig, WHOLE)
+    rig.end_cooling(replace(STOPPED, notes=[NOT_CALCULATED]))
+    page = rig.session.cooling_page()
+    assert rig.kept == [] and "still there" not in said(page)
+    assert "No fan was measured well enough." in said(page)
     assert page.next.label == "Check the new speeds"
 
 
-def test_nor_if_their_limit_is_too_high_now(rig: CoolingRig) -> None:
-    check_again(rig, replace(CHECKED, limits={**LIMITS, CPU: 120.0}))
+def test_curves_stay_if_the_check_was_not_fair(rig: CoolingRig) -> None:
+    check_again(rig, WHOLE)
+    less = "The new speeds were not checked, because the CPU drew less power. Check."
+    rig.end_cooling(replace(STOPPED, notes=[less]))
+    page = rig.session.cooling_page()
+    assert "still there" in said(page) and "less power" in said(page)
+    assert page.next == Next("Back to your curves")
+
+
+def test_speeds_that_were_tried_and_not_confirmed_say_so(rig: CoolingRig) -> None:
+    hot = (
+        "The new speeds are not confirmed: with them, CPU Package got above its limit."
+    )
+    check_again(rig, replace(WHOLE, notes=[hot]))
+    page = stop(rig)
+    (about,) = [m for m in page.messages if m.fact == "Your curves are still there."]
+    assert "not confirmed" in about.text and "not been tried" not in about.text
+
+
+@pytest.mark.parametrize("earlier", [CHECKED, WHOLE])
+def test_a_limit_that_is_too_high_now_gives_no_curves(
+    rig: CoolingRig, earlier: CoolingResult
+) -> None:
+    check_again(rig, replace(earlier, limits={**LIMITS, CPU: 120.0}))
     page = stop(rig)
     assert page.title == "You stopped the test"
     assert "is too high" in said(page) and "still there" not in said(page)
