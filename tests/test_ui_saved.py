@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import ClassVar, override
 
 import pytest
+from assistants import ask, let_in
 from cooling_rig import CHECKED, HALF, WHOLE, CoolingRig
 from test_ui_session import EXHAUST, INTAKE, result_with
 
@@ -254,6 +255,21 @@ def test_an_opened_result_is_what_every_page_shows(full: SavedRig) -> None:
     session.show_next()
     full.settle()
     assert full.made_from == ("Results 3 April.json", "Cooling 3 April.json")
+
+
+def test_a_report_and_an_assistant_say_which_result_is_open(full: SavedRig) -> None:
+    full.open_page()
+    full.open_entry("Cooling 3 April.json")
+    window = full.session
+    window.show("settings")
+    window.open_report()
+    assert window.report_panel().parts[0].startswith("The result you opened: ")
+    let_in(window)
+    status = ask(window, "status")
+    sound, cooling = status["sound_test"], status["cooling_test"]
+    assert isinstance(sound, dict) and isinstance(cooling, dict)
+    assert sound["name_of_result_in_window"] == "Results 3 April"
+    assert cooling["name_of_result_in_window"] == "Cooling 3 April"
 
 
 @pytest.mark.parametrize(

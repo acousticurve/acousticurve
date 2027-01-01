@@ -33,17 +33,26 @@ class Report:
         """Where it is being saved."""
 
     def open(
-        self, results: ResultsPage, *, seen: bool, warmth: bool, cooling: bool
+        self,
+        results: ResultsPage,
+        *,
+        seen: bool,
+        earlier: bool,
+        warmth: bool,
+        cooling: bool,
     ) -> None:
-        """seen: the result is on the page behind the panel. warmth: it has the
-        temperatures. cooling: there is a cooling test too."""
+        """seen: the result is on the page behind the panel. earlier: it is not the
+        newest. warmth: it has the temperatures. cooling: there is a cooling test
+        too."""
         what = [
             "the measurements at each speed",
             "the average frequency spectrum of each recording",
         ]
         if warmth:
             what.append("the temperatures during the test")
-        name = "The result you are viewing" if seen else "Your latest result"
+        name = "Your latest result"
+        if seen or earlier:
+            name = "The result you are viewing" if seen else "The result you opened"
         result = f"{name}: {', '.join(what[:-1])}, and {what[-1]}."
         self._place = None
         self.panel = ReportPanel(

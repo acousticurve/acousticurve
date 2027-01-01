@@ -1268,6 +1268,7 @@ class Session:
             self._report.open(
                 self.results_page(),
                 seen=self.page == "results",
+                earlier=self._kept.line("results") is not None,
                 warmth=self.temperatures() is not None,
                 cooling=self._cooling.result is not None,
             )
@@ -1394,6 +1395,15 @@ class Session:
     @property
     def cooling_result(self) -> CoolingResult | None:
         return self._cooling.result
+
+    def open_results(self) -> tuple[str, str]:
+        """The names of the sound test and the cooling test that the window shows, as
+        in the list of saved results. Empty for one that is not there, and during a
+        test."""
+        if self.testing:
+            return "", ""
+        sound, cooling = self._files()
+        return sound.removesuffix(".json"), cooling.removesuffix(".json")
 
     def about_other_fans(self) -> Message | None:
         """What the pages of the cooling test and the curves say of the fans of now."""
