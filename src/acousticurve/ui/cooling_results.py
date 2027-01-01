@@ -365,6 +365,11 @@ def why_not_checked(result: CoolingResult) -> str:
     return next((note for note in result.notes if note.startswith(_UNCHECKED[0])), "")
 
 
+def without_new_speeds(result: CoolingResult) -> bool:
+    """A test that could not calculate any. Then the note goes on with the error."""
+    return why_not_checked(result).startswith(f"{_UNCHECKED[0]}. ")
+
+
 def is_unconfirmed(result: CoolingResult) -> bool:
     """A part got above its limit with every speed that was tried."""
     return bool(why_unconfirmed(result))

@@ -1785,8 +1785,10 @@ from 60% on: a fan that has stopped may not start by itself at slower speeds.
 says what to do if people only renamed it. A temperature is new if it would get a limit: of a CPU, GPU, RAM or drive.
 
 **A stopped check.** If a check is stopped before it has measured anything, the earlier result stays, with its confirmed
-speeds, in the window and in its file. The page says so, and its main button leads back to the curves. The same holds if the
-new speeds cannot be calculated. A round in which a part got too hot counts as measured.
+speeds, in the window and in its file. The same holds if the new speeds cannot be calculated. A round in which a part got too
+hot counts as measured. Whenever the earlier result gives curves, confirmed or not, the page says that they are still there,
+and its main button leads back to them. For unconfirmed ones it says what is missing. It promises none if the speeds of an
+unconfirmed result could not be calculated, as the curves could then be missing too.
 
 **A GPU that came after the test.** Curves wait until Windows has told whether there is a separate GPU, and cannot be saved
 or used before that. Each of the two steps of this look ends after about 20 seconds at most, also if a graphics driver hangs.

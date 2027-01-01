@@ -88,6 +88,23 @@ def test_another_rpm_leads_to_a_check_of_the_new_speeds(rig: CoolingRig) -> None
     assert not rig.setups[0].earlier.checked
 
 
+def test_a_stopped_check_still_says_that_a_fan_is_another_one(rig: CoolingRig) -> None:
+    """Its curves are there, but nobody may use them yet."""
+    rig.fit = CHECK
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    session.show("cooling")
+    session.show_next()
+    rig.until(lambda: session.testing)
+    rig.end_cooling(None, "You stopped the test.")
+    rig.read(2)
+    page = session.cooling_page()
+    assert page.next.label == "Check the new speeds"
+    texts = [f"{m.fact} {m.text}" for m in page.messages]
+    assert any("900 instead of 800 RPM" in text for text in texts)
+    assert not any("still there" in text for text in texts)
+
+
 def test_so_does_the_button_of_the_cooling_page(rig: CoolingRig) -> None:
     rig.fit = CHECK
     rig.with_cooling(CHECKED)

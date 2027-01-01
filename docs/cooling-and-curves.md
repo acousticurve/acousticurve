@@ -146,8 +146,8 @@ kept. **Continue the test** measures what is missing, also on another day. It fi
 because the room may be warmer or cooler than before.
 
 **Checking the new speeds again**, also with other limits, begins a new file, and the earlier result stays as it is. If
-you stop such a check before its first round is over, your earlier result also stays on the page. If its speeds were
-confirmed, **Back to your curves** leads back to them.
+you stop such a check before its first round is over, your earlier result also stays on the page, and **Back to your curves**
+leads back to its curves. If their speeds were never confirmed, **Check them now** is still there.
 
 You can't continue if the fans or temperatures in FanControl have changed in the meantime. The page then tells you what
 is different, and you start a new test.

@@ -56,6 +56,7 @@ from .cooling_results import (
     spins_from,
     under_load,
     why_not_checked,
+    without_new_speeds,
 )
 from .cooling_running import CoolingHeat, RunningCooling
 from .fans import Fans, Found
@@ -106,9 +107,7 @@ _NO_CURVES = Message(
     "It did not measure a separate GPU under load, or it is from before AcoustiCurve "
     "asked for one.",
 )
-_CURVES_STAY = Message(
-    "good", "Your curves are still there.", "The check has not changed them."
-)
+_CURVES_STAY = "Your curves are still there."
 _NO_SOUND = "Run the sound test first."
 _WHAT_HAPPENS = (
     "Your PC runs under heavy load while AcoustiCurve slows down your fans, together "
@@ -330,9 +329,15 @@ class Cooling:
         result = self.result
         if self.running is not None or result is None:
             return False
-        if self.too_high(result) or only_to_look(self.fit):
+        if only_to_look(self.fit):
             return False
-        return bool(result.checked) and self._gpu.gives_curves(result)
+        return bool(result.checked) and self._has_curves(result)
+
+    def _has_curves(self, result: CoolingResult) -> bool:
+        """The page of the curves shows some for it, confirmed or not."""
+        if not is_whole(result) or self.too_high(result):
+            return False
+        return self._gpu.gives_curves(result)
 
     @property
     def is_choosing(self) -> bool:
@@ -832,10 +837,14 @@ class Cooling:
         self._gpu.refused(ended.gpu)
         if not self._has_news:
             self._path = self._path_before
+            has_curves = self.result is not None and self._has_curves(self.result)
             if ended.result is not None:
                 self._why = ended.why or why_not_checked(ended.result)
+                has_curves = has_curves and not without_new_speeds(ended.result)
             # Else there is no more to say than what the page says of the result.
-            self._nothing = self.result is not None and bool(self.result.checked)
+            self._nothing = has_curves or (
+                self.result is not None and bool(self.result.checked)
+            )
         elif ended.result is not None:
             self.result = ended.result
         elif running is not None and running.result is not None:
@@ -875,8 +884,11 @@ class Cooling:
         text = "Nothing was measured."
         if result is not None:
             text = "No new speeds were measured, so your earlier result stays."
-            stay = (_CURVES_STAY,) if self.is_done else self.too_high(result)
-            messages += stay
+            if about_fans_now := fit_message(self.fit):
+                messages.append(about_fans_now)
+            if self._has_curves(result) and not only_to_look(self.fit):
+                messages.append(_curves_stay(result))
+            messages += self.too_high(result)
         if self._trouble:
             messages.append(Message("problem", "", self._trouble))
         return CoolingPage(
@@ -1026,7 +1038,7 @@ class Cooling:
 
     def _way_from_nothing(self) -> Way:
         if self._only_check and self.result is not None:
-            if self.is_done:
+            if self._has_curves(self.result) and not only_to_look(self.fit):
                 return Way(Next("Back to your curves"), "curves")
             return self._way_after(self.result)
         if (why := self._fans.why_not_ready()) is not None:
@@ -1100,6 +1112,20 @@ class Cooling:
         live = self.running is not None
         chart = self._chart.temperatures(fahrenheit=self._fans.fahrenheit, live=live)
         return chart if live or chart.lines else None
+
+
+def _curves_stay(result: CoolingResult) -> Message:
+    if result.checked:
+        return Message("good", _CURVES_STAY, "The check has not changed them.")
+    missing = "have not been tried together under load yet"
+    if result.checks or is_unconfirmed(result):
+        missing = "are not confirmed yet"
+    return Message(
+        "good",
+        _CURVES_STAY,
+        f"Their speeds {missing}. You can save the curves once a check has confirmed "
+        "them.",
+    )
 
 
 def _capital(text: str) -> str:
