@@ -155,6 +155,65 @@ def test_a_pump_may_hang_on_a_header_for_the_processors_cooler(tmp_path: Path) -
 UNPAIRED: dict[str, object] = {"Mode": 0, "Identifier": None}
 
 
+REMOVED: dict[str, object] = {"Mode": 2, "Identifier": None}
+HEADER = ("/lpc/chip/0/control/7", "/lpc/chip/0/fan/7")
+CARD = ("/gpu-nvidia/0/control/1", "/gpu-nvidia/0/fan/1")
+NVAPI = ("NVApiWrapper/0-AB123-A/control/2", "NVApiWrapper/0-AB123-A/fan/2")
+ADLX = ("ADLX/AMD Radeon RX/768/control", "ADLX/AMD Radeon RX/768/fan")
+HUB = ("/usbhid/hub/control/1", "/usbhid/hub/fan/1")
+
+
+@pytest.mark.parametrize(
+    ("ids", "pair", "percent", "rpm", "signal"),
+    [
+        (CARD, UNPAIRED, 40.0, 1200.0, True),
+        (NVAPI, UNPAIRED, 40.0, 1200.0, True),
+        (ADLX, UNPAIRED, 40.0, 1200.0, True),
+        pytest.param(CARD, UNPAIRED, 0.0, 0.0, True, id="a card that rests"),
+        pytest.param(CARD, UNPAIRED, None, 0.0, True, id="nobody knows the percent"),
+        pytest.param(CARD, UNPAIRED, 40.0, 0.0, False, id="it turns and shows 0"),
+        pytest.param(CARD, UNPAIRED, 40.0, None, False, id="no value"),
+        pytest.param(CARD, REMOVED, 40.0, 1200.0, False, id="removed by people"),
+        pytest.param(
+            CARD,
+            {"Mode": 2, "Identifier": CARD[1]},
+            40.0,
+            1200.0,
+            False,
+            id="left over",
+        ),
+        pytest.param(CARD, None, 40.0, 1200.0, False, id="an older config"),
+        pytest.param(CARD, {"Identifier": None}, 40.0, 1200.0, False, id="no mode"),
+        pytest.param(
+            HEADER, UNPAIRED, 40.0, 700.0, False, id="a header has no default"
+        ),
+        pytest.param(HEADER, UNPAIRED, 40.0, 0.0, False, id="a hub without rpm"),
+        pytest.param(HUB, UNPAIRED, 40.0, 700.0, False, id="nobody knows of others"),
+        (HEADER, {"Mode": 1, "Identifier": HEADER[1]}, 40.0, 0.0, True),
+        (HEADER, {"Identifier": HEADER[1]}, 40.0, 700.0, True),
+        (HEADER, {"Mode": 2, "Identifier": HEADER[1]}, 40.0, 700.0, False),
+    ],
+)
+def test_which_speed_sensor_belongs_to_a_fan(
+    tmp_path: Path,
+    ids: tuple[str, str],
+    pair: dict[str, object] | None,
+    percent: float | None,
+    rpm: float | None,
+    signal: bool,
+) -> None:
+    """As FanControl shows it: paired by people, by FanControl itself, or not at all."""
+    fan, speed = ids
+    # Driven by hand, as the fake shows what a curve asks for.
+    by_hand = control(fan, "It", PairedFanSensor=pair, ManualControl=True)
+    setup = Setup(tmp_path, with_controls(by_hand))
+    setup.fake.add(Sensor(fan, "Control", "Fan", "Some Device", percent))
+    setup.fake.add(Sensor(speed, "Rpm", "Fan", "Some Device", rpm))
+    link = setup.new_link()
+    assert [f.has_speed_signal for f in link.fans()] == [signal]
+    assert link.read().rpm == {fan: rpm if signal else None}
+
+
 @pytest.mark.parametrize(
     "entry",
     [

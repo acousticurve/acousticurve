@@ -488,7 +488,7 @@ reads it, **never changes it**, and speaks up only where a setting changes what 
 | Memory, Storage | temperatures of RAM and drives | off: they cannot be protected or measured |
 | Storage update interval (1 minute) | how often drives are read | a drive's temperature is not "settled" just because it has not been read again |
 | 0 % hardware curve override (`ZeroRPMOverride`) | at 0 %, FanControl hands an NVIDIA card's fans back to the card, which can then stop them when it is cool. By hand they cannot go below 30 % | off: no curve for such a fan may contain 0 %. On or off: never 1 to 29 % |
-| Paired speed sensor | which rpm belongs to which fan | none: the app cannot see the fan settle or stop. Suggest pairing it if a sensor is free |
+| Paired speed sensor | which rpm belongs to which fan. Since version 289 with a mode: 0 FanControl's own default, 1 paired by people, 2 removed by people | none: the app cannot see the fan settle or stop. Suggest pairing it if a sensor is free. Mode 0 without a sensor: a graphics card's fan has the sensor with its number, unless that shows 0 while the fan gets some speed. Mainboard fans have no default, says FanControl's author (issue 4310), and of other devices nobody knows: no rpm |
 | Calibration, start and stop % | the speeds at which the fan starts and stops, measured by FanControl | speeds below the stop value are silent: no need to record them |
 | Offset, minimum, maximum, step up and down | change what a curve asks for | set to neutral in the tests and in exported curves (done) |
 

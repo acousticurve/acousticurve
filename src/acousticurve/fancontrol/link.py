@@ -54,6 +54,7 @@ from .options import (
     stands_still_below,
     turns_from,
 )
+from .pairing import speed_sensor_of
 from .restore import (
     Session,
     TestedFan,
@@ -750,6 +751,7 @@ def _understand(
     inner = section(config, "FanControl")
     hardware = {s.identifier: s for s in sensors if s.kind == "Control"}
     speeds = {s.identifier: s.value for s in sensors if s.kind == "Rpm"}
+    known = {s.identifier: s for s in sensors}
     entries = {
         identifier: entry
         for entry in objects(inner.get("Controls"))
@@ -759,9 +761,9 @@ def _understand(
     fans: list[Fan] = []
     speed_sensors: dict[str, str] = {}
     for identifier, entry in entries.items():
-        if identifier is None or not _in_use(identifier, entry, speeds):
+        if identifier is None or not _in_use(identifier, entry, known):
             continue
-        paired = text(section(entry, "PairedFanSensor"), "Identifier")
+        paired = speed_sensor_of(identifier, entry, known)
         if paired is not None and speeds.get(paired) is not None:
             speed_sensors[identifier] = paired
         own_name = hardware[identifier].name
@@ -783,7 +785,7 @@ def _understand(
         for identifier, sensor in hardware.items()
         # Only the motherboard's: nothing can be plugged into a graphics card.
         if identifier.startswith("/lpc/")
-        and not _in_use(identifier, entries.get(identifier, {}), speeds)
+        and not _in_use(identifier, entries.get(identifier, {}), known)
     ]
     temperatures = list_temperatures(
         config,
@@ -855,7 +857,7 @@ def _own_speed(identifier: str) -> str:
 
 
 def _in_use(
-    identifier: str, entry: Mapping[str, object], speeds: Mapping[str, float | None]
+    identifier: str, entry: Mapping[str, object], sensors: Mapping[str, Sensor]
 ) -> bool:
     """Something drives it or it turns. Either will do: some fans send no speed. And
     unlike a header, a graphics card's fan is always there, although it often rests."""
@@ -863,8 +865,9 @@ def _in_use(
         return True
     if is_driven(entry):
         return True
-    paired = text(section(entry, "PairedFanSensor"), "Identifier")
-    return bool(speeds.get(paired or _own_speed(identifier)))
+    paired = speed_sensor_of(identifier, entry, sensors)
+    speed = sensors.get(paired or _own_speed(identifier))
+    return speed is not None and bool(speed.value)
 
 
 def _in_unit(celsius: float, fahrenheit: bool) -> str:
