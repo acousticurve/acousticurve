@@ -4,9 +4,11 @@ import ctypes
 import json
 import os
 import sys
+import time
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import numpy as np
@@ -309,3 +311,35 @@ def test_the_gpu_is_only_tried_in_the_app_where_windows_lists_one(
     found = services.look_for_gpu()
     assert found == GpuFound(separate, runs_load=separate is True)
     assert bool(tried) == (separate is True)
+
+
+def test_a_graphics_driver_that_hangs_ends_the_look_all_the_same(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else no curves could be saved, and no cooling test could start."""
+    over = Event()
+
+    def hangs() -> bool:
+        return over.wait(20)
+
+    monkeypatch.setattr(real_cooling, "has_separate_gpu", lambda: True)
+    monkeypatch.setattr(real_cooling, "has_graphics_card", hangs)
+    monkeypatch.setattr(real_cooling, "_LONGEST_TRY_S", 0.05)
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    began = time.monotonic()
+    found = services.look_for_gpu()
+    over.set()
+    assert found == GpuFound(separate=True, runs_load=False)
+    assert time.monotonic() - began < 10
+
+
+def test_what_goes_wrong_with_a_graphics_driver_is_not_lost(
+    pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def breaks() -> bool:
+        raise ZeroDivisionError("odd")
+
+    monkeypatch.setattr(real_cooling, "has_separate_gpu", lambda: True)
+    monkeypatch.setattr(real_cooling, "has_graphics_card", breaks)
+    services = real_cooling.real_cooling(tmp_path, tmp_path, pc.link.user_config)
+    assert services.look_for_gpu() == GpuFound(separate=True, runs_load=False)

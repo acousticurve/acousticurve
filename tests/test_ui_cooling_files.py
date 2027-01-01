@@ -68,6 +68,27 @@ def test_a_test_that_goes_on_stays_in_its_file(rig: CoolingRig) -> None:
     assert {path for _, path in rig.kept} == {rig.folder / "Cooling 27 December.json"}
 
 
+def test_so_does_one_that_was_stopped_in_its_check(rig: CoolingRig) -> None:
+    """All that is missing is the check, and there is nothing confirmed to keep."""
+    rig.with_cooling(replace(STOPPED, limits=CHECKED.limits))
+    rig.begin_cooling()
+    rig.until(lambda: bool(rig.setups))
+    rig.end_cooling(CHECKED)
+    assert [path for _, path in rig.kept] == [rig.folder / "Cooling 27 December.json"]
+
+
+def test_speeds_that_were_confirmed_before_the_stop_are_not_overwritten(
+    rig: CoolingRig,
+) -> None:
+    rig.with_cooling(replace(CHECKED, notes=STOPPED.notes))
+    rig.session.show("cooling")
+    rig.session.change_cooling_limits()
+    rig.begin_cooling()
+    rig.until(lambda: bool(rig.setups))
+    rig.end_cooling(CHECKED)
+    assert [path for _, path in rig.kept] == [None]
+
+
 def test_a_check_that_was_stopped_at_once_leaves_the_confirmed_speeds(
     rig: CoolingRig,
 ) -> None:
@@ -108,6 +129,7 @@ def test_the_words_about_the_stop_are_gone_later(rig: CoolingRig) -> None:
     rig.session.show("cooling")
     page = rig.session.cooling_page()
     assert page.next == Next("Create curves") and "still there" not in said(page)
+    assert page.measured == "Measured on 27 December"
 
 
 def test_a_check_that_broke_leaves_them_too(rig: CoolingRig) -> None:

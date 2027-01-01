@@ -168,6 +168,8 @@ class CoolingRig(Rig):
         self.asked = Asked()
         self.gpu = GpuFound(separate=True, runs_load=True)
         self.looks_for_gpu = 0
+        self.gpu_is_known = threading.Event()
+        self.gpu_is_known.set()
         self.gpu_trouble: GpuTrouble | None = None
         self.proposed: Callable[[], ProposedCurves] = lambda: PROPOSED
         self.curve_error: Exception | None = None
@@ -197,6 +199,7 @@ class CoolingRig(Rig):
 
     def look_for_gpu(self) -> GpuFound:
         self.looks_for_gpu += 1
+        self.gpu_is_known.wait(10)
         return self.gpu
 
     def prepare(self, link: LongTestLink, setup: CoolingSetup) -> _Run:

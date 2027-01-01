@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
+from queue import Empty, SimpleQueue
 
 from ..curves.builder import build_plan
 from ..curves.check import CurveCheck
@@ -48,6 +49,7 @@ _CHANGED = (
     "Your FanControl config has changed since these curves were calculated, so they "
     "are calculated again. Look at them once more, then save."
 )
+_LONGEST_TRY_S = 20.0
 
 _logger = logging.getLogger(__name__)
 
@@ -113,7 +115,27 @@ def _look_for_gpu() -> GpuFound:
     separate = has_separate_gpu()
     # This one asks the driver from within the app, and a broken driver can crash it. So
     # only where the other one, in a process of its own, got an answer.
-    return GpuFound(separate, runs_load=bool(separate) and has_graphics_card())
+    return GpuFound(separate, runs_load=bool(separate) and _runs_load())
+
+
+def _runs_load() -> bool:
+    """Whether wgpu can use a card. A driver that hangs or fails counts as no, as the
+    window waits for the answer."""
+    answers: SimpleQueue[bool] = SimpleQueue()
+
+    def ask() -> None:
+        try:
+            answers.put(has_graphics_card())
+        except Exception:
+            _logger.exception("the graphics card could not be tried")
+            answers.put(False)
+
+    threading.Thread(target=ask, name="graphics card", daemon=True).start()
+    try:
+        return answers.get(timeout=_LONGEST_TRY_S)
+    except Empty:
+        _logger.warning("the graphics driver did not answer")
+        return False
 
 
 class _Run:

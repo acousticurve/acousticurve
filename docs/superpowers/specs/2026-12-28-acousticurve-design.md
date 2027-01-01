@@ -1727,7 +1727,7 @@ together with its sound test. The app opens it again at the next start. A new te
 
 **Nothing is overwritten.** A test that goes on where it was stopped stays in its file. A check of the speeds, also with other
 limits, begins a new file once it has measured something, and the one before stays as it is. Curves already get a config of
-their own each time.
+their own each time. A test that was stopped during its check, before any speeds were confirmed, goes on in its file as well.
 
 **What belongs together.** A cooling result keeps the file name of its sound test, and a saved config those of both tests, in
 the app's own folder. For older files: the newest sound test from before the cooling test that has all its fans. An earlier
@@ -1785,7 +1785,12 @@ from 60% on: a fan that has stopped may not start by itself at slower speeds.
 says what to do if people only renamed it. A temperature is new if it would get a limit: of a CPU, GPU, RAM or drive.
 
 **A stopped check.** If a check is stopped before it has measured anything, the earlier result stays, with its confirmed
-speeds, in the window and in its file. The page says so, and its main button leads back to the curves.
+speeds, in the window and in its file. The page says so, and its main button leads back to the curves. The same holds if the
+new speeds cannot be calculated. A round in which a part got too hot counts as measured.
+
+**A GPU that came after the test.** Curves wait until Windows has told whether there is a separate GPU, and cannot be saved
+or used before that. Each of the two steps of this look ends after about 20 seconds at most, also if a graphics driver hangs.
+Going back to one's own config does not wait.
 
 **Interfaces.**
 
