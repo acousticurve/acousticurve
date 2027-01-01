@@ -45,11 +45,16 @@ def test_a_file_that_is_being_written_can_be_read_later(
 def test_a_file_that_another_program_has_for_itself(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse(*_: object, **_known: object) -> str:
-        raise PermissionError(13, "in use")
+    read = Path.read_text
+
+    def refuse(path: Path, encoding: str | None = None) -> str:
+        # Only this file: threads of other tests may still read theirs.
+        if path.name == "CACHE":
+            raise PermissionError(13, "in use")
+        return read(path, encoding=encoding)
 
     monkeypatch.setattr(Path, "read_text", refuse)
-    with pytest.raises(FanControlError):
+    with pytest.raises(FanControlError, match="in use"):
         noted_config(tmp_path)
 
 
