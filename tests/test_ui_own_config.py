@@ -1,6 +1,7 @@
 """Which config is the user's own, once one of the app's is in use."""
 
 import json
+import os
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
@@ -298,7 +299,7 @@ def test_the_sensors_of_the_app_are_known_after_a_restart(
     configs.remember(older, mine)
     configs.remember(ours, None, sensors=["Time/CPU (averaged)", "Mix/RAM (hottest)"])
     made = json.loads(record.read_text(encoding="utf-8"))
-    del made[str(older)]["sensors"]  # as version 0.1.2 wrote it
+    del made[os.path.normcase(older)]["sensors"]  # as version 0.1.2 wrote it
     record.write_text(json.dumps(made), encoding="utf-8")
     again = OwnConfigs(record)
     known = ("Time/CPU (averaged)", "Mix/RAM (hottest)")
