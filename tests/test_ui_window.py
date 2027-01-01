@@ -340,6 +340,20 @@ def test_people_say_with_the_keyboard_that_the_fans_are_the_same(
     assert "Yes, the same fans" not in window.names()
 
 
+def test_people_take_back_with_the_keyboard_that_a_fan_is_the_same(
+    opened: Open,
+) -> None:
+    window = opened("curves-said-same")
+    window.refresh()
+    assert window.find("Save as a new config").isEnabled()
+    assert "You said today that Rear exhaust is still the same fan." in window.names()
+    window.tab_to("I changed it")
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    assert "Save as a new config" not in window.names()
+    assert "Check the new speeds" in window.names()
+
+
 @pytest.mark.parametrize("text_scale", [1.0, 2.25])
 def test_both_answers_about_the_fans_are_inside_the_page(
     opened: Open, text_scale: float

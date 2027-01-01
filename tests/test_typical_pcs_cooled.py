@@ -10,12 +10,14 @@ from pathlib import Path
 from typing import override
 
 import pytest
+import running_pc
 from cooling_pc import FakeMeter
 from fake_fancontrol import Clock
 from running_pc import RunningPC
 from test_curves_samples import FRONT, profile, sound
 from typical_pcs import TYPICAL_PCS, UNSEEN_CARDS, TypicalPC
 
+from acousticurve.analysis import FanResult
 from acousticurve.fancontrol import restore, stall
 from acousticurve.measure.cooling import (
     CoolingProgress,
@@ -42,6 +44,21 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     monkeypatch.setattr(restore, "monotonic", clock)
     monkeypatch.setattr(stall, "monotonic", clock)
     return clock
+
+
+def shows_rpm(pc: TypicalPC, fan: str) -> bool:
+    sensor = fan.replace("/control/", "/fan/")
+    return any(s.identifier == sensor and s.value is not None for s in pc.sensors)
+
+
+def heard(pc: TypicalPC, result: FanResult, fan: str) -> FanResult:
+    """With the RPM that this fan of the PC has."""
+    full = running_pc._full_rpm([*pc.fans].index(fan)) if shows_rpm(pc, fan) else None
+    steps = [
+        replace(step, rpm=None if full is None else full * step.percent / 100)
+        for step in result.steps
+    ]
+    return replace(result, identifier=fan, steps=steps)
 
 
 class Window:
@@ -92,7 +109,9 @@ class Window:
         self.fans = [*pc.pc.fans[:2]]
         sounds = profile(
             *(
-                replace(sound(FRONT, bad=[(45, 55)]), identifier=fan, name=names[fan])
+                heard(
+                    typical, replace(sound(FRONT, bad=[(45, 55)]), name=names[fan]), fan
+                )
                 for fan in self.fans
             )
         )
@@ -137,6 +156,14 @@ class Window:
             assert time.monotonic() < deadline, "it never happened"
             self.session.pump()
             time.sleep(0.002)
+
+    def second(self) -> None:
+        """One more reading of the fans."""
+        before = self.session.readings
+        self.pc.sleep(1)
+        self._ahead_s += 1.01
+        self.until(lambda: self.session.readings is not before)
+        self.session.pump()
 
     def run(self) -> None:
         """Once the PC is cool enough, press the main button and wait for the end."""
@@ -223,6 +250,11 @@ def saved_curves(window: Window) -> CurvesPage:
     session = window.session
     session.show("curves")
     window.until(lambda: session.curves_page().state == "ready")
+    for _ in range(60):
+        # After a restart, it first compares the fans.
+        if (following := session.curves_page().next) is None or following.enabled:
+            break
+        window.second()
     session.show_next()
     window.until(lambda: session.curves_page().state != "saving")
     return session.curves_page()

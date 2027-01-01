@@ -306,7 +306,8 @@ percentage. It does this after each start, also for your newest result. What you
 | A fan or a temperature that is gone or has another name, or a new fan | Look at the result. For new curves, start a new test. If you only renamed it, give it its old name in FanControl. |
 
 If you answer **No, I changed them**, you have to check the new speeds as well. If you answer **Yes, the same fans**, the app
-remembers it for this result.
+remembers it, so that it doesn't ask again after every start. The page then says when you said so. If you change the fan
+later, press **I changed it** there. The app may not notice it by itself.
 
 **It can't recognise every new fan:** one that runs at about the same RPM looks like the old one. Run both tests again after
 you change a fan.

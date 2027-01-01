@@ -176,6 +176,7 @@ type DemoState = Literal[
     "curves-impossible",
     "curves-other-fans",
     "curves-same-fans",
+    "curves-said-same",
     "cooling-other-fan",
     "cooling-same-fans",
     "cooling-earlier",
@@ -771,7 +772,7 @@ def _add_earlier(
         path = folder / f"Results {day}.json"
         heard = library.add_sound(SavedResult(sound, path), begun)
         done = begun + timedelta(hours=3)
-        saved = SavedCooling(cooling, folder / f"Cooling {day}.json", done.date())
+        saved = SavedCooling(cooling, folder / f"Cooling {day}.json", done.date(), done)
         cooled = library.add_cooling(saved, done, heard, name)
         library.add_curves(
             folder / f"{curves}.json", done + timedelta(minutes=4), cooled
@@ -1032,6 +1033,10 @@ class DemoSession(Session):
                 cooling.fits.append((whole, Fit("check", (why,))))
             case "curves-same-fans" | "cooling-same-fans" | "saved-same-fans":
                 cooling.unseen = "Rear exhaust"
+            case "curves-said-same":
+                cooling.unseen = "Rear exhaust"
+                fans = [fan for fan in whole.fans.items() if fan[1] == cooling.unseen]
+                cooling.library.remember_same_fans(fans, datetime.min)
             case "saved-in-use":
                 cooling.current = f"{_EARLIER_CURVES}.json"
             case _:
@@ -1045,7 +1050,10 @@ class DemoSession(Session):
             "cooling-earlier",
         ) or (state.startswith(("curves", "saved")) and state != "curves-none"):
             cooling.latest = SavedCooling(
-                whole, folder / "Cooling 29 December.json", datetime.now().date()
+                whole,
+                folder / "Cooling 29 December.json",
+                datetime.now().date(),
+                datetime.now() - timedelta(minutes=5),
             )
         if state in ("cooling-check-failed", "cooling-same-fans"):
             unchecked = replace(whole, checks=(), checked={})

@@ -17,11 +17,12 @@ from .comparison import (
     fit_notes,
     only_to_look,
     question,
+    said_line,
     waits_for_fans,
 )
 from .curves import Curves, to_go_back
 from .fans import Fans
-from .fit import FanFit, FanKey, Fit
+from .fit import FanFit, FanKey, Fit, SameFan
 from .library import Kind, Library, SavedEntry
 from .pages import (
     Message,
@@ -192,6 +193,7 @@ class Saved:
             self._refresh()
         if self._is_open:
             self._compare_some()
+        self._forget_wrong()
 
     def line(self, page: Page) -> OpenedLine | None:
         """For the pages that show a result: that it is not the newest one."""
@@ -230,11 +232,11 @@ class Saved:
         return next((one for one in self._entries if one.key == key), None)
 
     def _refresh(self) -> None:
-        def work() -> tuple[Sequence[SavedEntry], Mapping[FanKey, datetime]]:
+        def work() -> tuple[Sequence[SavedEntry], Mapping[FanKey, SameFan]]:
             return self._library.entries(), self._library.same_fans()
 
         def found(
-            there: tuple[Sequence[SavedEntry], Mapping[FanKey, datetime]],
+            there: tuple[Sequence[SavedEntry], Mapping[FanKey, SameFan]],
         ) -> None:
             entries, same = there
             self._comparison.remember(same)
@@ -387,15 +389,29 @@ class Saved:
             self.say_of_fans(loaded.cooling, same)
 
     def say_of_fans(self, cooling: SavedCooling, same: bool) -> None:
-        fans = self._comparison.answer(cooling, same=same)
-        if not same or not fans:
+        fans, made = self._comparison.answer(cooling, same=same), cooling.saved
+        self._forget_wrong()
+        if not same or not fans or made is None:
             return
 
         def failed(why: str) -> None:
             _logger.warning("the answer about the fans was not remembered: %s", why)
 
         self._worker.submit(
-            lambda: self._library.remember_same_fans(fans), lambda _: None, failed
+            lambda: self._library.remember_same_fans(fans, made),
+            lambda _: None,
+            failed,
+        )
+
+    def _forget_wrong(self) -> None:
+        if not (fans := self._comparison.to_forget()):
+            return
+
+        def failed(why: str) -> None:
+            _logger.warning("an answer about the fans was not forgotten: %s", why)
+
+        self._worker.submit(
+            lambda: self._library.forget_same_fans(fans), lambda _: None, failed
         )
 
     @property
@@ -578,6 +594,7 @@ class Saved:
             asks=self._asks == "use" and use.enabled,
             messages=tuple(messages),
             same_fans=question(self._asked(entry), use),
+            said_same=said_line(fit, self._today()) if use.label else "",
         )
 
     def _way_to_open(self, entry: SavedEntry) -> Next:

@@ -38,6 +38,7 @@ from .comparison import (
     fit_notes,
     only_to_look,
     question,
+    said_line,
     waits_for_fans,
 )
 from .cooling_advice import (
@@ -917,7 +918,12 @@ class Cooling:
             page = self._before()
         else:
             page = self._after(self.result, about_fans, back)
-        return replace(page, same_fans=question(self.asked, page.next))
+        begins = self._goes_on and self.way().leads_to == "begin"
+        return replace(
+            page,
+            same_fans=question(self.asked, page.next),
+            said_same=said_line(self.fit, self._today()) if begins else "",
+        )
 
     def _nothing_page(self, about_fans: Message | None, back: str) -> CoolingPage:
         messages: list[Message] = [] if about_fans is None else [about_fans]

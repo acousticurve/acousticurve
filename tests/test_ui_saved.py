@@ -68,7 +68,8 @@ class SavedRig(CoolingRig):
     def add_cooling(
         self, result: CoolingResult, name: str, made: datetime, sound: str
     ) -> str:
-        saved = SavedCooling(result, self.folder / f"{name}.json", made.date())
+        path = self.folder / f"{name}.json"
+        saved = SavedCooling(result, path, made.date(), made)
         return self.library.add_cooling(saved, made, sound)
 
     def fill(self) -> None:
@@ -487,6 +488,15 @@ def test_people_say_whether_the_fans_of_a_row_are_the_same(
     assert choice.use.enabled == same
     assert ("Other fans" in full.row(full.config).marks) != same
     assert [*full.library.same_fans()] == ([unseen.key] if same else [])
+    if same:
+        assert "that Intake is still the same fan." in choice.said_same
+        assert full.choose("Cooling 3 April.json").said_same == ""
+        full.choose(full.config)
+        full.session.answer_same_fans(False)
+        full.settle()
+        choice = full.choose(full.config)
+        assert choice.said_same == "" and not choice.use.enabled
+        assert [*full.library.same_fans()] == []
 
 
 def test_a_config_that_was_changed_is_not_called_confirmed(full: SavedRig) -> None:

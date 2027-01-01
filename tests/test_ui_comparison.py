@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -20,10 +20,11 @@ from acousticurve.ui.comparison import (
     fit_message,
     fit_notes,
     question,
+    said_line,
     waits_for_fans,
 )
 from acousticurve.ui.fans import Found
-from acousticurve.ui.fit import FanFit, Fit
+from acousticurve.ui.fit import FanFit, Fit, SameFan
 from acousticurve.ui.pages import Next
 from acousticurve.ui.services import SavedCooling, SavedResult
 
@@ -215,20 +216,27 @@ def test_a_busy_fan_is_asked_about_after_a_minute() -> None:
     now.comparison.remember({})
     now.read(fit_with(BLIND, BUSY))
     assert asked_about(now) == ["Intake"]
-    now.seconds += 61
+    for _ in range(60):
+        now.read(fit_with(BLIND, BUSY))
     assert asked_about(now) == ["Intake", "CPU fan"]
+    now.seconds += 60
+    now.read(fit_with(BLIND, BUSY))
+    assert asked_about(now) == ["Intake"], "the PC slept, and may have been open"
 
 
-def test_a_yes_counts_for_every_result_from_before_it() -> None:
+def test_a_yes_counts_for_this_result_and_those_until_now() -> None:
     now = Now()
     now.comparison.remember({})
     now.read(fit_with(BLIND))
     assert now.comparison.answer(SAVED, same=True) == [BLIND.key]
     fit = now.comparison.of(SAVED, SOUND)
     assert fit is not None and fit.answer == "fits" and asked_about(now) == []
-    other = saved(WHOLE)
-    fit = now.comparison.of(other, SOUND)
+    newer = replace(saved(WHOLE), saved=MADE + timedelta(days=1))
+    fit = now.comparison.of(newer, SOUND)
     assert fit is not None and fit.answer == "fits"
+    older = replace(saved(replace(WHOLE)), saved=MADE - timedelta(days=1))
+    fit = now.comparison.of(older, SOUND)
+    assert fit is not None and fit.answer == "cannot-tell", "maybe another fan then"
     later = replace(saved(replace(WHOLE)), saved=datetime.now() + timedelta(days=1))
     fit = now.comparison.of(later, SOUND)
     assert fit is not None and fit.answer == "cannot-tell"
@@ -236,17 +244,19 @@ def test_a_yes_counts_for_every_result_from_before_it() -> None:
 
 def test_a_yes_from_an_earlier_start_is_not_asked_for_again() -> None:
     now = Now()
-    now.comparison.remember({BLIND.key: MADE + timedelta(days=1)})
+    now.comparison.remember({BLIND.key: SameFan(MADE, MADE + timedelta(days=1))})
     fit = now.read(fit_with(BLIND))
     assert fit is not None and fit.answer == "fits" and asked_about(now) == []
 
 
 def test_a_difference_counts_more_than_a_yes() -> None:
     now = Now()
-    now.comparison.remember({BLIND.key: MADE + timedelta(days=1)})
+    now.comparison.remember({BLIND.key: SameFan(MADE, MADE + timedelta(days=1))})
     other = replace(BLIND, answer="check", why="Intake runs at 900 RPM.")
     fit = now.read(Fit("check", (other.why,), (other,)))
     assert fit is not None and fit.answer == "check"
+    assert now.comparison.to_forget() == {BLIND.key}
+    assert now.comparison.to_forget() == set()
 
 
 def test_a_no_is_a_difference() -> None:
@@ -257,6 +267,26 @@ def test_a_no_is_a_difference() -> None:
     fit = now.comparison.of(SAVED, SOUND)
     assert fit is not None and fit.answer == "check" and asked_about(now) == []
     assert "Intake" in fit.why[0]
+
+
+def test_people_take_back_what_they_said() -> None:
+    now = Now()
+    said = MADE + timedelta(days=1)
+    earlier = {BLIND.key: SameFan(MADE, said)}
+    now.comparison.remember(earlier)
+    fit = now.read(fit_with(BLIND))
+    assert said_line(fit, said.date()) == (
+        "You said today that Intake is still the same fan."
+    )
+    assert "on 2 May" in said_line(fit, date(2026, 6, 1))
+    now.comparison.answer(SAVED, same=False)
+    fit = now.comparison.of(SAVED, SOUND)
+    assert fit is not None and fit.answer == "check" and said_line(fit, MADE) == ""
+    assert now.comparison.to_forget() == {BLIND.key}
+    now.comparison.remember(earlier)  # read before it was forgotten there
+    other = replace(saved(WHOLE), saved=MADE + timedelta(hours=1))
+    fit = now.comparison.of(other, SOUND)
+    assert fit is not None and fit.answer == "cannot-tell"
 
 
 def test_it_is_said_which_of_the_two_tests_is_newer() -> None:

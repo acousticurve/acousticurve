@@ -44,6 +44,7 @@ Item {
 
         SameFans {
             asked: panel.choice.same_fans ?? null
+            saidSame: panel.choice.said_same ?? ""
             width: parent.width
 
             onSaid: same => panel.saysOfFans(same)

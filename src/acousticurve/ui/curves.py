@@ -4,6 +4,7 @@ import logging
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from datetime import date
 from itertools import pairwise
 from typing import Literal
 
@@ -18,6 +19,7 @@ from .comparison import (
     fit_notes,
     only_to_look,
     question,
+    said_line,
     waits_for_fans,
 )
 from .cooling import Way
@@ -93,6 +95,7 @@ class Curves:
         files: Callable[[], tuple[str, str]],
         fit: Callable[[], Fit | None],
         asked: Callable[[], Sequence[FanFit]],
+        today: Callable[[], date],
     ) -> None:
         """worker: the thread that FanControl has. sound, cooling: the latest tests.
         way_to_check: what the cooling page offers for trying the speeds together.
@@ -104,6 +107,7 @@ class Curves:
         not known. asked: those of which only people can say so."""
         self._fit = fit
         self._asked = asked
+        self._today = today
         self._files = files
         self._can_change_limits = can_change_limits
         self._too_high = too_high
@@ -696,6 +700,7 @@ class Curves:
             notes,
             can_change_limits=not self.is_busy and self._can_change_limits(cooling),
             same_fans=question(asked, following),
+            said_same="" if following is None else said_line(fit, self._today()),
         )
 
 

@@ -4,7 +4,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from cooling_results import CHECKED, CPU, GPU, HALF, WHOLE
@@ -267,7 +267,9 @@ class CoolingRig(Rig):
 
     def with_cooling(self, result: CoolingResult) -> None:
         path = self.folder / "Cooling 27 December.json"
-        self.latest_cooling = SavedCooling(result, path, date(2026, 12, 27))
+        self.latest_cooling = SavedCooling(
+            result, path, date(2026, 12, 27), datetime(2026, 12, 27, 12)
+        )
         self.with_sound()
         self.until(lambda: self.session.cooling_page().fans != ())
         if self.gpu_is_known.is_set():

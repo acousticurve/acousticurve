@@ -510,6 +510,10 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
         lambda s: s.curves_page().same_fans is not None,
         True,
     ),
+    "curves-said-same": (
+        lambda s: s.curves_page().said_same,
+        "You said today that Rear exhaust is still the same fan.",
+    ),
     "cooling-same-fans": (
         lambda s: s.cooling_page().same_fans is not None,
         True,

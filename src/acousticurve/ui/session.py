@@ -201,6 +201,7 @@ class Session:
             self._files,
             lambda: self._cooling.fit,
             lambda: self._cooling.asked,
+            today,
         )
         self._kept = Saved(
             services.library,

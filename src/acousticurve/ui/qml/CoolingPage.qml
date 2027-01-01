@@ -135,11 +135,14 @@ PageFrame {
 
     Gap {
         size: 12
-        visible: page.cooling.same_fans ? true : false
+        visible: same.visible
     }
 
     SameFans {
+        id: same
+
         asked: page.cooling.same_fans
+        saidSame: page.cooling.said_same
         width: parent.width
 
         onSaid: same => page.actions.answer_same_fans(same)
