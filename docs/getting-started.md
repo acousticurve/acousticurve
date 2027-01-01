@@ -109,7 +109,7 @@ The Start page asks you once whether AcoustiCurve may check for new versions. **
 itself.** You can change your answer in **Settings**, where **Check now** looks at once, whatever you answered.
 
 - **What it does:** once a day while the app is open, it asks GitHub, where AcoustiCurve is published, for the list of
-  releases. It never does that during a test.
+  releases. It never does that during a test. If you start a test while the app is checking, the check ends.
 - **What GitHub gets to see:** the IP address of your PC, as with every website, and that the request comes from
   AcoustiCurve. Your results, sensor data and the version you use are not sent.
 - **If there is a new version,** the Start page and the left side of the window say so. **See what's new** opens its page on

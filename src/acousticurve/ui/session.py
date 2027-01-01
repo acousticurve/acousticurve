@@ -849,6 +849,7 @@ class Session:
             self._inbox.put(lambda: show(now))
 
         self._recording.stop_export()  # it keeps the CPU and the disk at work
+        self._updates.stop()
         self._stopping = False
         self._about_fans = None
         self._unseen = [
