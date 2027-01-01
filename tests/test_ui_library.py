@@ -354,35 +354,50 @@ def test_the_times_of_the_files_count_on_that_day_only(
 # The same fans, as people say
 
 INTAKE_FAN = ("b", "Intake")
+MAY = datetime(2026, 5, 1, 10)
+"""When the result was made at which people said it."""
 
 
 def test_what_people_say_about_their_fans_stays(folder: Folder) -> None:
     assert folder.library.same_fans() == {}
     before = datetime.now()
-    folder.library.remember_same_fans([INTAKE_FAN])
-    folder.library.remember_same_fans([("c", "Für vorne")])
+    folder.library.remember_same_fans([INTAKE_FAN], MAY)
+    folder.library.remember_same_fans([("c", "Für vorne")], MAY)
     sound = folder.sound("Results 1 May", "2026-05-01T10:00")
     folder.library.rename(sound, "Old case")
     folder.library.remember_opened(sound, "")
     found = folder.opened_again().same_fans()
     assert found.keys() == {INTAKE_FAN, ("c", "Für vorne")}
-    assert all(before <= said <= datetime.now() for said in found.values())
+    for one in found.values():
+        assert one.result == MAY and before <= one.said <= datetime.now()
     assert folder.opened_again().opened() == (sound, "")
 
 
-def test_people_can_say_it_again_for_a_later_result(
-    folder: Folder, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    folder.library.remember_same_fans([INTAKE_FAN])
+def test_people_can_say_it_again_at_another_result(folder: Folder) -> None:
+    folder.library.remember_same_fans([INTAKE_FAN], MAY)
     (first,) = folder.library.same_fans().values()
-    folder.library.remember_same_fans([INTAKE_FAN])
+    folder.library.remember_same_fans([INTAKE_FAN], datetime(2026, 7, 9))
     (second,) = folder.library.same_fans().values()
-    assert second > first
+    assert second.said > first.said and second.result == datetime(2026, 7, 9)
+
+
+def test_what_turned_out_to_be_wrong_is_forgotten(folder: Folder) -> None:
+    side = ("c", "Side")
+    folder.library.remember_same_fans([INTAKE_FAN, side], MAY)
+    folder.library.forget_same_fans([INTAKE_FAN, ("d", "Nobody")])
+    assert [*folder.opened_again().same_fans()] == [side]
 
 
 @pytest.mark.parametrize(
     "same",
-    ["5", "[5]", '[{"identifier": "a", "name": "A", "said": "soon"}]', "[{}]", "null"],
+    [
+        "5",
+        "[5]",
+        '[{"identifier": "a", "name": "A", "result": "", "said": "soon"}]',
+        '[{"identifier": "a", "name": "A", "said": "2026-05-01T10:00"}]',
+        "[{}]",
+        "null",
+    ],
 )
 def test_strange_answers_lose_no_names(folder: Folder, same: str) -> None:
     sound = folder.sound("Results 1 May", "2026-05-01T10:00")
@@ -397,7 +412,7 @@ def test_strange_answers_lose_no_names(folder: Folder, same: str) -> None:
 def test_answers_that_cannot_be_read_now_are_no_answers(
     folder: Folder, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    folder.library.remember_same_fans([INTAKE_FAN])
+    folder.library.remember_same_fans([INTAKE_FAN], MAY)
 
     def locked(path: Path) -> bytes:
         raise PermissionError("in use")
@@ -406,7 +421,7 @@ def test_answers_that_cannot_be_read_now_are_no_answers(
         held.setattr(Path, "read_bytes", locked)
         assert folder.library.same_fans() == {}
         with pytest.raises(PermissionError):
-            folder.library.remember_same_fans([("c", "Side")])
+            folder.library.remember_same_fans([("c", "Side")], MAY)
     assert [*folder.library.same_fans()] == [INTAKE_FAN]
 
 
