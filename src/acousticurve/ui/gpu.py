@@ -106,6 +106,11 @@ class Gpu:
         return self.answer
 
     @property
+    def is_known(self) -> bool:
+        """The first look has ended, also if Windows could not tell."""
+        return self._seen is not None
+
+    @property
     def is_checking(self) -> bool:
         return self._looking or self._fans.is_connecting
 

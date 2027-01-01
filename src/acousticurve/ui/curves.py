@@ -113,6 +113,7 @@ class Curves:
         sound, cooling = self._sound(), self._measured()
         if sound is None or cooling is None:
             return
+        self._gpu.look_once()
         found = self._fans.found
         made_from = self._made_from
         same = made_from is not None and (
@@ -200,7 +201,8 @@ class Curves:
 
     def proposed(self) -> ProposedCurves | str | None:
         """Or why there are none. None before look()."""
-        return None if self._whole() is None else self._proposed
+        known = self._gpu.is_known and self._whole() is not None
+        return self._proposed if known else None
 
     def saved(self) -> SavedCurves | None:
         return self._saved
@@ -339,6 +341,9 @@ class Curves:
                 "Run the cooling test first. It measures how slowly each fan can run.",
                 Next("Go to the cooling test"),
             )
+        if not self._gpu.is_known and is_whole(cooling):
+            # A GPU may have been added since the test.
+            return _making_page()
         if not self._gpu.gives_curves(cooling):
             return CurvesPage(
                 "none",
@@ -379,12 +384,7 @@ class Curves:
                     "The new curves are made for your FanControl config.",
                     Next("Go to the Start page", why),
                 )
-            return CurvesPage(
-                "making",
-                "Calculating your new curves",
-                "",
-                Next("Save as a new config", "", enabled=False),
-            )
+            return _making_page()
         if isinstance(proposed, str):
             return CurvesPage(
                 "none",
@@ -536,6 +536,15 @@ class Curves:
             notes,
             can_change_limits=not self.is_busy and self._can_change_limits(cooling),
         )
+
+
+def _making_page() -> CurvesPage:
+    return CurvesPage(
+        "making",
+        "Calculating your new curves",
+        "",
+        Next("Save as a new config", "", enabled=False),
+    )
 
 
 def _unseen_text(cooling: CoolingResult) -> str:

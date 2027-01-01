@@ -657,14 +657,18 @@ class Cooling:
         self._has_news = not self._only_check
         if setup.earlier is not None:
             names = {**setup.earlier.fans, **names}
-            if self._only_check:
+            confirmed = self.result is not None and bool(self.result.checked)
+            if self._only_check and (confirmed or not ended_early(setup.earlier)):
+                # Else the test goes on where it was stopped.
                 self._path = None
         else:
             self._path = None
             own = setup.limits == self._limits.by_sensor(found.with_board)
             self._lent = None if own else self._requested
         self._requested = None
-        self._why = self._save_error = self._measured = ""
+        self._why = self._save_error = ""
+        if not self._only_check:
+            self._measured = ""
         self._nothing = self._choosing = self._limits_only = False
         self._trouble = ""
         self.running = self._chart = RunningCooling(
@@ -742,8 +746,7 @@ class Cooling:
                 running.measured(result)
                 self.result = result
                 self._save_error = error
-                if not error and path is not None:
-                    self._measured = "Measured today"
+                self._measured = "" if path is None else "Measured today"
 
             self._inbox.put(show)
 
