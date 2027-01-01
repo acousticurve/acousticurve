@@ -116,19 +116,19 @@ def save_profile(profile: Profile, spectra: Mapping[str, Spectrum], path: Path) 
     for key, spectrum in spectra.items():
         arrays[f"{key}/freqs"] = spectrum.freqs
         arrays[f"{key}/level_db"] = spectrum.level_db
-    _replace(
+    write_whole(
         spectra_path(path),
         lambda file: np.savez_compressed(file, allow_pickle=False, **arrays),
     )
     text = json.dumps({"format_version": FORMAT_VERSION, **asdict(profile)}, indent=2)
-    _replace(path, lambda file: file.write(f"{text}\n".encode()))
+    write_whole(path, lambda file: file.write(f"{text}\n".encode()))
 
 
 def spectra_path(path: Path) -> Path:
     return path.with_suffix(".spectra.npz")
 
 
-def _replace(path: Path, write: Callable[[BinaryIO], object]) -> None:
+def write_whole(path: Path, write: Callable[[BinaryIO], object]) -> None:
     """A crash at any moment leaves the old file or the new one, never half of one."""
     partial = path.with_name(path.name + ".tmp")
     with partial.open("wb") as file:

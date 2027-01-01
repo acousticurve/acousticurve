@@ -335,6 +335,9 @@ class CoolingResult:
     own_names: Mapping[str, str] = field(default_factory=dict)
     """Of the motherboard's sensors: what FanControl calls them without the board, also
     where people gave them another name. Empty in results from before this."""
+    sound_file: str = ""
+    """The name of the sound test's file whose speeds the latest part used. Empty if
+    nobody knows, as in results from before this."""
 
     def temperature(self, sensor: str, limit_c: float = 0.0) -> Temperature:
         """As FanControl's side describes one, to know which part it shows."""
