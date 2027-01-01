@@ -171,7 +171,7 @@ Two fans running at almost the same speed can sound like a single tone that gets
 
 **Share** on the Results page shows a picture of the result, even if the test didn't finish. **Copy picture** copies it
 to the clipboard so you can paste it into a chat, a post or an email. **Save picture** saves a PNG file. **Copy as
-text** gives you a few lines with the same information. The app never sends anything itself.
+text** gives you a few lines with the same information. The app never sends your results itself.
 
 | | |
 | --- | --- |

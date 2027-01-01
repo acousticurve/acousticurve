@@ -154,7 +154,7 @@ Rectangle {
                             id: promise
 
                             color: Theme.ink2
-                            text: "AcoustiCurve never sends anything itself."
+                            text: "AcoustiCurve never sends it itself."
                             width: parent.width
                         }
 

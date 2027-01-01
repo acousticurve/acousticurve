@@ -96,8 +96,8 @@ The app looks for the maximum in this order:
    cards from the GTX 16 to the RTX 50 series. It leaves out names that a laptop GPU has as well, such as GeForce RTX 2060.
    It has no Radeon cards, because we found no value from AMD for their GPU temperature.
 3. **What you enter.** If neither knows your part, the page says so. **Open AMD's page**, or that of another
-   manufacturer, opens their website in your browser. AcoustiCurve itself doesn't use the internet. Search there for your
-   exact model, then enter its maximum temperature in °C. For a CPU that can be 50 to 100 °C, and for a GPU 70 to 95 °C.
+   manufacturer, opens their website in your browser. AcoustiCurve doesn't look up the value online itself. Search there for
+   your exact model, then enter its maximum temperature in °C. For a CPU that can be 50 to 100 °C, and for a GPU 70 to 95 °C.
 
 If both the hardware and the list have a value, the lower one counts. If the app can't tell for certain which NVIDIA card a
 sensor belongs to, the lowest value of the possible cards can only lower a limit, never raise it.

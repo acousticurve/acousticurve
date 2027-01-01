@@ -50,7 +50,7 @@ def test_says_what_is_in_it_before_anything_is_saved(
     session.open_report()
     panel = session.report_panel()
     assert (panel.state, panel.title) == ("open", "Save a report")
-    assert "never sends anything" in panel.text and "no audio" in panel.note
+    assert "never sends it itself" in panel.text and "no audio" in panel.note
     assert [part.split(":")[0] for part in panel.parts] == [
         "The result you are viewing",
         "Logs",

@@ -60,7 +60,7 @@ class Report:
             "Save a report",
             (
                 "Creates one zip file for whoever is helping you. "
-                "AcoustiCurve never sends anything itself."
+                "AcoustiCurve never sends it itself."
             ),
             (
                 *([] if results.saved_file is None else [result]),

@@ -56,7 +56,7 @@ Send it to whoever gave you the app, or open an issue in the repository. Issues 
 - Your motherboard, CPU and GPU, and whether you have water cooling.
 - Which microphone you used and where it was.
 - **A report of every test**, even if everything worked. On the Results page, press **Share**, then **Save a report**,
-  and choose where to save it. This creates one zip file. AcoustiCurve never sends anything itself.
+  and choose where to save it. This creates one zip file. AcoustiCurve never sends it itself.
 - If you never got as far as a result, use **Save a report** in **Settings**. That report contains the logs, which often
   show the cause.
 - If the app couldn't connect to FanControl, the version of FanControl.

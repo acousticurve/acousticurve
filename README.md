@@ -94,7 +94,9 @@ always need your OK in the window. [AI assistants](docs/mcp.md) has the setup.
 
 [How your fans are protected](docs/safety.md) covers each case, including what to do after a power cut.
 
-Audio is never saved or sent, and AcoustiCurve doesn't use the internet. If you turn on the [sensor
+Audio is never saved or sent. AcoustiCurve only goes online to [check for new
+versions](docs/getting-started.md#check-for-new-versions): once a day if you allow it, or when you press **Check now**. It
+then asks GitHub for the list of releases, and your results are never sent. If you turn on the [sensor
 recording](docs/sensor-recording.md), it stays on your PC too. To [share a
 result](docs/results.md#share-a-result), you copy or save a picture of it yourself. If you let an AI assistant connect,
 [what it reads goes to the company behind it](docs/mcp.md#what-the-assistants-company-gets-to-see).

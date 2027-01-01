@@ -45,8 +45,9 @@ too hot, can't be started by an assistant either. All protections in [How your f
 
 ## What the assistant's company gets to see
 
-AcoustiCurve itself doesn't use the internet. But an assistant usually runs on the servers of the company behind it, so
-**what it reads from AcoustiCurve is sent there**: your results, the names of your fans, sensors, FanControl configs and
+AcoustiCurve itself never sends your results anywhere. It only goes online to [check for new
+versions](getting-started.md#check-for-new-versions). But an assistant usually runs on the servers of the company behind
+it, so **what it reads from AcoustiCurve is sent there**: your results, the names of your fans, sensors, FanControl configs and
 microphone, temperatures, and fan speeds. Audio is never sent, because AcoustiCurve doesn't save any.
 
 Leave the setting off if you don't want that.
