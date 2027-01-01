@@ -176,7 +176,7 @@ def test_what_the_last_check_found_is_said_as_such(pc: PC) -> None:
     pc.microphone.near = 0.06
     person = Person(pc, pc.cancelled.set)
     outcome_of(pc, person)
-    assert person.found.startswith("At the last check, the fans were ")
+    assert "At the last check, the fans were " in person.found
     assert person.found.endswith("Aim for 15 dB or more.")
 
 

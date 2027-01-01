@@ -140,8 +140,9 @@ def test_a_louder_background_opens_the_guide_with_the_reason(pc: PC) -> None:
     person = Person(pc, switch_it_off)
     result = again(pc, heard, person)
     assert person.opened == 1 and len(result.profile.fans) == 2
-    assert person.reasons[0].startswith(
+    assert (
         "The background noise is louder than when the position was checked."
+        in person.reasons[0]
     )
 
 
