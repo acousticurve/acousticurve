@@ -30,6 +30,16 @@ def section_of(config: Mapping[str, object]) -> dict[str, object]:
     return {} if name is None else as_object(config.get(name))
 
 
+def without_hiding(value: object) -> object:
+    """The same without which cards FanControl shows. That changes no fan."""
+    if isinstance(value, dict):
+        shown = ("IsHidden", "ShowHiddenCards")
+        return {k: without_hiding(v) for k, v in value.items() if k not in shown}
+    if isinstance(value, list):
+        return [without_hiding(item) for item in value]
+    return value
+
+
 def text(item: Mapping[str, object], key: str) -> str:
     value = item.get(key)
     return value if isinstance(value, str) else ""

@@ -126,6 +126,10 @@ tells you if they aren't.
 **The curves could not be saved.** The message names the reason. If your FanControl config has changed, the app has
 already calculated the curves again. Look at them, then save.
 
+**Some of your curves are missing in FanControl.** The config that AcoustiCurve saves leaves out curves that no fan uses.
+They are still in your own config. Other new curves and sensors are only hidden. [Hidden curves and
+sensors](fancontrol-settings.md#hidden-curves-and-sensors) explains how to see them.
+
 **The fans run at 100% in a game, although the CPU isn't very busy.** On some CPUs, a few busy cores get hotter than all
 of them together, and faster fans hardly change that. [Read the result](cooling-and-curves.md#read-the-result) shows how
 the cooling test tells you. Choose higher limits if the page still offers them, then press **Check the new speeds**.

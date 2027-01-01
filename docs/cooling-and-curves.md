@@ -282,6 +282,14 @@ The page still shows the name of your own config, also after AcoustiCurve was cl
 it was, because the `data` folder is new or your own config is gone, the page says so. The new curves are then made for
 the config in use.
 
+**The new config is a tidy copy of yours.** Your own curves that no fan uses any more are left out, and the page says how
+many. They are still in your own config. If your config has something that AcoustiCurve doesn't know, such as a new kind of
+curve, all of your curves stay. Your sensors always stay.
+
+**In FanControl you see one new curve for each fan.** It is made of several curves and sensors, usually one for each part
+that the fan cools. Those are hidden. To see them, turn on **Show hidden cards** in FanControl. You can show or hide any
+card. That doesn't change how the fans run.
+
 FanControl runs the curves by itself, so AcoustiCurve doesn't have to be open. **Keep the GPU source turned on in
 FanControl.** Without it, your fans may not speed up when the GPU gets hot.
 
@@ -324,7 +332,7 @@ it yet. For that, run a new cooling test.
 | Where | What |
 | --- | --- |
 | `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, the recording of normal use, and the name of the file with your sound test. It is saved after every step. A check of the new speeds gets a file of its own. |
-| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path, the files of the two tests that it was made from, and a checksum that shows whether the config was changed later. If this file is damaged, it is kept as `own-configs (damaged).json` and a new one is started. |
+| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path, the files of the two tests that it was made from, the sensors that AcoustiCurve added to it, and a checksum that shows whether the config was changed later. If this file is damaged, it is kept as `own-configs (damaged).json` and a new one is started. |
 | `saved-results.json` in the same folder | The names that you gave your results, which result was open last, and which fans you said are still the same. |
 | FanControl's folder for configs | The new config, once you save it. |
 

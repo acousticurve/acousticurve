@@ -138,6 +138,12 @@ Offset, minimum, maximum, step up and step down all change the speed that a curv
 a copy of your config without them. The curves it creates don't use an offset, minimum or maximum either, and it tells
 you if one of yours was left out.
 
+## Hidden curves and sensors
+
+FanControl can hide a card. What it stands for goes on working. AcoustiCurve hides the new curves and sensors that only feed
+another curve, so you see one new curve for each fan. To see all of them, turn on **Show hidden cards** in FanControl.
+Don't delete a hidden card: the curve of a fan may need it.
+
 ## More about FanControl
 
 - [FanControl documentation](https://getfancontrol.com/docs/)

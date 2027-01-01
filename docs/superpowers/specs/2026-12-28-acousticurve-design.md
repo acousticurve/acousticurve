@@ -1935,6 +1935,28 @@ class SteadyReadings:                 # one for each connection
 
 Not part of this: deleting entries, separate setups of a PC, and comparing two results.
 
+### 9.26 Fewer cards in FanControl **[owner, 2027-01-01]**
+
+**Why.** FanControl shows a card for every curve and every custom sensor, and has no folders. A config with new curves for six
+fans had 117 curves and 27 sensors, and 14 of the curves drove nothing any more.
+
+**Hidden** (`IsHidden`) are all new sensors, and all new curves that no fan has itself. What is hidden is not compared
+(`checksum.py`), and it does not count as a change of the config while curves are on the page.
+
+**Left out** are curves of the earlier config that nothing uses after the change (`curves/unused.py`). Used is what any fan
+has, also one that is off, hidden or set by hand, what anything else in the config names, such as a tray icon, and every
+curve that these are made of. If a curve has an unknown kind, or a reference an unknown form, all of them stay: a fan whose
+curve is missing would be worse than a card too many.
+
+**Sensors** of the earlier config stay, as people may have made them for other uses. Only those go that nothing uses and
+that the app has added for sure: `own-configs.json` has a list of them since 0.1.3. Without it, as in configs of 0.1.2,
+nobody can tell them from the user's.
+
+**Names** only have to differ from what stays, so new curves for a config of the app get the same names again.
+
+**Checked** with the 11 simulated PCs with fans, each with its own config, with unused curves in it, and with a config of 0.1.2:
+all 32 295 speeds were the same as with the earlier export, with all temperatures alike and with each one alone warmer.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |

@@ -12,6 +12,7 @@ from typing import override
 import pytest
 import running_pc
 from cooling_pc import FakeMeter
+from exported import sensors_of
 from fake_fancontrol import Clock
 from running_pc import RunningPC
 from test_curves_samples import FRONT, profile, sound
@@ -19,6 +20,7 @@ from typical_pcs import TYPICAL_PCS, UNSEEN_CARDS, TypicalPC
 
 from acousticurve.analysis import FanResult
 from acousticurve.fancontrol import restore, stall
+from acousticurve.fancontrol.config import read_config
 from acousticurve.measure.cooling import (
     CoolingProgress,
     CoolingStage,
@@ -32,6 +34,7 @@ from acousticurve.sensors.recorder import Recorder
 from acousticurve.settings import Settings, save_settings
 from acousticurve.ui import real_cooling
 from acousticurve.ui.demo_library import DemoLibrary
+from acousticurve.ui.own_config import OWN_CONFIGS, OwnConfigs
 from acousticurve.ui.pages import CurvesPage, Next
 from acousticurve.ui.services import SavedResult, Services
 from acousticurve.ui.session import Session
@@ -222,6 +225,9 @@ def test_from_the_cooling_test_to_the_new_config(window: Window) -> None:
     used = window.pc.fake.current_config()
     assert used.parent == window.pc.fake.config.parent
     assert used.name.startswith("AcoustiCurve quiet (")
+    earlier, now = (sensors_of(read_config(p)) for p in (window.pc.fake.config, used))
+    of_app = OwnConfigs(window.folder / OWN_CONFIGS).sensors_of(used)
+    assert of_app and {*of_app} == now.keys() - earlier.keys()
     assert window.pc.fake.config.read_bytes() == before
 
 

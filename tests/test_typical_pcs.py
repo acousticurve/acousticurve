@@ -13,6 +13,7 @@ from typing import Literal, override
 
 import pytest
 from cooling_pc import FakeMeter
+from exported import curves_of, missing, speeds
 from fake_fancontrol import Clock, FakeFanControl, FakeStartup, graph
 from running_pc import RunningPC, fan_sound
 from synth import room_rumble
@@ -23,15 +24,19 @@ from typical_pcs import (
     UNPROTECTED_PCS,
     UNSEEN_CARDS,
     TypicalPC,
+    highest,
+    synced,
 )
 
 from acousticurve.curves.builder import build_plan
-from acousticurve.curves.export import export_config
+from acousticurve.curves.config import identifier, objects, section_of
+from acousticurve.curves.export import Export, export_config
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restart, restore, stall, watchdog
 from acousticurve.fancontrol.config import read_config
+from acousticurve.fancontrol.guards import list_temperatures
 from acousticurve.fancontrol.link import recover
 from acousticurve.fancontrol.model import (
     FanControlError,
@@ -58,6 +63,7 @@ from acousticurve.measure.model import (
     Stage,
 )
 from acousticurve.measure.soundtest import SoundTest
+from acousticurve.profile.store import Profile
 from acousticurve.ui.heat import obstacle
 
 WITH_FANS = [pc for pc in TYPICAL_PCS if pc.fans]
@@ -214,6 +220,55 @@ def test_a_cooling_test_and_its_curves(with_fans: RunningPC) -> None:
         helps = any(one.matters or one.times_noticeable >= 0.4 for one in fan.effects)
         most = 100.0 if helps else percent
         assert math.isclose(after.link.read().percent[fan.identifier] or 0, most)
+    speeds_stay_without_unused_curves(
+        folder, pc.sensors, config, export, sounds, result, today
+    )
+
+
+def with_unused_curves(config: Mapping[str, object], fan: str) -> dict[str, object]:
+    """With curves that drive nothing, under names that the new ones would get."""
+    section = section_of(config)
+    section["FanCurves"] = [
+        *objects(section, "FanCurves"),
+        graph(f"{fan} from CPU", "/gone/0/temperature/0", "20,70", "90,100"),
+        highest(f"{fan} (highest)", f"{fan} from CPU"),
+        synced("Nobody's", identifier(objects(section, "Controls")[0])),
+    ]
+    return {**config, "FanControl": section}
+
+
+def speeds_stay_without_unused_curves(
+    folder: Path,
+    shown: Sequence[Sensor],
+    own: Mapping[str, object],
+    export: Export,
+    sounds: Profile,
+    result: CoolingResult,
+    today: Mapping[str, str],
+) -> None:
+    """Of every fan, at any temperature, and also when curves are made for a config that
+    already is one of the app's."""
+    wanted = speeds(folder / "new", export.config, shown)
+    assert not missing(export.config, shown)
+    earlier: list[tuple[Mapping[str, object], Sequence[str]]] = [
+        (with_unused_curves(own, sounds.fans[0].name), ()),
+        (export.config, export.sensors),
+        (export.config, ()),
+    ]
+    for number, (config, of_app) in enumerate(earlier):
+        made = export_config(build_plan(sounds, result, config), config, today, of_app)
+        assert speeds(folder / str(number), made.config, shown) == wanted
+        assert curves_of(made.config).keys() == curves_of(export.config).keys()
+        assert not missing(made.config, shown)
+    planned = {fan.identifier for fan in sounds.fans}
+    for fan, percents in speeds(folder / "before", own, shown).items():
+        pairs = zip(percents, wanted[fan], strict=True)
+        assert fan in planned or all((new or 0) >= (old or 0) for old, new in pairs)
+    before, after = (
+        {t.identifier for t in list_temperatures(config, shown) if t.guarded}
+        for config in (own, export.config)
+    )
+    assert after == before, "the next test protects the same"
 
 
 def test_the_log_tells_the_story_of_a_sound_test(

@@ -59,6 +59,12 @@ class JsonObject:
             raise TypeError(f"{key} is not a list")
         return list(value)
 
+    def texts(self, key: str) -> list[str]:
+        found = [item for item in self.items(key) if isinstance(item, str)]
+        if len(found) != len(self.items(key)):
+            raise TypeError(f"{key} has something else than text")
+        return found
+
     def named[T](self, key: str, read: Callable[[JsonObject], T]) -> dict[str, T]:
         """An object of objects, whose keys are names."""
         inner = JsonObject(self._get(key))

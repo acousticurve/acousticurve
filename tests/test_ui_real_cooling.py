@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -21,6 +22,12 @@ from typical_pcs import TYPICAL_PCS
 
 from acousticurve.analysis import StepResult
 from acousticurve.curves.builder import build_plan
+from acousticurve.curves.config import (
+    as_object,
+    objects,
+    section_of,
+)
+from acousticurve.curves.export import about_cards
 from acousticurve.curves.plan import CurveError
 from acousticurve.fancontrol import restore
 from acousticurve.fancontrol.config import read_config
@@ -117,6 +124,73 @@ def test_curves_are_not_saved_over_a_config_that_changed(
     saved = services.save_curves(pc.link, proposed, "", "")
     assert saved.path.parent == own.parent and saved.before == own.stem
     assert own.read_bytes() == before
+
+
+def write_config(path: Path, change: Callable[[dict[str, object]], object]) -> None:
+    config: dict[str, object] = json.loads(path.read_text(encoding="utf-8-sig"))
+    change(config)
+    path.write_text(json.dumps(config), encoding="utf-8-sig")
+
+
+def add_unused(config: dict[str, object]) -> None:
+    section = section_of(config)
+    section["FanCurves"] = [
+        *objects(section, "FanCurves"),
+        {"Name": "Old", "CommandMode": 0, "Percent": 30},
+        {"Name": "Older", "SelectedFanCurves": [{"Name": "Old"}]},
+    ]
+    config["FanControl"] = section
+
+
+def hide_all(config: dict[str, object]) -> None:
+    """As people do with the cards in FanControl."""
+    section = section_of(config)
+    for key in ("Controls", "FanCurves", "CustomSensors"):
+        section[key] = [{**one, "IsHidden": True} for one in objects(section, key)]
+    window = {**as_object(config["MainWindow"]), "ShowHiddenCards": True}
+    config |= {"FanControl": section, "MainWindow": window}
+
+
+def test_it_says_what_is_left_out_and_what_is_hidden(
+    pc: RunningPC, tmp_path: Path
+) -> None:
+    services = real_cooling.real_cooling(
+        tmp_path, tmp_path / "work", pc.link.user_config
+    )
+    own = pc.link.user_config()
+    write_config(own, add_unused)
+    fan = pc.pc.fans[0]
+    known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
+    proposed = services.propose_curves(pc.link, profile(known), measured(pc))
+    write_config(own, hide_all)
+    before = own.read_bytes()
+    saved = services.save_curves(pc.link, proposed, "", "")
+    assert own.read_bytes() == before
+    left_out, hidden = saved.notes[-2:]
+    assert left_out.startswith("The new config leaves out ")
+    assert " curves that no fan uses. " in left_out and f'"{own.stem}"' in left_out
+    assert '"Show hidden cards"' in hidden
+    made = section_of(read_config(saved.path))
+    names = {curve["Name"] for curve in objects(made, "FanCurves")}
+    assert names.isdisjoint({"Old", "Older"})
+    configs = OwnConfigs(tmp_path / OWN_CONFIGS)
+    write_config(saved.path, hide_all)
+    assert configs.is_changed(saved.path) is False
+
+
+@pytest.mark.parametrize(
+    ("number", "words"),
+    [
+        (0, ""),
+        (1, "1 curve that no fan uses. It is still"),
+        (2, "2 curves that no fan uses. They are still"),
+    ],
+)
+def test_it_counts_the_curves_that_are_left_out(number: int, words: str) -> None:
+    notes = about_cards(number, "Mine", hides=False)
+    assert " ".join(notes) == (
+        f'The new config leaves out {words} in "Mine".' if words else ""
+    )
 
 
 def change_a_point(path: Path) -> None:
