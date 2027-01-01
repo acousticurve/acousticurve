@@ -153,7 +153,14 @@ its input volume in Windows. In Windows' privacy settings, desktop apps must be 
 
 **"Position the microphone."** The fans are barely louder than the background noise. They run at full speed while you
 move the microphone. Follow the hint above the bar, then press **Check this position**. If you can't move it, press
-**Continue anyway** or stop the test.
+**Continue anyway** or stop the test. If it says that the background noise is louder than when the position was checked,
+look for what has started since, such as an air conditioner.
+
+**"Usable, but not ideal"** after **Check position**. The sound test works there, but quieter fans may come out as
+"Inconclusive". The text says what to change.
+
+**Check position can't be pressed.** The line below it says why. It needs the same as a sound test: FanControl, a
+microphone that is listening, selected fans and a cool PC.
 
 **"The microphone picked up almost no difference", or "The fans are barely louder than the background noise."** The test
 waited 10 minutes for a better microphone position, then restored your fan settings. The Results page shows the

@@ -115,6 +115,9 @@ know which sensor belongs to which control. This is called pairing.
 If a fan isn't paired, AcoustiCurve can't check whether it is spinning or how fast. The sound test still works, but it
 waits longer after each change and can't tell a stopped fan from a quiet one.
 
+You usually don't have to pair the fans of a graphics card. If nobody has paired them in FanControl 289 or later,
+AcoustiCurve uses the card's own speed sensors. If you remove the pairing in FanControl, it doesn't use them.
+
 To pair a fan, open its card in FanControl and choose its speed sensor. If you don't know which one it is, change the
 fan's speed and see which RPM value changes. Fans with only two wires don't report RPM, so they can't be paired.
 

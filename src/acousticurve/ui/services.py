@@ -21,6 +21,7 @@ from ..fancontrol.model import (
 from ..measure.cooling import CoolingProgress
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.model import Microphone, Progress, SoundTestPlan, SoundTestResult
+from ..measure.soundtest import CheckedPlace
 from ..profile.store import Profile
 from ..sensors.recorder import Recorder
 from ..sensors.style import Style, style_of_this_pc
@@ -44,6 +45,17 @@ type RunSoundTest = Callable[
     SoundTestResult,
 ]
 """Link, microphone, plan, on_progress, cancelled. Raises SoundTestError."""
+type CheckPosition = Callable[
+    [
+        FanLink,
+        LiveMicrophone,
+        SoundTestPlan,
+        Callable[[Progress], None],
+        threading.Event,
+    ],
+    CheckedPlace,
+]
+"""The same for the first part of it alone."""
 
 
 class LiveMicrophone(Microphone, Protocol):
@@ -273,6 +285,7 @@ class Services:
     connect: Callable[[Told], LongTestLink]
     """Raises FanControlError."""
     run_sound_test: RunSoundTest
+    check_position: CheckPosition
     save_profile: Callable[[SoundTestResult, Path | None], Path]
     """Where it was saved before, or None for a new file. Returns where it is now."""
     load_latest: Callable[[], SavedResult | None]

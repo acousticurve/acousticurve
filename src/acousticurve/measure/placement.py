@@ -203,6 +203,15 @@ def last_check(placement: Placement) -> str:
     return f"{text} Aim for {GOOD_DB:.0f} dB or more."
 
 
+def last_finding(placement: Placement, kind: MicrophoneKind) -> str:
+    """The same, also where the fans are loud enough but something else is wrong."""
+    if placement.stands_out_db < GOOD_DB or placement.verdict == "good":
+        return last_check(placement)
+    louder = f"At the last check, the fans {_louder(placement, 'were')}."
+    what, step = describe(placement, kind)[0], next_step(placement, kind)
+    return f"{louder} {what} {step or ''}".strip()
+
+
 def next_step(placement: Placement, kind: MicrophoneKind) -> str | None:
     """The one thing to do now; None when the place is good."""
     if placement.verdict == "good":

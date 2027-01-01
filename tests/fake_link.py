@@ -18,6 +18,7 @@ from acousticurve.fancontrol.model import (
     Temperature,
     UnusedHeader,
 )
+from acousticurve.measure.soundtest import CheckedPlace
 
 _COMMAND_DELAY_S = 1.5
 _INERTIA_S = 1.2
@@ -246,6 +247,8 @@ class FakeMicrophone:
         self.volume = 1.0
         self.near = 1.0
         """How loud the fans are in its place."""
+        self.room = 1.0
+        """How loud everything else is."""
         self._later: list[tuple[int, Callable[[], None]]] = []
         self.heard: list[dict[str, float]] = []
         """The speed of each fan in rpm, for each take."""
@@ -265,6 +268,7 @@ class FakeMicrophone:
         whole = max(int(seconds), 1)
         sound = fan_audio(2, seed=1000 + self.takes, seconds=whole)
         sound += room_rumble(2000 + self.takes, len(sound))
+        sound *= self.room
         for number, f in enumerate(self._link.turning()):
             if f.rpm > 0:
                 sound += self.near * _sound(f, 100 * number + self.takes, whole)
@@ -292,6 +296,11 @@ def _sound(f: SimulatedFan, seed: int, seconds: int) -> Floats:
         if abs(f.speed_percent - percent) < 1:
             sound += 3e-3 * np.sin(2 * np.pi * freq * time)
     return sound
+
+
+def nobody_checks(*given: object) -> CheckedPlace:
+    """For a PC on which the position is only checked by the test itself."""
+    raise AssertionError("nobody asked for a check of the position")
 
 
 def simulated_fan(

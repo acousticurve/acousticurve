@@ -20,6 +20,7 @@ from ..measure.cooling import CoolingProgress
 from ..measure.cooling_model import CoolingResult
 from ..measure.heat_history import HeatHistory
 from ..measure.model import (
+    HeardBefore,
     MicrophoneKind,
     Progress,
     SoundTestError,
@@ -27,7 +28,7 @@ from ..measure.model import (
     SoundTestResult,
     Wish,
 )
-from ..measure.soundtest import estimate_range, fan_shares
+from ..measure.soundtest import CheckedPlace, estimate_range, fan_shares
 from ..profile.store import Profile
 from ..sensors.export import Period
 from ..settings import Settings, UpdateState, load_settings, save_settings
@@ -58,6 +59,7 @@ from .pages import (
     Next,
     OpenedLine,
     Page,
+    PositionCheck,
     RailStep,
     RecordingPage,
     ReportPanel,
@@ -71,6 +73,7 @@ from .pages import (
     UpdatePanel,
     Water,
 )
+from .position import Heard, Position
 from .recording import Recording
 from .report import Report
 from .results import (
@@ -87,7 +90,6 @@ from .running import RunningTest
 from .saved import Opened, Saved
 from .services import (
     CoolingSetup,
-    LiveMicrophone,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
@@ -107,6 +109,14 @@ _AT_ONCE_S = 1.0
 """How long the window stands still for the fans to come back."""
 _SAVING_S = 30.0
 _NOT_URGENT_S = 10.0
+
+_SLEPT_S = 30.0
+"""Without a look at the clock, which goes on while Windows sleeps."""
+_SAME_PLACE = Message(
+    "unknown",
+    "Is the microphone still in the same place?",
+    "If so, the test does not check its position again.",
+)
 
 _FIND, _QUIET = "Find the hum", "Make it quiet"
 _STEPS: tuple[tuple[Page, str, str], ...] = (
@@ -152,6 +162,20 @@ class _Ended:
     by_microphone: bool = False
     still: str = ""
     """That a fan does not turn, although the user's settings are back."""
+    place: CheckedPlace | None = None
+    """Of a check of the microphone's position, which has no result."""
+
+
+@dataclass(frozen=True)
+class _HeardWith:
+    """What the latest start of a test or check learnt, and all that must not change
+    before another one goes on from it."""
+
+    heard: HeardBefore
+    found: Found
+    """Another one with each connection to FanControl."""
+    fans: tuple[str, ...]
+    microphone: tuple[object, ...]
 
 
 class Session:
@@ -239,6 +263,12 @@ class Session:
         self.closing = False
 
         self._test: RunningTest | None = None
+        self._position = Position()
+        """The check of the microphone's position alone."""
+        self._heard: _HeardWith | None = None
+        self._asks_place = False
+        """Whether the microphone is still where it was then."""
+        self._pumped_at = clock()
         self._stopping = False
         self._wishes: SimpleQueue[Wish] = SimpleQueue()
         self._cancelled = threading.Event()
@@ -313,6 +343,10 @@ class Session:
         if self._fans_lost and not self.testing:
             self._fans.keep_trying()
         self._microphones.watch(testing=self.testing)
+        now, before = self._clock(), self._pumped_at
+        self._pumped_at = now
+        if self._microphones.has_failed or now - before > _SLEPT_S:
+            self._heard = None  # unplugged, or the PC slept
         self._microphones.watched = self.page == "live"
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
@@ -334,11 +368,18 @@ class Session:
 
     @property
     def testing(self) -> bool:
-        return self._test is not None or self._cooling.running is not None
+        return self._listening is not None or self._cooling.running is not None
+
+    @property
+    def _listening(self) -> RunningTest | None:
+        """The sound test, or only the first part of it."""
+        return self._test or self._position.running
 
     @property
     def _tested_page(self) -> Page:
         """Where the test runs."""
+        if self._position.running is not None:
+            return "microphone"
         return "test" if self._cooling.running is None else "cooling"
 
     def _files(self) -> tuple[str, str]:
@@ -414,7 +455,7 @@ class Session:
                 else:
                     self._go("test")
             case "test":
-                self.start_test()
+                self._press_test()
             case "results":
                 self._go_on()
             case "cooling":
@@ -445,6 +486,10 @@ class Session:
         if self.page not in _ASIDE:
             self._came_from = self.page
         self._sharing = False
+        if self.page == "microphone" != page:
+            self._position.fresh = False
+        if page != "test":
+            self._asks_place = False
         if page not in ("cooling", *_ASIDE):
             # Also by way of those, which lead back to it.
             self._cooling.left()
@@ -476,7 +521,7 @@ class Session:
         )
 
     def status(self) -> FansStatus:
-        if self._test is not None and self._test.lost:
+        if self._listening is not None and self._listening.lost:
             return FansStatus("lost", "Fans may be stopped", "Start FanControl now")
         cooling = self._cooling.running
         if cooling is not None and cooling.lost:
@@ -497,10 +542,81 @@ class Session:
 
     def microphone_page(self) -> MicrophonePage:
         page = self._microphones.page()
+        check = self._position.page(
+            self._plan(),
+            self._why_not_start(),
+            self._heard_with,
+            stopping=self._stopping,
+        )
+        page = replace(page, check=self._with_fans(check))
+        if check.running:
+            return replace(page, next=check.next)
         label = _CHECK_TOGETHER if self._checking else self._remaining_label()
         if self._resuming and label:
             return replace(page, next=replace(page.next, label=label))
         return page
+
+    @property
+    def _heard_with(self) -> Heard:
+        return self._microphones.device_name, self._microphones.kind
+
+    def _with_fans(self, check: PositionCheck) -> PositionCheck:
+        """What became of them after it, for as long as its finding is shown."""
+        if check.running or not self._position.was_latest:
+            return check
+        about = self._about_fans
+        if not self._position.is_shown and (about is None or about.mark != "problem"):
+            return check
+        fans = [about or Message("good", "", back_text(self._unseen))]
+        if not self._restart_covered:
+            fans.append(Message("unknown", "", _AFTER_A_RESTART))
+        return replace(check, messages=(*check.messages, *fans))
+
+    def check_position(self) -> None:
+        microphone, found = self._microphones.running, self._fans.found
+        if self.testing or self.closing or microphone is None or found is None:
+            return
+        if self._why_not_start() is not None:
+            return
+        plan = self._told_of_heard(self._plan(), found)
+        names = {f.identifier: f.name for f in found.fans}
+        tested = listed([names[fan] for fan in plan.fans])
+        _logger.info("Position check with %s, %s", tested, plan.microphone_kind)
+        test = RunningTest(plan, names, self._clock, only_position=True)
+        link = self._take(found, plan.fans, self._fans.show)
+        self._position.begin(test)
+        self._go("microphone")
+
+        def progressed(progress: Progress) -> None:
+            self._inbox.put(lambda: show(progress))
+
+        def show(progress: Progress) -> None:
+            test.add(progress)
+            if progress.lost:
+                self._go("microphone")
+
+        def check() -> _Ended:
+            return _Ended(
+                None,
+                place=self._services.check_position(
+                    link, microphone, plan, progressed, self._cancelled
+                ),
+            )
+
+        self._on_fan_worker(link, check, self._position_ended)
+
+    def _position_ended(self, ended: _Ended) -> None:
+        test = self._position.running
+        self._stopping = False
+        _logger.info("The position check ended: %s", ended.text or "finished.")
+        self._after_test(
+            "" if ended.fans_back else ended.text,
+            ended.still,
+            late=test is not None and test.lost,
+        )
+        why = ended.text if ended.fans_back else ""
+        self._position.ended(ended.place, why, self._heard_with)
+        self._go("microphone")
 
     def live_page(self) -> LivePage:
         return self._microphones.live_page()
@@ -600,9 +716,11 @@ class Session:
         """asked: the fans, if not the selected ones."""
         plan = self._plan(asked)
         fans = self._to_test(asked)
+        heard = self._heard_there() if asked is None else None
         text = self._fans.why_none_chosen(elsewhere=True)
         if fans:
-            time_text = range_text(estimate_range(plan))
+            shortest, _ = estimate_range(replace(plan, heard=heard))
+            time_text = range_text((shortest, estimate_range(plan)[1]))
             text = (
                 f"The test takes {time_text} for "
                 f"{number_of(len(fans), 'fan')} and runs automatically. The time "
@@ -616,22 +734,64 @@ class Session:
             running=False,
             title="What happens in the sound test",
             text=text,
-            steps=_steps(plan, fans),
+            steps=_steps(plan, fans, checked=heard is not None),
             warning=self._fans.warning() or self._fans.busy(),
             minutes_left=None,
             parts=(),
             fans=(),
             stopping=False,
             next=Next("Start the sound test", waits or "", waits is None),
+            same_place=_SAME_PLACE
+            if self._asks_place and heard is not None and waits is None
+            else None,
         )
 
     def start_test(self) -> None:
         self._start_test(None)
 
-    def _start_test(self, asked: Sequence[str] | None) -> None:
+    def _start_test(
+        self, asked: Sequence[str] | None, heard: HeardBefore | None = None
+    ) -> None:
         if not self.testing and self._why_not_start(asked) is None:
             self._file = _File()
-            self._begin(self._plan(asked))
+            self._begin(replace(self._plan(asked), heard=heard))
+
+    def _press_test(self) -> None:
+        if self._heard_there() is None:
+            self.start_test()
+        elif not self.testing and self._why_not_start() is None:
+            self._asks_place = True
+
+    def answer_same_place(self, same: bool) -> None:
+        if not self._asks_place or self._why_not_start() is not None:
+            return
+        self._asks_place = False
+        _logger.info("The microphone is in the same place: %s", same)
+        self._start_test(None, self._heard_there() if same else None)
+
+    def _heard_there(self) -> HeardBefore | None:
+        """What a test of the selected fans can go on from, if the microphone is still
+        in the same place."""
+        before = self._heard
+        if before is None or before.found is not self._fans.found:
+            return None
+        fans = tuple(f.identifier for f in self._fans.chosen)
+        now = fans, self._microphones.sounds_like
+        return before.heard if now == (before.fans, before.microphone) else None
+
+    def _told_of_heard(self, plan: SoundTestPlan, found: Found) -> SoundTestPlan:
+        """For a test or a check that begins now."""
+        self._heard = None
+        microphone = self._microphones.sounds_like
+        if microphone is None:
+            return plan
+
+        def keep(heard: HeardBefore) -> None:
+            self._heard = _HeardWith(heard, found, plan.fans, microphone)
+
+        return replace(
+            plan, on_heard=lambda heard: self._inbox.put(lambda: keep(heard))
+        )
 
     def check_together(self) -> None:
         plan = self._pairs_plan()
@@ -813,6 +973,8 @@ class Session:
         self._not_checked = ""
         self._nothing = None
         self._go("test")
+        self._asks_place = False
+        plan = self._told_of_heard(plan, found)
         link = self._take(found, plan.fans, self._fans.show)
 
         def progressed(progress: Progress) -> None:
@@ -823,13 +985,28 @@ class Session:
 
         plan = replace(plan, on_heat=warmed)
 
+        def test_them() -> _Ended:
+            return _Ended(
+                self._services.run_sound_test(
+                    link, microphone, plan, progressed, self._cancelled
+                )
+            )
+
+        self._on_fan_worker(link, test_them, self._ended)
+
+    def _on_fan_worker(
+        self,
+        link: SharedLink,
+        work: Callable[[], _Ended],
+        ended: Callable[[_Ended], None],
+    ) -> None:
         def run() -> _Ended:
-            ended = self._run(link, microphone, plan, progressed)
+            how = self._run(link, work)
             self._inbox.put(lambda: self._covered(link.restart_covered))
-            return replace(ended, still=link.still)
+            return replace(how, still=link.still)
 
         self._fan_worker.submit(
-            run, self._ended, lambda text: self._ended(_Ended(None, text, False))
+            run, ended, lambda text: ended(_Ended(None, text, False))
         )
 
     def _take(
@@ -848,6 +1025,7 @@ class Session:
             take_down(now)
             self._inbox.put(lambda: show(now))
 
+        self._position.was_latest = False
         self._recording.stop_export()  # it keeps the CPU and the disk at work
         self._updates.stop()
         self._stopping = False
@@ -868,26 +1046,16 @@ class Session:
         )
         return self._link
 
-    def _run(
-        self,
-        link: FanLink,
-        microphone: LiveMicrophone,
-        plan: SoundTestPlan,
-        progressed: Callable[[Progress], None],
-    ) -> _Ended:
+    def _run(self, link: FanLink, work: Callable[[], _Ended]) -> _Ended:
         """On the worker's thread."""
         try:
-            return _Ended(
-                self._services.run_sound_test(
-                    link, microphone, plan, progressed, self._cancelled
-                )
-            )
+            return work()
         except SoundTestError as error:
             return _Ended(
                 error.result, str(error), error.fans_back, error.by_microphone
             )
         except Exception as error:
-            _logger.exception("the sound test failed")
+            _logger.exception("the test failed")
             try:
                 link.end()
             except FanControlError as failure:
@@ -1649,8 +1817,8 @@ class Session:
     @property
     def fans_left(self) -> Message | None:
         """What happened and what to do, while the fans are not back after a test."""
-        if self._test is not None and self._test.lost:
-            return Message("problem", f"{self._test.title}.", self._test.text)
+        if (test := self._listening) is not None and test.lost:
+            return Message("problem", f"{test.title}.", test.text)
         if self._cooling.running is not None and self._cooling.running.lost:
             return LOST
         return self._about_fans if self._fans_lost or self._untold else None
@@ -1702,17 +1870,27 @@ def _remaining_button(count: int) -> str:
     return f"Test the {count} remaining fans"
 
 
-def _steps(plan: SoundTestPlan, fans: Sequence[Fan]) -> tuple[StepOfTest, ...]:
+def _steps(
+    plan: SoundTestPlan, fans: Sequence[Fan], *, checked: bool
+) -> tuple[StepOfTest, ...]:
+    """checked: the position of the microphone, if it is still in the same place."""
     names = listed([f.name for f in fans])
     # Also before a fan is selected, as it is the same for every fan.
     share = (fan_shares(plan) or fan_shares(SoundTestPlan(("any",))))[0]
     each = f"{share.seconds / 60:.0f} to {share.longest_s / 60:.0f} minutes"
-    return (
-        StepOfTest(
-            "Selected fans run at full speed",
-            "This cools the PC and checks your microphone.",
+    first = StepOfTest(
+        "Selected fans run at full speed",
+        "This cools the PC and checks your microphone.",
+        "1 minute",
+    )
+    if checked:
+        first = StepOfTest(
+            "Selected fans run at full speed, if needed",
+            "Only if you have moved the microphone or the PC is warm.",
             "1 minute",
-        ),
+        )
+    return (
+        first,
         StepOfTest(
             "Then they stop for minutes at a time",
             "Do not include a water-cooling pump. Fans you did not "

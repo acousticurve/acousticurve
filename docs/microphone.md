@@ -31,6 +31,26 @@ side until you can't.
 Many webcams and headsets don't pick up very low frequencies, where airflow is easiest to detect. AcoustiCurve then
 can't tell whether air is blowing on them, and says so. Check with your hand instead.
 
+### Check the position
+
+**Check position** on the Microphone page tells you how good the position is, before you run a sound test. It is optional,
+because the sound test checks the position too.
+
+1. Press **Start listening**, and select your fans on the Fans page first if the app asks you to.
+2. Press **Check position**. The selected fans run at full speed, then stop while the background noise is recorded. This
+   takes about 1 to 2 minutes.
+3. If the position isn't good, the fans run at full speed while you move the microphone, with a bar and a hint as
+   described [below](#what-the-test-checks). You can check as many positions as you like within 10 minutes. Press **Stop
+   the check** to end it earlier.
+
+The page then says what was found. Your fan settings are restored in every case, and [the same
+protections](safety.md) apply as in the sound test. The check doesn't save anything.
+
+**When you start the sound test afterwards,** the app asks whether the microphone is still in the same place. After a
+**Yes**, the test doesn't check the position again and only records the background noise. If that has become too loud, the
+app says so and helps you as usual. The app doesn't ask if something has changed, such as the microphone, its type or the
+selected fans, or if the PC was asleep. The test then checks the position itself.
+
 ## Turn off noise suppression
 
 Many microphones are designed for calls. The microphone or its software filters out steady noise, which includes fan
@@ -46,7 +66,8 @@ filter out the hum before AcoustiCurve receives the audio. The app lists them se
 
 ## What the test checks
 
-At the start of a sound test, the selected fans run at full speed and then stop. The app compares the two recordings:
+At the start of a sound test, the selected fans run at full speed and then stop. The app compares the two recordings.
+**Check position** does the same, but also helps you if the position is usable and not yet good:
 
 | Finding | What happens |
 | --- | --- |
@@ -60,8 +81,8 @@ At the start of a sound test, the selected fans run at full speed and then stop.
 
 **Find a better position.** The selected fans run at full speed while you move the microphone. A bar shows how much
 louder they are than the background noise, and a hint tells you what to do next. When it looks good, press **Check this
-position**. The fans stop, the background noise is recorded again, and the test continues automatically if the position
-is good enough.
+position**. The fans stop and the background noise is recorded again. If the position is good enough, the test continues
+automatically.
 
 **Continue anyway** is available as soon as the fans are at least slightly louder than the background noise, in case you
 can't move the microphone. Quieter fans may then come out as "Inconclusive". The page shows how much longer the test

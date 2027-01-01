@@ -12,6 +12,7 @@ from .options import (
     monitor,
     sources,
 )
+from .pairing import speed_sensor_of
 from .rpc import Sensor
 from .warmth import part_of
 
@@ -158,7 +159,8 @@ def _speed_sensors(
     if not blind:
         return None
     controls = objects(section(config, "FanControl").get("Controls"))
-    paired = {text(section(c, "PairedFanSensor"), "Identifier") for c in controls}
+    known = {s.identifier: s for s in sensors}
+    paired = {speed_sensor_of(text(c, "Identifier") or "", c, known) for c in controls}
     free = any(
         s.kind == "Rpm"
         and s.value

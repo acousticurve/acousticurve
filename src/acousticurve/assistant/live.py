@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 type Facts = dict[str, object]
 
+_POSITION = "position check"
 _PERSON = "Only the person at this PC can answer, in the window of AcoustiCurve."
 _PREDICTED = (
     "Calculated from the tests, not measured. A heavier load or a warmer room gives "
@@ -88,6 +89,10 @@ def open_questions(session: Session) -> list[Facts]:
                 "Sound test",
             )
         )
+    if (same_place := session.test_page().same_place) is not None:
+        questions.append((same_place.fact, "Sound test"))
+    if microphone.check is not None and microphone.check.place is not None:
+        questions.append(("Is there a better microphone position?", "Microphone"))
     return [
         {"question": question, "page": page, "who_answers": _PERSON}
         for question, page in questions
@@ -253,6 +258,14 @@ def progress(session: Session) -> Facts:
             "temperatures": heat,
             "open_questions": open_questions(session),
         }
+    if kind == _POSITION:
+        return {
+            "test_running": kind,
+            "urgent": urgent,
+            **_position(session),
+            "temperatures": heat,
+            "open_questions": open_questions(session),
+        }
     page = session.test_page()
     place = page.place
     return {
@@ -290,9 +303,27 @@ def _done(parts: Sequence[PartOfTest]) -> int:
     return round(100 * sum(part.share * part.done for part in parts))
 
 
+def _position(session: Session) -> Facts:
+    check = session.microphone_page().check
+    if check is None:
+        return {}
+    place = check.place
+    return {
+        "now": check.title,
+        "text": check.text,
+        "messages": [] if place is None else [place.advice, place.waits],
+        "stopping": check.stopping,
+        "about": "Only the first part of a sound test. It tells how good the "
+        "microphone's position is, and there is no result of it.",
+    }
+
+
 def _running(session: Session) -> str:
     if not session.testing:
         return "none"
+    check = session.microphone_page().check
+    if check is not None and check.running:
+        return _POSITION
     return "cooling test" if session.cooling_page().state == "running" else "sound test"
 
 

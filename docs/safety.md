@@ -86,6 +86,9 @@ protections on this page stay active, and you can still stop the test or close t
 found within 10 minutes, the test stops and your own config is restored. This time doesn't count towards the time limit
 of the test.
 
+**Check position** on the Microphone page is this first part of the sound test alone. Everything on this page applies to it
+as well.
+
 The app keeps Windows from going to sleep during a test. If the PC sleeps anyway, for example because a laptop is
 closed, the test stops when it wakes up and tells you why.
 
