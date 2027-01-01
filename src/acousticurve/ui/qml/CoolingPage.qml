@@ -36,11 +36,8 @@ PageFrame {
             title.Accessible.announce(`${last.fact} ${last.text}`, Accessible.Assertive);
     }
 
-    footer: Row {
-        spacing: Theme.px(16)
-
+    footer: [
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             text: page.cooling.again
             visible: page.after && text !== ""
 
@@ -48,10 +45,8 @@ PageFrame {
                 page.actions.begin_cooling_afresh();
                 page.toTitle();
             }
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             text: "Change the limits"
             visible: page.after && page.cooling.can_change_limits
 
@@ -59,20 +54,16 @@ PageFrame {
                 page.actions.change_cooling_limits();
                 page.toTitle();
             }
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             enabled: page.cooling.next.enabled
             look: "primary"
             text: page.cooling.next.label
             visible: !page.running
 
             onClicked: page.actions.show_next()
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             enabled: !page.cooling.stopping
             text: "Start the test now"
             visible: page.running && page.cooling.can_skip
@@ -81,10 +72,8 @@ PageFrame {
                 page.actions.skip_everyday();
                 page.toTitle();
             }
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             enabled: !page.cooling.stopping
             look: "stop"
             sign: "stop"
@@ -96,7 +85,7 @@ PageFrame {
                 page.toTitle();
             }
         }
-    }
+    ]
 
     Item {
         height: Math.max(happening.height, countdown.visible ? countdown.height : 0)
@@ -142,6 +131,21 @@ PageFrame {
 
         messages: page.cooling.messages
         width: parent.width
+    }
+
+    Gap {
+        size: 12
+        visible: same.visible
+    }
+
+    SameFans {
+        id: same
+
+        asked: page.cooling.same_fans
+        saidSame: page.cooling.said_same
+        width: parent.width
+
+        onSaid: same => page.actions.answer_same_fans(same)
     }
 
     Gap {

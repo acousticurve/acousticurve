@@ -23,7 +23,7 @@ from ..fancontrol.startup import RunKey
 from ..fancontrol.warmth import by_part
 from ..measure.cooling import CoolingProgress, CoolingTest
 from ..measure.cooling_model import CoolingResult
-from ..measure.cooling_store import load_cooling, save_cooling
+from ..measure.cooling_store import save_cooling
 from ..measure.graphics_load import has_graphics_card, has_separate_gpu
 from ..measure.loads import ProcessLoads
 from ..measure.power import NvidiaPower
@@ -31,6 +31,8 @@ from ..measure.processor_power import ProcessorPower
 from ..profile.store import Profile
 from .cooling_results import spins_from
 from .desktop import on_battery
+from .free_name import free_path
+from .library import read_cooling
 from .own_config import OWN_CONFIGS, OwnConfigs, Used
 from .services import (
     CoolingServices,
@@ -99,7 +101,7 @@ def real_cooling(
 
     return CoolingServices(
         prepare_test=lambda link, setup: _Run(link, setup, work, lambda: used().base),
-        save=lambda result, path: _save(result, path, folder),
+        save=lambda result, path: _save(_with_time(result), path, folder),
         load_latest=lambda: _load_latest(folder),
         propose_curves=propose_curves,
         save_curves=save_curves,
@@ -183,28 +185,26 @@ class _Run:
         )
 
 
+def _with_time(result: CoolingResult) -> CoolingResult:
+    return replace(result, measured=datetime.now().isoformat(timespec="seconds"))
+
+
 def _save(result: CoolingResult, path: Path | None, folder: Path) -> Path:
     if path is None:
-        name = f"Cooling {day_name(date.today())}"
-        path, number = folder / f"{name}.json", 1
-        while path.exists():
-            number += 1
-            path = folder / f"{name} ({number}).json"
+        path = free_path(folder, f"Cooling {day_name(date.today())}")
     save_cooling(result, path)
     return path
 
 
 def _load_latest(folder: Path) -> SavedCooling | None:
-    found: list[tuple[float, Path, CoolingResult]] = []
+    found: list[tuple[datetime, SavedCooling]] = []
     for path in folder.glob("Cooling *.json"):
         try:
-            found.append((path.stat().st_mtime, path, load_cooling(path)))
+            cooling = read_cooling(path)
+            found.append((cooling.saved or datetime.min, cooling))
         except (OSError, ValueError) as error:
             _logger.warning("skipped a cooling result: %s", error)
-    if not found:
-        return None
-    saved, path, result = max(found, key=lambda one: one[0])
-    return SavedCooling(result, path, datetime.fromtimestamp(saved).date())
+    return max(found, key=lambda one: one[0])[1] if found else None
 
 
 def propose(

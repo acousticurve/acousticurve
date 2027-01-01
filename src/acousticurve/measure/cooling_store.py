@@ -66,6 +66,7 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
             for sensor, name in result.own_names.items()
         ],
         "sound_file": result.sound_file,
+        "measured": result.measured,
     }
     partial = path.with_name(path.name + ".tmp")
     with partial.open("w", encoding="utf-8") as file:
@@ -89,6 +90,7 @@ def load_cooling(path: Path) -> CoolingResult:
                 "up_to_limits": False,
                 "own_names": [],
                 "sound_file": "",
+                "measured": "",
             }
         )
         version = data.integer("format_version")
@@ -137,6 +139,7 @@ def load_cooling(path: Path) -> CoolingResult:
                 data.many("own_names", lambda s: (s.text("identifier"), s.text("name")))
             ),
             data.text("sound_file"),
+            data.text("measured"),
         )
     except (TypeError, ValueError) as error:
         raise ValueError(f"cannot read {path.name}: {error}") from error

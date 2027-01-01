@@ -20,19 +20,14 @@ PageFrame {
     note: curves.next?.note ?? ""
     opening: title
 
-    footer: Row {
-        spacing: Theme.px(16)
-
+    footer: [
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             text: "Change the limits"
             visible: page.curves.can_change_limits
 
             onClicked: page.actions.change_cooling_limits()
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             enabled: page.curves.next?.enabled ?? false
             look: "primary"
             text: page.curves.next?.label ?? ""
@@ -43,7 +38,7 @@ PageFrame {
                 page.toTitle();
             }
         }
-    }
+    ]
 
     Title {
         id: title
@@ -67,6 +62,21 @@ PageFrame {
     Notices {
         messages: page.curves.messages
         width: parent.width
+    }
+
+    Gap {
+        size: 12
+        visible: same.visible
+    }
+
+    SameFans {
+        id: same
+
+        asked: page.curves.same_fans
+        saidSame: page.curves.said_same
+        width: parent.width
+
+        onSaid: same => page.actions.answer_same_fans(same)
     }
 
     HeatPanel {

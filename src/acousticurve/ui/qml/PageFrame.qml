@@ -95,9 +95,21 @@ Item {
     Rectangle {
         id: foot
 
+        readonly property int margin: Theme.px(12)
+        readonly property int gap: Theme.px(16)
+        readonly property real backWidth: back.visible ? back.width - margin : 0
+        readonly property var shown: Array.from(buttons.children).filter(button => button.visible)
+        readonly property real buttonsWidth: shown.reduce((sum, button) => sum + button.width + gap, -gap)
+        // With large text, the buttons go below each other, and the note goes above them.
+        readonly property bool stacked: backWidth + gap + buttonsWidth > frame.columnWidth
+        readonly property bool noteAbove: reason.text !== "" && backWidth + Math.min(reason.implicitWidth, Theme.type(150)) + gap + buttonsWidth > frame.columnWidth
+        // Not even beside one button.
+        readonly property bool backAbove: back.visible && backWidth + gap + buttons.width > frame.columnWidth
+        readonly property real lowest: Math.max(Theme.px(40), buttons.height, back.visible ? back.height : 0) + (backAbove ? back.height + margin : 0)
+
         anchors.bottom: parent.bottom
         color: Theme.canvas
-        height: Math.max(Theme.px(40), buttons.height, reason.height) + 2 * Theme.px(12) + 1
+        height: (noteAbove ? reason.height + margin + lowest : Math.max(lowest, reason.height)) + 2 * margin + 1
         width: parent.width
 
         Rectangle {
@@ -115,11 +127,11 @@ Item {
             Push {
                 id: back
 
-                anchors.verticalCenter: parent.verticalCenter
                 look: "plain"
                 text: "Back"
                 visible: frame.goBack !== null
-                x: -Theme.px(12)
+                x: -foot.margin
+                y: foot.backAbove ? buttons.y - foot.margin - height : foot.stacked ? buttons.y + buttons.height - height : buttons.y + (buttons.height - height) / 2
 
                 onClicked: frame.goBack()
             }
@@ -127,20 +139,23 @@ Item {
             Small {
                 id: reason
 
-                anchors.left: back.visible ? back.right : parent.left
-                anchors.right: buttons.left
-                anchors.rightMargin: Theme.px(16)
-                anchors.verticalCenter: parent.verticalCenter
                 horizontalAlignment: frame.noteAtButton ? Text.AlignRight : Text.AlignLeft
                 text: frame.note
+                width: parent.width - (foot.noteAbove ? 0 : foot.backWidth + foot.gap + buttons.width)
+                x: foot.noteAbove ? 0 : foot.backWidth
+                y: foot.noteAbove ? foot.margin : Math.floor((parent.height - height) / 2)
             }
 
-            Row {
+            Grid {
                 id: buttons
 
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.px(16)
+                columns: foot.stacked ? 1 : Math.max(1, foot.shown.length)
+                columnSpacing: foot.gap
+                horizontalItemAlignment: Grid.AlignRight
+                rowSpacing: foot.margin
+                verticalItemAlignment: Grid.AlignVCenter
+                y: foot.noteAbove || foot.backAbove ? parent.height - foot.margin - height : (parent.height - height) / 2
             }
         }
     }

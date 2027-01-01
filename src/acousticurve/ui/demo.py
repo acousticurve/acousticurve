@@ -175,11 +175,15 @@ type DemoState = Literal[
     "curves-gpu-unseen",
     "curves-impossible",
     "curves-other-fans",
+    "curves-same-fans",
+    "curves-said-same",
     "cooling-other-fan",
+    "cooling-same-fans",
     "cooling-earlier",
     "saved",
     "saved-none",
     "saved-other-fans",
+    "saved-same-fans",
     "saved-use",
     "saved-in-use",
     "assistants",
@@ -768,7 +772,7 @@ def _add_earlier(
         path = folder / f"Results {day}.json"
         heard = library.add_sound(SavedResult(sound, path), begun)
         done = begun + timedelta(hours=3)
-        saved = SavedCooling(cooling, folder / f"Cooling {day}.json", done.date())
+        saved = SavedCooling(cooling, folder / f"Cooling {day}.json", done.date(), done)
         cooled = library.add_cooling(saved, done, heard, name)
         library.add_curves(
             folder / f"{curves}.json", done + timedelta(minutes=4), cooled
@@ -1027,6 +1031,12 @@ class DemoSession(Session):
                     "about 630 RPM."
                 )
                 cooling.fits.append((whole, Fit("check", (why,))))
+            case "curves-same-fans" | "cooling-same-fans" | "saved-same-fans":
+                cooling.unseen = "Rear exhaust"
+            case "curves-said-same":
+                cooling.unseen = "Rear exhaust"
+                fans = [fan for fan in whole.fans.items() if fan[1] == cooling.unseen]
+                cooling.library.remember_same_fans(fans, datetime.min)
             case "saved-in-use":
                 cooling.current = f"{_EARLIER_CURVES}.json"
             case _:
@@ -1040,9 +1050,12 @@ class DemoSession(Session):
             "cooling-earlier",
         ) or (state.startswith(("curves", "saved")) and state != "curves-none"):
             cooling.latest = SavedCooling(
-                whole, folder / "Cooling 29 December.json", datetime.now().date()
+                whole,
+                folder / "Cooling 29 December.json",
+                datetime.now().date(),
+                datetime.now() - timedelta(minutes=5),
             )
-        if state == "cooling-check-failed":
+        if state in ("cooling-check-failed", "cooling-same-fans"):
             unchecked = replace(whole, checks=(), checked={})
             cooling.latest = SavedCooling(unchecked, folder / "Cooling.json")
 
@@ -1247,9 +1260,10 @@ class DemoSession(Session):
         yield lambda: not self.saved_page().looking and self.saved_page().config != ""
         if state == "saved-none":
             return
-        yield lambda: all(
-            row.marks for row in self.saved_page().rows if row.kind != "Sound test"
-        )
+        if state != "saved-same-fans":
+            yield lambda: all(
+                row.marks for row in self.saved_page().rows if row.kind != "Sound test"
+            )
         rows = self.saved_page().rows
         kind = "Cooling test" if state in ("saved", "cooling-earlier") else "Curves"
         earlier = [row for row in rows if row.kind == kind]
@@ -1258,6 +1272,10 @@ class DemoSession(Session):
             self.choose_entry(earlier[1].key)
         elif state == "saved-use":
             self.ask_to_use(True)
+        elif state == "saved-same-fans":
+            yield (
+                lambda: getattr(self.saved_page().choice, "same_fans", None) is not None
+            )
 
     def _record(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         self.show("recording")

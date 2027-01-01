@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace
 from typing import override
@@ -268,6 +269,111 @@ def test_nothing_shows_through_the_footer(opened: Open, state: str) -> None:
     for place in range(0, round(last), 40):
         scrolling.setProperty("contentY", place)
         assert footer() == alone, place
+
+
+# One state for each set of buttons and notes that a footer can have.
+FOOTERS = (
+    "fans",
+    "before-warm",
+    "place",
+    "results",
+    "ended",
+    "ended-microphone",
+    "unfinished",
+    "cooling",
+    "cooling-everyday",
+    "cooling-stopped",
+    "cooling-results",
+    "cooling-check-failed",
+    "curves",
+    "many-fans",
+)
+
+
+@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.25])
+@pytest.mark.parametrize("state", FOOTERS)
+def test_everything_in_a_footer_has_its_own_place(
+    opened: Open, state: str, text_scale: float
+) -> None:
+    window = opened(state)
+    window.view.resize(900, 640)
+    window.bridge.shown.insert("text_scale", text_scale)
+    wait(100)
+    page = next(i for i in window.items() if i.property("viewHeight") is not None)
+    foot = page.childItems()[-1]
+    inside = foot.mapRectToScene(foot.boundingRect())
+    assert inside.height() < 640 * 0.6  # the page above it can still be read
+    parts = footer_parts(foot)
+    assert any(part.property("look") in ("primary", "stop") for part in parts)
+    places = [part.mapRectToScene(part.boundingRect()) for part in parts]
+    for part, place in zip(parts, places, strict=True):
+        assert inside.contains(place), part.property("text")
+    for one, other in combinations(range(len(parts)), 2):
+        both = places[one].intersected(places[other])
+        assert both.isEmpty(), (
+            parts[one].property("text"),
+            parts[other].property("text"),
+        )
+
+
+@pytest.mark.parametrize(
+    ("state", "button"),
+    [
+        ("curves-same-fans", "Save as a new config"),
+        ("cooling-same-fans", "Check the new speeds"),
+        ("saved-same-fans", "Use these curves"),
+    ],
+)
+def test_people_say_with_the_keyboard_that_the_fans_are_the_same(
+    opened: Open, state: str, button: str
+) -> None:
+    window = opened(state)
+    window.refresh()
+    assert not window.find(button).isEnabled()
+    (question,) = [name for name in window.names() if "Rear exhaust shows no" in name]
+    assert "cannot compare it with this test" in question
+    window.tab_to("No, I changed them")
+    window.tab_to("Yes, the same fans")
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    assert window.find(button).isEnabled()
+    assert "Yes, the same fans" not in window.names()
+
+
+def test_people_take_back_with_the_keyboard_that_a_fan_is_the_same(
+    opened: Open,
+) -> None:
+    window = opened("curves-said-same")
+    window.refresh()
+    assert window.find("Save as a new config").isEnabled()
+    assert "You said today that Rear exhaust is still the same fan." in window.names()
+    window.tab_to("I changed it")
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    assert "Save as a new config" not in window.names()
+    assert "Check the new speeds" in window.names()
+
+
+@pytest.mark.parametrize("text_scale", [1.0, 2.25])
+def test_both_answers_about_the_fans_are_inside_the_page(
+    opened: Open, text_scale: float
+) -> None:
+    window = opened("curves-same-fans")
+    window.view.resize(900, 640)
+    window.bridge.shown.insert("text_scale", text_scale)
+    wait(100)
+    for name in ("No, I changed them", "Yes, the same fans"):
+        item = window.find(name)
+        assert item.mapRectToScene(item.boundingRect()).right() < 900 - 24
+
+
+def footer_parts(item: QQuickItem) -> list[QQuickItem]:
+    """Its buttons and texts."""
+    if not item.isVisible():
+        return []
+    if item.property("text"):
+        return [item]
+    return [part for child in item.childItems() for part in footer_parts(child)]
 
 
 def chart_of(window: Opened) -> QQuickItem:

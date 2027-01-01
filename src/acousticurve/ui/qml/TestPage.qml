@@ -30,9 +30,7 @@ PageFrame {
             now.Accessible.announce(`${test.title}. ${countdown.spoken}`, Accessible.Polite);
     }
 
-    footer: Row {
-        spacing: Theme.px(16)
-
+    footer: [
         Push {
             enabled: page.test.next.enabled
             look: "primary"
@@ -44,8 +42,7 @@ PageFrame {
                 // Not on Stop, where a stray key would end the test.
                 now.forceActiveFocus(Qt.OtherFocusReason);
             }
-        }
-
+        },
         Push {
             enabled: !page.test.stopping
             look: "stop"
@@ -57,8 +54,7 @@ PageFrame {
                 page.actions.stop_test();
                 page.opening.forceActiveFocus(Qt.OtherFocusReason);
             }
-        }
-
+        },
         Push {
             text: "Skip this part"
             visible: page.test.can_skip
@@ -68,7 +64,7 @@ PageFrame {
                 page.opening.forceActiveFocus(Qt.OtherFocusReason);
             }
         }
-    }
+    ]
 
     Column {
         visible: !page.test.running

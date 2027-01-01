@@ -18,6 +18,7 @@ Item {
     signal renames(string name)
     signal asksToUse(bool asks)
     signal uses
+    signal saysOfFans(bool same)
 
     implicitHeight: parts.height + Theme.px(16)
 
@@ -39,6 +40,14 @@ Item {
                 message: panel.choice.messages[index] ?? ({})
                 width: parts.width
             }
+        }
+
+        SameFans {
+            asked: panel.choice.same_fans ?? null
+            saidSame: panel.choice.said_same ?? ""
+            width: parent.width
+
+            onSaid: same => panel.saysOfFans(same)
         }
 
         Words {

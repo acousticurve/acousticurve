@@ -294,27 +294,38 @@ again so you can look at them once more.
 
 ## If you have changed your fans
 
-When you open a saved result, the app compares it with the fans that FanControl shows now: their names, and their RPM at the
-same percentage. What you can do depends on what it finds:
+The app compares a saved result with the fans that FanControl shows now: their names, and their RPM at the same
+percentage. It does this after each start, also for your newest result. What you can do depends on what it finds:
 
 | The app finds | What you can do |
 | --- | --- |
-| The same fans | Save and use the curves. |
-| A fan that it can't compare, for example because it shows no RPM | The same. The page names the fan, so that you can check whether it is still the same one. |
+| The same fans | Save and use the curves, or continue the test. |
+| Nothing yet | Look at the result. This takes at least half a minute, and only works while a fan keeps its speed. You can always go back to your own config. |
+| A fan that it can't compare | Answer the question **Are these still the same fans?** It appears right away if the tests have no RPM of the fan, and otherwise after a minute. |
 | A fan with a different RPM at the same percentage | Look at the result. Press **Check the new speeds** before you save or use its curves. If the test wasn't finished, start a new one. |
-| A fan or a temperature that is gone, new or has another name | Look at the result. For new curves, start a new test. If you only renamed it, give it its old name in FanControl. |
+| A fan or a temperature that is gone or has another name, or a new fan | Look at the result. For new curves, start a new test. If you only renamed it, give it its old name in FanControl. |
 
-The comparison takes about half a minute after you start the app, and only works while a fan keeps its speed. **It can't
-recognise every new fan:** one that runs at about the same RPM looks like the old one. Run both tests again after you change a
-fan.
+If you answer **No, I changed them**, you have to check the new speeds as well. If you answer **Yes, the same fans**, the app
+remembers it, so that it doesn't ask again after every start. The page then says when you said so. If you change the fan
+later, press **I changed it** there. The app may not notice it by itself.
+
+**It can't recognise every new fan:** one that runs at about the same RPM looks like the old one. Run both tests again after
+you change a fan.
+
+**Check the new speeds** tries the speeds with the fans that you have now, so the curves keep your parts below their limits.
+But which speeds hum is from the sound test. If that is from other fans, the page says so. Run the sound test again, as your
+new fans can hum at other speeds.
+
+A new temperature, for example of a portable SSD, doesn't stop you from using the curves. The page says that no curve watches
+it yet. For that, run a new cooling test.
 
 ## What is saved
 
 | Where | What |
 | --- | --- |
 | `Cooling <day>.json` in the `data` folder next to the program | The temperatures, fan speeds and power draw of each step, the names of your fans and sensors, your limits, the recording of normal use, and the name of the file with your sound test. It is saved after every step. A check of the new speeds gets a file of its own. |
-| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path, and the files of the two tests that it was made from. |
-| `saved-results.json` in the same folder | The names that you gave your results, and which result was open last. |
+| `own-configs.json` in the same folder | Which config was yours before each one that AcoustiCurve saved, with its path, the files of the two tests that it was made from, and a checksum that shows whether the config was changed later. If this file is damaged, it is kept as `own-configs (damaged).json` and a new one is started. |
+| `saved-results.json` in the same folder | The names that you gave your results, which result was open last, and which fans you said are still the same. |
 | FanControl's folder for configs | The new config, once you save it. |
 
 ## Test again

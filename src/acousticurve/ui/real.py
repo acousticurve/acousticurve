@@ -25,7 +25,14 @@ from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, save_profile
 from ..report import save_report
 from ..sensors.recorder import Recorder as SensorRecorder
-from .library import SOUND_TESTS, DataFolder, measured_at, with_spectra
+from .free_name import free_path
+from .library import (
+    SOUND_TESTS,
+    DataFolder,
+    measured_at,
+    read_saved,
+    with_spectra,
+)
 from .own_config import OWN_CONFIGS, OwnConfigs
 from .real_cooling import real_cooling
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
@@ -123,11 +130,8 @@ def _run_sound_test(
 
 def _save(result: SoundTestResult, path: Path | None, folder: Path) -> Path:
     if path is None:
-        name = f"Results {day_name(measured_at(result.profile) or datetime.now())}"
-        path, number = folder / f"{name}.json", 1
-        while path.exists():
-            number += 1
-            path = folder / f"{name} ({number}).json"
+        day = measured_at(result.profile) or datetime.now()
+        path = free_path(folder, f"Results {day_name(day)}")
     save_profile(result.profile, result.spectra, path)
     return path
 
@@ -136,9 +140,9 @@ def _load_latest(folder: Path) -> SavedResult | None:
     found: list[tuple[datetime, Path, Profile]] = []
     for path in (p for pattern in SOUND_TESTS for p in folder.glob(pattern)):
         try:
-            profile = load_profile(path)
+            profile = read_saved(path, load_profile)
             saved = datetime.fromtimestamp(path.stat().st_mtime)
-        except (OSError, ValueError) as error:
+        except (OSError, OverflowError, ValueError) as error:
             _logger.warning("skipped a result: %s", error)
         else:
             found.append((measured_at(profile) or saved, path, profile))

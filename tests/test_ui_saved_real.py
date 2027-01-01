@@ -1,5 +1,6 @@
 """The page Saved results with the real list of files and the real comparison."""
 
+import os
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime
@@ -17,6 +18,7 @@ from acousticurve.measure.cooling_step import MeasuredStep
 from acousticurve.measure.cooling_store import load_cooling, save_cooling
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.profile.store import load_profile, save_profile
+from acousticurve.ui import real, real_cooling
 from acousticurve.ui.comparison import Comparison
 from acousticurve.ui.fans import Found
 from acousticurve.ui.fit import fit_of
@@ -146,7 +148,7 @@ def test_half_a_minute_of_steady_readings_tells_the_fans(
     now = _Now()
     seconds = 0.0
     comparison = Comparison(fit_of, now, lambda: seconds)
-    result = _with_rpm(CHECKED)
+    result = SavedCooling(_with_rpm(CHECKED), Path("Cooling 1 May.json"))
     answers: list[str] = []
     for _ in range(40):
         now.readings = Readings({"a": rpm, "b": 800.0}, {"a": 80.0, "b": 80.0}, {})
@@ -157,3 +159,30 @@ def test_half_a_minute_of_steady_readings_tells_the_fans(
         seconds += 1
     assert answers[:25] == ["cannot-tell"] * 25, "a fan may still be changing"
     assert answers[-1] == answer
+
+
+@pytest.mark.parametrize("content", [b"[" * 200_000, b"{", b"\xff\xfe"])
+def test_one_strange_file_does_not_hide_the_newest(
+    tmp_path: Path, content: bytes
+) -> None:
+    for name in ("Results 9 July", "Cooling 9 July"):
+        (tmp_path / f"{name}.json").write_bytes(content)
+    (tmp_path / "Results 8 July.json").mkdir()
+    save_profile(NEW_SOUND.profile, {}, tmp_path / "Results 3 April.json")
+    save_cooling(CHECKED, tmp_path / "Cooling 3 April.json")
+    sound, cooling = real._load_latest(tmp_path), real_cooling._load_latest(tmp_path)
+    assert sound is not None and sound.path.name == "Results 3 April.json"
+    assert cooling is not None and cooling.path.name == "Cooling 3 April.json"
+
+
+def test_a_cooling_test_keeps_its_time_when_its_file_is_copied(tmp_path: Path) -> None:
+    services = real_cooling.real_cooling(tmp_path, tmp_path, lambda: tmp_path / "x")
+    before = datetime.now().replace(microsecond=0)
+    path = services.save(CHECKED, None)
+    os.utime(path, (1, 1))
+    older = replace(CHECKED, measured="2026-05-01T10:00")
+    save_cooling(older, tmp_path / "Cooling 1 May.json")
+    found = services.load_latest()
+    assert found is not None and found.path == path
+    assert found.saved is not None and found.measured == found.saved.date()
+    assert before <= found.saved <= datetime.now()

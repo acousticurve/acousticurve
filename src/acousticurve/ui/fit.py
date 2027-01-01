@@ -6,14 +6,15 @@ one behind a splitter, where only a single fan reports its speed.
 """
 
 from collections import deque
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from statistics import fmean, median
 from typing import Literal
 
 from ..fancontrol.model import Fan, Readings, Temperature
 from ..fancontrol.warmth import part_of
-from ..measure.cooling_model import CoolingResult
+from ..measure.cooling_model import CoolingResult, joined
 from ..measure.cooling_step import MeasuredStep
 from ..profile.store import Profile
 from .state import isolated
@@ -23,6 +24,8 @@ _OFF_BY = 0.1
 the other fans at other speeds. The numbers are in the design document, 9.25."""
 _OFF_BY_RPM = 70.0
 """At least. A slow fan was off by up to 45 RPM, which was 12% of its 380."""
+_ONE_IS_OFF_BY = 0.15
+"""Of the RPM, if two tests have only one percentage in common."""
 _SAME_PERCENT = 0.5
 _STARTS_BY_ITSELF = 60.0
 """Percent. Below that, a fan that stands still may only need a push, as in the cooling
@@ -37,22 +40,171 @@ _AGREES, _STRANGE = 0.05, 2
 """The readings of a steady fan were within 3% of each other."""
 _AGREES_RPM = 30.0
 _PAUSE_S = 5.0
+_ASK_AFTER_S = 60.0
+"""People are asked about a fan that could not be compared by then."""
+
+type FanKey = tuple[str, str]
+"""Identifier and name."""
+
+
+@dataclass(frozen=True)
+class SameFan:
+    """People said that a fan is still the one of a test."""
+
+    result: datetime
+    """When that test was made. Before it, there may have been another fan."""
+    said: datetime
+
+
+@dataclass(frozen=True)
+class FanFit:
+    """Of one fan."""
+
+    identifier: str
+    name: str
+    answer: Literal["fits", "cannot-tell", "check"]
+    why: str = ""
+    """A sentence. Empty while the fan only has to get steady."""
+    waits: bool = True
+    """False: waiting does not help, as the tests have no RPM of it."""
+    said: datetime | None = None
+    """It only fits because people said so then."""
+
+    @property
+    def key(self) -> FanKey:
+        return self.identifier, self.name
 
 
 @dataclass(frozen=True)
 class Fit:
     answer: Literal["fits", "cannot-tell", "check", "test"]
+    """"fits" only if every fan does."""
     why: tuple[str, ...] = ()
     """Sentences for people. Empty for "cannot-tell" while the fans only have to get
     steady."""
+    fans: tuple[FanFit, ...] = ()
+    """Empty for "test"."""
+    notes: tuple[str, ...] = ()
+    """Sentences that change nothing about the answer. Also with "fits"."""
 
 
-@dataclass(frozen=True)
-class _Look:
-    """At one fan."""
+class FansSeen:
+    """What was found out about the fans of one result, as long as FanControl stays
+    connected. A fan that follows a busy part is seldom steady."""
 
-    answer: Literal["fits", "cannot-tell", "check"]
-    why: str = ""
+    def __init__(self) -> None:
+        self._latest = Fit("cannot-tell")
+        self._fits: set[FanKey] = set()
+        self._check: dict[FanKey, FanFit] = {}
+        self._since: float | None = None
+        self._now = 0.0
+        self._began: float | None = None
+
+    def add(self, fit: Fit, now: float, began: float | None) -> None:
+        """now: as for SteadyReadings. began: what these say. Another beginning, such as
+        after a sleep, starts anew."""
+        if began != self._began:
+            self.connected_anew()
+        self._latest, self._now, self._began = fit, now, began
+        if self._since is None:
+            self._since = now
+        if fit.answer == "test":
+            return
+        for fan in _fans_of(fit):
+            if fan.answer == "fits":
+                self._fits.add(fan.key)
+            elif fan.answer == "check":
+                self._check[fan.key] = fan
+
+    def connected_anew(self) -> None:
+        """Somebody may have opened the PC since."""
+        self._fits.clear()
+        self._latest = Fit("cannot-tell")
+        self._since = None
+
+    def say_changed(self, fans: Collection[FanKey]) -> None:
+        """People know it."""
+        for identifier, name in fans:
+            said = f"You said that {isolated(name)} is another fan now."
+            self._check[identifier, name] = FanFit(identifier, name, "check", said)
+
+    def fit(self, same: Mapping[FanKey, datetime] | None = None) -> Fit:
+        """same: the fans of which people said so earlier, and when. Any of them may
+        have been changed since. So that only counts where people would be asked now,
+        and their RPM counts more."""
+        latest = self._latest
+        if latest.answer == "test":
+            return latest
+        fans = [self._known(fan, same or {}) for fan in _fans_of(latest)]
+        return replace(
+            _all(fans), fans=tuple(fans) if latest.fans else (), notes=latest.notes
+        )
+
+    def to_ask(
+        self, same: Mapping[FanKey, datetime] | None = None
+    ) -> tuple[FanFit, ...]:
+        """The fans of which only people can say whether they are still the same. Each
+        has a sentence. Empty for "check" and "test", where that would not help."""
+        fit = self.fit(same)
+        if fit.answer != "cannot-tell":
+            return ()
+        moving = "{} did not keep one speed for long enough."
+        return tuple(
+            replace(fan, why=fan.why or moving.format(isolated(fan.name)))
+            for fan in fit.fans
+            if self._needs_people(fan)
+        )
+
+    def _known(self, fan: FanFit, same: Mapping[FanKey, datetime]) -> FanFit:
+        if fan.key in self._check:
+            return self._check[fan.key]
+        if fan.key in self._fits:
+            return FanFit(fan.identifier, fan.name, "fits")
+        if fan.key in same and self._needs_people(fan):
+            return FanFit(fan.identifier, fan.name, "fits", said=same[fan.key])
+        return fan
+
+    def _needs_people(self, fan: FanFit) -> bool:
+        if fan.answer != "cannot-tell" or self._since is None:
+            return False
+        return not fan.waits or self._now - self._since >= _ASK_AFTER_S
+
+
+def said_the_same(
+    answers: Mapping[FanKey, SameFan], made: datetime | None
+) -> Mapping[FanKey, datetime]:
+    """Which ones count for a result from then, and when people said so. It must be from
+    between the result at which they were asked and their answer."""
+    if made is None:
+        return {}
+    return {
+        fan: one.said for fan, one in answers.items() if one.result <= made <= one.said
+    }
+
+
+def disproved(
+    answers: Mapping[FanKey, SameFan], made: datetime | None, fit: Fit
+) -> frozenset[FanKey]:
+    """Which ones are wrong, by how well the fans fit to a result from then. One that
+    does not count for it can still be right."""
+    others = {fan.key for fan in fit.fans if fan.answer == "check"}
+    return frozenset(others & said_the_same(answers, made).keys())
+
+
+def _fans_of(fit: Fit) -> Sequence[FanFit]:
+    """One without a name stands for all where nobody said more."""
+    if fit.fans or fit.answer == "test":
+        return fit.fans
+    return [FanFit("", "", fit.answer, " ".join(fit.why))]
+
+
+def _all(fans: Sequence[FanFit]) -> Fit:
+    """The worst answer counts."""
+    for answer in ("check", "cannot-tell"):
+        found = [fan.why for fan in fans if fan.answer == answer]
+        if found:
+            return Fit(answer, tuple(filter(None, found)), tuple(fans))
+    return Fit("fits", fans=tuple(fans))
 
 
 class SteadyReadings:
@@ -60,11 +212,19 @@ class SteadyReadings:
 
     def __init__(self) -> None:
         self._seen: deque[tuple[float, Readings]] = deque()
+        self._began: float | None = None
+
+    @property
+    def began(self) -> float | None:
+        """Since when they have come without a pause, such as a sleep."""
+        return self._began
 
     def add(self, readings: Readings, now: float) -> None:
         """now: in seconds, from a clock that only goes forward."""
         if self._seen and now - self._seen[-1][0] > _PAUSE_S:
             self._seen.clear()
+        if not self._seen:
+            self._began = now
         self._seen.append((now, readings))
         # The first one that is old enough stays, to show how far they go back.
         while len(self._seen) > 1 and now - self._seen[1][0] >= _STEADY_S:
@@ -123,6 +283,7 @@ def fit_of(
     temperatures: Sequence[Temperature],
     readings: Readings,
     sound: Profile | None = None,
+    sound_is_newer: bool | None = None,
 ) -> Fit:
     """fans and temperatures: what FanControl shows now.
 
@@ -133,22 +294,51 @@ def fit_of(
 
     sound: the sound test that belongs to the result. It has the RPM at slow speeds that
     a cooling test never uses, but at which an idle PC runs its fans.
+
+    sound_is_newer: than the cooling test. None if nobody can tell.
     """
     if why := tuple(_changed(result, fans, temperatures, readings)):
         return Fit("test", why)
     tested = result.fans or dict.fromkeys(result.plan.fans, "")
     if not tested:
-        return Fit("cannot-tell", ("This result does not name its fans.",))
-    looks = [
-        _look(fan, _Known(result, sound, fan.identifier), readings)
+        return Fit("test", ("This result does not name its fans.",))
+    known = {
+        fan: _Known(result, sound, fan.identifier)
         for fan in fans
         if fan.identifier in tested
+    }
+    looks = [
+        _differs(fan, one)
+        if one.other and (sound_is_newer is not False or not result.checked)
+        else _look(fan, one, readings)
+        for fan, one in known.items()
     ]
-    for answer in ("check", "cannot-tell"):
-        found = [look.why for look in looks if look.answer == answer]
-        if found:
-            return Fit(answer, tuple(filter(None, found)))
-    return Fit("fits")
+    notes = [
+        f"No curve watches {isolated(one.name)} yet."
+        for one in temperatures
+        if one.identifier not in result.names and _gets_a_limit(one)
+    ]
+    if others := [isolated(fan.name) for fan, one in known.items() if one.other]:
+        notes.append(_two_tests(joined(others), sound_is_newer))
+    return replace(_all(looks), notes=tuple(notes))
+
+
+def _two_tests(others: str, sound_is_newer: bool | None) -> str:
+    """others: the fans that were not the same in both."""
+    if sound_is_newer is None:
+        return (
+            f"The sound test and the cooling test differ: {others} did not have the "
+            "same RPM in both."
+        )
+    if sound_is_newer:
+        return (
+            f"The cooling test seems to be from before the fans were changed: {others} "
+            "ran at another RPM in the newer sound test."
+        )
+    return (
+        f"The sound test seems to be from other fans: {others} ran at another RPM "
+        "there. Other speeds can hum now. Run the sound test again."
+    )
 
 
 def _changed(
@@ -179,11 +369,6 @@ def _changed(
         for fan in fans
         if there and fan.identifier not in there and _shows(fan.identifier, readings)
     ]
-    new += [
-        one.name
-        for one in temperatures
-        if one.identifier not in result.names and _gets_a_limit(one)
-    ]
     for name in new:
         yield f"{isolated(name)} was not there in the test."
 
@@ -207,16 +392,14 @@ def _gets_a_limit(temperature: Temperature) -> bool:
 
 
 class _Known:
-    """The RPM of one fan at the percentages at which the tests had it."""
+    """The RPM of one fan at the percentages at which the tests had it.
+
+    The fans may have been changed between two parts of the tests. What counts is the
+    part in which the speeds were confirmed, and of the others what agrees with it.
+    """
 
     def __init__(self, result: CoolingResult, sound: Profile | None, fan: str) -> None:
-        steps = [
-            (step.percents.get(fan, 0.0), step.rpm.get(fan))
-            for step in reversed((*result.steps, *result.checks))
-            if isinstance(step, MeasuredStep)
-        ]
-        # 0% stands for a fan that stood still, whatever it was asked for.
-        cooling = [(percent, rpm) for percent, rpm in steps if percent > 0 and rpm]
+        sure, older = _parts(result)
         heard = [
             (step.percent, step.rpm)
             for one in ([] if sound is None else sound.fans)
@@ -224,15 +407,80 @@ class _Known:
             for step in one.steps
             if step.rpm is not None
         ]
-        self._tests = [_latest(cooling), _latest(heard)]
-        self.has_rpm = any(rpm > 0 for test in self._tests for rpm in test.values())
+        self._sure = _latest(_points(sure, fan))
+        self._before = [
+            test
+            for test in (_latest(_points(older, fan)), _latest(heard))
+            if not _others(test, self._sure)
+        ]
+        self.other = _others(_latest(heard), self._sure)
+        """What shows that the sound test had another fan: a percentage, and the RPM in
+        the sound test and in the cooling test. None if nothing does."""
+        self._checked_later = bool(result.checked) and not any(
+            step in result.steps for step in sure
+        )
+        self.has_rpm = any(
+            rpm > 0 for test in (self._sure, *self._before) for rpm in test.values()
+        )
 
     def at(self, percent: float) -> float | None:
         """None if nobody knows, as it stood still there or was not measured."""
-        for test in self._tests:
+        for test in (self._sure, *self._before):
             if (rpm := _between(test, percent)) is not None:
                 return rpm or None
         return None
+
+    def proves(self, percent: float) -> bool:
+        """Whether another RPM there means another fan. Not if only tests from before
+        the last check had that speed: it may have been changed before the check."""
+        return not self._checked_later or _between(self._sure, percent) is not None
+
+
+def _parts(
+    result: CoolingResult,
+) -> tuple[Sequence[MeasuredStep], Sequence[MeasuredStep]]:
+    """The steps that count first, and the others. The latest first."""
+    steps = [
+        step
+        for step in reversed((*result.steps, *result.checks))
+        if isinstance(step, MeasuredStep)
+    ]
+    if result.checked and result.checks:
+        part = result.checks[-1].part
+        sure = [step for step in steps if step.part == part]
+    else:
+        sure = [step for step in steps if step in result.steps]
+    return sure, [step for step in steps if step not in sure]
+
+
+def _points(steps: Sequence[MeasuredStep], fan: str) -> list[tuple[float, float]]:
+    """0% stands for a fan that stood still, whatever it was asked for."""
+    found = [(step.percents.get(fan, 0.0), step.rpm.get(fan)) for step in steps]
+    return [(percent, rpm) for percent, rpm in found if percent > 0 and rpm]
+
+
+def _others(
+    test: Mapping[float, float], sure: Mapping[float, float]
+) -> tuple[float, float, float] | None:
+    """Where they differ most, if they are of two fans: a percentage and both RPM.
+
+    One step alone proves little: a real one was off by 11%.
+    """
+    both = [
+        (percent, then, rpm)
+        for percent, rpm in sure.items()
+        if (then := _between(test, percent))
+    ]
+    off = [one for one in both if not _same(one[1], one[2])]
+    if len(both) == 1:
+        off = [one for one in off if abs(one[1] / one[2] - 1) > _ONE_IS_OFF_BY]
+    elif len(off) < 2:
+        return None
+    return max(off, key=lambda one: abs(one[1] / one[2] - 1), default=None)
+
+
+def _same(rpm: float, then: float) -> bool:
+    return abs(rpm - then) <= max(_OFF_BY * then, _OFF_BY_RPM)
 
 
 def _latest(points: Sequence[tuple[float, float]]) -> dict[float, float]:
@@ -261,40 +509,53 @@ def _between(test: Mapping[float, float], percent: float) -> float | None:
     return test[slower] + share * (test[faster] - test[slower])
 
 
-def _look(fan: Fan, known: _Known, readings: Readings) -> _Look:
+def _differs(fan: Fan, known: _Known) -> FanFit:
+    """Both tests, without a look at the fan of now."""
+    percent, heard, cooled = known.other or (0.0, 0.0, 0.0)
+    return FanFit(
+        fan.identifier,
+        fan.name,
+        "check",
+        f"{isolated(fan.name)} ran at about {_rounded(heard)} RPM at {percent:.0f}% in "
+        f"the sound test, and at about {_rounded(cooled)} RPM in the cooling test.",
+    )
+
+
+def _look(fan: Fan, known: _Known, readings: Readings) -> FanFit:
+    def unknown(why: str = "", *, waits: bool = True) -> FanFit:
+        return FanFit(fan.identifier, fan.name, "cannot-tell", why, waits)
+
+    def other(why: str) -> FanFit:
+        return FanFit(fan.identifier, fan.name, "check", why)
+
     name = isolated(fan.name)
-    same = "Check that it is still the same fan."
     if fan.identifier not in readings.rpm:
-        return _Look("cannot-tell")
+        return unknown()
     rpm, percent = readings.rpm[fan.identifier], readings.percent.get(fan.identifier)
     if rpm is None or not (rpm or known.has_rpm):
-        return _Look("cannot-tell", f"FanControl shows no RPM for {name}. {same}")
-    if percent is None:
-        return _Look("cannot-tell")
+        return unknown(f"FanControl shows no RPM for {name}.", waits=known.has_rpm)
     if not known.has_rpm:
-        return _Look("cannot-tell", f"The tests have no RPM of {name}. {same}")
+        return unknown(f"The tests have no RPM of {name}.", waits=False)
+    if percent is None:
+        return unknown()
     then = known.at(percent)
     if not rpm:
         if then is None or percent < _STARTS_BY_ITSELF:
-            return _Look("cannot-tell", f"{name} stands still now. {same}")
-        return _Look(
-            "check",
+            return unknown(f"{name} stands still now.")
+        return other(
             f"{name} does not turn at {percent:.0f}%. In the test it ran at "
-            f"about {_rounded(then)} RPM.",
+            f"about {_rounded(then)} RPM."
         )
     if then is None:
-        return _Look(
-            "cannot-tell",
-            f"{name} runs at {percent:.0f}%, and the tests have no RPM for that. "
-            f"{same}",
+        return unknown(
+            f"{name} runs at {percent:.0f}%, and the tests have no RPM for that."
         )
-    if abs(rpm - then) <= max(_OFF_BY * then, _OFF_BY_RPM):
-        return _Look("fits")
-    return _Look(
-        "check",
-        f"{name} runs at about {_rounded(rpm)} RPM at {percent:.0f}%. In the test it "
-        f"was about {_rounded(then)} RPM.",
-    )
+    if _same(rpm, then):
+        return FanFit(fan.identifier, fan.name, "fits")
+    runs = f"{name} runs at about {_rounded(rpm)} RPM at {percent:.0f}%."
+    if not known.proves(percent):
+        return unknown(f"{runs} Before the last check it was about {_rounded(then)}.")
+    return other(f"{runs} In the test it was about {_rounded(then)} RPM.")
 
 
 def _rounded(rpm: float) -> int:

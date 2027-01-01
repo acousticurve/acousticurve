@@ -33,7 +33,14 @@ from ..measure.cooling_time import (
 from ..measure.cooling_together import speeds_of_one
 from ..measure.heat_history import HeatHistory
 from ..profile.store import Profile
-from .comparison import COMPARING, fit_message, only_to_look
+from .comparison import (
+    fit_message,
+    fit_notes,
+    only_to_look,
+    question,
+    said_line,
+    waits_for_fans,
+)
 from .cooling_advice import (
     can_rise,
     heat_advice,
@@ -60,7 +67,7 @@ from .cooling_results import (
 )
 from .cooling_running import CoolingHeat, RunningCooling
 from .fans import Fans, Found
-from .fit import Fit
+from .fit import FanFit, Fit
 from .gpu import Gpu
 from .gpu_help import NOT_SEEN, GpuHelp
 from .maximums import ask_for_maximums
@@ -157,13 +164,16 @@ class Cooling:
         today: Callable[[], date],
         sound: Callable[[], Profile | None],
         sound_file: Callable[[], str],
-        compared: Callable[[CoolingResult], Fit | None],
+        compared: Callable[[SavedCooling], Fit | None],
+        asked: Callable[[SavedCooling], Sequence[FanFit]],
     ) -> None:
         """sound: the sound test that is open, and the name of its file.
-        compared: whether the fans of now are those of a saved result."""
+        compared: whether the fans of now are those of a result, and asked: those of
+        which only people can say so."""
         self._sound_file = sound_file
         self._compared = compared
-        self._from_file: CoolingResult | None = None
+        self._asked = asked
+        self._from_file: SavedCooling | None = None
         """The result as it was loaded. One of this window is not the same any more."""
         self._services = services
         self._fans = fans
@@ -233,7 +243,8 @@ class Cooling:
         self._choosing = self._limits_only = False
         self._nothing = self._only_check = self._has_news = False
         self._chart = self._lent = None
-        self.result = self._from_file = None if saved is None else saved.result
+        self._from_file = saved
+        self.result = None if saved is None else saved.result
         self._path = None if saved is None else saved.path
         if saved is None:
             return
@@ -309,11 +320,39 @@ class Cooling:
         return "" if self._path is None or self.result is None else self._path.name
 
     @property
+    def _loaded(self) -> SavedCooling | None:
+        """The result, if it is as it was in its file, and not from this window."""
+        saved = self._from_file
+        return saved if saved is not None and saved.result is self.result else None
+
+    @property
     def fit(self) -> Fit | None:
         """Whether the result is of the fans of now. None while that is not known."""
-        if self.result is None or self.result is not self._from_file:
+        if self.result is None:
             return Fit("fits")
-        return self._compared(self.result)
+        if (saved := self._loaded) is not None:
+            return self._compared(saved)
+        # Nobody has changed a fan since, but the sound test can be of other ones.
+        of_now = self._compared(SavedCooling(self.result, self._path or Path()))
+        return Fit("fits", notes=() if of_now is None else of_now.notes)
+
+    def compare(self) -> None:
+        """From the start, so that nobody has to wait for it on a page."""
+        if (saved := self._loaded) is not None:
+            self._compared(saved)
+
+    @property
+    def asked(self) -> Sequence[FanFit]:
+        """The fans of which only people can say whether they are still the same."""
+        saved = self._loaded
+        return () if saved is None else self._asked(saved)
+
+    def say_of_fans(
+        self, answer: Callable[[SavedCooling, bool], None], *, same: bool
+    ) -> None:
+        """answer: gets the result that it is about."""
+        if (saved := self._loaded) is not None:
+            answer(saved, same)
 
     @property
     def _ends_here(self) -> bool:
@@ -597,7 +636,9 @@ class Cooling:
         limits, air = self._limits_now(), self._fans.air_cooled
         gpu = self._gpu.separate
         if self._goes_on and self.result is not None:
-            if self._waiting() or self._ends_here or self.fit is None:
+            if self._waiting() or self._ends_here:
+                return None
+            if waits_for_fans(self.fit, self.asked):
                 return None
             plan = self.result.plan
             earlier = self.result
@@ -872,10 +913,17 @@ class Cooling:
                 messages = (_UNPLUGGED, *messages)
             return replace(page, messages=messages)
         if self._nothing:
-            return self._nothing_page(about_fans, back)
-        if self.result is None or self._choosing:
-            return self._before()
-        return self._after(self.result, about_fans, back)
+            page = self._nothing_page(about_fans, back)
+        elif self.result is None or self._choosing:
+            page = self._before()
+        else:
+            page = self._after(self.result, about_fans, back)
+        begins = self._goes_on and self.way().leads_to == "begin"
+        return replace(
+            page,
+            same_fans=question(self.asked, page.next),
+            said_same=said_line(self.fit, self._today()) if begins else "",
+        )
 
     def _nothing_page(self, about_fans: Message | None, back: str) -> CoolingPage:
         messages: list[Message] = [] if about_fans is None else [about_fans]
@@ -884,7 +932,7 @@ class Cooling:
         text = "Nothing was measured."
         if result is not None:
             text = "No new speeds were measured, so your earlier result stays."
-            if about_fans_now := fit_message(self.fit):
+            if about_fans_now := self._about_fans_now(result):
                 messages.append(about_fans_now)
             if self._has_curves(result) and not only_to_look(self.fit):
                 messages.append(_curves_stay(result))
@@ -935,8 +983,9 @@ class Cooling:
         if self._ends_here:
             again = ""
         messages[:0] = self.too_high(result)
-        if about_fans_now := fit_message(self.fit):
+        if about_fans_now := self._about_fans_now(result):
             messages.insert(0, about_fans_now)
+        messages += fit_notes(self.fit)
         heat_title, heat = under_load(result, fahrenheit=fahrenheit)
         way = self._way_after(result)
         if way.leads_to == "begin":
@@ -955,6 +1004,9 @@ class Cooling:
             heat_title=heat_title,
             measured=self._measured,
         )
+
+    def _about_fans_now(self, result: CoolingResult) -> Message | None:
+        return fit_message(self.fit, finished=is_whole(result))
 
     def _can_change_limits(self, result: CoolingResult, way: Way) -> bool:
         """Beside the main button."""
@@ -1095,8 +1147,7 @@ class Cooling:
         waits = self._why_not_run()
         if missing == "looking":
             waits = waits or "Looking for your GPU..."
-        if self.fit is None:
-            waits = waits or COMPARING
+        waits = waits or waits_for_fans(self.fit, self.asked) or None
         note = waits or _capital(time_text)
         return Way(Next(label, note, waits is None), "begin")
 

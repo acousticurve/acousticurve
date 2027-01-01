@@ -1,8 +1,7 @@
 """The page with everything that is saved, and which of it is open."""
 
 import logging
-from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -10,12 +9,20 @@ from typing import Literal
 
 from ..fancontrol.warmth import part_of
 from ..measure.cooling_model import CoolingResult
-from ..profile.store import Profile
 from ..units import format_temperature
-from .comparison import Comparison, fit_message, only_to_look
+from .comparison import (
+    COMPARING,
+    Comparison,
+    fit_message,
+    fit_notes,
+    only_to_look,
+    question,
+    said_line,
+    waits_for_fans,
+)
 from .curves import Curves, to_go_back
 from .fans import Fans
-from .fit import Fit
+from .fit import FanFit, FanKey, Fit, SameFan
 from .library import Kind, Library, SavedEntry
 from .pages import (
     Message,
@@ -28,7 +35,7 @@ from .pages import (
 )
 from .services import SavedCooling, SavedCurves, SavedResult
 from .state import day_name, day_text, isolated, listed
-from .worker import Worker
+from .worker import Worker, in_words
 
 _KINDS: Mapping[Kind, str] = {
     "sound": "Sound test",
@@ -62,6 +69,12 @@ _NO_TESTS = Message(
     "AcoustiCurve cannot compare your fans with them. You can still load this config "
     "in FanControl.",
 )
+_CHANGED = Message(
+    "unknown",
+    "This config was changed after AcoustiCurve saved it.",
+    "Nobody has checked how warm your PC gets with it. The cooling test was made for "
+    "the curves as they were.",
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -78,9 +91,13 @@ class Opened:
 class _Loaded:
     """What the rows need of a cooling test, while the page is open."""
 
-    result: CoolingResult
-    sound: Profile | None
+    cooling: SavedCooling
+    sound: SavedResult | None
     fit: Fit | None = None
+
+    @property
+    def result(self) -> CoolingResult:
+        return self.cooling.result
 
 
 @dataclass
@@ -104,12 +121,14 @@ class Saved:
         today: Callable[[], date],
         open_now: Callable[[], tuple[str, str]],
         fit_now: Callable[[], Fit | None],
+        asked_now: Callable[[], Sequence[FanFit]],
         show: Callable[[Opened, Page | None], None],
         why_busy: Callable[[], str],
     ) -> None:
         """worker: the thread that has the files.
         open_now: the keys of the sound test and the cooling test that the window works
-        with, and fit_now: whether the fans still are those of the latter.
+        with, fit_now: whether the fans still are those of the latter, and asked_now:
+        the fans of which only people can say so.
         show: makes others the ones it works with, and goes to the page if there is one.
         why_busy: why nothing can be opened or used now, or nothing."""
         self._library = library
@@ -120,6 +139,7 @@ class Saved:
         self._today = today
         self._open_now = open_now
         self._fit_now = fit_now
+        self._asked_now = asked_now
         self._show = show
         self._why_busy = why_busy
 
@@ -173,11 +193,7 @@ class Saved:
             self._refresh()
         if self._is_open:
             self._compare_some()
-
-    def sound_of(self, cooling: str) -> str:
-        """The key of the sound test that a cooling test belongs to, if it is known."""
-        entry = self._entry(cooling)
-        return "" if entry is None else entry.sound
+        self._forget_wrong()
 
     def line(self, page: Page) -> OpenedLine | None:
         """For the pages that show a result: that it is not the newest one."""
@@ -216,7 +232,14 @@ class Saved:
         return next((one for one in self._entries if one.key == key), None)
 
     def _refresh(self) -> None:
-        def found(entries: Sequence[SavedEntry]) -> None:
+        def work() -> tuple[Sequence[SavedEntry], Mapping[FanKey, SameFan]]:
+            return self._library.entries(), self._library.same_fans()
+
+        def found(
+            there: tuple[Sequence[SavedEntry], Mapping[FanKey, SameFan]],
+        ) -> None:
+            entries, same = there
+            self._comparison.remember(same)
             self._entries = sorted(entries, key=lambda one: one.made, reverse=True)
             self._looked = True
             self._rows.known = {
@@ -229,9 +252,10 @@ class Saved:
 
         def failed(why: str) -> None:
             self._looked = True
+            self._comparison.remember({})
             self._news = Message("problem", "The list could not be read.", why)
 
-        self._worker.submit(self._library.entries, found, failed)
+        self._worker.submit(work, found, failed)
 
     def _remember(self) -> None:
         """For the next start. The newest ones are not remembered by name, as the next
@@ -254,7 +278,7 @@ class Saved:
 
     def _load(self, sound: str, cooling: str) -> Opened:
         """On the thread of the files."""
-        with _in_words():
+        with in_words():
             return Opened(
                 self._library.open_sound(sound) if sound else None,
                 self._library.open_cooling(cooling) if cooling else None,
@@ -287,8 +311,6 @@ class Saved:
     def left(self) -> None:
         self._is_open = False
         self._asks = ""
-        for one in self._loaded.values():
-            self._comparison.forget(one.result)
         self._loaded.clear()
         self._unreadable.clear()
 
@@ -326,7 +348,7 @@ class Saved:
             self._news = Message("problem", "The name was not saved.", why)
 
         def work() -> None:
-            with _in_words():
+            with in_words():
                 self._library.rename(key, name)
 
         self._worker.submit(work, lambda _: self._refresh(), failed)
@@ -355,8 +377,48 @@ class Saved:
             if why:
                 fact = "FanControl did not switch to these curves."
                 self._news = Message("problem", fact, why)
+                self._refresh()  # its file may be gone
 
         self._curves.use(saved, done)
+
+    def answer_same_fans(self, same: bool) -> None:
+        """Of the row that people selected, unless the window works with it."""
+        entry = self._entry(self._chosen)
+        loaded = None if entry is None else self._loaded.get(_cooling_of(entry))
+        if loaded is not None:
+            self.say_of_fans(loaded.cooling, same)
+
+    def say_of_fans(self, cooling: SavedCooling, same: bool) -> None:
+        fans, made = self._comparison.answer(cooling, same=same), cooling.saved
+        self._forget_wrong()
+        if not same or not fans or made is None:
+            return
+
+        def failed(why: str) -> None:
+            _logger.warning("the answer about the fans was not remembered: %s", why)
+
+        self._worker.submit(
+            lambda: self._library.remember_same_fans(fans, made),
+            lambda _: None,
+            failed,
+        )
+
+    def _forget_wrong(self) -> None:
+        if not (fans := self._comparison.to_forget()):
+            return
+
+        def failed(why: str) -> None:
+            _logger.warning("an answer about the fans was not forgotten: %s", why)
+
+        self._worker.submit(
+            lambda: self._library.forget_same_fans(fans), lambda _: None, failed
+        )
+
+    @property
+    def chose_the_open_one(self) -> bool:
+        """The selected row belongs to the cooling test that the window works with."""
+        entry = self._entry(self._chosen)
+        return entry is not None and _cooling_of(entry) == self._pair[1] != ""
 
     def go_back(self) -> None:
         """Only after ask_to_go_back."""
@@ -388,14 +450,14 @@ class Saved:
         self._loading = True
 
         def load() -> _Loaded:
-            sound: Profile | None = None
+            sound: SavedResult | None = None
             if entry.sound:
                 try:
-                    sound = self._library.open_sound(entry.sound).result.profile
+                    sound = self._library.open_sound(entry.sound)
                 except (OSError, ValueError) as error:
                     _logger.warning("a sound test is missing: %s", error)
-            with _in_words():
-                return _Loaded(self._library.open_cooling(key).result, sound)
+            with in_words():
+                return _Loaded(self._library.open_cooling(key), sound)
 
         def done(loaded: _Loaded) -> None:
             self._loading = False
@@ -416,7 +478,7 @@ class Saved:
         for _ in range(min(_COMPARED_AT_ONCE, len(those))):
             self._turn = (self._turn + 1) % len(those)
             one = those[self._turn]
-            one.fit = self._comparison.of(one.result, one.sound)
+            one.fit = self._comparison.of(one.cooling, one.sound)
 
     def _fit(self, entry: SavedEntry) -> Fit | None:
         """None for a sound test, and as long as nobody knows."""
@@ -427,6 +489,13 @@ class Saved:
             return self._fit_now()
         loaded = self._loaded.get(cooling)
         return None if loaded is None else loaded.fit
+
+    def _asked(self, entry: SavedEntry) -> Sequence[FanFit]:
+        cooling = _cooling_of(entry)
+        if cooling and cooling == self._pair[1]:
+            return self._asked_now()
+        loaded = self._loaded.get(cooling)
+        return () if loaded is None else self._comparison.asked(loaded.cooling)
 
     def _gone(self, entry: SavedEntry) -> list[str]:
         """Of a sound test: the fans that FanControl does not have any more."""
@@ -496,8 +565,12 @@ class Saved:
 
     def _choice(self, entry: SavedEntry) -> SavedChoice:
         messages: list[Message] = []
-        if about_fans := fit_message(self._fit(entry)):
+        fit = self._fit(entry)
+        finished = entry.kind == "curves" or entry.finished
+        if about_fans := fit_message(fit, finished=finished):
             messages.append(about_fans)
+        if entry.changed:
+            messages.append(_CHANGED)
         if gone := self._gone(entry):
             messages.append(
                 Message(
@@ -511,6 +584,7 @@ class Saved:
             messages.append(_NO_TESTS)
         elif entry.kind != "sound" and not entry.sound:
             messages.append(_NO_SOUND)
+        messages += fit_notes(fit)
         use = self._way_to_use(entry)
         return SavedChoice(
             key=entry.key,
@@ -519,6 +593,8 @@ class Saved:
             use=use,
             asks=self._asks == "use" and use.enabled,
             messages=tuple(messages),
+            same_fans=question(self._asked(entry), use),
+            said_same=said_line(fit, self._today()) if use.label else "",
         )
 
     def _way_to_open(self, entry: SavedEntry) -> Next:
@@ -543,23 +619,12 @@ class Saved:
         why = self._why_busy() or self._fans.why_not_ready() or ""
         if not why and entry.cooling in self._unreadable:
             why = "The cooling test of these curves cannot be read."
-        if not why and (fit is None or loaded is None or used is None):
-            why = "Comparing your fans with the result..."
+        if not why and (loaded is None or used is None):
+            why = COMPARING
+        why = why or waits_for_fans(fit, self._asked(entry))
         if not why and loaded is not None:
             why = self._curves.why_not_use(loaded.result)
         return Next(_USE, why, not why)
-
-
-@contextmanager
-def _in_words() -> Generator[None]:
-    """What is wrong with a file, for people. A worker shows an OSError as it is."""
-    try:
-        yield
-    except FileNotFoundError as error:
-        name = Path(error.filename or "").name
-        raise OSError(f"{name or 'The file'} is not there any more.") from error
-    except ValueError as error:
-        raise OSError(f"{error}") from error
 
 
 def _cooling_of(entry: SavedEntry) -> str:
@@ -599,6 +664,8 @@ def _state(entry: SavedEntry) -> Message:
         return Message("good", "", "Speeds confirmed under load")
     if entry.kind == "curves" and not entry.cooling:
         return Message("unknown", "", "Tests not known")
+    if entry.changed:
+        return Message("unknown", "", "Changed since it was saved")
     return Message("unknown", "", "Speeds not confirmed under load")
 
 

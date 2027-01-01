@@ -18,11 +18,8 @@ PageFrame {
     note: results.saved !== "" ? results.saved : width < 780 && (unfinished || results.onward !== "") ? "" : results.measured
     opening: title
 
-    footer: Row {
-        spacing: Theme.px(16)
-
+    footer: [
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             readonly property bool measured: page.shown.sharing.cards.length > 0
 
             // A report helps also when there is no picture to share.
@@ -30,60 +27,48 @@ PageFrame {
             visible: measured || page.unfinished
 
             onClicked: measured ? page.actions.open_share() : page.actions.open_report()
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             text: "Test again"
             visible: !page.unfinished
 
             onClicked: page.actions.show("test")
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             look: page.unfinished || page.results.onward !== "" ? "" : "primary"
             text: "Save result"
             visible: page.results.can_save
 
             onClicked: page.actions.save_result()
-        }
-
+        },
         Small {
-            anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignRight
             text: page.results.next?.note ?? ""
             visible: page.unfinished && text !== ""
-            width: Math.min(implicitWidth, Theme.px(200))
-        }
-
+            width: Math.min(implicitWidth, Theme.type(200))
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             text: page.results.again
             visible: text !== ""
 
             onClicked: page.actions.resume_test()
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             enabled: page.results.next?.enabled ?? false
             look: "primary"
             text: page.results.next?.label ?? ""
             visible: page.unfinished
 
             onClicked: page.actions.show_next()
-        }
-
+        },
         Push {
-            anchors.verticalCenter: parent.verticalCenter
             look: "primary"
             text: page.results.onward
             visible: text !== ""
 
             onClicked: page.actions.show_next()
         }
-    }
+    ]
 
     Title {
         id: title

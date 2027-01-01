@@ -44,7 +44,7 @@ from ..measure.few_cores import REST_S, TRY_S, in_which
 from ..measure.model import STOPPED
 from ..profile.store import Profile
 from .demo_library import DemoLibrary
-from .fit import Fit
+from .fit import FanFit, Fit
 from .services import (
     CoolingRun,
     CoolingServices,
@@ -142,6 +142,8 @@ class DemoCooling:
     library: DemoLibrary = field(default_factory=DemoLibrary)
     fits: list[tuple[CoolingResult, Fit]] = field(default_factory=list)
     """What is said of these results. For others, only the fans' names count."""
+    unseen: str = ""
+    """A fan that shows no RPM. Only people know whether it is still the same."""
 
     def fit(
         self,
@@ -150,6 +152,7 @@ class DemoCooling:
         temperatures: Sequence[Temperature],
         readings: Readings,
         sound: Profile | None = None,
+        sound_is_newer: bool | None = None,
     ) -> Fit:
         for known, said in self.fits:
             if known is result:
@@ -158,6 +161,11 @@ class DemoCooling:
         gone = [n for fan, n in result.fans.items() if there.get(fan) != n]
         if gone:
             return Fit("test", (f"FanControl no longer shows {listed(gone)}.",))
+        for fan, name in result.fans.items():
+            if name == self.unseen:
+                why = f"{name} shows no RPM."
+                unseen = FanFit(fan, name, "cannot-tell", why, waits=False)
+                return Fit("cannot-tell", (why,), (unseen,))
         return Fit("fits")
 
 

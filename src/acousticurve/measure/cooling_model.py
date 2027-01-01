@@ -338,6 +338,9 @@ class CoolingResult:
     sound_file: str = ""
     """The name of the sound test's file whose speeds the latest part used. Empty if
     nobody knows, as in results from before this."""
+    measured: str = ""
+    """When it was saved last, as in 2026-12-28T14:32:05. Empty in results from before
+    this. A file's own time is lost when people copy their folder."""
 
     def temperature(self, sensor: str, limit_c: float = 0.0) -> Temperature:
         """As FanControl's side describes one, to know which part it shows."""

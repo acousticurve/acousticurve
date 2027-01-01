@@ -14,7 +14,8 @@ from test_ui_session import EXHAUST, INTAKE, result_with
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.ui import session
-from acousticurve.ui.fit import Fit
+from acousticurve.ui.comparison import COMPARING
+from acousticurve.ui.fit import FanFit, Fit
 from acousticurve.ui.pages import Message, SavedChoice, SavedRow
 from acousticurve.ui.services import SavedCooling, SavedResult
 from acousticurve.ui.worker import Worker
@@ -67,7 +68,8 @@ class SavedRig(CoolingRig):
     def add_cooling(
         self, result: CoolingResult, name: str, made: datetime, sound: str
     ) -> str:
-        saved = SavedCooling(result, self.folder / f"{name}.json", made.date())
+        path = self.folder / f"{name}.json"
+        saved = SavedCooling(result, path, made.date(), made)
         return self.library.add_cooling(saved, made, sound)
 
     def fill(self) -> None:
@@ -456,6 +458,65 @@ def test_curves_of_other_fans_cannot_be_used(full: SavedRig) -> None:
     full.session.use_entry(full.config)
     full.settle()
     assert full.asked.used == 0
+
+
+def test_curves_wait_until_their_fans_were_compared(full: SavedRig) -> None:
+    full.fits = [(OLD, Fit("cannot-tell"))]
+    full.open_page()
+    use = full.choose(full.config).use
+    assert (use.enabled, use.note) == (False, COMPARING)
+    full.session.ask_to_use(True)
+    full.session.use_entry(full.config)
+    full.settle()
+    assert full.asked.used == 0
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_people_say_whether_the_fans_of_a_row_are_the_same(
+    full: SavedRig, same: bool
+) -> None:
+    unseen = FanFit("b", "Intake", "cannot-tell", "Intake shows no RPM.", waits=False)
+    full.fits = [(OLD, Fit("cannot-tell", (unseen.why,), (unseen,)))]
+    full.open_page()
+    assert full.choose("Cooling 3 April.json").same_fans is None, "nothing waits for it"
+    choice = full.choose(full.config)
+    assert choice.same_fans is not None and not choice.use.enabled
+    full.session.answer_same_fans(same)
+    full.settle()
+    choice = full.choose(full.config)
+    assert choice.same_fans is None
+    assert choice.use.enabled == same
+    assert ("Other fans" in full.row(full.config).marks) != same
+    assert [*full.library.same_fans()] == ([unseen.key] if same else [])
+    if same:
+        assert "that Intake is still the same fan." in choice.said_same
+        assert full.choose("Cooling 3 April.json").said_same == ""
+        full.choose(full.config)
+        full.session.answer_same_fans(False)
+        full.settle()
+        choice = full.choose(full.config)
+        assert choice.said_same == "" and not choice.use.enabled
+        assert [*full.library.same_fans()] == []
+
+
+def test_a_config_that_was_changed_is_not_called_confirmed(full: SavedRig) -> None:
+    full.library.change(full.config)
+    full.open_page()
+    assert full.row(full.config).state.text == "Changed since it was saved"
+    messages = full.choose(full.config).messages
+    assert any("was changed after" in m.fact for m in messages)
+
+
+def test_a_config_that_is_gone_says_so(full: SavedRig) -> None:
+    full.open_page()
+    full.choose(full.config)
+    full.curve_error = FileNotFoundError(2, "No such file or directory", full.config)
+    full.session.ask_to_use(True)
+    full.session.use_entry(full.config)
+    full.settle()
+    news = full.session.saved_page().news
+    assert news is not None and news.mark == "problem"
+    assert news.text == f"{MINE}.json is not there any more."
 
 
 def test_curves_whose_tests_are_not_known_cannot_be_used(rig: SavedRig) -> None:
