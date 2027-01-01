@@ -125,6 +125,17 @@ Rectangle {
                 }
 
                 NavItem {
+                    current: rail.shown.page === "saved"
+                    enabled: !rail.shown.testing
+                    low: rail.low
+                    sign: "folder"
+                    text: "Saved results"
+                    width: always.width
+
+                    onClicked: rail.actions.show("saved")
+                }
+
+                NavItem {
                     current: rail.shown.page === "settings"
                     enabled: !rail.shown.testing
                     low: rail.low

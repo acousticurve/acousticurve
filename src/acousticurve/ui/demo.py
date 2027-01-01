@@ -44,6 +44,7 @@ from ..fancontrol.model import (
 from ..fancontrol.rpc import Sensor
 from ..fancontrol.warmth import too_warm
 from ..measure.cooling import CoolingProgress
+from ..measure.cooling_model import CoolingResult
 from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
 from ..measure.soundtest import SoundTest
@@ -60,6 +61,8 @@ from .demo_cooling import (
     cooling_services,
     example_cooling,
 )
+from .demo_library import DemoLibrary
+from .fit import Fit
 from .services import (
     GpuFound,
     LiveMicrophone,
@@ -69,6 +72,7 @@ from .services import (
     Services,
 )
 from .session import Session
+from .state import day_name
 
 type DemoState = Literal[
     "start",
@@ -170,6 +174,14 @@ type DemoState = Literal[
     "curves-again",
     "curves-gpu-unseen",
     "curves-impossible",
+    "curves-other-fans",
+    "cooling-other-fan",
+    "cooling-earlier",
+    "saved",
+    "saved-none",
+    "saved-other-fans",
+    "saved-use",
+    "saved-in-use",
     "assistants",
     "request",
     "request-sound",
@@ -738,6 +750,41 @@ def _only(result: SoundTestResult, *names: str) -> SoundTestResult:
     )
 
 
+def _add_earlier(
+    library: DemoLibrary, sound: SoundTestResult, cooling: CoolingResult, folder: Path
+) -> None:
+    """The tests and the curves of another case, and of these fans some weeks ago."""
+    now = datetime.now()
+
+    def add(
+        sound: SoundTestResult,
+        cooling: CoolingResult,
+        days: int,
+        name: str,
+        curves: str,
+    ) -> None:
+        begun = now - timedelta(days=days, hours=5)
+        day = day_name(begun.date())
+        path = folder / f"Results {day}.json"
+        heard = library.add_sound(SavedResult(sound, path), begun)
+        done = begun + timedelta(hours=3)
+        saved = SavedCooling(cooling, folder / f"Cooling {day}.json", done.date())
+        cooled = library.add_cooling(saved, done, heard, name)
+        library.add_curves(
+            folder / f"{curves}.json", done + timedelta(minutes=4), cooled
+        )
+
+    add(sound, replace(cooling), 50, "Window open, summer", _EARLIER_CURVES)
+    old = [replace(f, name=f"Old {f.name}") for f in sound.profile.fans]
+    add(
+        replace(sound, profile=replace(sound.profile, fans=old)),
+        replace(cooling, fans={i: f"Old {n}" for i, n in cooling.fans.items()}),
+        300,
+        "",
+        "AcoustiCurve quiet (old)",
+    )
+
+
 def _record_days(place: Path) -> None:
     """Some hours of the last days, as if they had been recorded."""
     rng, now = np.random.default_rng(4), time.time()
@@ -779,6 +826,7 @@ _REQUESTS: Mapping[DemoState, tuple[Ask, Mapping[str, object]]] = {
     ),
     "request-save": ("request-save-curves", {}),
 }
+_EARLIER_CURVES = "AcoustiCurve quiet (earlier)"
 _ASK: tuple[DemoState, ...] = ("fans", "ordinary-fans")
 """They show the question about the CPU's cooler. All others have an answer."""
 
@@ -794,6 +842,10 @@ class DemoSession(Session):
         super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
         self._way = self._go_to(state)
         self._waits_for: Callable[[], bool] = lambda: True
+
+    @property
+    def demo_library(self) -> DemoLibrary:
+        return self._pc.cooling.library
 
     @override
     def pump(self) -> None:
@@ -884,7 +936,8 @@ class DemoSession(Session):
                 pc.full_disk = True
             case _:
                 pass
-        if state.startswith(("cooling", "curves")) and state != "cooling-no-sound":
+        cooled = state.startswith(("cooling", "curves", "saved"))
+        if cooled and state not in ("cooling-no-sound", "saved-none"):
             latest = usual_result()
             self._change_cooling(state, folder)
         if latest is not None:
@@ -896,6 +949,8 @@ class DemoSession(Session):
             if pc.cooling.latest is not None:
                 measured = datetime.now() - timedelta(hours=1)
                 library.add_cooling(pc.cooling.latest, measured, sound)
+                if state.startswith("saved") or state == "cooling-earlier":
+                    _add_earlier(library, latest, pc.cooling.latest.result, folder)
 
     def _change_cooling(self, state: DemoState, folder: Path) -> None:
         cooling = self._pc.cooling
@@ -963,6 +1018,17 @@ class DemoSession(Session):
                 whole = replace(whole, has_gpu=True)
             case "curves-again":
                 cooling.current = "AcoustiCurve quiet (28 December).json"
+            case "curves-other-fans":
+                why = "FanControl no longer shows Front intake."
+                cooling.fits.append((whole, Fit("test", (why,))))
+            case "cooling-other-fan":
+                why = (
+                    "Rear exhaust runs at about 820 RPM at 42%. In the test it was "
+                    "about 630 RPM."
+                )
+                cooling.fits.append((whole, Fit("check", (why,))))
+            case "saved-in-use":
+                cooling.current = f"{_EARLIER_CURVES}.json"
             case _:
                 pass
         if state in (
@@ -970,7 +1036,9 @@ class DemoSession(Session):
             "cooling-results",
             "cooling-board-results",
             "cooling-limits",
-        ) or (state.startswith("curves") and state != "curves-none"):
+            "cooling-other-fan",
+            "cooling-earlier",
+        ) or (state.startswith(("curves", "saved")) and state != "curves-none"):
             cooling.latest = SavedCooling(
                 whole, folder / "Cooling 29 December.json", datetime.now().date()
             )
@@ -984,6 +1052,11 @@ class DemoSession(Session):
         if state == "cooling-water":
             self.answer_water("yes")
         yield lambda: "Looking" not in self.cooling_page().next.note
+        if state == "cooling-earlier":
+            yield from self._show_saved(state)
+            self.open_entry(self.saved_page().chosen)
+            yield lambda: self.page == "cooling" and self.opened_line() is not None
+            return
         if state.startswith("curves"):
             self.show("curves")
             yield lambda: self.curves_page().state != "making"
@@ -1111,6 +1184,8 @@ class DemoSession(Session):
                 self.show("live")
             case _ if state.startswith("recording"):
                 yield from self._record(state)
+            case _ if state.startswith("saved"):
+                yield from self._show_saved(state)
             case "settings":
                 self.show("settings")
             case "report":
@@ -1164,6 +1239,25 @@ class DemoSession(Session):
                 self.open_share()
             case _:
                 pass
+
+    def _show_saved(self, state: DemoState) -> Iterator[Callable[[], bool]]:
+        if state != "saved-none":
+            yield lambda: self._cooling.result is not None
+        self.show("saved")
+        yield lambda: not self.saved_page().looking and self.saved_page().config != ""
+        if state == "saved-none":
+            return
+        yield lambda: all(
+            row.marks for row in self.saved_page().rows if row.kind != "Sound test"
+        )
+        rows = self.saved_page().rows
+        kind = "Cooling test" if state in ("saved", "cooling-earlier") else "Curves"
+        earlier = [row for row in rows if row.kind == kind]
+        self.choose_entry(earlier[-1 if state == "saved-other-fans" else 0].key)
+        if state in ("saved", "cooling-earlier"):
+            self.choose_entry(earlier[1].key)
+        elif state == "saved-use":
+            self.ask_to_use(True)
 
     def _record(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         self.show("recording")
