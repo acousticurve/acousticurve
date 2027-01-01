@@ -29,6 +29,7 @@ type Page = Literal[
     "curves",
     "live",
     "recording",
+    "saved",
     "settings",
 ]
 type Mark = Literal["good", "problem", "unknown", "none"]
@@ -674,6 +675,70 @@ class RecordingPage:
 
 
 @dataclass(frozen=True)
+class SavedRow:
+    """One test, or one config with new curves."""
+
+    key: str
+    title: str
+    """What people called it, or what it is."""
+    name: str
+    """Empty if people gave none."""
+    kind: str
+    made: str
+    marks: tuple[str, ...]
+    """Such as "Open now" and "In use"."""
+    config: str
+    fans: str
+    limits: str
+    """Empty also while nobody knows yet whose they are."""
+    state: Message
+    spoken: str
+    """All of it, for screen readers."""
+
+
+@dataclass(frozen=True)
+class SavedChoice:
+    """What people can do with the row that they selected."""
+
+    key: str
+    name: str
+    open: Next
+    use: Next
+    """Without a label for what has no curves, or whose curves are in use."""
+    asks: bool
+    """People have to say again that FanControl is to switch."""
+    messages: tuple[Message, ...]
+
+
+@dataclass(frozen=True)
+class SavedPage:
+    """Everything that is saved, the newest first."""
+
+    text: str
+    looking: bool
+    """Nobody knows yet what there is."""
+    rows: tuple[SavedRow, ...]
+    chosen: str
+    """The key of the selected row. Empty if there is none."""
+    choice: SavedChoice | None
+    news: Message | None
+    """What came of the last thing that people did here."""
+    config: str
+    """Which one FanControl uses. Empty while that is not known."""
+    go_back: Next
+    """To the user's own config. Without a label if that is in use."""
+    asks_to_go_back: bool
+
+
+@dataclass(frozen=True)
+class OpenedLine:
+    """Above a page whose result is not the newest one."""
+
+    text: str
+    button: Next
+
+
+@dataclass(frozen=True)
 class ReportPanel:
     """Lies over the page while people save a report."""
 
@@ -784,6 +849,11 @@ class Pages(Protocol):
     def cooling_page(self) -> CoolingPage: ...
     def curves_page(self) -> CurvesPage: ...
     def recording_page(self) -> RecordingPage: ...
+    def saved_page(self) -> SavedPage: ...
+    def opened_line(self) -> OpenedLine | None:
+        """Above the open page, if it shows an earlier result."""
+        ...
+
     def share_panel(self) -> SharePanel: ...
     def report_panel(self) -> ReportPanel: ...
 
@@ -890,6 +960,20 @@ class Pages(Protocol):
         ...
 
     def delete_sensors(self) -> None: ...
+    def choose_entry(self, key: str) -> None:
+        """Select a row of the saved results. Empty for none."""
+        ...
+
+    def open_entry(self, key: str) -> None: ...
+    def open_newest(self) -> None: ...
+    def rename_entry(self, key: str, name: str) -> None: ...
+    def ask_to_use(self, asks: bool) -> None:
+        """Show the question first, or take it back."""
+        ...
+
+    def use_entry(self, key: str) -> None: ...
+    def ask_to_go_back(self, asks: bool) -> None: ...
+    def go_back_to_own(self) -> None: ...
     def choose_unit(self, unit: TemperatureUnit) -> None: ...
     def choose_colours(self, colours: Colours) -> None: ...
     def choose_assistants(self, allowed: bool) -> None: ...

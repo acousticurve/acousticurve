@@ -25,7 +25,8 @@ from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, save_profile
 from ..report import save_report
 from ..sensors.recorder import Recorder as SensorRecorder
-from .library import SOUND_TESTS, measured_at, with_spectra
+from .library import SOUND_TESTS, DataFolder, measured_at, with_spectra
+from .own_config import OWN_CONFIGS, OwnConfigs
 from .real_cooling import real_cooling
 from .services import LiveMicrophone, OnBlock, SavedResult, Services
 from .session import Session
@@ -97,6 +98,7 @@ def real_services(folder: Path) -> Services:
             place, folder, result, said
         ),
         cooling=real_cooling(folder, work, own_config),
+        library=DataFolder(folder, lambda: OwnConfigs(folder / OWN_CONFIGS)),
         recorder=recorder,
         settings_path=folder / "settings.json",
     )

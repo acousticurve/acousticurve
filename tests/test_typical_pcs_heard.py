@@ -22,6 +22,7 @@ from acousticurve.measure.model import Progress, SoundTestPlan, SoundTestResult
 from acousticurve.measure.soundtest import SoundTest
 from acousticurve.profile.store import save_profile
 from acousticurve.sensors.recorder import Recorder
+from acousticurve.ui.demo_library import DemoLibrary
 from acousticurve.ui.pages import FanPage
 from acousticurve.ui.services import LiveMicrophone, OnBlock, Services
 from acousticurve.ui.session import Session
@@ -61,6 +62,7 @@ class Window:
                 load_latest=lambda: None,
                 save_report=lambda place, result, said: None,
                 cooling=no_cooling(),
+                library=DemoLibrary(),
                 recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
             )

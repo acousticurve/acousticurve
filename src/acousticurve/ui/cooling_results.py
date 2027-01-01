@@ -360,6 +360,16 @@ def kept_cooler(result: CoolingResult) -> Message | None:
     )
 
 
+def why_not_checked(result: CoolingResult) -> str:
+    """The test's own words, if it ran to its end without trying any new speeds."""
+    return next((note for note in result.notes if note.startswith(_UNCHECKED[0])), "")
+
+
+def without_new_speeds(result: CoolingResult) -> bool:
+    """A test that could not calculate any. Then the note goes on with the error."""
+    return why_not_checked(result).startswith(f"{_UNCHECKED[0]}. ")
+
+
 def is_unconfirmed(result: CoolingResult) -> bool:
     """A part got above its limit with every speed that was tried."""
     return bool(why_unconfirmed(result))

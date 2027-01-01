@@ -4,12 +4,20 @@ import math
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 
 from ..curves.plan import CurveError, Point
-from ..fancontrol.model import FanControlError, FanLink, LongTestLink, Readings
+from ..fancontrol.model import (
+    Fan,
+    FanControlError,
+    FanLink,
+    LongTestLink,
+    Readings,
+    Temperature,
+)
 from ..limits import ALL_FANS_C, ALL_FANS_FROM_C, FULL_SPEED_C, TOO_WARM_C
 from ..measure.cooling import (
     OVER_LIMIT,
@@ -35,6 +43,8 @@ from ..measure.cooling_together import own_speed
 from ..measure.few_cores import REST_S, TRY_S, in_which
 from ..measure.model import STOPPED
 from ..profile.store import Profile
+from .demo_library import DemoLibrary
+from .fit import Fit
 from .services import (
     CoolingRun,
     CoolingServices,
@@ -42,10 +52,12 @@ from .services import (
     ExpectedHeat,
     FanCurve,
     GpuFound,
+    InUse,
     ProposedCurves,
     SavedCooling,
     SavedCurves,
 )
+from .state import listed
 
 _READ_S = 10.0
 _STEP_S = 470.0
@@ -127,6 +139,26 @@ class DemoCooling:
     current: str = _CONFIG
     """The config that FanControl uses."""
     gpu: GpuFound = _GPU_FOUND
+    library: DemoLibrary = field(default_factory=DemoLibrary)
+    fits: list[tuple[CoolingResult, Fit]] = field(default_factory=list)
+    """What is said of these results. For others, only the fans' names count."""
+
+    def fit(
+        self,
+        result: CoolingResult,
+        fans: Sequence[Fan],
+        temperatures: Sequence[Temperature],
+        readings: Readings,
+        sound: Profile | None = None,
+    ) -> Fit:
+        for known, said in self.fits:
+            if known is result:
+                return said
+        there = {fan.identifier: fan.name for fan in fans}
+        gone = [n for fan, n in result.fans.items() if there.get(fan) != n]
+        if gone:
+            return Fit("test", (f"FanControl no longer shows {listed(gone)}.",))
+        return Fit("fits")
 
 
 class _StoppedError(Exception):
@@ -585,24 +617,32 @@ def _propose(
 
 
 def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
+    result_of: dict[str, str] = {}
+
     def prepare(link: LongTestLink, setup: CoolingSetup) -> CoolingRun:
+        result_of["sound"] = setup.sound_file
         return _DemoRun(link, setup, pc)
 
     def save(result: CoolingResult, path: Path | None) -> Path:
-        path = path or folder / "Cooling 29 December.json"
+        path = path or pc.library.free(folder, "Cooling 29 December")
         save_cooling(result, path)
+        saved = SavedCooling(result, path, datetime.now().date())
+        pc.library.add_cooling(saved, datetime.now(), result_of.get("sound", ""))
         return path
 
     def wait() -> None:
         if pc.waits is not None:
             pc.waits.wait(10)
 
-    def save_curves(link: FanLink, proposed: ProposedCurves) -> SavedCurves:
+    def save_curves(
+        link: FanLink, proposed: ProposedCurves, sound: str, cooling: str
+    ) -> SavedCurves:
         wait()
-        name = "AcoustiCurve quiet (29 December)"
+        place = pc.library.free(folder, "AcoustiCurve quiet (29 December)")
+        pc.library.add_curves(place, datetime.now(), cooling)
         return SavedCurves(
-            name,
-            folder / f"{name}.json",
+            place.stem,
+            place,
             _CONFIG.removesuffix(".json"),
             (
                 (
@@ -620,6 +660,10 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
         wait()
         pc.current = f"{name}.json"
 
+    def in_use(link: FanLink) -> InUse:
+        ours = pc.current != _CONFIG
+        return InUse(folder / pc.current, _CONFIG.removesuffix(".json"), ours)
+
     return CoolingServices(
         prepare_test=prepare,
         save=save,
@@ -628,6 +672,8 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
         save_curves=save_curves,
         use_curves=use_curves,
         use_own_config=use_own_config,
+        in_use=in_use,
         look_for_gpu=lambda: pc.gpu,
         on_battery=lambda: pc.battery,
+        fit=pc.fit,
     )

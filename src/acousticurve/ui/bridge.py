@@ -34,6 +34,7 @@ _PAGES: tuple[Page, ...] = (
     "curves",
     "live",
     "recording",
+    "saved",
     "settings",
 )
 _KINDS: tuple[MicrophoneKind, ...] = tuple(k.kind for k in KINDS)
@@ -82,6 +83,7 @@ class Bridge(QObject):
             "curves": pages.curves_page,
             "live": pages.live_page,
             "recording": pages.recording_page,
+            "saved": pages.saved_page,
         }
         self._known: dict[str, object] = {}
         self._logged: set[str] = set()
@@ -290,6 +292,38 @@ class Bridge(QObject):
         self._do(self._pages.delete_sensors)
 
     @Slot(str)
+    def choose_entry(self, key: str) -> None:
+        self._do(lambda: self._pages.choose_entry(key))
+
+    @Slot(str)
+    def open_entry(self, key: str) -> None:
+        self._do(lambda: self._pages.open_entry(key))
+
+    @Slot()
+    def open_newest(self) -> None:
+        self._do(self._pages.open_newest)
+
+    @Slot(str, str)
+    def rename_entry(self, key: str, name: str) -> None:
+        self._do(lambda: self._pages.rename_entry(key, name))
+
+    @Slot(bool)
+    def ask_to_use(self, asks: bool) -> None:
+        self._do(lambda: self._pages.ask_to_use(asks))
+
+    @Slot(str)
+    def use_entry(self, key: str) -> None:
+        self._do(lambda: self._pages.use_entry(key))
+
+    @Slot(bool)
+    def ask_to_go_back(self, asks: bool) -> None:
+        self._do(lambda: self._pages.ask_to_go_back(asks))
+
+    @Slot()
+    def go_back_to_own(self) -> None:
+        self._do(self._pages.go_back_to_own)
+
+    @Slot(str)
     def choose_unit(self, unit: str) -> None:
         self._do(lambda: self._pages.choose_unit(_one_of(_UNITS, unit)))
 
@@ -371,6 +405,7 @@ class Bridge(QObject):
         self._show("status", pages.status())
         self._show("rail", pages.rail())
         self._show("recording_alert", pages.recording_alert)
+        self._show("opened", pages.opened_line())
         self._show("sharing", pages.share_panel())
         self._show("report", pages.report_panel())
         self._show("assistants_allowed", pages.assistants)

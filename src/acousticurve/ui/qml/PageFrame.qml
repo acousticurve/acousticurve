@@ -22,6 +22,15 @@ Item {
         scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, scroll.contentY + distance));
     }
 
+    // All of it, or its beginning if it is higher than the page.
+    function reveal(item: Item) {
+        const margin = Theme.px(16);
+        const place = item.mapToItem(column, 0, 0).y + column.y;
+        const below = place + item.height + margin - scroll.height;
+        const wanted = Math.min(place - margin, Math.max(scroll.contentY, below));
+        scrollBy(wanted - scroll.contentY);
+    }
+
     Keys.onPressed: event => {
         const step = {
             [Qt.Key_Down]: Theme.px(60),
