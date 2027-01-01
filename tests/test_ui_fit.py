@@ -329,7 +329,7 @@ def test_a_confirmed_check_with_other_fans_ends_the_warning(
 ) -> None:
     """Else it came back at each speed that only the tests from before had."""
     result = rechecked(SWAPPED[checked_at], checked_at)
-    sound = heard({p: INTAKE[40] * p / 40 for p in SOUND_PERCENTS})
+    sound = heard({**INTAKE, 30: 700, 20: 478})
     rpm = float(np.interp(percent, sorted(SWAPPED), sorted(SWAPPED.values())))
     readings = now(**{"in": (percent, rpm if percent >= 40 else 750)})
     found = fit_of(result, FANS, PARTS, readings, sound, sound_is_newer=False)
@@ -416,8 +416,11 @@ def test_an_older_sound_test_of_other_fans_waits_for_confirmed_speeds() -> None:
 def test_one_strange_step_of_a_sound_test_is_no_other_fan() -> None:
     """A real one was off by 11%."""
     sound = heard({100: 2000, 80: 1670, 60: 1180, 40: 915})
-    found = fit_of(saved(), FANS, PARTS, now(), sound, sound_is_newer=True)
-    assert (found.answer, found.notes) == ("fits", ())
+    only = replace(saved(), steps=saved().steps[2:3])
+    for result, percent, rpm in ((saved(), 40, 915), (only, 60, 1330)):
+        readings = now(**{"in": (percent, rpm), "out": (60, 1010)})
+        found = fit_of(result, FANS, PARTS, readings, sound, sound_is_newer=True)
+        assert (found.answer, found.notes) == ("fits", ())
 
 
 # What is found out over time

@@ -24,6 +24,8 @@ _OFF_BY = 0.1
 the other fans at other speeds. The numbers are in the design document, 9.25."""
 _OFF_BY_RPM = 70.0
 """At least. A slow fan was off by up to 45 RPM, which was 12% of its 380."""
+_ONE_IS_OFF_BY = 0.15
+"""Of the RPM, if two tests have only one percentage in common."""
 _SAME_PERCENT = 0.5
 _STARTS_BY_ITSELF = 60.0
 """Percent. Below that, a fan that stands still may only need a push, as in the cooling
@@ -401,7 +403,7 @@ def _others(
 ) -> tuple[float, float, float] | None:
     """Where they differ most, if they are of two fans: a percentage and both RPM.
 
-    One step alone proves nothing if there are more: a real one was off by 11%.
+    One step alone proves little: a real one was off by 11%.
     """
     both = [
         (percent, then, rpm)
@@ -409,9 +411,11 @@ def _others(
         if (then := _between(test, percent))
     ]
     off = [one for one in both if not _same(one[1], one[2])]
-    if not off or len(off) < min(2, len(both)):
+    if len(both) == 1:
+        off = [one for one in off if abs(one[1] / one[2] - 1) > _ONE_IS_OFF_BY]
+    elif len(off) < 2:
         return None
-    return max(off, key=lambda one: abs(one[1] / one[2] - 1))
+    return max(off, key=lambda one: abs(one[1] / one[2] - 1), default=None)
 
 
 def _same(rpm: float, then: float) -> bool:
