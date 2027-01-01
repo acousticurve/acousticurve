@@ -275,7 +275,7 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
             "closer" in getattr(s.test_page().place, "advice", ""),
             getattr(s.test_page().place, "can_go_on", None),
         ),
-        ("Position the microphone", True, True),
+        ("The fans keep running while you move the microphone", True, True),
     ),
     "place-good": (lambda s: getattr(s.test_page().place, "good", None), True),
     "running": (

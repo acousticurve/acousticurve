@@ -1367,7 +1367,10 @@ def test_looking_for_a_better_place(rig: Rig) -> None:
     rig.begin_test()
     session = rig.session
     assert session.test_page().place is None
-    title, found = "Position the microphone", "The fans are quiet."
+    title, found = (
+        "The fans keep running while you move the microphone",
+        "The fans are quiet.",
+    )
     now = Place(
         "Put the webcam closer to the PC.",
         0.2,

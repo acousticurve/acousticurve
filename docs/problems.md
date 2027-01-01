@@ -151,10 +151,11 @@ or a recorder.
 **"No sound from the microphone", or "No signal".** Check for a mute switch on the microphone or its cable, and check
 its input volume in Windows. In Windows' privacy settings, desktop apps must be allowed to use the microphone.
 
-**"Position the microphone."** The fans are barely louder than the background noise. They run at full speed while you
-move the microphone. Follow the hint above the bar, then press **Check this position**. If you can't move it, press
-**Continue anyway** or stop the test. If it says that the background noise is louder than when the position was checked,
-look for what has started since, such as an air conditioner.
+**"The fans keep running while you move the microphone."** The fans are barely louder than the background noise, or air is
+blowing on the microphone. They run at full speed while you move the microphone, for 10 minutes at most. Follow the hint
+above the bar, then press **Check this position**. If you can't move it, press **Continue anyway** or stop the test. If it
+says that the background noise is louder than when the position was checked, look for what has started since, such as an
+air conditioner.
 
 **"Usable, but not ideal"** after **Check position**. The sound test works there, but quieter fans may come out as
 "Inconclusive". The text says what to change.

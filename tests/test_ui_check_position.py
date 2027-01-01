@@ -241,7 +241,14 @@ def test_the_bar_and_the_hints_are_on_the_page(rig: Rig) -> None:
     begin(rig)
     place = Place("Move it closer.", 0.3, False, False, "", 10)
     rig.on_progress(
-        Progress("place", "Position the microphone", 2, 3, "8 dB", place=place)
+        Progress(
+            "place",
+            "The fans keep running while you move the microphone",
+            2,
+            3,
+            "8 dB",
+            place=place,
+        )
     )
     rig.until(lambda: panel(rig).place is not None)
     shown = panel(rig).place
@@ -401,7 +408,14 @@ def test_assistants_see_what_runs_and_cannot_start_it(rig: Rig) -> None:
     assert live.status(rig.session)["test_running"] == "position check"
     place = Place("Move it closer.", 0.3, False, False, "", 10)
     rig.on_progress(
-        Progress("place", "Position the microphone", 2, 3, "8 dB", place=place)
+        Progress(
+            "place",
+            "The fans keep running while you move the microphone",
+            2,
+            3,
+            "8 dB",
+            place=place,
+        )
     )
     rig.until(lambda: panel(rig).place is not None)
     assert "Move it closer." in str(live.progress(rig.session)["messages"])

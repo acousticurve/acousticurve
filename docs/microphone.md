@@ -80,7 +80,7 @@ At the start of a sound test, the selected fans run at full speed and then stop.
 | No sound at all | The test stops. The microphone may be muted. |
 | The fans are barely louder than the background noise | The app helps you find a better position; see below. |
 | The fans are barely louder, and the RPM reading shows that a fan didn't change speed | The test stops and names the fan. FanControl couldn't control it. |
-| Air may be blowing on the microphone | The test continues with a hint. This check hasn't been tested enough with real airflow yet. Move the microphone out of the airflow if you can. If **Check position** is sure that the air is as loud as the fans, it helps you find a better position. |
+| Air may be blowing on the microphone | The test continues. This is only a hint: the app has been tried with one microphone in one real airstream so far. Only your hand at that spot tells you for sure. If you feel air, move the microphone to the side. If **Check position** is sure that the air is as loud as the fans, it helps you find a better position. |
 | The fans are too loud for the microphone | The test continues with a warning. Move the microphone a little further away, or lower its input volume in Windows. If air may be blowing on it, move it out of the airflow instead, because gusts can overload it too. |
 | Steady sound fades out | The test continues with a warning. Something is filtering out noise, so fans may measure quieter than they are. |
 | Nothing above a certain frequency | The test continues with a warning. High-pitched whine may be missed. |

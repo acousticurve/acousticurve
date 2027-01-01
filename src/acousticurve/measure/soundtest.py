@@ -171,14 +171,13 @@ _FLUSHING = (
     "The selected fans run at full speed for up to 2 minutes.",
 )
 
-_KEEP_RUNNING = (
-    "The fans keep running until you press a button",
-    (
-        "This is intended. They run at full speed while you move the microphone. Press "
-        "Check this position once it has its new place, or Stop the check."
-    ),
+_KEEP_RUNNING = "The fans keep running while you move the microphone"
+"""Without it, people think that the app hangs."""
+_INTENDED = (
+    "This is intended. They run at full speed until you press a button, for 10 minutes "
+    "at most. Press Check this position once the microphone has its new place, or Stop "
+    "the"
 )
-"""Of a check alone. Without it, people think that it hangs."""
 _LOUDER_ROOM = "The background noise is louder than when the position was checked."
 
 _TOO_FAST = (
@@ -1001,10 +1000,9 @@ class SoundTest:
         assert self._samples is not None
         kind = self._plan.microphone_kind
         hint = as_hint(place)
-        title, found = "Position the microphone", last_finding(hint, kind)
-        if self._only_place:
-            title, reason = _KEEP_RUNNING
-        found = f"{reason} {found}".strip()
+        intended = f"{_INTENDED} {'check' if self._only_place else 'test'}."
+        texts = (intended, reason, last_finding(hint, kind))
+        found = " ".join(text for text in texts if text)
         _logger.info("Waiting for a better microphone position. %s", found)
         guide = PlaceGuide(room.samples, self._samples[1], kind, hint.findings)
         while not wishes.empty():
@@ -1025,7 +1023,7 @@ class SoundTest:
                 now.hint,
                 math.ceil((until - self._clock()) / 60),
             )
-            self._tell("place", title, found, place=shown)
+            self._tell("place", _KEEP_RUNNING, found, place=shown)
             samples, _ = self._watched(lambda: self._microphone.record(_GUIDE_PART_S))
             guide.add(samples, is_clipped(samples))
             if not wishes.empty():

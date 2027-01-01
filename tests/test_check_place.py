@@ -105,7 +105,8 @@ def test_a_webcam_in_the_air_of_a_fan_gives_the_fans_back(
     assert pc.clock.now < 2 * place_range(pc.plan)[1]
 
 
-def test_the_guide_says_at_once_that_nothing_is_stuck(pc: PC) -> None:
+@pytest.mark.parametrize("alone", [True, False])
+def test_the_guide_says_at_once_that_nothing_is_stuck(pc: PC, alone: bool) -> None:
     pc.microphone.near = FAR
     shown: list[Progress] = []
     person = Person(pc, pc.cancelled.set)
@@ -115,11 +116,24 @@ def test_the_guide_says_at_once_that_nothing_is_stuck(pc: PC) -> None:
         if progress.stage == "place":
             shown.append(progress)
 
-    pc.sound_test(person.wishes).check_place(see, pc.cancelled)
+    test = pc.sound_test(person.wishes)
+    if alone:
+        test.check_place(see, pc.cancelled)
+    else:
+        with pytest.raises(SoundTestError, match=STOPPED):
+            test.run(see, pc.cancelled)
     first = shown[0]
-    assert first.message == "The fans keep running until you press a button"
-    assert first.detail.startswith("This is intended. They run at full speed while you")
-    assert "Check this position" in first.detail and "Stop the check" in first.detail
+    assert first.message == "The fans keep running while you move the microphone"
+    assert first.detail.startswith(
+        "This is intended. They run at full speed until you press a button, for 10 "
+        "minutes at most. "
+    )
+    stop = "Stop the check." if alone else "Stop the test."
+    assert (
+        f"Check this position once the microphone has its new place, or {stop}"
+        in first.detail
+    )
+    assert "At the last check, the fans were" in first.detail
 
 
 def test_the_test_itself_still_goes_on_where_it_is_usable(pc: PC) -> None:
