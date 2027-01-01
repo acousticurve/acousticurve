@@ -192,6 +192,35 @@ def test_it_never_looks_during_a_test(opens: Opens) -> None:
     assert rig.looks == 2 and panel(rig).found != ""
 
 
+@pytest.mark.parametrize("asked", ["by itself", "by people"])
+def test_a_test_ends_a_look_that_is_running(
+    tmp_path: Path, opens: Opens, asked: str
+) -> None:
+    rig = opens()
+    rig.newer = NEWER
+    rig.listen()
+    rig.session.allow_updates(True)
+    rig.answers.clear()
+    if asked == "by people":
+        rig.session.check_for_update()
+    else:
+        rig.ahead_s += 20
+        rig.session.pump()
+    assert panel(rig).last == "Checking..."
+    rig.session.start_test()
+    rig.until(lambda: rig.looks_ended == 1)
+    rig.until(lambda: rig.session.testing)
+    assert panel(rig).last == "Not checked yet."
+    assert load_settings(tmp_path / "settings.json").updates == UpdateState(True)
+    rig.answers.set()
+    rig.outcome = result_with(EXHAUST)
+    rig.release.set()
+    rig.until(lambda: not rig.session.testing)
+    assert panel(rig).found == "", "the late answer was dropped"
+    later(rig, 20)
+    assert rig.looks == 2 and panel(rig).found != "", "it looks again after the test"
+
+
 def test_it_does_not_ask_during_a_test(opens: Opens) -> None:
     rig = opens()
     rig.listen()

@@ -2,10 +2,13 @@
 
 import io
 import json
+import socket
+import threading
+import time
 import urllib.request
-from collections.abc import Mapping
-from http.client import HTTPException, HTTPMessage
-from typing import override
+from collections.abc import Iterator, Mapping
+from contextlib import suppress
+from http.client import HTTPException, HTTPMessage, HTTPSConnection
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -97,12 +100,46 @@ class _Opener:
         self.given = given
         self.asked: list[urllib.request.Request] = []
 
-    def open(self, request: urllib.request.Request, timeout: float) -> _Answer:
+    def open(
+        self, request: urllib.request.Request, timeout: float, line: object
+    ) -> _Answer:
         self.asked.append(request)
         assert 0 < timeout <= 15
         if isinstance(self.given, Exception):
             raise self.given
         return _Answer(self.given)
+
+
+@pytest.fixture
+def github(monkeypatch: pytest.MonkeyPatch) -> Iterator[socket.socket]:
+    """The other end of the connection that a look opens."""
+    near, far = socket.socketpair()
+
+    def connect(self: HTTPSConnection) -> None:
+        self.sock = near
+
+    monkeypatch.setattr(HTTPSConnection, "connect", connect)
+    monkeypatch.setattr(urllib.request, "getproxies", dict)
+    near.settimeout(5)
+    far.settimeout(5)
+    with near, far:
+        yield far
+
+
+def trickles(far: socket.socket, begin: bytes) -> threading.Thread:
+    """Sends a little for five seconds, unless the connection ends before."""
+
+    def send() -> None:
+        with suppress(OSError):
+            far.sendall(begin)
+            for _ in range(500):
+                far.sendall(b"x")
+                time.sleep(0.01)
+            far.shutdown(socket.SHUT_RDWR)
+
+    sending = threading.Thread(target=send)
+    sending.start()
+    return sending
 
 
 def opens(monkeypatch: pytest.MonkeyPatch, given: bytes | Exception) -> _Opener:
@@ -113,7 +150,7 @@ def opens(monkeypatch: pytest.MonkeyPatch, given: bytes | Exception) -> _Opener:
 
 def test_github_learns_nothing_about_the_pc(monkeypatch: pytest.MonkeyPatch) -> None:
     opener = opens(monkeypatch, answers(release("999.0.0")))
-    found = updates.look_for_update()
+    found = updates.look_for_update(threading.Event())
     assert found is not None and found.version == "999.0.0"
     (request,) = opener.asked
     assert request.full_url.startswith(
@@ -136,7 +173,7 @@ def test_no_network_is_said_in_plain_words(
 ) -> None:
     opens(monkeypatch, trouble)
     with pytest.raises(UpdateError, match="internet connection"):
-        updates.look_for_update()
+        updates.look_for_update(threading.Event())
 
 
 @pytest.mark.parametrize(
@@ -159,37 +196,68 @@ def test_a_refusal_is_not_taken_for_a_missing_network(
         sent[name] = value
     opens(monkeypatch, HTTPError(updates.LIST, code, "", sent, io.BytesIO()))
     with pytest.raises(UpdateError, match=said) as caught:
-        updates.look_for_update()
+        updates.look_for_update(threading.Event())
     assert "internet connection" not in str(caught.value)
 
 
 def test_an_endless_answer_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
     opens(monkeypatch, b" " * (updates.MOST_BYTES + 1))
     with pytest.raises(UpdateError):
-        updates.look_for_update()
+        updates.look_for_update(threading.Event())
 
 
+HEADERS = b"HTTP/1.1 200 OK\r\nX-Slow: "
+BODY = b"HTTP/1.1 200 OK\r\n\r\n"
+
+
+@pytest.mark.parametrize("begin", [b"", HEADERS, BODY])
 def test_an_answer_that_only_trickles_in_ends(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, github: socket.socket, begin: bytes
 ) -> None:
-    now = [0.0]
+    monkeypatch.setattr(updates, "_LONGEST_S", 0.3)
+    sending, began = trickles(github, begin), time.monotonic()
+    with pytest.raises(UpdateError, match="internet connection"):
+        updates.look_for_update(threading.Event())
+    sending.join()
+    assert time.monotonic() - began < 3, "the connection ended too"
 
-    class Slow(_Answer):
-        @override
-        def read1(self, size: int | None = -1, /) -> bytes:
-            now[0] += 1
-            return b" "
 
-    class Opener(_Opener):
-        @override
-        def open(self, request: urllib.request.Request, timeout: float) -> _Answer:
-            return Slow()
-
-    monkeypatch.setattr(updates, "monotonic", lambda: now[0])
-    monkeypatch.setattr(updates, "_open", Opener(b"").open)
+def test_a_look_can_be_ended(github: socket.socket) -> None:
+    """A test begins, which wants the PC for itself."""
+    ended, began = threading.Event(), time.monotonic()
+    threading.Timer(0.2, ended.set).start()
+    sending = trickles(github, HEADERS)
     with pytest.raises(UpdateError):
-        updates.look_for_update()
-    assert now[0] < 30
+        updates.look_for_update(ended)
+    sending.join()
+    assert time.monotonic() - began < 3
+
+
+def test_a_connection_that_comes_too_late_is_closed_at_once(
+    monkeypatch: pytest.MonkeyPatch, github: socket.socket
+) -> None:
+    connects, connect = threading.Event(), HTTPSConnection.connect
+
+    def late(self: HTTPSConnection) -> None:
+        connects.wait(5)
+        connect(self)
+
+    monkeypatch.setattr(HTTPSConnection, "connect", late)
+    ended = threading.Event()
+    ended.set()
+    with pytest.raises(UpdateError):
+        updates.look_for_update(ended)
+    connects.set()
+    assert github.recv(1) == b"", "nothing was asked"
+
+
+def test_the_whole_answer_is_read(github: socket.socket) -> None:
+    answer = answers(release("999.0.0"))
+    length = f"Content-Length: {len(answer)}\r\n\r\n".encode()
+    github.sendall(b"HTTP/1.1 200 OK\r\n" + length + answer)
+    found = updates.look_for_update(threading.Event())
+    assert found is not None and found.version == "999.0.0"
+    assert github.recv(9) == b"GET /repo"
 
 
 @pytest.mark.parametrize(

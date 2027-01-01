@@ -251,7 +251,7 @@ class CoolingServices:
     """Quick."""
 
 
-def _stay_offline() -> Release | None:
+def _stay_offline(ended: threading.Event) -> Release | None:
     """For the demo and the tests."""
     return None
 
@@ -286,5 +286,6 @@ class Services:
     settings_path: Path
     style_of_this_pc: Callable[[], Style] = style_of_this_pc
     """How it writes numbers. Quick."""
-    look_for_update: Callable[[], Release | None] = _stay_offline
-    """Goes online. On a thread of its own. Raises UpdateError."""
+    look_for_update: Callable[[threading.Event], Release | None] = _stay_offline
+    """Goes online, until the event is set. On a thread of its own. Raises
+    UpdateError."""
