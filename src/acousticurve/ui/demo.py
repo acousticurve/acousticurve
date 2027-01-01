@@ -55,6 +55,7 @@ from ..sensors.recorder import Recorder
 from ..sensors.samples import Block, Channel, Run, pack
 from ..sensors.store import Store
 from ..sensors.style import Style
+from ..updates import Release
 from .demo_cooling import (
     DemoCooling,
     DemoHeat,
@@ -76,6 +77,7 @@ from .state import day_name
 
 type DemoState = Literal[
     "start",
+    "start-update",
     "no-fancontrol",
     "old-fancontrol",
     "too-warm",
@@ -124,6 +126,7 @@ type DemoState = Literal[
     "recording-exported",
     "recording-delete",
     "settings",
+    "settings-update",
     "share",
     "share-several",
     "share-no-hum",
@@ -193,6 +196,7 @@ type DemoState = Literal[
     "request-save",
 ]
 
+_RELEASES = "https://github.com/acousticurve/acousticurve/releases/tag/"
 _RATE = 48000
 _BLOCK_S = 0.02
 """Real microphones deliver this often or more."""
@@ -315,6 +319,8 @@ class DemoPc:
     """For what is recorded of the sensors."""
     decimal_comma: bool = False
     """In Windows' regional settings."""
+    newer: Release | None = None
+    """On GitHub, than this app."""
     _skipped_s: float = 0.0
     _warmer_c: float = 0.0
     _warmed_at: float | None = None
@@ -618,6 +624,7 @@ def demo_services(
         recorder=recorder,
         settings_path=folder / "settings.json",
         style_of_this_pc=lambda: Style(",", ";") if pc.decimal_comma else Style(),
+        look_for_update=lambda: pc.newer,
     )
 
 
@@ -866,6 +873,8 @@ class DemoSession(Session):
         result = example_result()
         latest: SoundTestResult | None = None
         match state:
+            case "start-update" | "settings-update":
+                pc.newer = Release("9.9.9", f"{_RELEASES}v9.9.9")
             case "no-fancontrol":
                 pc.fancontrol = "missing"
             case "old-fancontrol":
@@ -1201,6 +1210,12 @@ class DemoSession(Session):
                 yield from self._show_saved(state)
             case "settings":
                 self.show("settings")
+            case "start-update" | "settings-update":
+                self.allow_updates(True)
+                self.check_for_update()
+                yield lambda: self.update_panel().found != ""
+                if state == "settings-update":
+                    self.show("settings")
             case "report":
                 self.open_report()
             case "report-logs":

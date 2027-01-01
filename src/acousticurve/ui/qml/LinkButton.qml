@@ -6,6 +6,7 @@ AbstractButton {
 
     // An arrow after the words, or before them for "back".
     property string sign: ""
+    property bool small: false
 
     Accessible.name: text
     Accessible.role: Accessible.Button
@@ -24,6 +25,8 @@ AbstractButton {
 
                 color: Theme.accent
                 font.underline: link.hovered
+                line: link.small ? 19 : 22
+                size: link.small ? 13 : 15
                 strong: true
                 text: link.text
                 wrapMode: Text.NoWrap
