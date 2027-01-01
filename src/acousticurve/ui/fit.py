@@ -272,8 +272,8 @@ def fit_of(
     ]
     if others := [isolated(fan.name) for fan, one in known.items() if one.other]:
         notes.append(
-            f"The sound test seems to be from other fans: {joined(others)} ran at another "
-            "RPM there. Other speeds can hum now. Run the sound test again."
+            f"The sound test seems to be from other fans: {joined(others)} ran at "
+            "another RPM there. Other speeds can hum now. Run the sound test again."
         )
     return replace(_all(looks), notes=tuple(notes))
 
