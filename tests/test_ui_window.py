@@ -354,6 +354,115 @@ def test_people_take_back_with_the_keyboard_that_a_fan_is_the_same(
     assert "Check the new speeds" in window.names()
 
 
+@pytest.mark.parametrize(
+    ("answer", "allowed"), [("Yes, check once a day", True), ("No", False)]
+)
+def test_people_say_once_whether_it_may_look_for_new_versions(
+    opened: Open, answer: str, allowed: bool
+) -> None:
+    window = opened("start")
+    window.refresh()
+    (question,) = [name for name in window.names() if "check for new versions?" in name]
+    assert "GitHub" in question and "never sent" in question
+    window.press(Qt.Key.Key_Tab)
+    assert window.view.activeFocusItem() is not None
+    window.tab_to(answer)
+    window.press(Qt.Key.Key_Return)
+    window.refresh()
+    assert window.session.update_panel().allowed == allowed
+    assert not window.session.update_panel().asks
+    assert answer not in window.names()
+    title = window.view.activeFocusItem()
+    assert title is not None and spoken(title).startswith("Find out which fan speeds")
+
+
+def test_the_question_is_never_in_the_way_of_the_first_test(opened: Open) -> None:
+    """Nothing waits for an answer, and it comes after everything else on the page."""
+    window = opened("start")
+    window.refresh()
+    below = window.find("Overheat protection")
+    yes = window.find("Yes, check once a day")
+    assert yes.mapToScene(QPointF()).y() > below.mapToScene(QPointF()).y()
+    assert window.session.start_page().next.enabled
+    window.click("Set up the microphone")
+    assert window.session.page == "microphone"
+    assert "Yes, check once a day" not in window.names()
+
+
+def test_a_newer_version_is_on_start_and_beside_every_page(
+    opened: Open, web: list[str]
+) -> None:
+    window = opened("start-update")
+    window.refresh()
+    assert window.names().count("Version 9.9.9 is available") == 2
+    window.tab_to("See what's new")
+    window.press(Qt.Key.Key_Return)
+    page = "https://github.com/acousticurve/acousticurve/releases/tag/v9.9.9"
+    assert web == [page]
+    window.session.show("live")
+    window.refresh()
+    assert window.names().count("Version 9.9.9 is available") == 1
+
+
+@pytest.mark.usefixtures("application")
+def test_only_our_own_pages_are_opened_as_a_release(web: list[str]) -> None:
+    """The address is kept in a file, where any program could change it."""
+    desktop = Desktop(Path())
+    desktop.show_release("https://example.com/acousticurve")
+    desktop.show_release("file:///C:/Windows/System32/calc.exe")
+    assert web == []
+
+
+@pytest.mark.parametrize("size", [(1100, 760), (900, 640), (900, 600), (900, 560)])
+def test_who_controls_the_fans_stays_in_sight_beside_a_newer_version(
+    opened: Open, size: tuple[int, int]
+) -> None:
+    window = opened("start-update")
+    window.view.resize(*size)
+    wait(100)
+    window.refresh()
+    assert window.view.height() == size[1]
+    status = next(i for i in window.items() if spoken(i).startswith("Your fans"))
+    bottom = status.mapRectToScene(status.boundingRect()).bottom()
+    assert bottom <= size[1]
+
+
+def test_settings_switch_the_daily_look_and_look_at_once(opened: Open) -> None:
+    window = opened("settings")
+    window.refresh()
+    assert "Not checked yet." in window.names()
+    window.tab_to("Check for new versions once a day")
+    window.press(Qt.Key.Key_Space)
+    window.refresh()
+    assert window.session.update_panel().allowed
+    window.press(Qt.Key.Key_Space)
+    window.refresh()
+    assert not window.session.update_panel().allowed
+    window.tab_to("Check now")
+    window.press(Qt.Key.Key_Return)
+    window.until(lambda: window.session.update_panel().can_check)
+    window.refresh()
+    assert window.focused() == "Check now", "also after it was greyed out"
+    assert any("You have the newest version." in name for name in window.names())
+
+
+@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.25])
+@pytest.mark.parametrize("state", ["start", "start-update", "settings-update"])
+def test_what_is_said_of_new_versions_is_inside_the_page(
+    opened: Open, state: str, text_scale: float
+) -> None:
+    window = opened(state)
+    window.view.resize(900, 640)
+    window.bridge.shown.insert("text_scale", text_scale)
+    wait(100)
+    words = ("Yes, check once a day", "See what's new", "Check now", "9.9.9")
+    found = [i for i in window.items() if any(w in spoken(i) for w in words)]
+    assert found
+    for item in found:
+        place = item.mapRectToScene(item.boundingRect())
+        assert place.left() >= 0 and place.right() <= 900, spoken(item)
+
+
 @pytest.mark.parametrize("text_scale", [1.0, 2.25])
 def test_both_answers_about_the_fans_are_inside_the_page(
     opened: Open, text_scale: float

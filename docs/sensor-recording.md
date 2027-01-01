@@ -30,7 +30,7 @@ longer than 10 days if the app wasn't open in between, because a wrong clock mus
 
 ## Privacy
 
-Nothing is sent anywhere. The recording is one file, `sensors.sqlite3` in the `data` folder of AcoustiCurve. It contains the
+The recording is never sent anywhere. It is one file, `sensors.sqlite3` in the `data` folder of AcoustiCurve. It contains the
 names of your sensors and devices, also those you gave them in FanControl, but no serial numbers as far as the app can
 recognise them. A report that you save doesn't contain the recording. An AI assistant that you let connect can see
 whether it is on and works, but nothing that was recorded.

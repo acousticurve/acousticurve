@@ -64,6 +64,7 @@ Window {
             id: rail
 
             actions: window.actions
+            desktop: window.desktop
             height: parent.height
             shown: window.shown
             width: Theme.px((window.width < 1000 ? 212 : 224) * Math.min(Theme.textScale, 1.4))

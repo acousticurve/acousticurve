@@ -91,7 +91,7 @@ PageFrame {
     }
 
     Remarks {
-        notes: ["It stays on this PC, in the AcoustiCurve folder. Nothing is sent.", "It only records while AcoustiCurve is open. You can minimise the window.", "100 sensors take about 4 to 8 MB in 24 hours. After 10 days, only the average, lowest and highest value of every 5 minutes are kept."]
+        notes: ["It stays on this PC, in the AcoustiCurve folder. It is never sent.", "It only records while AcoustiCurve is open. You can minimise the window.", "100 sensors take about 4 to 8 MB in 24 hours. After 10 days, only the average, lowest and highest value of every 5 minutes are kept."]
         width: parent.width
     }
 

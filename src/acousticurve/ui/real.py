@@ -25,6 +25,7 @@ from ..paths import DataFolderError, data_folder
 from ..profile.store import Profile, load_profile, save_profile
 from ..report import save_report
 from ..sensors.recorder import Recorder as SensorRecorder
+from ..updates import look_for_update
 from .free_name import free_path
 from .library import (
     SOUND_TESTS,
@@ -108,6 +109,7 @@ def real_services(folder: Path) -> Services:
         library=DataFolder(folder, lambda: OwnConfigs(folder / OWN_CONFIGS)),
         recorder=recorder,
         settings_path=folder / "settings.json",
+        look_for_update=look_for_update,
     )
 
 

@@ -103,6 +103,18 @@ curves](cooling-and-curves.md).
 Run the test again after you replace a fan, move it or change how it is mounted. Any of these can change which speeds
 hum.
 
+## Check for new versions
+
+The Start page asks you once whether AcoustiCurve may check for new versions. **Without a yes, it never goes online by
+itself.** You can change your answer in **Settings**, where **Check now** looks at once, whatever you answered.
+
+- **What it does:** once a day while the app is open, it asks GitHub, where AcoustiCurve is published, for the list of
+  releases. It never does that during a test.
+- **What GitHub gets to see:** the IP address of your PC, as with every website, and that the request comes from
+  AcoustiCurve. Your results, sensor data and the version you use are not sent.
+- **If there is a new version,** the Start page and the left side of the window say so. **See what's new** opens its page on
+  GitHub in your browser. Nothing is downloaded or installed by itself.
+
 ## Uninstall
 
 Make sure no test is running and your fans are using your own settings. Then delete the AcoustiCurve folder. It contains

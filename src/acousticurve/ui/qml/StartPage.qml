@@ -79,7 +79,20 @@ PageFrame {
     }
 
     Gap {
-        size: 32
+        size: 16
+        visible: newer.visible
+    }
+
+    UpdateLine {
+        id: newer
+
+        desktop: page.desktop
+        updates: page.shown.updates
+        width: parent.width
+    }
+
+    Gap {
+        size: newer.visible ? 20 : 32
     }
 
     Heading {
@@ -147,6 +160,32 @@ PageFrame {
             text: "If a part gets too hot, the fans speed up automatically."
             title: "Overheat protection"
             width: promises.cell
+        }
+    }
+
+    Gap {
+        size: 20
+        visible: mayLook.visible
+    }
+
+    Question {
+        id: mayLook
+
+        answer: page.shown.updates.asks ? "ask" : ""
+        message: ({
+                "mark": "unknown",
+                "fact": "May AcoustiCurve check for new versions?",
+                "text": "Once a day, it asks GitHub for the list of releases. Your results are never sent. You can change this in Settings."
+            })
+        no: "No"
+        visible: page.shown.updates.asks
+        width: parent.width
+        yes: "Yes, check once a day"
+
+        onAnswered: answer => {
+            page.actions.allow_updates(answer === "yes");
+            // The button that had the keyboard is gone.
+            page.opening.forceActiveFocus(Qt.OtherFocusReason);
         }
     }
 }

@@ -13,6 +13,24 @@ from .units import TemperatureUnit
 
 
 @dataclass(frozen=True)
+class UpdateState:
+    """Whether the app may look for a newer version, and what it found."""
+
+    allowed: bool | None = None
+    """None until people were asked. Only with a yes does it go online by itself."""
+    tried: str = ""
+    """When it asked GitHub last, in ISO format and local time. Empty if never."""
+    looked: str = ""
+    """The same for the last time that GitHub answered."""
+    version: str = ""
+    """The newest one then, if it was newer than the app."""
+    url: str = ""
+    """Its page."""
+    by: str = ""
+    """The version of the app that looked then."""
+
+
+@dataclass(frozen=True)
 class Settings:
     temperature_unit: TemperatureUnit = "same"
     calibration_file: str | None = None
@@ -37,6 +55,7 @@ class Settings:
     """How hot a CPU or GPU may get, as they entered it, by Temperature.entered_for."""
     recording: bool = False
     """Record all sensors while the app is open."""
+    updates: UpdateState = field(default_factory=UpdateState)
 
 
 def load_settings(path: Path) -> Settings:
@@ -70,6 +89,7 @@ def load_settings(path: Path) -> Settings:
         },
         _numbers(values.get("maximums")),
         values.get("recording") is True,
+        _updates(values.get("updates")),
     )
 
 
@@ -119,6 +139,18 @@ def _numbers(value: object) -> dict[str, float]:
         and not isinstance(number, bool)
         and math.isfinite(number)
     }
+
+
+def _updates(value: object) -> UpdateState:
+    if not isinstance(value, dict):
+        return UpdateState()
+    values: dict[object, object] = dict(value)
+    allowed = values.get("allowed")
+    texts = {
+        key: text if isinstance(text := values.get(key), str) else ""
+        for key in ("tried", "looked", "version", "url", "by")
+    }
+    return UpdateState(allowed if isinstance(allowed, bool) else None, **texts)
 
 
 def _unit(value: object) -> TemperatureUnit:

@@ -13,6 +13,7 @@ from ..fancontrol.model import FanControlError
 from ..measure.cooling import CoolingTestError
 from ..measure.model import SoundTestError
 from ..sensors.store import SensorFileError
+from ..updates import UpdateError
 
 type Action = Callable[[], None]
 
@@ -24,6 +25,7 @@ _FOR_THE_USER = (
     MicrophoneError,
     SensorFileError,
     SoundTestError,
+    UpdateError,
     OSError,
 )
 """Their texts can be shown as they are."""

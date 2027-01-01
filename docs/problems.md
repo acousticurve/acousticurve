@@ -199,6 +199,18 @@ file** and export again.
 **A sensor is missing in the CSV file.** Check that FanControl shows it with a value, and that its source is turned on
 there. [Record your sensors](sensor-recording.md) says what is recorded.
 
+## Check for new versions
+
+**"GitHub could not be reached."** Check your internet connection. A firewall, a proxy or an ad blocker can also be the
+reason. You can always look at the [list of releases](https://github.com/acousticurve/acousticurve/releases) in your
+browser. Everything else in AcoustiCurve works without the internet.
+
+**"GitHub gave an answer that makes no sense."** Some networks, such as in a hotel, answer with their own sign-in page. Try
+again later.
+
+After a failed check, the app waits at least an hour before it tries again by itself. **Check now** in **Settings** tries at
+once.
+
 ## Report a problem
 
 Open an issue in this repository. Tell us what you did, what the app said, and which FanControl version, microphone and
@@ -206,7 +218,7 @@ motherboard you have.
 
 Attach a report: press **Share** on the Results page, then **Save a report**. If you have no result, use **Settings**.
 This creates one zip file with the result you are viewing, your latest cooling test, the logs and version information.
-AcoustiCurve never sends anything itself. If the app doesn't open at all, attach the files that start with
+AcoustiCurve never sends the report itself. If the app doesn't open at all, attach the files that start with
 `acousticurve` from the `data` folder next to the program.
 
 The report contains no audio. In the logs, file paths are shortened to the file name, and your Windows user name is

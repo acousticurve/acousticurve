@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from queue import SimpleQueue
 
@@ -30,7 +30,7 @@ from ..measure.model import (
 from ..measure.soundtest import estimate_range, fan_shares
 from ..profile.store import Profile
 from ..sensors.export import Period
-from ..settings import Settings, load_settings, save_settings
+from ..settings import Settings, UpdateState, load_settings, save_settings
 from ..units import TemperatureUnit
 from .card import cards
 from .comparison import Comparison, fit_message
@@ -68,6 +68,7 @@ from .pages import (
     SoundTestPage,
     StartPage,
     StepOfTest,
+    UpdatePanel,
     Water,
 )
 from .recording import Recording
@@ -95,6 +96,7 @@ from .services import (
 )
 from .shared_link import SharedLink
 from .state import listed, number_of, range_text
+from .updates import Updates
 from .worker import Action, Worker
 
 _PATIENCE_S = 5.0
@@ -160,6 +162,7 @@ class Session:
         services: Services,
         clock: Callable[[], float] = time.monotonic,
         today: Callable[[], date] = date.today,
+        now: Callable[[], datetime] = datetime.now,
     ) -> None:
         self._services = services
         self._clock = clock
@@ -218,6 +221,9 @@ class Session:
         )
         """Everything that is saved."""
         self._settings = Settings()
+        self._updates = Updates(
+            services.look_for_update, self._inbox, clock, now, self._keep_updates
+        )
 
         self.page: Page = "start"
         self._came_from: Page = "start"
@@ -292,6 +298,7 @@ class Session:
         self._kept.open_last(self._load_newest)
         if self._settings.recording:
             self._recording.switch(True)
+        self._updates.state = self._settings.updates
         self._microphones.start()
         self._fans.connect()
 
@@ -321,6 +328,8 @@ class Session:
             self._kept.look()
             if self.page == "curves":
                 self._curves.look()
+            if not self._may_test_next():
+                self._updates.look_if_due()
         self.desk.look()
 
     @property
@@ -1599,6 +1608,33 @@ class Session:
 
     def choose_colours(self, colours: Colours) -> None:
         self._remember(replace(self._settings, colours=colours))
+
+    # Newer versions
+
+    def update_panel(self) -> UpdatePanel:
+        return self._updates.panel(testing=self.testing)
+
+    def allow_updates(self, allowed: bool) -> None:
+        self._updates.allow(allowed)
+        self._remember(replace(self._settings, updates=self._updates.state))
+
+    def check_for_update(self) -> None:
+        if not self.testing and not self.closing:
+            self._updates.look()
+
+    def _may_test_next(self) -> bool:
+        """The button of the page begins a test."""
+        if self.page == "cooling":
+            return self._cooling.way().leads_to == "begin"
+        return self.page == "test"
+
+    def _keep_updates(self, state: UpdateState) -> None:
+        """Nobody has changed a setting, so nobody is told if this fails."""
+        self._settings = replace(self._settings, updates=state)
+        try:
+            save_settings(self._settings, self._services.settings_path)
+        except OSError as error:
+            _logger.warning("the look for a newer version was not kept: %s", error)
 
     def _remember(self, settings: Settings) -> None:
         self._settings = settings

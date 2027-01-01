@@ -353,6 +353,14 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     ),
     "recording-delete": (lambda s: s.recording_page().asks_delete, True),
     "settings": (lambda s: s.page, "settings"),
+    "start-update": (
+        lambda s: (s.page, s.update_panel().found),
+        ("start", "Version 9.9.9 is available"),
+    ),
+    "settings-update": (
+        lambda s: (s.page, s.update_panel().allowed, s.update_panel().url != ""),
+        ("settings", True, True),
+    ),
     "share": (lambda s: shared(s)[1], ["pulses", "fine"]),
     "share-several": (lambda s: shared(s)[0], "2 of 5 fans hum"),
     "share-no-hum": (lambda s: shared(s)[0], "These 4 fans do not hum"),

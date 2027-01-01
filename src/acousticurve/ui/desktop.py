@@ -35,6 +35,7 @@ _PASTE = {
 }
 """After the setup was copied, for Claude Code or not."""
 _FANCONTROL = "https://github.com/Rem0o/FanControl.Releases"
+_RELEASES = "https://github.com/acousticurve/acousticurve/releases/"
 
 
 class Desktop(QObject):
@@ -105,6 +106,13 @@ class Desktop(QObject):
     def show_maximums(self, page: str) -> None:
         """page: a manufacturer's, where people can look up a maximum temperature."""
         if page in PAGES.values():
+            QDesktopServices.openUrl(QUrl(page))
+
+    @Slot(str)
+    def show_release(self, page: str) -> None:
+        """page: what is new in a version of this app. It comes from the settings file,
+        so nothing else is opened."""
+        if page.startswith(_RELEASES):
             QDesktopServices.openUrl(QUrl(page))
 
     @Slot()

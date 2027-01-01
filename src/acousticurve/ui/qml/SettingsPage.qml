@@ -8,6 +8,7 @@ PageFrame {
     required property var desktop
     readonly property var microphone: shown.microphone
     readonly property bool assistants: shown.assistants_allowed
+    readonly property var updates: shown.updates
     // What came of copying the setup.
     property var copied: null
 
@@ -137,37 +138,13 @@ PageFrame {
                 width: parent.width
             }
 
-            TickRow {
-                Accessible.description: volume.text
-                boxAtEnd: true
-                inner: about.height + 2 * Theme.px(14)
+            SwitchRow {
+                help: "Needed to show estimated dB(A) levels."
                 text: "The input volume in Windows is set to 100%"
                 ticked: page.microphone.volume_confirmed
                 width: parent.width
 
                 onToggledTo: on => page.actions.confirm_volume(on)
-
-                Column {
-                    id: about
-
-                    width: parent.width - Theme.px(76)
-                    x: Theme.px(16)
-                    y: Theme.px(14)
-
-                    Words {
-                        strong: true
-                        text: "The input volume in Windows is set to 100%"
-                        width: parent.width
-                    }
-
-                    Words {
-                        id: volume
-
-                        color: Theme.ink2
-                        text: "Needed to show estimated dB(A) levels."
-                        width: parent.width
-                    }
-                }
             }
         }
     }
@@ -191,37 +168,13 @@ PageFrame {
 
             width: parent.width
 
-            TickRow {
-                Accessible.description: meaning.text
-                boxAtEnd: true
-                inner: allow.height + 2 * Theme.px(14)
+            SwitchRow {
+                help: "For assistants on this PC, such as Claude Code. They can read your results, fans and temperatures, and stop a test. They can ask to start a test or to save and switch curves, but you have to accept that here. What they read is sent to the company behind the assistant."
                 text: "Let AI assistants connect (MCP)"
                 ticked: page.assistants
                 width: parent.width
 
                 onToggledTo: on => page.actions.choose_assistants(on)
-
-                Column {
-                    id: allow
-
-                    width: parent.width - Theme.px(76)
-                    x: Theme.px(16)
-                    y: Theme.px(14)
-
-                    Words {
-                        strong: true
-                        text: "Let AI assistants connect (MCP)"
-                        width: parent.width
-                    }
-
-                    Words {
-                        id: meaning
-
-                        color: Theme.ink2
-                        text: "For assistants on this PC, such as Claude Code. They can read your results, fans and temperatures, and stop a test. They can ask to start a test or to save and switch curves, but you have to accept that here. What they read is sent to the company behind the assistant."
-                        width: parent.width
-                    }
-                }
             }
 
             SettingRow {
@@ -280,6 +233,66 @@ PageFrame {
             })
         visible: page.assistants && page.copied !== null
         width: parent.width
+    }
+
+    Gap {}
+
+    Heading {
+        text: "Updates"
+    }
+
+    Gap {
+        size: 12
+    }
+
+    Panel {
+        height: newer.height
+        width: parent.width
+
+        Column {
+            id: newer
+
+            width: parent.width
+
+            SwitchRow {
+                help: "Asks GitHub for the list of releases. Your results and sensor data are never sent. As with every website, GitHub sees the IP address of your PC."
+                text: "Check for new versions once a day"
+                ticked: page.updates.allowed
+                width: parent.width
+
+                onToggledTo: on => page.actions.allow_updates(on)
+            }
+
+            SettingRow {
+                help: "Download it from its page on GitHub."
+                name: page.updates.found
+                visible: page.updates.found !== ""
+                width: parent.width
+
+                Push {
+                    Accessible.description: page.updates.found
+                    text: "See what's new"
+
+                    onClicked: page.desktop.show_release(page.updates.url)
+                }
+            }
+
+            SettingRow {
+                help: page.updates.last
+                name: `This is version ${page.shown.version}`
+                width: parent.width
+
+                // What came of it is read out, as the button stays where it is.
+                onHelpChanged: Accessible.announce(help, Accessible.Polite)
+
+                Push {
+                    enabled: page.updates.can_check
+                    text: "Check now"
+
+                    onClicked: page.actions.check_for_update()
+                }
+            }
+        }
     }
 
     Gap {}

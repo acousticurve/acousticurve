@@ -8,9 +8,12 @@ Rectangle {
 
     required property var shown
     required property var actions
+    required property var desktop
     readonly property var status: shown.status
+    // On a very small screen, only the Start page and Settings say it.
+    readonly property bool tellsOfUpdate: shown.updates.found !== "" && height >= Theme.px(600)
     // Such as 1366x768 at 150%: who controls the fans has to be in sight there too.
-    readonly property bool low: height < Theme.px(600)
+    readonly property bool low: height < Theme.px(tellsOfUpdate ? 690 : 600)
 
     color: Theme.rail
 
@@ -153,6 +156,23 @@ Rectangle {
                     topPadding: Theme.px(rail.low ? 4 : 8)
                     visible: rail.shown.assistants.connected !== ""
                     width: always.width
+                }
+
+                Item {
+                    height: Theme.px(rail.low ? 4 : 8)
+                    visible: newer.visible
+                    width: 1
+                }
+
+                UpdateLine {
+                    id: newer
+
+                    desktop: rail.desktop
+                    small: true
+                    updates: rail.shown.updates
+                    visible: rail.tellsOfUpdate
+                    width: always.width - 2 * Theme.px(8)
+                    x: Theme.px(8)
                 }
 
                 Item {

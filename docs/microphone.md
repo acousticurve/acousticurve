@@ -80,4 +80,4 @@ several dB, because sources disagree on how to interpret the file.
 ## Your privacy
 
 The microphone may pick up your voice. AcoustiCurve calculates loudness and tones from the audio and then discards it.
-It only saves the measurements and never sends anything.
+It only saves the measurements, and never sends them or the audio anywhere.
