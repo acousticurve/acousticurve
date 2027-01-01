@@ -237,6 +237,17 @@ def test_results_are_kept_by_day_and_the_latest_is_loaded(
     assert latest.measured == date.today()
 
 
+def test_of_two_results_of_one_second_the_later_one_is_the_latest(
+    tmp_path: Path,
+) -> None:
+    services = real_cooling.real_cooling(tmp_path, tmp_path, lambda: tmp_path / "x")
+    paths = [services.save(CHECKED, None) for _ in range(6)]
+    for last in (*paths, *reversed(paths)):
+        services.save(CHECKED, last)
+        latest = services.load_latest()
+        assert latest is not None and latest.path == last
+
+
 @pytest.mark.parametrize(
     ("answers", "line", "battery"),
     [(1, 0, True), (1, 1, False), (1, 255, False), (0, 0, False)],
