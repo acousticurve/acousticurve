@@ -336,6 +336,10 @@ def _make_it_note(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) 
             if _notes(rpc, current):
                 return
             _logger.warning("FanControl would start with another config: once more")
+            if current != session.user_config:
+                # People chose it during the test. Whoever goes on has to know.
+                session = replace(session, user_config=current)
+                save_session(state_file, session)
             session.test_config.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(current, session.test_config)
         except (FanControlError, OSError) as error:
@@ -347,10 +351,10 @@ def _make_it_note(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) 
         _load_own(
             rpc,
             state_file,
-            replace(session, user_config=current),
+            session,
             0.0,  # no fan has to start: the curves are the same
             trouble,
-            reload=True,
+            reload=False,
             most_s=_MAKE_SURE_S,
         )
     with suppress(FanControlError):
@@ -397,11 +401,13 @@ def _load_own(
     while monotonic() < until:
         _show_life(state_file)
         try:
-            testing = _current(rpc).name == session.test_config.name
+            current = _current(rpc)
+            testing = current.name == session.test_config.name
             if testing:
                 _let_them_start(rpc, session, start_s)
                 _show_life(state_file)
-            if testing or reload:
+            # Started without the test's, it goes on with one that does not exist.
+            if testing or reload or not current.is_file():
                 rpc.load_config(session.user_config)
                 done = switched_to(rpc, session.user_config)
                 now = f"The user's config {session.user_config.name} is loaded again"
