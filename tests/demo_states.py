@@ -215,6 +215,8 @@ def _with_many_cooled(state: str, folder: Path, turn: Callable[[], object]) -> S
         pc.pace = 0
         pc.cooling.until = lambda now: now.fan == "demo/2"
         pc.cooling.then = arrived
+        # Not before the app has looked for a GPU.
+        until(session, lambda: session.cooling_page().next.enabled, turn)
         session.show_next()
         until(session, there.is_set, turn)
         until(session, lambda: session.cooling_page().time_left != "", turn)
