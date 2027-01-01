@@ -9,7 +9,7 @@ from http.client import HTTPException, HTTPMessage
 from importlib.metadata import version as version_of
 from time import monotonic
 from typing import IO, Protocol, override
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 LIST = "https://api.github.com/repos/acousticurve/acousticurve/releases?per_page=10"
 """Not "latest", which leaves out the pre-releases."""
@@ -50,8 +50,10 @@ def newest_release(current: str, ask: Callable[[], bytes]) -> Release | None:
         raise UpdateError("GitHub gave an answer that makes no sense.")
     entries: list[object] = listed
     found = [tag for entry in entries if (tag := _tag(entry)) is not None]
-    newest = max(found, key=_numbers, default=None)
-    if newest is None or _numbers(newest) <= _numbers(f"v{current}"):
+    if not found:
+        raise UpdateError("GitHub shows no release of AcoustiCurve.")
+    newest = max(found, key=_numbers)
+    if _numbers(newest) <= _numbers(f"v{current}"):
         return None
     return Release(newest.removeprefix("v"), f"{_PAGE}{newest}")
 
@@ -124,8 +126,22 @@ def _ask() -> bytes:
                     raise TimeoutError("too much, or too slow")
         finally:
             response.close()
+    except HTTPError as error:
+        with error:
+            raise UpdateError(_refusal(error)) from error
     except (OSError, HTTPException, ValueError) as error:
         raise UpdateError(
             "GitHub could not be reached. Check your internet connection."
         ) from error
     return bytes(answer)
+
+
+def _refusal(error: HTTPError) -> str:
+    """GitHub counts the requests of each IP address, which several people may share."""
+    used_up = error.headers.get("x-ratelimit-remaining") == "0"
+    waits = used_up or error.headers.get("Retry-After") is not None
+    if error.code == 429 or (error.code == 403 and waits):
+        return (
+            "GitHub got too many requests from your IP address. Try again in an hour."
+        )
+    return f"GitHub answered with error {error.code}. Try again later."

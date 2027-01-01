@@ -6,7 +6,7 @@ import urllib.request
 from collections.abc import Mapping
 from http.client import HTTPException, HTTPMessage
 from typing import override
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -42,7 +42,6 @@ def test_testers_also_hear_about_test_versions() -> None:
 @pytest.mark.parametrize("version", ["0.1.2", "0.1.1", "0.0.9"])
 def test_nothing_is_said_without_a_newer_one(version: str) -> None:
     assert look(answers(release(version))) is None
-    assert look(answers()) is None
 
 
 @pytest.mark.parametrize(
@@ -64,6 +63,21 @@ def test_nothing_is_said_without_a_newer_one(version: str) -> None:
 def test_what_is_no_release_of_ours_is_passed_over(other: object) -> None:
     found = look(answers(other, release("0.1.3")))
     assert found is not None and found.version == "0.1.3"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        answers(),
+        answers(release("0.1.3", html_url="https://github.com/a/new-name/v0.1.3")),
+        answers(release("0.1.3", draft=True), None),
+    ],
+)
+def test_a_list_without_a_release_of_ours_is_an_error(answer: bytes) -> None:
+    """Else the app would say for ever that it is the newest version, if the project
+    got another name."""
+    with pytest.raises(UpdateError, match="no release of AcoustiCurve"):
+        look(answer)
 
 
 @pytest.mark.parametrize(
@@ -123,6 +137,30 @@ def test_no_network_is_said_in_plain_words(
     opens(monkeypatch, trouble)
     with pytest.raises(UpdateError, match="internet connection"):
         updates.look_for_update()
+
+
+@pytest.mark.parametrize(
+    ("code", "headers", "said"),
+    [
+        (429, {}, "too many requests"),
+        (403, {"x-ratelimit-remaining": "0"}, "too many requests"),
+        (403, {"Retry-After": "60"}, "too many requests"),
+        (403, {"x-ratelimit-remaining": "12"}, "error 403"),
+        (403, {}, "error 403"),
+        (404, {}, "error 404"),
+        (502, {}, "error 502"),
+    ],
+)
+def test_a_refusal_is_not_taken_for_a_missing_network(
+    monkeypatch: pytest.MonkeyPatch, code: int, headers: dict[str, str], said: str
+) -> None:
+    sent = HTTPMessage()
+    for name, value in headers.items():
+        sent[name] = value
+    opens(monkeypatch, HTTPError(updates.LIST, code, "", sent, io.BytesIO()))
+    with pytest.raises(UpdateError, match=said) as caught:
+        updates.look_for_update()
+    assert "internet connection" not in str(caught.value)
 
 
 def test_an_endless_answer_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:

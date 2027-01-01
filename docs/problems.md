@@ -205,6 +205,11 @@ there. [Record your sensors](sensor-recording.md) says what is recorded.
 reason. You can always look at the [list of releases](https://github.com/acousticurve/acousticurve/releases) in your
 browser. Everything else in AcoustiCurve works without the internet.
 
+**"GitHub got too many requests from your IP address."** GitHub answers only so many requests from one IP address in an
+hour. Other people in your network, or other customers of your internet provider, can have the same address.
+
+**"GitHub shows no release of AcoustiCurve."** The project may have moved. Look at the list of releases in your browser.
+
 **"GitHub gave an answer that makes no sense."** Some networks, such as in a hotel, answer with their own sign-in page. Try
 again later.
 
