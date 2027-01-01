@@ -150,6 +150,7 @@ class DemoCooling:
         temperatures: Sequence[Temperature],
         readings: Readings,
         sound: Profile | None = None,
+        sound_is_newer: bool | None = None,
     ) -> Fit:
         for known, said in self.fits:
             if known is result:

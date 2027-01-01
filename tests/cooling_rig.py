@@ -250,6 +250,7 @@ class CoolingRig(Rig):
         temperatures: Sequence[Temperature],
         readings: Readings,
         sound: Profile | None = None,
+        sound_is_newer: bool | None = None,
     ) -> Fit:
         self.compared.append(Compared(result, readings, sound))
         return next((fit for one, fit in self.fits if one is result), self.fit)

@@ -3,7 +3,7 @@
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -122,6 +122,9 @@ class SavedCooling:
     result: CoolingResult
     path: Path
     measured: date | None = None
+    saved: datetime | None = None
+    """When it was measured last, as well as anybody knows. None for one of this
+    window."""
 
 
 @dataclass(frozen=True)
@@ -213,6 +216,7 @@ class FitOf(Protocol):
         temperatures: Sequence[Temperature],
         readings: Readings,
         sound: Profile | None = None,
+        sound_is_newer: bool | None = None,
     ) -> Fit: ...
 
 

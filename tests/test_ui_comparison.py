@@ -48,6 +48,7 @@ class Now:
         temperatures: Sequence[Temperature],
         readings: Readings,
         sound: Profile | None = None,
+        sound_is_newer: bool | None = None,
     ) -> Fit:
         self.asked.append((temperatures, sound))
         return self.says
