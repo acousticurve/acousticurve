@@ -7,6 +7,7 @@ holds Python and may wait for that lock: the whole app stands still, with the fa
 
 import gc
 import threading
+import weakref
 from collections.abc import Callable
 
 import pytest
@@ -54,6 +55,17 @@ def test_the_windows_thread_destroys_it_soon(application: QGuiApplication) -> No
     Dropped(ended.append)
     QTest.qWait(3 * EVERY_MS)
     assert ended == [threading.get_ident()]
+
+
+_LEFT: list[weakref.ref[Dropped]] = []
+
+
+@pytest.mark.parametrize("test", ["first", "next"])
+def test_no_test_leaves_its_garbage_to_the_next_one(test: str) -> None:
+    """Python's own collector stays off in this process. The tests with a simulated PC
+    left 200 MB each, which filled the memory of a PC with 16 GB."""
+    assert test == "first" or [one for one in _LEFT if one() is not None] == []
+    _LEFT.append(weakref.ref(Dropped(lambda _thread: None)))
 
 
 def test_the_usual_collector_is_off() -> None:
