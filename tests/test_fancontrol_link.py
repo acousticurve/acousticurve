@@ -25,7 +25,7 @@ from acousticurve.fancontrol import link as link_module
 from acousticurve.fancontrol import restore, stall
 from acousticurve.fancontrol.card_limit import Card
 from acousticurve.fancontrol.config import objects, section, text
-from acousticurve.fancontrol.link import FanControlLink, recover
+from acousticurve.fancontrol.link import FanControlLink, recover, remind
 from acousticurve.fancontrol.model import (
     FanControlError,
     FanLink,
@@ -1439,3 +1439,91 @@ def test_a_refusal_names_the_users_own_limit_if_that_is_the_reason(
     setup.fake.set_value(GPU, 80.0)
     with pytest.raises(TooWarmError, match="too hot to slow the fans down"):
         setup.link.begin([EXHAUST], 100, {GPU: 48})
+
+
+@pytest.mark.parametrize("held", [1, 2, 3])
+def test_fancontrol_starts_with_the_users_config_after_a_test(
+    setup: Setup, held: int
+) -> None:
+    """While another program has the file open, FanControl does not note which config it
+    loaded, and never makes up for it. After a restart of the PC it would look for the
+    test's, which is gone, and control no fan."""
+    setup.link.begin([EXHAUST], 25)
+    assert setup.fake.remembered_config() == setup.fake.current_config()
+    setup.fake.held = held
+    setup.link.end()
+    assert setup.fake.remembered_config() == setup.fake.config
+    setup.assert_given_back()
+
+
+def test_nothing_is_loaded_again_if_fancontrol_noted_the_users_config(
+    setup: Setup,
+) -> None:
+    setup.link.begin([EXHAUST], 25)
+    setup.link.end()
+    assert len(setup.fake.loads) == 2
+
+
+def test_the_config_that_people_chose_during_the_test_is_noted(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    other = setup.fake.config.with_name("other.json")
+    other.write_bytes(setup.before)
+    setup.fake.held = 1
+    setup.fake.load_config(other)
+    setup.link.end()
+    assert setup.fake.current_config() == setup.fake.remembered_config() == other
+
+
+def test_a_file_that_stays_open_does_not_fail_the_test(setup: Setup) -> None:
+    setup.link.begin([EXHAUST], 25)
+    setup.fake.held = 1000
+    setup.link.end()
+    setup.assert_given_back()
+    # The next time that the app connects, it tries again.
+    setup.fake.held = 0
+    remind(setup.fake, setup.work, setup.startup)
+    assert setup.fake.remembered_config() == setup.fake.config
+    setup.assert_given_back()
+
+
+def test_a_test_of_an_earlier_version_is_made_up_for(setup: Setup) -> None:
+    """FanControl notes the folder and the name apart, so that only one can be old."""
+    for name in ("theirs", "work/test-1"):
+        gone = setup.work.parent / name / "acousticurve-test-1.json"
+        gone.parent.mkdir(parents=True, exist_ok=True)
+        gone.write_bytes(setup.before)
+        setup.fake.load_config(gone)
+        setup.fake.held = 1
+        setup.fake.load_config(setup.fake.config)
+        gone.unlink()
+        assert setup.fake.remembered_config() == gone
+        remind(setup.fake, setup.work, setup.startup)
+        assert setup.fake.remembered_config() == setup.fake.config
+
+
+def test_a_config_of_their_own_that_people_started_with_is_left_alone(
+    setup: Setup,
+) -> None:
+    other = setup.fake.config.with_name("other.json")
+    other.write_bytes(setup.before)
+    setup.fake.held = 1
+    setup.fake.load_config(other)
+    loads = setup.fake.loads
+    remind(setup.fake, setup.work, setup.startup)
+    assert setup.fake.loads == loads
+
+
+def test_people_hear_that_fancontrol_started_without_their_config(
+    setup: Setup,
+) -> None:
+    gone = setup.work.parent / "theirs" / "acousticurve-test-1.json"
+    gone.write_bytes(setup.before)
+    setup.fake.load_config(gone)
+    nowhere = setup.fake.config.with_name("userConfig.json")
+    nowhere.write_bytes(setup.before)
+    setup.fake.held = 1
+    setup.fake.load_config(nowhere)
+    gone.unlink()
+    nowhere.unlink()
+    with pytest.raises(FanControlError, match="Load your config in FanControl"):
+        remind(setup.fake, setup.work, setup.startup)

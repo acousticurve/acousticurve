@@ -15,8 +15,10 @@ from ..curves.plan import CurveError, CurvePlan
 from ..curves.save import save_beside
 from ..fancontrol.config import read_config
 from ..fancontrol.dotnet import connect_rpc
+from ..fancontrol.link import remind
 from ..fancontrol.model import FanControlError, FanLink, LongTestLink
 from ..fancontrol.restore import switched_to
+from ..fancontrol.startup import RunKey
 from ..fancontrol.warmth import by_part
 from ..measure.cooling import CoolingProgress, CoolingTest
 from ..measure.cooling_model import CoolingResult
@@ -83,7 +85,7 @@ def real_cooling(
                 f'FanControl is not using new curves that were made for "{name}". '
                 "Load the config that you want in FanControl."
             )
-        _use(SavedCurves(name, found.base, name))
+        _use(SavedCurves(name, found.base, name), work)
 
     return CoolingServices(
         prepare_test=lambda link, setup: _Run(link, setup, work, lambda: used().base),
@@ -91,7 +93,7 @@ def real_cooling(
         load_latest=lambda: _load_latest(folder),
         propose_curves=propose_curves,
         save_curves=save_curves,
-        use_curves=lambda link, saved: _use(saved),
+        use_curves=lambda link, saved: _use(saved, work),
         use_own_config=lambda link, name: use_own_config(name),
         look_for_gpu=_look_for_gpu,
         on_battery=on_battery,
@@ -239,10 +241,11 @@ def _save_curves(link: FanLink, proposed: ProposedCurves, used: Used) -> SavedCu
     return SavedCurves(path.stem, path, used.own, made.notes)
 
 
-def _use(saved: SavedCurves) -> None:
+def _use(saved: SavedCurves, work: Path) -> None:
     rpc = connect_rpc()
     rpc.load_config(saved.path)
     if not switched_to(rpc, saved.path):
         raise FanControlError(
             f'FanControl did not load "{saved.name}". Load it in FanControl yourself.'
         )
+    remind(rpc, work, RunKey(), loaded=True)

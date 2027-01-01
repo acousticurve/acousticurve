@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from .find import fancontrol_folder
 from .model import FanControlError, NoAnswerError, WrongFanControlError
+from .noted import noted_config
 from .rpc import Rpc, Sensor
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def connect_rpc() -> Rpc:
     folder = fancontrol_folder()
     check_edition(folder)
     _load_libraries(folder)
-    rpc = _DotNetRpc()
+    rpc = _DotNetRpc(folder)
     rpc.check()
     return rpc
 
@@ -79,7 +80,8 @@ def _too_old() -> WrongFanControlError:
 
 
 class _DotNetRpc:
-    def __init__(self) -> None:
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
         try:
             from FanControl.IPC import IPCFactory
 
@@ -140,6 +142,9 @@ class _DotNetRpc:
             )
         )
         return Path(reply.ConfigFolder, reply.CurrentConfig)
+
+    def remembered_config(self) -> Path | None:
+        return noted_config(self._folder)
 
     def load_config(self, path: Path) -> None:
         from clr import LoadConfigRequest

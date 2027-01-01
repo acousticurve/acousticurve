@@ -26,6 +26,10 @@ that folder.
 **"This is the .NET Framework edition of FanControl ..."** There are two editions of FanControl, and AcoustiCurve only
 supports the .NET 10 edition. Save a copy of your config, then install that edition instead.
 
+**"FanControl started without your config ..."** After a test with version 0.1.1 or older, FanControl could still look for
+the test config the next time it started. That config is gone by then, so FanControl controls no fan, and the motherboard
+decides how fast they run. Load your own config in FanControl. Newer versions prevent this.
+
 **A fan is missing.** AcoustiCurve lists fans that FanControl controls and that are in use. Check in FanControl that the
 fan is listed and either has a curve or is spinning. If FanControl can't control it, AcoustiCurve can't either.
 

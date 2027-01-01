@@ -28,4 +28,9 @@ class Rpc(Protocol):
 
     def current_config(self) -> Path: ...
 
+    def remembered_config(self) -> Path | None:
+        """The one that FanControl starts with next time. It can differ from the current
+        one. None if nobody can tell."""
+        ...
+
     def load_config(self, path: Path) -> None: ...

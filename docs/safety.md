@@ -241,7 +241,7 @@ supplies the GPU temperature, keep that program running.
 ## How your fan settings are restored
 
 Many fans need more power to start than to keep spinning. If your config were loaded while a fan is stopped, that fan
-might not start again. So your settings are always restored in three steps, no matter how the test ends and whether
+might not start again. So your settings are always restored in four steps, no matter how the test ends and whether
 AcoustiCurve or the safety helper does it:
 
 1. All selected fans are set to full speed for up to 3 seconds. This is also saved in the test config, so if FanControl
@@ -250,6 +250,10 @@ AcoustiCurve or the safety helper does it:
 3. The app checks the RPM for 10 seconds. If a fan should be spinning but isn't, it is set to full speed and your config
    is loaded once more. If it still doesn't spin, the app tells you which fan it is. Briefly set that fan to 100% in
    FanControl to start it.
+4. The app checks which config FanControl will start with next time, and corrects it if needed. FanControl saves that in a
+   file when it loads a config, but skips it if another program, such as a virus scanner, has the file open at that
+   moment. To make FanControl save it again, the app loads a copy of your config and then your own again. The curves are
+   the same in both.
 
 **How the app knows whether a fan should be spinning.** It compares the speed that FanControl sets with what is known
 about the fan:

@@ -3,7 +3,6 @@
 import json
 import logging
 import math
-import secrets
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
@@ -61,6 +60,7 @@ from .restore import (
     beat,
     forget,
     give_back,
+    is_test_config,
     load_session,
     overwrite,
     run_at_full_speed,
@@ -68,6 +68,7 @@ from .restore import (
     speed,
     state_path,
     switched_to,
+    test_config,
     when_free,
 )
 from .rpc import Rpc, Sensor
@@ -137,6 +138,7 @@ def connect(
     asked if that can decide something, as it may take seconds.
     """
     rpc, told, cards = connect_rpc(), told or Told(), nvidia_cards()
+    remind(rpc, work_folder, RunKey())
     return FanControlLink(
         rpc,
         work_folder,
@@ -167,6 +169,37 @@ def recover(work_folder: Path) -> bool:
     run_at_full_speed(state_file, session)  # also when FanControl is not there
     give_back(connect_rpc(), state_file, session, RunKey())
     return True
+
+
+def remind(
+    rpc: Rpc, work_folder: Path, startup: Startup, *, loaded: bool = False
+) -> None:
+    """If FanControl would start with the config of an earlier test, as it can after one
+    with version 0.1.1 or older, have it start with the one that it uses now.
+
+    loaded: the app itself has just loaded the one in use, so that any other is wrong.
+    """
+    noted = rpc.remembered_config()
+    if noted is None or not (loaded or is_test_config(noted)):
+        return
+    current = rpc.current_config()
+    if is_test_config(current):
+        return  # whoever asks for the user's config hears about it
+    if not current.is_file():
+        raise FanControlError(
+            "FanControl started without your config, so it doesn't control your fans. "
+            "Load your config in FanControl, then try again."
+        )
+    work_folder = work_folder.absolute()
+    state_file = state_path(work_folder)
+    session = Session(current, test_config(work_folder))
+    try:
+        session.test_config.parent.mkdir(parents=True)
+        save_session(state_file, session)
+    except OSError:
+        _logger.warning("no note of the config in use", exc_info=True)
+        return
+    give_back(rpc, state_file, session, startup, slowed=False)
 
 
 class FanControlLink:
@@ -588,11 +621,8 @@ class FanControlLink:
     ) -> _Running:
         """floors: of the other fans that get one."""
         command = speed(percent)
-        token = secrets.token_hex(4)
-        folder = self._work_folder / f"test-{token}"
-        session = Session(
-            self._user_config(), folder / f"acousticurve-test-{token}.json", tested
-        )
+        session = Session(self._user_config(), test_config(self._work_folder), tested)
+        folder = session.test_config.parent
         fans = [fan.control for fan in tested]
         made = make_test_config(config, fans, guards, folder, floors, band_c)
         floors = {f: replace(floors[f], file=file) for f, file in made.floors.items()}
