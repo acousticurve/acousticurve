@@ -16,6 +16,7 @@ from acousticurve.measure.model import (
 )
 from acousticurve.ui.demo import DemoPc, DemoSession, DemoState, demo_services, main
 from acousticurve.ui.live import LiveSnapshot, LiveView
+from acousticurve.ui.pages import PositionCheck
 from acousticurve.ui.services import LiveMicrophone
 from acousticurve.ui.session import Session
 
@@ -184,6 +185,12 @@ def _ignore(samples: object, clipped: bool) -> None:
 type Look = Callable[[Session], object]
 
 
+def position(session: Session) -> PositionCheck:
+    check = session.microphone_page().check
+    assert check is not None
+    return check
+
+
 def next_of(session: Session) -> str:
     following = session.results_page().next
     return "" if following is None else following.label
@@ -203,6 +210,18 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "too-warm": (lambda s: s.status().too_warm, "CPU too hot to test"),
     "no-cpu": (lambda s: s.start_page().needs[2].button, "try-again"),
     "microphone": (lambda s: s.microphone_page().message.mark, "good"),
+    "same-place": (lambda s: s.test_page().same_place is not None, True),
+    "position-running": (
+        lambda s: (s.page, position(s).title),
+        ("microphone", "Selected fans stopped"),
+    ),
+    "position-place": (
+        lambda s: getattr(position(s).place, "good", None),
+        False,
+    ),
+    "position-good": (lambda s: position(s).messages[0].mark, "good"),
+    "position-usable": (lambda s: position(s).messages[0].mark, "unknown"),
+    "position-bad": (lambda s: position(s).messages[0].mark, "problem"),
     "microphone-off": (lambda s: s.microphone_page().next.enabled, False),
     "microphone-unsure": (lambda s: s.microphone_page().kind, None),
     "virtual": (lambda s: s.microphone_page().virtual[0].chosen, True),

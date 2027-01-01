@@ -29,6 +29,8 @@ class Person:
         """How fast the first fan was asked to run while the guide was open."""
         self.opened = 0
         self.found = ""
+        self.reasons: list[str] = []
+        """Why the guide opened, each time."""
         self.stages: list[str] = []
         self.slow = False
 
@@ -37,6 +39,8 @@ class Person:
         if self.stages[-1:] != [progress.stage]:
             self.stages.append(progress.stage)
             self.opened += progress.stage == "place"
+            if progress.stage == "place":
+                self.reasons.append(progress.detail)
             if progress.stage == "place" and self.acts:
                 self.acts.pop(0)()
         if progress.place is not None:

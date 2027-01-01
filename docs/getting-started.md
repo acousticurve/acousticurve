@@ -32,7 +32,9 @@ stops listening once all selected fans are tested.
 
 <!-- Screenshot: Microphone page, listening, "The microphone works". -->
 
-See [Choose and position a microphone](microphone.md) for more.
+**Placement guide** opens [Choose and position a microphone](microphone.md). If you want to know how good the position is
+before the sound test, press [**Check position**](microphone.md#check-the-position). The selected fans then run at full
+speed and stop, for about 1 to 2 minutes. You can skip this, as the sound test checks the position too.
 
 ## Select the fans
 
@@ -56,7 +58,8 @@ and add to the background noise. For the clearest result, test all case fans tog
 
 Press **Start the sound test**, then stay quiet and leave the PC alone. After a short countdown:
 
-1. The selected fans run at full speed for up to 2 minutes. This cools the PC and checks the microphone.
+1. The selected fans run at full speed for up to 2 minutes. This cools the PC and checks the microphone. If you have
+   checked the position before and the microphone is still in the same place, this is skipped while the PC is cool.
 2. They all stop, and the background noise is recorded for 10 seconds. If the fans are barely louder than that, the app
    helps you find a [better microphone position](microphone.md#what-the-test-checks). It waits up to 10 minutes for you.
 3. Each fan runs from 20 to 100% in steps of 5%, one at a time. The other selected fans are stopped.

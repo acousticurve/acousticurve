@@ -11,6 +11,7 @@ import pytest
 from cooling_pc import FakeMeter
 from fake_cooling import no_cooling
 from fake_fancontrol import Clock
+from fake_link import nobody_checks
 from running_pc import CardFans, RunningPC
 from typical_pcs import TYPICAL_PCS, TypicalPC
 
@@ -58,6 +59,7 @@ class Window:
                 open_microphone=self._open,
                 connect=lambda told: pc.link,
                 run_sound_test=self._run,
+                check_position=nobody_checks,
                 save_profile=self._save,
                 load_latest=lambda: None,
                 save_report=lambda place, result, said: None,

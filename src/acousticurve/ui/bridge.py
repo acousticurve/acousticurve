@@ -183,6 +183,14 @@ class Bridge(QObject):
     def stop_test(self) -> None:
         self._do(self._pages.stop_test)
 
+    @Slot(bool)
+    def answer_same_place(self, same: bool) -> None:
+        self._do(lambda: self._pages.answer_same_place(same))
+
+    @Slot()
+    def check_position(self) -> None:
+        self._do(self._pages.check_position)
+
     @Slot()
     def check_place(self) -> None:
         self._do(self._pages.check_place)
@@ -471,6 +479,9 @@ def _call(pages: Pages) -> tuple[str, str] | None:
     test, cooling = pages.test_page(), pages.cooling_page()
     if test.place is not None:
         return test.title, test.text
+    check = pages.microphone_page().check
+    if check is not None and check.place is not None:
+        return check.title, check.text
     if cooling.starts_soon:
         message = cooling.messages[-1]
         return message.fact.rstrip("."), message.text
@@ -480,6 +491,11 @@ def _call(pages: Pages) -> tuple[str, str] | None:
 def _outcome(pages: Pages) -> tuple[str, str]:
     """Of the test that has just ended, whose page is open."""
     message = pages.fans_left
+    check = pages.microphone_page().check
+    if pages.page == "microphone" and check is not None:
+        found = message or next(iter(check.messages), None)
+        text = "" if found is None else f"{found.fact} {found.text}".strip()
+        return "The position check has ended", text
     if pages.page == "cooling":
         page = pages.cooling_page()
         if message is None and page.messages and page.messages[0].mark == "problem":

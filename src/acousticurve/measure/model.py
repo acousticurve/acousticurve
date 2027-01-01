@@ -5,10 +5,11 @@ from dataclasses import dataclass, field
 from queue import SimpleQueue
 from typing import Literal, Protocol
 
-from ..analysis import FanResult
+from ..analysis import FanResult, Recording
 from ..dsp.arrays import Floats
 from ..dsp.spectrum import Correction, Spectrum
 from ..profile.store import Profile
+from .disturbance import Surroundings
 from .heat_history import HeatHistory
 
 type MicrophoneKind = Literal[
@@ -82,6 +83,23 @@ class MicrophoneCalibration:
     """What to add to a level to get dB(A), where that is known."""
 
 
+@dataclass(frozen=True, eq=False)
+class HeardBefore:
+    """What the start of a test learnt with the fans at full speed. The next one can go
+    on from it while the microphone is still in the same place."""
+
+    recording: Recording
+    around: Surroundings
+    samples: Floats
+    rate: int
+    linked: frozenset[str]
+    """Other speeds that follow the tested fans."""
+    ignoring: tuple[str, ...]
+    """The fans by name that stayed as they were."""
+    usable: bool
+    """Else people went on all the same, although the fans were hardly heard."""
+
+
 @dataclass(frozen=True)
 class SoundTestPlan:
     fans: tuple[str, ...]
@@ -108,6 +126,12 @@ class SoundTestPlan:
     wishes: SimpleQueue[Wish] | None = field(default=None, compare=False)
     """None where nobody can press anything. The test then ends if the microphone hears
     too little, rather than help to find a better place."""
+
+    heard: HeardBefore | None = field(default=None, compare=False)
+    """People have said that the microphone is still where it was then. Only the
+    background noise is recorded again, and the PC is only cooled if it is warm."""
+    on_heard: Callable[[HeardBefore], None] | None = field(default=None, compare=False)
+    """Gets that once the microphone has its place, on the test's own thread."""
 
     on_heat: Callable[[HeatHistory], None] | None = field(default=None, compare=False)
     """Gets the temperatures so far, about once a second, on the test's own thread."""

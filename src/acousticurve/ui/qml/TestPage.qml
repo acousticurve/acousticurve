@@ -12,6 +12,8 @@ PageFrame {
     readonly property int minutes: test.minutes_left ?? -1
     // A better place for the microphone.
     readonly property bool finding: test.place ? true : false
+    // Whether the microphone is still in the same place.
+    readonly property bool asks: test.same_place ? true : false
     // The fans stay in sight where they can, and the chart gets what they leave. All but
     // these two takes 304 at most.
     readonly property real spare: viewHeight - Theme.px(304) - fans.height
@@ -39,6 +41,11 @@ PageFrame {
 
             onClicked: {
                 page.actions.show_next();
+                if (page.asks) {
+                    asked.ask();
+                    page.reveal(asked);
+                    return;
+                }
                 // Not on Stop, where a stray key would end the test.
                 now.forceActiveFocus(Qt.OtherFocusReason);
             }
@@ -85,6 +92,26 @@ PageFrame {
         }
 
         Gap {}
+
+        Question {
+            id: asked
+
+            answer: "ask"
+            message: page.test.same_place ?? page.nothing
+            no: "No, check it again"
+            visible: page.asks
+            width: parent.width
+            yes: "Yes, start the test"
+
+            onAnswered: answer => {
+                page.actions.answer_same_place(answer === "yes");
+                now.forceActiveFocus(Qt.OtherFocusReason);
+            }
+        }
+
+        Gap {
+            visible: page.asks
+        }
 
         Repeater {
             model: page.test.steps.length

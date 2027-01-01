@@ -5,6 +5,9 @@ Panel {
     id: panel
 
     required property var place
+    // Nothing comes after it, unlike in the sound test.
+    property bool alone: false
+    readonly property string whenGood: alone ? "If the position is good, the check ends and your fan settings are restored." : "If the fans are loud enough in comparison, the test continues automatically."
     readonly property string advice: place?.advice ?? ""
     readonly property bool good: place?.good ?? false
 
@@ -73,7 +76,7 @@ Panel {
         }
 
         Words {
-            text: panel.good ? "Press Check this position. The fans stop while the background noise is recorded for 10 seconds. If the fans are loud enough in comparison, the test continues automatically." : "Start about 30 cm to the side of the case and point the microphone at it. Keep it out of the airflow of the intake and exhaust fans."
+            text: panel.good ? `Press Check this position. The fans stop while the background noise is recorded for 10 seconds. ${panel.whenGood}` : "Start about 30 cm to the side of the case and point the microphone at it. Keep it out of the airflow of the intake and exhaust fans."
             width: parent.width
         }
 
@@ -101,6 +104,18 @@ Panel {
             color: Theme.ink2
             text: "If you cannot move it, continue anyway. Quieter fans may then come out as \"Inconclusive\"."
             visible: !panel.good && (panel.place?.can_go_on ?? false)
+            width: parent.width
+        }
+
+        Gap {
+            size: 8
+            visible: panel.alone
+        }
+
+        Words {
+            color: Theme.ink2
+            text: "If you cannot find a better position, press Stop the check. The sound test tells you if a position is not good enough."
+            visible: panel.alone
             width: parent.width
         }
 

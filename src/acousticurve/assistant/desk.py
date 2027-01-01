@@ -159,13 +159,17 @@ class Desk:
         """Stopping is always safe, so nobody has to accept it."""
         if not self._session.testing:
             raise RefusedError("No test is running.")
+        check = self._session.microphone_page().check
+        kept = "Finished fans and steps are kept."
+        if check is not None and check.running:
+            kept = "It was a position check, which has no result."
         self._session.stop_test()
         _logger.info("An assistant stopped the test: %s", short_name(client))
         self._news = Message("unknown", "", f"{_who(client)} stopped the test.")
         return {
             "stopping": True,
             "text": "The load stops and the fan settings are restored. That can take "
-            "a minute. Finished fans and steps are kept.",
+            f"a minute. {kept}",
         }
 
     # Requests

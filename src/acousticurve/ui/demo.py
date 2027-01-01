@@ -47,7 +47,7 @@ from ..measure.cooling import CoolingProgress
 from ..measure.cooling_model import CoolingResult
 from ..measure.heat_history import HeatHistory, HeatLog, PhaseKind
 from ..measure.model import Progress, SoundTestPlan, SoundTestResult
-from ..measure.soundtest import SoundTest
+from ..measure.soundtest import CheckedPlace, SoundTest
 from ..pairs import ListenedPair
 from ..profile.store import FanToTest, Profile, save_profile
 from ..report import save_report
@@ -64,6 +64,7 @@ from .demo_cooling import (
 )
 from .demo_library import DemoLibrary
 from .fit import Fit
+from .pages import PositionCheck
 from .services import (
     GpuFound,
     LiveMicrophone,
@@ -85,6 +86,11 @@ type DemoState = Literal[
     "microphone",
     "microphone-off",
     "microphone-unsure",
+    "position-running",
+    "position-place",
+    "position-good",
+    "position-usable",
+    "position-bad",
     "virtual",
     "only-virtual",
     "no-signal",
@@ -101,6 +107,7 @@ type DemoState = Literal[
     "before",
     "before-warm",
     "before-busy",
+    "same-place",
     "room",
     "place",
     "place-good",
@@ -209,6 +216,8 @@ _GUARD_PERCENT = 60.0
 _TAP_EVERY_BLOCKS = 200
 _FAR_DB = 31.0
 """The fans then stand out from the room by a few dB."""
+_RATHER_FAR_DB = 26.0
+"""Enough for a test, but not for a good position."""
 
 
 @dataclass(frozen=True)
@@ -602,6 +611,16 @@ def demo_services(
         test = SoundTest(link, microphone, plan, Thresholds(), pc.clock, pc.sleep)
         return test.run(on_progress, cancelled)
 
+    def check_position(
+        link: FanLink,
+        microphone: LiveMicrophone,
+        plan: SoundTestPlan,
+        on_progress: Callable[[Progress], None],
+        cancelled: threading.Event,
+    ) -> CheckedPlace:
+        test = SoundTest(link, microphone, plan, Thresholds(), pc.clock, pc.sleep)
+        return test.check_place(on_progress, cancelled)
+
     def save(result: SoundTestResult, path: Path | None) -> Path:
         path = path or library.free(folder, "Results 28 December")
         save_profile(result.profile, result.spectra, path)
@@ -614,6 +633,7 @@ def demo_services(
         open_microphone=open_microphone,
         connect=connect,
         run_sound_test=run_sound_test,
+        check_position=check_position,
         save_profile=save,
         load_latest=lambda: pc.latest,
         save_report=lambda place, result, said: save_report(
@@ -901,8 +921,10 @@ class DemoSession(Session):
                 pc.filtered = True
             case "ended-microphone" | "share-ended":
                 pc.deaf = True
-            case "place" | "place-good":
+            case "place" | "place-good" | "position-bad":
                 pc.far_db = _FAR_DB
+            case "position-place" | "position-usable":
+                pc.far_db = _RATHER_FAR_DB
             case (
                 "results"
                 | "fan-hums"
@@ -1240,9 +1262,16 @@ class DemoSession(Session):
                 self.show_fan(2)
             case "fan-fine":
                 self.show_fan(0)
+            case "same-place":
+                yield from self._check_position("position-good")
+                self.show("test")
+                yield lambda: self.test_page().next.enabled
+                self.show_next()
             case "before" | "before-warm" | "before-busy":
                 yield from self._listen()
                 self.show("test")
+            case _ if state.startswith("position"):
+                yield from self._check_position(state)
             case (
                 "room"
                 | "place"
@@ -1273,6 +1302,29 @@ class DemoSession(Session):
                 self.open_share()
             case _:
                 pass
+
+    def _check_position(self, state: DemoState) -> Iterator[Callable[[], bool]]:
+        yield from self._listen()
+        self.show("microphone")
+        self.check_position()
+
+        def check() -> PositionCheck:
+            now = self.microphone_page().check
+            assert now is not None
+            return now
+
+        if state == "position-running":
+            yield lambda: check().title == "Selected fans stopped"
+            self._pc.pace = 1
+            return
+        if state != "position-good":
+            yield lambda: check().place is not None
+            if state == "position-place":
+                self._pc.pace = 1
+                yield lambda: "closer" in getattr(check().place, "advice", "")
+                return
+            self.stop_test()
+        yield lambda: not self.testing
 
     def _show_saved(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         if state != "saved-none":
