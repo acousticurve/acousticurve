@@ -269,6 +269,9 @@ class CoolingRig(Rig):
         self.latest_cooling = SavedCooling(result, path, date(2026, 12, 27))
         self.with_sound()
         self.until(lambda: self.session.cooling_page().fans != ())
+        if self.gpu_is_known.is_set():
+            # The page with a result does not say that the look goes on.
+            self.until(lambda: "Looking" not in self.session.why_not_cool(None))
 
     def begin_cooling(self) -> None:
         self.session.show("cooling")
