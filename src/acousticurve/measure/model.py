@@ -91,6 +91,9 @@ class HeardBefore:
     recording: Recording
     around: Surroundings
     samples: Floats
+    room: Floats
+    """The background then. Later ones are compared with this one, so that many small
+    changes do not go unnoticed."""
     rate: int
     linked: frozenset[str]
     """Other speeds that follow the tested fans."""

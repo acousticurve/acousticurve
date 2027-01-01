@@ -32,12 +32,15 @@ class Person:
         self.reasons: list[str] = []
         """Why the guide opened, each time."""
         self.stages: list[str] = []
+        self.told: list[str] = []
+        """The detail of every stage, as it began."""
         self.slow = False
 
     def see(self, progress: Progress) -> None:
         self.slow |= progress.slow
         if self.stages[-1:] != [progress.stage]:
             self.stages.append(progress.stage)
+            self.told.append(progress.detail)
             self.opened += progress.stage == "place"
             if progress.stage == "place":
                 self.reasons.append(progress.detail)

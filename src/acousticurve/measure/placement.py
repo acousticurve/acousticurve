@@ -56,6 +56,14 @@ _HISS_HZ = ((2000.0, 3000.0), (4500.0, 6000.0))
 _FADED_DB = 3.0
 _FANS_HZ = (100.0, 5000.0)
 _LOWEST_TONE_HZ = 50.0
+_PARTS = tuple((100.0 * 2**n, 200.0 * 2**n) for n in range(6))
+"""In Hz, each an octave, up to 6400."""
+_TURNED_DOWN_DB = 8.0
+"""In each of them. Less than half the volume: a smaller change changes no verdict, as
+every speed is compared with the new background."""
+MOVED_DB = 5.0
+"""Steady fans change by less than 1 dB from one recording to the next. Half or twice
+the distance changes them by up to 6."""
 
 type Verdict = Literal["good", "usable", "not usable"]
 type Finding = Literal[
@@ -193,6 +201,41 @@ def describe(placement: Placement, kind: MicrophoneKind) -> list[str]:
     if placement.verdict == "good":
         texts.insert(0, f"The fans {_louder(placement)}.")
     return texts
+
+
+def is_turned_down(before: Floats, room: Floats, rate: int) -> bool:
+    """Whether the microphone hears less than it did, by two recordings of the room.
+
+    Something that was switched off is not that: it was loud at some pitches, while the
+    microphone's own hiss stays at others.
+    """
+    th = Thresholds()
+    was, now = (record(x, rate) for x in (before, room))
+    if was.loudness.silent or now.loudness.silent:
+        return now.loudness.silent and not was.loudness.silent
+    if not (is_unspoiled(was, th) and is_unspoiled(now, th)):
+        return False
+    fell = was.spectrum.level_db - now.spectrum.level_db
+    freqs = was.spectrum.freqs
+    parts = (
+        float(np.median(fell[(freqs >= low) & (freqs < high)])) for low, high in _PARTS
+    )
+    return min(parts) >= _TURNED_DOWN_DB
+
+
+def louder_by_db(
+    before: tuple[Floats, Floats], now: tuple[Floats, Floats], rate: int
+) -> float | None:
+    """How much louder the fans are than they were. Both: the room, and the same fans at
+    the same speed. None if that cannot be told."""
+    th = Thresholds()
+    levels: list[float] = []
+    for room, fans in (before, now):
+        quiet, loud = (_typical(hear_moments(x, rate).fans_db) for x in (room, fans))
+        if loud - quiet < USABLE_DB or not is_unspoiled(record(fans, rate), th):
+            return None
+        levels.append(float(10 * np.log10(10 ** (loud / 10) - 10 ** (quiet / 10))))
+    return levels[1] - levels[0]
 
 
 def last_check(placement: Placement) -> str:
