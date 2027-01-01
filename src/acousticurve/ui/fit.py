@@ -20,7 +20,7 @@ from .state import isolated
 
 _OFF_BY = 0.1
 """Of the RPM. On real fans, the same one was off by up to 5% on another day, or with
-the other fans at other speeds."""
+the other fans at other speeds. The numbers are in the design document, 9.25."""
 _OFF_BY_RPM = 70.0
 """At least. A slow fan was off by up to 45 RPM, which was 12% of its 380."""
 _SAME_PERCENT = 0.5
@@ -30,7 +30,7 @@ test."""
 _STEADY_S = 30.0
 """Until a fan has the RPM of its new percentage. After 12 to 20 seconds a real one was
 still off by 11%, and after 20 no longer by more than from day to day."""
-_AVERAGED_S = 10.0
+_AVERAGED_S = 20.0
 _WOBBLES = 2.0
 """Percent. A curve follows a temperature, so it is never quite still."""
 _AGREES, _STRANGE = 0.05, 2
@@ -71,7 +71,7 @@ class SteadyReadings:
             self._seen.popleft()
 
     def latest(self) -> Readings:
-        """The RPM of a fan is the one of the last 10 seconds. Its percent is None until
+        """The RPM of a fan is the one of the last 20 seconds. Its percent is None until
         that has been steady for 30 seconds and the latest RPM agree with each other."""
         if not self._seen:
             return Readings({}, {}, {})

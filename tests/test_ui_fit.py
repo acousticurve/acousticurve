@@ -347,7 +347,7 @@ def test_an_rpm_that_drops_out_never_counts_as_another_fan(
     readings = after(60, 80, 1670)
     for second in range(60, 120):
         out = second < 60 + seconds
-        rpm = wrong if out and (wrong == 0 or second % 2) else 1670
+        rpm = wrong if out and (wrong == 0 or seconds < 10 or second % 2) else 1670
         readings.add(now(**{"in": (80, rpm)}), float(second))
         assert fit(readings.latest()).answer in ("fits", "cannot-tell")
     assert fit(readings.latest()).answer == "fits"
