@@ -157,6 +157,7 @@ def test_curves_in_use_since_an_earlier_run_are_a_problem_too(
     rig.until(lambda: rig.session.fans_page().warning is not None)
     shown = rig.session.fans_page().warning
     assert shown is not None and OLD in shown.fact and "Mine" in shown.text
+    assert rig.session.own_config == "Mine" and not rig.session.why_not_go_back()
     # People load their own config in FanControl.
     rig.used = InUse(rig.folder / "Mine.json", "Mine", ours=False)
     rig.ahead_s += 10

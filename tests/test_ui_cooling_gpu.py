@@ -18,7 +18,7 @@ from acousticurve.measure.cooling_model import (
 )
 from acousticurve.settings import load_settings
 from acousticurve.ui.pages import CoolingPage, Next
-from acousticurve.ui.services import GpuFound, SavedCooling, SavedResult
+from acousticurve.ui.services import GpuFound, InUse, SavedCooling, SavedResult
 
 OFF = Finding("card-temperature", "protect", "It is off.", ("GPU", "NvAPI", "ADLX"))
 
@@ -242,6 +242,7 @@ def test_no_curves_are_offered_before_windows_has_told_of_a_gpu(
     """One may have been added since the test. Going back does not need to know."""
     rig.gpu_is_known.clear()
     rig.proposed = lambda: replace(PROPOSED, ours="AcoustiCurve quiet", own="Mine")
+    rig.used = InUse(rig.folder / "AcoustiCurve quiet.json", "Mine", ours=True)
     path = rig.folder / "Cooling 27 December.json"
     rig.latest_cooling = SavedCooling(replace(unseen(CHECKED), has_gpu=False), path)
     saved = result_with(EXHAUST, INTAKE)
