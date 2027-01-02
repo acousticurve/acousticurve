@@ -22,6 +22,8 @@ type Period = Literal["hour", "day", "readings", "averages"]
 _LENGTH_S = {"hour": 3600.0, "day": 86400.0, "readings": (KEEP_DAYS + 1) * 86400.0}
 _DIGITS = {"Rpm": 0, "Frequency": 0, "Voltage": 3}
 _AVERAGES = ("", " lowest", " highest")
+_STARTS_A_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+"""At the start of a cell, for a spreadsheet. Names of sensors can be anything."""
 _AT_ONCE = 200
 """Rows. In between, the window and the spectrum get their turn."""
 
@@ -137,6 +139,8 @@ def headings(channels: Sequence[Channel]) -> list[str]:
         origin = f" [{channel.origin}]" if channel.origin else ""
         unit = f" ({UNITS[channel.kind]})" if channel.kind in UNITS else ""
         name = f"{channel.name or channel.identifier}{origin}"
+        if name.startswith(_STARTS_A_FORMULA):
+            name = f"'{name}"
         heading, number = f"{name}{unit}", 1
         while heading in found:
             number += 1
