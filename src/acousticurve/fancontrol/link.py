@@ -181,8 +181,8 @@ def recover(work_folder: Path) -> bool:
     except (WrongFanControlError, NewerFanControlError) as error:
         raise type(error)(
             f"{error} A test was interrupted, and your own config "
-            f"{session.user_config.name} is not loaded yet. You can load it in "
-            "FanControl."
+            f"{session.user_config.name} may not be loaded yet. You can load it "
+            "in FanControl."
         ) from error
     give_back(rpc, state_file, session, RunKey())
     return True
