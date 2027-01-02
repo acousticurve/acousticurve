@@ -1,6 +1,7 @@
 """What the window asks of Windows itself: its Explorer, taskbar and notifications."""
 
 import ctypes
+import os
 import subprocess
 import sys
 from ctypes import wintypes
@@ -58,8 +59,10 @@ class Desktop(QObject):
     @Slot(str)
     def show_file(self, file: str) -> None:
         if sys.platform == "win32":
-            # Explorer wants its own kind of quoting, which a list would spoil.
-            subprocess.Popen(f'explorer.exe /select,"{file}"')
+            # Explorer wants its own kind of quoting, which a list would spoil. By its
+            # name alone, Windows would first look for it in the current folder.
+            explorer = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"), "explorer.exe")
+            subprocess.Popen(f'"{explorer}" /select,"{file}"')
         else:
             _open(Path(file).parent)
 

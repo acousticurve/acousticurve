@@ -1,10 +1,12 @@
 """How warm each NVIDIA graphics card may get, by what the driver says."""
 
+import os
 import re
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 _WAITS_S = 10.0
 _BELIEVABLE_C = (75.0, 105.0)
@@ -22,7 +24,7 @@ class Card:
 
 def nvidia_cards() -> tuple[Card, ...]:
     """All that the driver has. Empty without one."""
-    program = shutil.which("nvidia-smi")
+    program = _program()
     if program is None:
         return ()
     try:
@@ -39,6 +41,24 @@ def nvidia_cards() -> tuple[Card, ...]:
     except OSError, subprocess.TimeoutExpired:
         return ()
     return cards_in(said.stdout) if said.returncode == 0 else ()
+
+
+def _program() -> str | None:
+    """Only where the driver puts it. On Windows, which() takes one from the current
+    folder first, also an nvidia-smi.bat, and that can be anybody's."""
+    if sys.platform != "win32":
+        return shutil.which("nvidia-smi")
+    places = (
+        Path(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32"),
+        # Of older drivers.
+        Path(
+            os.environ.get("PROGRAMFILES", r"C:\Program Files"),
+            "NVIDIA Corporation",
+            "NVSMI",
+        ),
+    )
+    programs = (place / "nvidia-smi.exe" for place in places)
+    return next((str(one) for one in programs if one.is_file()), None)
 
 
 def cards_in(said: str) -> tuple[Card, ...]:

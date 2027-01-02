@@ -18,7 +18,9 @@ def server_command(folder: Path) -> tuple[str, ...]:
         program = Path(sys.executable).with_name("internal-cli.exe")
         return str(program), "mcp"
     place = str(folder.resolve())
-    return sys.executable, "-m", "acousticurve.assistant", "--data", place
+    # Without -P, Python would import from the folder that the assistant works in, and a
+    # project there could have a module with the name of one that we use.
+    return sys.executable, "-P", "-m", "acousticurve.assistant", "--data", place
 
 
 def for_claude_code(command: Sequence[str]) -> str:
