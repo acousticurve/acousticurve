@@ -122,7 +122,7 @@ def _is_left_over(rpc: Rpc, test_config: Path) -> bool:
         or test_config.name != f"{_TEST_NAME}{number[1]}.json"
     ):
         return False
-    if not os.fspath(test_config).startswith(("\\\\", "//")):
+    if not os.fspath(test_config).startswith(("\\\\", "//", "\\??\\")):
         return True
     # Windows would sign in to that server, which somebody else may have chosen. But if
     # FanControl starts with this file, it does so too.
