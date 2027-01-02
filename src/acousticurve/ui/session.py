@@ -1265,8 +1265,8 @@ class Session:
                 again=again,
             )
         if self._result is None:
-            text = f"{_NO_RESULTS.text} {self._kept.about_unreadable()}".strip()
-            return replace(_NO_RESULTS, text=text)
+            unread = self._kept.about_unreadable("sound", "cooling")
+            return replace(_NO_RESULTS, text=f"{_NO_RESULTS.text} {unread}".strip())
         page = results_page(
             self._result.profile,
             self._today(),
@@ -1399,6 +1399,10 @@ class Session:
         if page.state == "after" and self._just_ended and not self._restart_covered:
             restart = Message("unknown", "", _AFTER_A_RESTART)
             return replace(page, messages=(*page.messages, restart))
+        unread = self._kept.about_unreadable("cooling")
+        if page.state == "before" and self._cooling.result is None and unread:
+            told = Message("unknown", "", unread)
+            return replace(page, messages=(*page.messages, told))
         return page
 
     def choose_cooling_test(self, key: str) -> None:

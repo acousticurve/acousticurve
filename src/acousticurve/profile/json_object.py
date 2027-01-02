@@ -7,8 +7,8 @@ from pathlib import Path
 def unreadable(path: Path, error: Exception) -> ValueError:
     """What to tell people about a result that cannot be read."""
     return ValueError(
-        f"cannot read {path.name}: {error}. An earlier version of AcoustiCurve may "
-        "have saved it. You can run the test again."
+        f"cannot read {path.name}: {error}. It may be damaged or from another version "
+        "of AcoustiCurve. You can run the test again."
     )
 
 

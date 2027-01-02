@@ -206,8 +206,8 @@ tested. If some are left, press **Stop listening** on the Microphone page.
 
 ## Results
 
-**"2 saved results cannot be read."** An earlier version of AcoustiCurve may have saved them, or the files are damaged. Run
-the tests again. The app doesn't delete the files. They stay in the `data` folder next to the program.
+**"2 saved results cannot be read."** The files may be damaged or from another version of AcoustiCurve. Run the tests
+again. The app doesn't delete the files. They stay in the `data` folder next to the program.
 
 **No hum was found, but I can hear one.** The usual reasons are:
 

@@ -158,16 +158,49 @@ def test_without_any_result_it_says_how_to_get_one(rig: SavedRig) -> None:
 
 def test_results_that_cannot_be_read_are_told_of(rig: SavedRig) -> None:
     """Also at the start, where there is nothing else to show."""
-    rig.library.left_out = 2
+    rig.library.left_out = ["sound", "cooling"]
     rig.connected()
     rig.settle()
-    told = "2 saved results cannot be read. An earlier version of AcoustiCurve may have"
+    told = (
+        "2 saved results cannot be read. They may be damaged or from another version "
+        "of AcoustiCurve. You can run the tests again."
+    )
     assert told in rig.session.results_page().text
     rig.fill()
     rig.session.show("saved")
     rig.settle()
     page = rig.session.saved_page()
     assert told in page.text and len(page.rows) == 5
+
+
+def test_the_cooling_page_tells_of_cooling_tests_that_cannot_be_read(
+    rig: SavedRig,
+) -> None:
+    """Their sound tests may open all the same."""
+    rig.library.left_out = ["sound", "cooling"]
+    rig.with_sound()
+    rig.settle()
+    rig.session.show("cooling")
+    told = (
+        "1 saved result cannot be read. It may be damaged or from another version of "
+        "AcoustiCurve. You can run the test again."
+    )
+    assert [m.text for m in rig.session.cooling_page().messages].count(told) == 1
+    rig.fill()
+    rig.session.show("saved")
+    rig.settle()
+    rig.open_entry("Cooling 3 April.json")
+    page = rig.session.cooling_page()
+    assert page.fans and told not in [m.text for m in page.messages]
+
+
+def test_a_damaged_sound_test_is_nothing_for_the_cooling_page(rig: SavedRig) -> None:
+    rig.library.left_out = ["sound"]
+    rig.with_sound()
+    rig.settle()
+    rig.session.show("cooling")
+    messages = rig.session.cooling_page().messages
+    assert not any("cannot be read" in m.text for m in messages)
 
 
 def test_the_newest_is_first_and_rows_say_what_they_are(full: SavedRig) -> None:

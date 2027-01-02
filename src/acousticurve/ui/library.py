@@ -58,8 +58,8 @@ class Library(Protocol):
         """The newest first, without what cannot be read."""
         ...
 
-    def unreadable(self) -> int:
-        """How many results entries() left out the last time."""
+    def unreadable(self) -> Sequence[Kind]:
+        """The kind of each result that entries() left out the last time."""
         ...
 
     def open_sound(self, key: str) -> SavedResult: ...
@@ -147,9 +147,10 @@ class DataFolder:
         found = [replace(one, name=names.get(one.key, "")) for one in found]
         return sorted(found, key=lambda one: one.made, reverse=True)
 
-    def unreadable(self) -> int:
+    def unreadable(self) -> Sequence[Kind]:
         with self._lock:
-            return sum(seen.entry is None for seen in self._seen.values())
+            lost = [path.name for path, seen in self._seen.items() if not seen.entry]
+        return ["cooling" if fnmatch(n, COOLING_TESTS[0]) else "sound" for n in lost]
 
     def open_sound(self, key: str) -> SavedResult:
         path = self._path(key, SOUND_TESTS)

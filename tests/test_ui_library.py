@@ -197,7 +197,7 @@ def test_a_strange_file_never_hides_the_others(
         folder.library.entries()
     if what != "a folder":
         assert len(caplog.records) == 2, "each is told once"
-        assert folder.library.unreadable() == 2
+        assert sorted(folder.library.unreadable()) == ["cooling", "sound"]
     with pytest.raises((OSError, ValueError)):
         folder.library.open_sound("Results 30 December.json")
     with pytest.raises((OSError, ValueError)):
@@ -216,8 +216,8 @@ def test_a_sound_test_in_an_old_form_cannot_be_read(folder: Folder) -> None:
     new = folder.sound("Results 29 December", "2026-12-29T14:32")
     old = folder.sound("Results 28 December", "2026-12-28T14:32")
     in_an_old_form(folder.path / old, "room_db", "pairs", version=1)
-    assert [*folder.entries()] == [new] and folder.library.unreadable() == 1
-    with pytest.raises(ValueError, match="earlier version .* run the test again"):
+    assert [*folder.entries()] == [new] and folder.library.unreadable() == ["sound"]
+    with pytest.raises(ValueError, match="another version .* run the test again"):
         folder.library.open_sound(old)
     assert (folder.path / old).exists()
 
@@ -230,9 +230,10 @@ def test_a_cooling_test_in_an_old_form_cannot_be_read(folder: Folder) -> None:
     ]
     in_an_old_form(folder.path / olds[0], "plan", "fans", "left_out", version=1)
     in_an_old_form(folder.path / olds[1], "sound_file", "measured", version=2)
-    assert [*folder.entries()] == [new] and folder.library.unreadable() == 2
+    assert [*folder.entries()] == [new]
+    assert folder.library.unreadable() == ["cooling", "cooling"]
     for old in olds:
-        with pytest.raises(ValueError, match="earlier version .* run the test again"):
+        with pytest.raises(ValueError, match="another version .* run the test again"):
             folder.library.open_cooling(old)
         assert (folder.path / old).exists()
 

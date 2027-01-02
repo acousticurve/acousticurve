@@ -47,6 +47,8 @@ _PAGES: Mapping[Kind, Page] = {
     "cooling": "cooling",
     "curves": "curves",
 }
+type _There = tuple[Sequence[SavedEntry], Sequence[Kind], Mapping[FanKey, SameFan]]
+"""What is saved, what of it cannot be read, and the fans that are still the same."""
 _COMPARED_AT_ONCE = 4
 """Results for each look, so that many of them never hold up the window."""
 _USE = "Use these curves"
@@ -144,8 +146,8 @@ class Saved:
         self._why_busy = why_busy
 
         self._entries: Sequence[SavedEntry] = ()
-        self._left_out = 0
-        """How many results cannot be read."""
+        self._left_out: Sequence[Kind] = ()
+        """The kinds of those that cannot be read."""
         self._looked = False
         """Whether there was an answer, so that an empty list means something."""
         self._pair = ("", "")
@@ -236,13 +238,11 @@ class Saved:
     def refresh(self) -> None:
         """Look at the files again."""
 
-        def work() -> tuple[Sequence[SavedEntry], int, Mapping[FanKey, SameFan]]:
+        def work() -> _There:
             library = self._library
             return library.entries(), library.unreadable(), library.same_fans()
 
-        def found(
-            there: tuple[Sequence[SavedEntry], int, Mapping[FanKey, SameFan]],
-        ) -> None:
+        def found(there: _There) -> None:
             entries, self._left_out, same = there
             self._comparison.remember(same)
             self._entries = sorted(entries, key=lambda one: one.made, reverse=True)
@@ -514,18 +514,19 @@ class Saved:
 
     # The page
 
-    def about_unreadable(self) -> str:
-        """Empty if every result can be read."""
-        if not self._left_out:
+    def about_unreadable(self, *kinds: Kind) -> str:
+        """Empty if every result of these kinds can be read."""
+        count = sum(kind in kinds for kind in self._left_out)
+        if not count:
             return ""
-        if self._left_out == 1:
+        if count == 1:
             return (
-                "1 saved result cannot be read. An earlier version of AcoustiCurve may "
-                "have saved it. You can run the test again."
+                "1 saved result cannot be read. It may be damaged or from another "
+                "version of AcoustiCurve. You can run the test again."
             )
         return (
-            f"{self._left_out} saved results cannot be read. An earlier version of "
-            "AcoustiCurve may have saved them. You can run the tests again."
+            f"{count} saved results cannot be read. They may be damaged or from "
+            "another version of AcoustiCurve. You can run the tests again."
         )
 
     def page(self) -> SavedPage:
@@ -543,7 +544,7 @@ class Saved:
             else:
                 config += f" {to_go_back('')}"
         chosen, today = self._entry(self._chosen), self._today()
-        unread = self.about_unreadable()
+        unread = self.about_unreadable("sound", "cooling")
         text = f"{_TEXT} {unread}".strip()
         if self._looked and not self._entries:
             text = unread or _EMPTY
