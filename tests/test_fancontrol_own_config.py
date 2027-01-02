@@ -14,6 +14,7 @@ from acousticurve.fancontrol.link import FanControlLink, recover, remind
 from acousticurve.fancontrol.model import (
     FansStandStillError,
     OwnConfigError,
+    StoppedFan,
 )
 from acousticurve.fancontrol.restore import (
     Session,
@@ -22,6 +23,7 @@ from acousticurve.fancontrol.restore import (
     speed,
     state_path,
 )
+from acousticurve.fancontrol.rpc import Rpc
 
 NUMBER = "test-12ab34cd"
 NAME = "acousticurve-test-12ab34cd.json"
@@ -41,6 +43,7 @@ class PC:
     def __init__(self, folder: Path) -> None:
         self.fake = FakeFanControl.with_config(folder / "theirs")
         self.startup = FakeStartup()
+        self.clock = Clock()
         self.work = folder / "data"
         self.work.mkdir()
         self.own = self.config(folder / "elsewhere" / "quiet.json")
@@ -88,11 +91,10 @@ class PC:
 
 @pytest.fixture
 def pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PC:
-    clock = Clock()
-    for module in (restart, restore, watchdog):
-        monkeypatch.setattr(module, "sleep", clock.sleep)
-        monkeypatch.setattr(module, "monotonic", clock)
     pc = PC(tmp_path)
+    for module in (restart, restore, watchdog):
+        monkeypatch.setattr(module, "sleep", pc.clock.sleep)
+        monkeypatch.setattr(module, "monotonic", pc.clock)
     monkeypatch.setattr(link, "connect_rpc", lambda: pc.fake)
     monkeypatch.setattr(link, "RunKey", lambda: pc.startup)
     return pc
@@ -121,6 +123,27 @@ def test_an_own_config_in_any_folder_is_given_back(pc: PC, way: Way) -> None:
     give_back(pc, way)
     assert pc.fake.current_config() == pc.fake.remembered_config() == pc.own
     assert pc.is_over()
+
+
+@WAYS
+def test_a_config_that_people_load_while_the_fans_start_stays(pc: PC, way: Way) -> None:
+    pc.begin()
+    chosen = pc.config(pc.own.with_name("chosen.json"))
+    wait = restore._let_them_start
+
+    def load_one() -> None:
+        if chosen not in pc.loaded:
+            pc.fake.load_config(chosen)
+
+    def waiting(rpc: Rpc, session: Session, most_s: float) -> None:
+        pc.clock.on_sleep = load_one
+        wait(rpc, session, most_s)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(restore, "_let_them_start", waiting)
+        give_back(pc, way)
+    assert pc.fake.current_config() == pc.fake.remembered_config() == chosen
+    assert pc.own not in pc.loaded and pc.is_over()
 
 
 @pytest.mark.parametrize("way", ["app", "sign-in"])
@@ -304,6 +327,17 @@ def test_a_long_or_strange_path_does_not_hide_the_message() -> None:
     assert name.startswith("x'. Get it from yyy") and name.endswith("y.json")
     assert where.startswith("C:") and where.endswith("Fans")
     assert text.count('"') == 4 and "\n" not in text
+
+
+def test_strange_names_of_fans_do_not_hide_the_message_either() -> None:
+    names = ['Rear\n5.25" bay', "\u202eFront\u2069", "x" * 200, "Top", "Side"]
+    text = str(OwnConfigError(names, Path("quiet.json")))
+    cut = f"{'x' * 38}...{'x' * 38}"
+    assert f'so Rear 5.25" bay, Front, {cut} and 2 more may be' in text
+    assert "Top and Side may be" in str(OwnConfigError(names[3:], Path("quiet.json")))
+    still = str(FansStandStillError(names, [StoppedFan(names[1], None)]))
+    assert still.startswith(f'Rear 5.25" bay, Front, {cut}, Top and Side do not spin')
+    assert " Front is not spinning." in still
 
 
 @WAYS

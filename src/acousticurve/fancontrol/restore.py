@@ -526,6 +526,8 @@ def _load_own(
             if testing:
                 _let_them_start(rpc, session, start_s)
                 _show_life(state_file)
+                if not reload and not _is_testing(_current(rpc), state_file, session):
+                    continue  # people have loaded one meanwhile
             if needs_own:
                 rpc.load_config(session.user_config)
                 done = switched_to(rpc, session.user_config)
