@@ -363,8 +363,8 @@ def test_a_config_of_the_app_gets_the_same_curves_again() -> None:
 
 
 def test_sensors_that_nothing_uses_any_more_are_left_out() -> None:
-    """Also those of a config that version 0.1.2 or older made, which did not note them,
-    and the user's own, as their own config still has them."""
+    """Also those that the app made and no longer knows, and the user's own, as their
+    own config still has them."""
     once = export_config(plan(), user_config(), TODAY)
     new = sensors_of(once.config)["Time/CPU (averaged)"]
     assert new["SelectedTempSource"] == {"Identifier": CPU}, "theirs was for the GPU"

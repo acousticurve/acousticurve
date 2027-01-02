@@ -1,7 +1,6 @@
 """Which config is the user's own, once one of the app's is in use."""
 
 import json
-import os
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
@@ -115,18 +114,6 @@ def test_both_tests_of_a_config_are_known_after_a_restart(
     assert again.made_from(mine) == ("", "")
 
 
-def test_the_file_of_an_older_version_still_counts(mine: Path, tmp_path: Path) -> None:
-    record = tmp_path / "own.json"
-    ours, other = saved_beside(mine), saved_beside(mine)
-    OwnConfigs(record).remember(ours, mine)
-    key = next(iter(json.loads(record.read_text(encoding="utf-8"))))
-    record.write_text(json.dumps({key: str(mine)}), encoding="utf-8")
-    configs = OwnConfigs(record)
-    assert configs.look(ours).own == "Mine" and configs.made_from(ours) == ("", "")
-    configs.remember(other, mine, "Results 1.json", "Cooling 2.json")
-    assert OwnConfigs(record).look(ours).own == "Mine", "the others stay"
-
-
 def test_all_saved_configs_that_still_exist_are_listed(
     mine: Path, tmp_path: Path
 ) -> None:
@@ -139,25 +126,6 @@ def test_all_saved_configs_that_still_exist_are_listed(
     configs.remember(gone, mine)
     gone.unlink()
     assert configs.saved() == OwnConfigs(record).saved() == [first, second]
-
-
-def test_they_keep_their_capitals(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The record of an older version only has names as Windows compares them."""
-
-    def as_windows(path: Path) -> str:
-        return str(path).lower()
-
-    monkeypatch.setattr(own_config, "_key", as_windows)
-    monkeypatch.chdir(tmp_path)
-    old, new = Path("AcoustiCurve quiet.json"), Path("AcoustiCurve quiet (2).json")
-    for path in (old, new):
-        path.write_text("{}", encoding="utf-8")
-    record = Path("own.json")
-    record.write_text(json.dumps({str(old).lower(): "Mine.json"}), encoding="utf-8")
-    OwnConfigs(record).remember(new, None)
-    assert OwnConfigs(record).saved() == [old, new]
 
 
 def test_a_record_that_cannot_be_written_counts_until_the_app_ends(
@@ -186,7 +154,7 @@ def test_a_config_that_people_changed_is_told(mine: Path, tmp_path: Path) -> Non
         assert one.look(ours).own == "Mine" and one.saved() == [ours]
 
 
-@pytest.mark.parametrize("why", ["not ours", "older", "later", "deleted", "deep"])
+@pytest.mark.parametrize("why", ["not ours", "later", "deleted", "deep"])
 def test_nobody_claims_to_know_whether_it_changed(
     mine: Path, tmp_path: Path, why: str
 ) -> None:
@@ -195,8 +163,6 @@ def test_nobody_claims_to_know_whether_it_changed(
     OwnConfigs(record).remember(ours, mine)
     made = json.loads(record.read_text(encoding="utf-8"))
     (entry,) = made.values()
-    if why == "older":
-        del entry["checksum"]
     if why == "later":  # it may compare something else
         entry["checksum"] = f"2{entry['checksum'][1:]}"
     record.write_text(json.dumps(made), encoding="utf-8")
@@ -237,7 +203,9 @@ def test_a_damaged_record_is_kept_beside_the_new_one(
         record.write_text(damaged, encoding="utf-8")
         configs = OwnConfigs(record)
         assert len([*tmp_path.glob("own*")]) == number, "nothing is saved yet"
+        assert configs.is_damaged
         configs.remember(ours, mine)
+        assert not configs.is_damaged, "the new one is whole"
         assert OwnConfigs(record).look(ours).own == "Mine"
         configs.remember(ours, mine)
     kept = {path for path in tmp_path.glob("own*") if path != record}
@@ -294,15 +262,12 @@ def test_the_sensors_of_the_app_are_known_after_a_restart(
     mine: Path, tmp_path: Path
 ) -> None:
     record = tmp_path / "own.json"
-    ours, older = saved_beside(mine), saved_beside(mine)
+    ours, other = saved_beside(mine), saved_beside(mine)
     configs = OwnConfigs(record)
-    configs.remember(older, mine)
+    configs.remember(other, mine)
     configs.remember(ours, None, sensors=["Time/CPU (averaged)", "Mix/RAM (hottest)"])
-    made = json.loads(record.read_text(encoding="utf-8"))
-    del made[os.path.normcase(older)]["sensors"]  # as version 0.1.2 wrote it
-    record.write_text(json.dumps(made), encoding="utf-8")
     again = OwnConfigs(record)
     known = ("Time/CPU (averaged)", "Mix/RAM (hottest)")
     assert configs.sensors_of(ours) == again.sensors_of(ours) == known
-    assert again.sensors_of(older) == again.sensors_of(mine) == ()
-    assert again.look(older).own == "Mine"
+    assert again.sensors_of(other) == again.sensors_of(mine) == ()
+    assert again.look(other).own == "Mine"

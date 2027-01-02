@@ -3,7 +3,6 @@
 from collections.abc import Collection, Mapping
 
 from .cooling_model import CoolingResult, CoolingTestPlan, LeftOutStep, Load
-from .cooling_step import used_fewer_threads
 
 FULL = 100.0
 
@@ -91,7 +90,6 @@ def what_changed(
         if sensor not in earlier.names:
             return f"{names[sensor]} was not measured before."
     counted = {*earlier.limits, *limited}
-    # A file of version 1 does not tell the names of the fans.
     before = {
         **earlier.fans,
         **{s: n for s, n in earlier.names.items() if s in counted},
@@ -104,6 +102,4 @@ def what_changed(
             return f'FanControl now shows "{today[identifier]}" in place of "{name}".'
     if set(earlier.plan.loads) != set(plan.loads):
         return "This PC cannot run the same loads as before."
-    if any(map(used_fewer_threads, earlier.steps)):
-        return "An earlier version lowered the CPU load in another way."
     return None

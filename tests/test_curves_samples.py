@@ -121,7 +121,7 @@ def cooling(
     names: Mapping[str, str] = NAMES,
     left_out: Sequence[LeftOutStep] = (),
     *,
-    has_gpu: bool | None = False,
+    has_gpu: bool = False,
 ) -> CoolingResult:
     """Calm chips and slow memory, unless everyday says otherwise. has_gpu: False needs
     nothing about one, and most tests are about something else."""

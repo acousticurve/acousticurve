@@ -579,25 +579,23 @@ def test_unsettled_measurements_are_reported() -> None:
     assert not any(s.settled for s in made.savings)
 
 
-@pytest.mark.parametrize("has_gpu", [True, None])
-def test_no_curves_without_the_heat_of_the_gpu(has_gpu: bool | None) -> None:
+def test_no_curves_without_the_heat_of_the_gpu() -> None:
     fans = profile(sound(FRONT), sound(REAR))
-    seen = cooling(STEPS, LIMITS, has_gpu=has_gpu)
+    seen = cooling(STEPS, LIMITS, has_gpu=True)
     assert build_plan(fans, seen, {}).fans
     unlimited = {sensor: limit for sensor, limit in LIMITS.items() if sensor != GPU}
     unseen = [
-        cooling(STEPS, unlimited, has_gpu=has_gpu),
-        replace(heated_only(STEPS, CPU, RAM), has_gpu=has_gpu),
+        cooling(STEPS, unlimited, has_gpu=True),
+        replace(heated_only(STEPS, CPU, RAM), has_gpu=True),
         cooling(
             [replace(step, loads=("cpu", "ram")) for step in STEPS],
             LIMITS,
-            has_gpu=has_gpu,
+            has_gpu=True,
         ),
     ]
     for result in unseen:
-        with pytest.raises(CurveError, match=r"GPU.*Run a new cooling test") as caught:
+        with pytest.raises(CurveError, match=r"GPU.*Run a new cooling test"):
             build_plan(fans, result, {})
-        assert ("cannot tell" in str(caught.value)) is (has_gpu is None)
         with pytest.raises(CurveError, match="GPU"):
             CurveCheck(fans, result)
         assert build_plan(fans, replace(result, has_gpu=False), {}).fans

@@ -39,12 +39,6 @@ _SWITCH_OFF = (
 )
 NO_SOUND = "No sound from the microphone. Is it muted?"
 FADES = "The microphone fades out steady sounds"
-FADES_0_0_1 = "The microphone lets steady sounds fade"
-"""As in the results that version 0.0.1 saved."""
-TOO_LOUD_0_0_1 = (
-    "The fans are too loud for the microphone. Move it a little further away, or "
-    "turn its volume down in Windows' sound settings."
-)
 TOO_LOUD = (
     "The fans are too loud for the microphone. Move it a little "
     "further away, or lower its input volume in Windows' sound "

@@ -104,17 +104,6 @@ def test_a_part_at_its_limit_is_no_warning(rig: CoolingRig) -> None:
     assert [row.warm for row in opened(rig).heat] == [False, True]
 
 
-def test_speeds_that_an_earlier_version_confirmed_can_be_saved_or_looked_for_again(
-    rig: CoolingRig,
-) -> None:
-    page = opened(rig, replace(CHECKED, up_to_limits=False))
-    assert page.next == Next("Save as a new config")
-    (said,) = [m for m in page.messages if "earlier version" in m.text]
-    assert "Check the new speeds" in said.text
-    rig.session.show("cooling")
-    assert rig.session.cooling_page().next.label == "Check the new speeds"
-
-
 def test_each_fan_has_a_chart_and_the_sentence_of_the_plan(rig: CoolingRig) -> None:
     page = opened(rig)
     exhaust, intake = page.fans
@@ -285,7 +274,7 @@ def test_check_them_now_says_what_keeps_it_from_starting(rig: CoolingRig) -> Non
     assert note() == ("About 21 minutes to 1 hour", True)
     rig.link.cpu_c = 78.0
     rig.read(1)
-    assert note() == ("You can start once the CPU is below 70 °C.", False)
+    assert note() == ("You can start once the CPU is below 75 °C.", False)
     session.show_next()
     assert not session.testing
 

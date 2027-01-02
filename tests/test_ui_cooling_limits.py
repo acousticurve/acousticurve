@@ -53,17 +53,6 @@ def test_a_lower_limit_counts_for_every_sensor_of_the_part() -> None:
     assert limits.rows(ALL, NOW, fahrenheit=False)[1].degrees == 40
 
 
-def test_the_limits_of_an_earlier_test_are_offered_again() -> None:
-    limits = PartLimits()
-    limits.choose("CPU", 78)
-    limits.choose("GPU", 71)
-    again = PartLimits()
-    again.remember(limits.by_sensor(ALL))
-    assert again.by_sensor(ALL) == limits.by_sensor(ALL)
-    again.choose("CPU", 80)
-    assert again.rows(ALL, NOW, fahrenheit=False)[0].degrees == 80
-
-
 CPU_95 = replace(CPU, maximum_c=95)
 CARD_93 = replace(GPU, limit_c=88, maximum_c=93)
 KNOWN = [CPU_95, CARD_93, HOT_SPOT, RAM, DRIVE, WATER]
@@ -224,27 +213,14 @@ def test_a_changed_limit_shows_until_another_level_is_chosen() -> None:
 
 def test_what_was_chosen_can_be_kept() -> None:
     limits = PartLimits()
-    assert not limits.is_chosen
     limits.choose("GPU", 80)
     limits.choose_level("high", KNOWN)
     limits.choose("CPU", 87)
     limits.choose("GPU", 88)
     limits.settle(KNOWN)
-    assert limits.is_chosen and limits.kept == {"CPU": 87}
+    assert limits.kept == {"CPU": 87}
     again = PartLimits(limits.level, limits.kept)
-    assert again.is_chosen
     assert again.by_sensor(KNOWN) == limits.by_sensor(KNOWN)
-
-
-def test_limits_of_an_earlier_test_that_differ_count_as_changed() -> None:
-    before = {CPU.identifier: 85.0, GPU.identifier: 80.0, RAM.identifier: 60.0}
-    limits = PartLimits()
-    limits.remember(before)
-    assert degrees(limits, KNOWN) == [85, 80, 60, 70]
-    facts = limits.options(KNOWN, fahrenheit=False)[1].facts
-    assert facts[1:] == ("Changed: GPU 80 °C",)
-    limits.choose_level("high", KNOWN)
-    assert degrees(limits, KNOWN) == [90, 88, 60, 70]
 
 
 def test_a_copy_for_somebody_else_can_only_be_lower() -> None:
@@ -257,9 +233,9 @@ def test_a_copy_for_somebody_else_can_only_be_lower() -> None:
 def test_a_saved_limit_may_be_too_high_for_a_maximum_that_is_known_now() -> None:
     # From before the maximum was known. There is still some room in between.
     now = [replace(CPU, maximum_c=89)]
-    assert too_high({CPU.identifier: 85.0}, now).maximum_is_lower == ()
-    assert too_high({CPU.identifier: 87.0}, now).maximum_is_lower == ("CPU",)
-    assert too_high({"gone": 99.0}, [CPU]) == ((), ())
+    assert too_high({CPU.identifier: 85.0}, now, {}).maximum_is_lower == ()
+    assert too_high({CPU.identifier: 87.0}, now, {}).maximum_is_lower == ("CPU",)
+    assert too_high({"gone": 99.0}, [CPU], {}) == ((), ())
 
 
 def test_side_sensors_without_a_maximum_do_not_hide_that_of_the_cpu() -> None:
@@ -297,19 +273,11 @@ def test_a_hard_disk_has_lower_limits_than_an_ssd() -> None:
     assert full_speed_at(HARD_DISK, 55) == 58
 
 
-def test_the_usual_limit_of_an_older_test_is_not_that_of_a_hard_disk() -> None:
-    limits = PartLimits()
-    limits.remember({HARD_DISK.identifier: 70.0})
-    assert limits.by_sensor([HARD_DISK]) == {HARD_DISK.identifier: 50}
-    limits.remember({HARD_DISK.identifier: 45.0})
-    assert limits.by_sensor([HARD_DISK]) == {HARD_DISK.identifier: 45}
-
-
-def test_an_older_limit_for_a_hard_disk_needs_a_new_check() -> None:
+def test_a_limit_that_a_hard_disk_cannot_have_needs_a_new_check() -> None:
     saved = {HARD_DISK.identifier: 70.0, DRIVE.identifier: 70.0}
-    found = too_high(saved, [HARD_DISK, DRIVE])
+    found = too_high(saved, [HARD_DISK, DRIVE], {})
     assert found.maximum_is_lower == ("Drive",)
-    assert too_high({HARD_DISK.identifier: 55.0}, [HARD_DISK]) == ((), ())
+    assert too_high({HARD_DISK.identifier: 55.0}, [HARD_DISK], {}) == ((), ())
 
 
 VRM = Temperature("/lpc/x/temperature/4", "A Board VRM MOS", 80, guarded=False)

@@ -251,15 +251,6 @@ def test_a_finished_test_goes_straight_to_the_check(tested: CoolingResult) -> No
     assert pc.events[:2] == ["begin 100", "start cpu"]
 
 
-def test_a_result_says_whether_its_speeds_use_the_limits(
-    tested: CoolingResult,
-) -> None:
-    """Those of an earlier version kept every part some degrees cooler."""
-    assert run(SimulatedPC(), Script(SLOW).make, earlier=tested).up_to_limits
-    old = replace(tested, checked=SLOW, up_to_limits=False)
-    assert not run(SimulatedPC(), Script(SLOW).make, earlier=old).up_to_limits
-
-
 def test_a_checked_test_needs_nothing(tested: CoolingResult) -> None:
     pc, check = SimulatedPC(), Script(SLOW)
     result = run(pc, check.make, earlier=replace(tested, checked=SLOW))

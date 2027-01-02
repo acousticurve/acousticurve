@@ -1265,7 +1265,8 @@ class Session:
                 again=again,
             )
         if self._result is None:
-            return _NO_RESULTS
+            unread = self._kept.about_unreadable("sound", "cooling")
+            return replace(_NO_RESULTS, text=f"{_NO_RESULTS.text} {unread}".strip())
         page = results_page(
             self._result.profile,
             self._today(),
@@ -1398,6 +1399,10 @@ class Session:
         if page.state == "after" and self._just_ended and not self._restart_covered:
             restart = Message("unknown", "", _AFTER_A_RESTART)
             return replace(page, messages=(*page.messages, restart))
+        unread = self._kept.about_unreadable("cooling")
+        if page.state == "before" and self._cooling.result is None and unread:
+            told = Message("unknown", "", unread)
+            return replace(page, messages=(*page.messages, told))
         return page
 
     def choose_cooling_test(self, key: str) -> None:
@@ -1622,6 +1627,8 @@ class Session:
         self._cooling.load(self._file_worker)
 
     def _loaded(self, latest: SavedResult | None) -> None:
+        if latest is None:
+            self._kept.refresh()  # there may be some that cannot be read
         if latest is None or self._result is not None:
             return
         self._open_sound(latest)

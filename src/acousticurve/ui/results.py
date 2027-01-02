@@ -14,10 +14,8 @@ from ..dsp.thresholds import Thresholds
 from ..fancontrol.model import Readings, Temperature, UnusedHeader
 from ..measure.miccheck import (
     FADES,
-    FADES_0_0_1,
     LEAST_RISE_DB,
     TOO_LOUD,
-    TOO_LOUD_0_0_1,
 )
 from ..measure.model import STOPPED, SoundTestPlan, SoundTestResult
 from ..pairs import Pulses
@@ -268,8 +266,8 @@ def _about_microphone(profile: Profile) -> list[Message]:
 def _misheard(profile: Profile) -> list[Message]:
     """What the test found out about the microphone. The page of each fan has it too."""
     notes = dict.fromkeys(note for fan in profile.fans for note in fan.notes)
-    found = [note for note in notes if note.startswith((FADES, FADES_0_0_1))]
-    if TOO_LOUD in notes or TOO_LOUD_0_0_1 in notes:
+    found = [note for note in notes if note.startswith(FADES)]
+    if TOO_LOUD in notes:
         found.append(f"{TOO_LOUD} They may be louder than shown.")
     return [Message("problem", "", text) for text in found]
 
@@ -415,8 +413,8 @@ def split_reason(why: str) -> tuple[str, str]:
 
 
 def sound_curves(result: SoundTestResult) -> SoundCurves | None:
-    """What the check of the microphone heard; None in results from before it was kept,
-    and without any sound."""
+    """What the check of the microphone heard; None if that is not in the result, and
+    without any sound."""
     room, full = (result.spectra.get(name) for name in ("room", "full speed"))
     quiet, loud = result.profile.room_db, result.profile.full_speed_db
     if room is None or full is None or quiet is None or loud is None:
@@ -607,7 +605,8 @@ def all_percents(profile: Profile) -> list[float]:
 
 
 def quiet_room_db(profile: Profile) -> float:
-    """Results from before the room was kept take the quietest speed for it."""
+    """The quietest speed if the result does not have the room, as one that the command
+    line made from recordings."""
     if profile.room_db is not None:
         return profile.room_db
     return min(_levels(profile), default=0.0)

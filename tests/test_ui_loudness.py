@@ -1,17 +1,14 @@
 """What Results says about loudness: only what was measured."""
 
-import json
-from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
-from pathlib import Path
 
 import pytest
 
 from acousticurve.analysis import FanResult, StepResult
 from acousticurve.dsp.badspeeds import BadRange
 from acousticurve.measure.miccheck import TOO_LOUD, fades_text
-from acousticurve.profile.store import FanToTest, Profile, load_profile, save_profile
+from acousticurve.profile.store import FanToTest, Profile
 from acousticurve.ui.loudness import fan_loudness, loudest_fan, slower_text
 from acousticurve.ui.results import fan_page, results_page
 
@@ -142,8 +139,8 @@ def test_without_any_sound_nothing_is_said() -> None:
 
 
 def test_without_a_room_to_compare_with_a_fan_has_only_itself() -> None:
-    """In results from before the room was kept, and where the room or the microphone
-    changed between two parts of the test."""
+    """In results without the room, and where the room or the microphone changed between
+    two parts of the test."""
     one = fan(hidden_to=0)
     known = replace(profile(one), dba_offset_db=98.0)
     itself = "At full speed: 16 dB louder than at 20%."
@@ -337,24 +334,3 @@ def test_a_virtual_microphone_may_level_the_sound() -> None:
     assert warning.mark == "problem"
     assert "may remove steady noise" in warning.text
     assert warning in fan_page(virtual, 0, []).notes
-
-
-def test_an_old_result_shows_what_it_can(tmp_path: Path) -> None:
-    path = tmp_path / "old.json"
-    save_profile(profile(fan("Rear", 20), fan("Front", 24)), {}, path)
-    data = json.loads(path.read_text(encoding="utf-8"))
-    kept: Sequence[str] = (
-        "format_version",
-        "microphone",
-        "microphone_kind",
-        "mode",
-        "calibration",
-        "fans",
-    )
-    path.write_text(json.dumps({k: data[k] for k in kept}), encoding="utf-8")
-    page = results_page(load_profile(path), TODAY)
-    assert page.loudest.startswith("At full speed, Front is the loudest")
-    assert page.rows[0].loudness == (
-        "At full speed: at least 16 dB louder than at 20%. Up to 35%, it is masked "
-        "by background noise."
-    )

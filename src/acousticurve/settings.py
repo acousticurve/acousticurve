@@ -44,8 +44,7 @@ class Settings:
     """The fans that were there then, by identifier. Another one asks again."""
     not_pumps: tuple[NotPump, ...] = ()
     """What a "no" was about although its name speaks of a pump. Anything else with such
-    a name asks again, also after a "no" of 0.1.2, which was only about the CPU. After a
-    "yes", what people have selected themselves."""
+    a name asks again. After a "yes", what people have selected themselves."""
     has_gpu: bool | None = None
     """What people said of a separate one. None until they had to be asked."""
     gpu_sensor: str = ""

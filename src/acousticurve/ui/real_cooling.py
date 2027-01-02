@@ -75,7 +75,12 @@ def real_cooling(
         config = read_config(found.base)
         plan = build_plan(sound, cooling, config)
         proposed = propose(plan, config, link, read_config(own_config()))
-        return replace(proposed, ours=found.ours, own=found.own)
+        return replace(
+            proposed,
+            ours=found.ours,
+            own=found.own,
+            list_is_damaged=configs.is_damaged,
+        )
 
     def save_curves(
         link: FanLink, proposed: ProposedCurves, sound: str, cooling: str

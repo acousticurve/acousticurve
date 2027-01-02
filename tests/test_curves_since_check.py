@@ -40,11 +40,9 @@ def heat(percents: Mapping[str, float]) -> dict[str, float]:
     }
 
 
-def confirmed(others: Mapping[str, float] | None) -> CoolingResult:
-    """others: what the fans outside the test ran at. None: from before 0.1.0."""
-    step = CoolingStep(("cpu", "gpu", "ram"), CHECKED, AT, settled=True)
-    if others is not None:
-        step = MeasuredStep(step.loads, CHECKED, AT, settled=True, others=others)
+def confirmed(others: Mapping[str, float]) -> CoolingResult:
+    """others: what the fans outside the test ran at."""
+    step = MeasuredStep(("cpu", "gpu", "ram"), CHECKED, AT, settled=True, others=others)
     steps = one_at_a_time(heat, (FRONT, REAR))
     return replace(cooling(steps, LIMITS), checks=[step], checked=CHECKED)
 
@@ -127,7 +125,7 @@ def test_the_check_counts_while_the_other_fans_run_as_they_did(own: Entry) -> No
 
 
 def test_a_result_without_the_other_fans_stays_checked() -> None:
-    assert plan(confirmed(None), by_hand(0)).checked
+    assert plan(confirmed({}), by_hand(0)).checked
 
 
 def test_only_the_last_round_counts() -> None:

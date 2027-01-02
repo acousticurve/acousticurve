@@ -73,11 +73,9 @@ def refused(
     return str(error)
 
 
-@pytest.mark.parametrize("has_gpu", [True, None])
-def test_a_gpu_that_fancontrol_does_not_read(has_gpu: bool | None) -> None:
-    said = refused(SimulatedPC(parts=WITHOUT, has_gpu=has_gpu), "not-listed")
+def test_a_gpu_that_fancontrol_does_not_read() -> None:
+    said = refused(SimulatedPC(parts=WITHOUT), "not-listed")
     assert "GPU, NvAPI or ADLX" in said
-    assert ("could not find out" in said) is (has_gpu is None)
 
 
 def test_a_gpu_that_shows_nothing_even_when_it_is_awake() -> None:
@@ -106,9 +104,8 @@ def test_a_gpu_that_does_not_wake_up_again_after_normal_use() -> None:
     assert pc.events.count("begin 100") == 1, "only the trial before normal use"
 
 
-@pytest.mark.parametrize("has_gpu", [True, None])
-def test_a_pc_without_a_gpu_load(has_gpu: bool | None) -> None:
-    pc = SimulatedPC(can=["cpu", "ram"], has_gpu=has_gpu)
+def test_a_pc_without_a_gpu_load() -> None:
+    pc = SimulatedPC(can=["cpu", "ram"])
     assert "Update your GPU driver" in refused(pc, "no-load")
     assert not pc.events or pc.events == ["stop", "end"]
 
@@ -255,33 +252,18 @@ def test_an_earlier_test_without_the_gpu_does_not_go_on() -> None:
     refused(SimulatedPC(), "not-in-test", whole.plan, whole)
 
 
-@pytest.mark.parametrize("known", [True, False])
-def test_what_was_known_before_stays_if_windows_cannot_tell(known: bool) -> None:
-    before = stopped_at_the_end(SimulatedPC(has_gpu=known), PLAN)
-    after = run(SimulatedPC(has_gpu=None), before.plan, earlier=before)
-    assert after.has_gpu is known
-
-
-def test_an_answer_that_is_not_known_is_kept_as_that() -> None:
-    result = run(SimulatedPC(has_gpu=None))
-    assert result.has_gpu is None and gpu_was_seen(result)
-
-
-@pytest.mark.parametrize("has_gpu", [True, None])
 @pytest.mark.parametrize("loads", [("cpu",), ("cpu", "ram")])
-def test_a_result_without_the_gpu_under_load(
-    has_gpu: bool | None, loads: tuple[Load, ...]
-) -> None:
+def test_a_result_without_the_gpu_under_load(loads: tuple[Load, ...]) -> None:
     pc = SimulatedPC(parts=WITHOUT, has_gpu=False)
     result = run(pc, replace(PLAN, loads=(loads,)))
-    assert not gpu_was_seen(replace(result, has_gpu=has_gpu))
+    assert not gpu_was_seen(replace(result, has_gpu=True))
 
 
 def test_the_gpu_in_the_cpu_was_not_the_one_to_see() -> None:
     parts = {**WITHOUT, IN_CPU: replace(WITH_BOTH[IN_CPU], cooler={"gpu": 30})}
     result = run(SimulatedPC(parts=parts, has_gpu=False))
     assert gpu_was_seen(result)
-    assert not gpu_was_seen(replace(result, has_gpu=None))
+    assert not gpu_was_seen(replace(result, has_gpu=True))
 
 
 def test_fancontrols_name_of_the_card_counts_not_the_users() -> None:

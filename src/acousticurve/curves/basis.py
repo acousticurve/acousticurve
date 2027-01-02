@@ -251,17 +251,10 @@ def _unseen_gpu(cooling: CoolingResult) -> str:
             "Without that, new curves could let it get too hot. Continue the test, "
             "then create them."
         )
-    unseen = "no separate GPU was measured under load"
-    if cooling.has_gpu:
-        why = f"Your PC has a separate GPU, but in this cooling test {unseen}"
-    else:
-        why = (
-            f"In this cooling test {unseen}, and AcoustiCurve cannot tell from the "
-            "result whether your PC has one"
-        )
     return (
-        f"{why}. New curves could let it get too hot, so none were created. Run a new "
-        "cooling test."
+        "Your PC has a separate GPU, but in this cooling test no separate GPU was "
+        "measured under load. New curves could let it get too hot, so none were "
+        "created. Run a new cooling test."
     )
 
 
@@ -332,7 +325,8 @@ def skipped_speeds(control: Mapping[str, object]) -> list[Range]:
 
 
 def _that_it_can_run(fan: FanResult) -> FanResult:
-    """An older result can have speeds that the fan did not really run at."""
+    """Without the speeds that an NVIDIA card does not really run its fan at. It is
+    faster then, but FanControl can show the speed that the sound test asked for."""
     if fan.identifier is None or not is_nvidia(fan.identifier):
         return fan
     return replace(fan, steps=[s for s in fan.steps if s.percent >= NVIDIA_SLOWEST])

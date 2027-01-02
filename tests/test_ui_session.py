@@ -147,8 +147,8 @@ class FakeLink:
 
     def temperatures(self) -> list[Temperature]:
         return [
-            Temperature(CPU, "Some CPU Package", 85),
-            Temperature(GPU, "Some Card GPU Core", 80),
+            Temperature(CPU, "Some CPU Package", 90),
+            Temperature(GPU, "Some Card GPU Core", 85),
             Temperature("/lpc/x/temperature/1", "Board", 80, guarded=False),
         ]
 
@@ -685,7 +685,7 @@ def test_too_warm_is_said_everywhere_and_clears_by_itself(rig: Rig) -> None:
     assert session.status().too_warm == "CPU too hot to test"
     cool = session.start_page().needs[2]
     assert cool.message == Message(
-        "problem", "The CPU is at 84 °C.", "The test can start below 75 °C."
+        "problem", "The CPU is at 84 °C.", "The test can start below 80 °C."
     )
     help_text = "Close games and other demanding programs, then wait a few minutes."
     assert cool.help == help_text
@@ -695,7 +695,7 @@ def test_too_warm_is_said_everywhere_and_clears_by_itself(rig: Rig) -> None:
     warning = Message(
         "problem",
         "The CPU is at 84 °C.",
-        f"The test can start below 75 °C. {help_text}",
+        f"The test can start below 80 °C. {help_text}",
     )
     assert session.fans_page().warning == warning
     assert session.fans_page().heat[0].warm
@@ -703,7 +703,7 @@ def test_too_warm_is_said_everywhere_and_clears_by_itself(rig: Rig) -> None:
     assert session.test_page().warning == warning
     begin = session.test_page().next
     assert not begin.enabled
-    assert begin.note == "You can start once the CPU is below 75 °C."
+    assert begin.note == "You can start once the CPU is below 80 °C."
     session.start_test()
     assert not session.testing
 
@@ -1136,8 +1136,7 @@ CPU_PUMP = NotPump("p", "CPU pump", turned=False)
 
 
 def answered_before(rig: Rig, *pumps: NotPump, water: bool = False) -> None:
-    """In an earlier run. Before 0.1.3, the question was only about the CPU, and the app
-    did not save which possible pumps a "no" was about."""
+    """In an earlier run. pumps: the possible ones that a "no" was about."""
     settings = Settings(water_cooled=water, water_fans=("1", "2", "p"), not_pumps=pumps)
     save_settings(settings, rig.folder / "settings.json")
 
@@ -1152,7 +1151,7 @@ def test_the_answer_is_remembered_and_can_be_changed(rig: Rig) -> None:
     assert (session.fans_page().water, ticked(session)) == ("yes", [])
 
 
-def test_a_no_about_the_cpu_says_nothing_of_a_pump_header(rig: Rig) -> None:
+def test_a_no_says_nothing_of_a_pump_header_that_it_was_not_about(rig: Rig) -> None:
     answered_before(rig)
     session = asked(rig)
     assert (session.fans_page().water, ticked(session)) == ("ask", [])
@@ -1853,7 +1852,7 @@ def test_after_the_heat_the_test_waits_for_a_cooler_pc(rig: Rig) -> None:
         return page.next
 
     rig.until(lambda: not following().enabled)
-    assert following().label == "Start again" and "below 75 °C" in following().note
+    assert following().label == "Start again" and "below 80 °C" in following().note
 
 
 @pytest.mark.parametrize(
@@ -2140,7 +2139,7 @@ def test_the_remaining_fans_wait_for_a_cool_pc_and_for_fancontrol(rig: Rig) -> N
     assert warm is not None and not warm.enabled
     assert (warm.label, warm.note) == (
         "Test the remaining fan",
-        "You can start once the CPU is below 75 °C.",
+        "You can start once the CPU is below 80 °C.",
     )
     rig.link.cpu_c = 45.0
     rig.read(1)

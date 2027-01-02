@@ -195,7 +195,7 @@ class Gpu:
 
     def gives_curves(self, result: CoolingResult) -> bool:
         """Whether curves can come from this test, perhaps once it is finished."""
-        if result.has_gpu is False:
+        if not result.has_gpu:
             # A GPU may have come later.
             return self.separate is not True
         if is_whole(result):

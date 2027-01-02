@@ -43,7 +43,7 @@ def before(rig: CoolingRig) -> CoolingPage:
 
 
 def unseen(result: CoolingResult) -> CoolingResult:
-    """The same from a test that left the GPU out, as earlier versions did."""
+    """The same from a test that did not have the GPU under load."""
     loads: tuple[Load, ...] = ("cpu", "ram")
     steps = [
         replace(
@@ -58,7 +58,7 @@ def unseen(result: CoolingResult) -> CoolingResult:
         plan=replace(result.plan, loads=(loads,)),
         limits={s: c for s, c in result.limits.items() if s != GPU},
         steps=steps,
-        has_gpu=None,
+        has_gpu=True,
     )
 
 

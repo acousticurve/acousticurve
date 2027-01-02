@@ -53,7 +53,6 @@ from .cooling_heat import (
 from .cooling_model import (
     ALL_AT_FULL,
     ENDED_EARLY,
-    ENDED_EARLY_0_0_1,
     LESS_LOAD,
     MATTERS_C,
     CoolingResult,
@@ -232,15 +231,6 @@ OVER_LIMIT = "above its limit"
 """In every text about heat that ended the test or its check, after the name of what got
 hot. What people can do about it is for the window to say, as it knows how high it lets
 them set a limit."""
-_OLDER_WORDS = "close to its limit"
-"""Of tests that ended some degrees below a limit."""
-
-
-def is_about_heat(text: str) -> bool:
-    """The words that a test ended with, also an older one."""
-    return OVER_LIMIT in text or _OLDER_WORDS in text
-
-
 _CHECKING = "Checking the new speeds together"
 _NO_CPU_LOAD = (
     " Half of the CPU load was still too much. Other programs can make your CPU hotter "
@@ -406,7 +396,7 @@ class CoolingTest:
         processor_power: ProcessorMeter | None = None,
         air_cooled: bool = False,
         spins_from: Mapping[str, float] = _NOTHING,
-        has_gpu: bool | None = None,
+        has_gpu: bool = True,
     ) -> None:
         """Guarded temperatures without a limit here keep the one of FanControl's guard,
         and the memory gets its usual one, as the test heats it.
@@ -422,8 +412,7 @@ class CoolingTest:
         slower in the test. One of which nothing is known is not in it.
 
         has_gpu: a separate one, as graphics_load.has_separate_gpu tells, or people if
-        that cannot. Unless it is False, the test needs its temperature and its load. If
-        it is None, what is known from the earlier result counts.
+        that cannot. The test then needs its temperature and its load.
         """
         self._link = link
         self._loads = loads
@@ -437,8 +426,6 @@ class CoolingTest:
         self._earlier = earlier
         self._air_cooled = air_cooled
         self._spins_from = spins_from
-        if has_gpu is None and earlier is not None:
-            has_gpu = earlier.has_gpu
         self._has_gpu = has_gpu
         self._everyday_over = Event()
 
@@ -539,7 +526,6 @@ class CoolingTest:
         self._notes: list[str] = []
         self._checks: list[CoolingStep] = []
         self._checked: dict[str, float] = {}
-        self._up_to_limits = False
         self._few: FewCores | None = None
 
     def skip_everyday(self) -> None:
@@ -743,7 +729,7 @@ class CoolingTest:
         try:
             # FanControl can only protect what shows a temperature when this begins.
             self._wake(cards)
-            if self._needs_gpu and self._shows_nothing(self._cards):
+            if self._has_gpu and self._shows_nothing(self._cards):
                 raise _no_gpu_value()
             self._link.begin(
                 self._plan.fans,
@@ -789,30 +775,20 @@ class CoolingTest:
             # Its own curve may well stop it.
             self._note(f"Before normal use was recorded: {error}")
 
-    @property
-    def _needs_gpu(self) -> bool:
-        return self._has_gpu is not False
-
     def _look_for_gpu(self, listed: Sequence[Temperature]) -> None:
         """Raises _GpuError if the test could not show how warm a separate GPU gets."""
         gpus = [t for t in listed if part_of(t).source == "gpu"]
-        cards = separate_gpus(gpus) if self._needs_gpu else gpus
+        cards = separate_gpus(gpus) if self._has_gpu else gpus
         self._gpus = {t.identifier for t in gpus}
         self._cards = {t.identifier for t in cards if t.guarded}
-        if not self._needs_gpu:
+        if not self._has_gpu:
             return
         if not self._cards:
-            unsure = self._has_gpu is None
             raise _GpuError(
-                (
-                    "AcoustiCurve could not find out whether your PC has a separate "
-                    "GPU, and FanControl shows no temperature of one. "
-                    if unsure
-                    else "FanControl shows no temperature of your separate GPU. "
-                )
-                + "The cooling test needs it to protect the GPU and to calculate new "
-                "curves. Turn on GPU, NvAPI or ADLX in FanControl's settings, restart "
-                "FanControl, then try again.",
+                "FanControl shows no temperature of your separate GPU. The cooling "
+                "test needs it to protect the GPU and to calculate new curves. Turn on "
+                "GPU, NvAPI or ADLX in FanControl's settings, restart FanControl, then "
+                "try again.",
                 "not-listed",
             )
         if "gpu" not in self._can:
@@ -860,7 +836,7 @@ class CoolingTest:
             self._loads.start({"gpu": SHARES["gpu"][-1]}, _WAKE_S + _SPARE_S)
         except OSError as error:
             _logger.warning("the GPU load could not start", exc_info=True)
-            if self._needs_gpu:
+            if self._has_gpu:
                 raise _no_gpu_load() from error
             return
         began = self._clock()
@@ -869,7 +845,7 @@ class CoolingTest:
         ):
             self._pause(INTERVAL_S)
             if not self._loads.running():
-                if self._needs_gpu:
+                if self._has_gpu:
                     raise _no_gpu_load()
                 return
         if said is not None and not follows():
@@ -942,7 +918,6 @@ class CoolingTest:
             gpu_sensor=self._gpu_sensor.identifier if self._gpu_sensor else "",
             maximums=dict(self._maximums),
             few_cores=self._few,
-            up_to_limits=self._up_to_limits,
             own_names=self._own_names,
         )
         result = without(result, self._wrong)
@@ -975,9 +950,9 @@ class CoolingTest:
         self._own_names = {t.identifier: t.own_name for t in listed if t.own_name}
         self._can = self._loads.available()
         self._look_for_gpu(listed)
-        before = self._read().temperatures if self._needs_gpu else {}
+        before = self._read().temperatures if self._has_gpu else {}
         try:
-            self._wake(self._cards, least_s=_TRY_S if self._needs_gpu else 0.0)
+            self._wake(self._cards, least_s=_TRY_S if self._has_gpu else 0.0)
             readings = self._read()
         finally:
             self._end_wake()
@@ -1021,7 +996,7 @@ class CoolingTest:
                 if is_board(sensor):
                     # Many boards list one that nothing is connected to.
                     self._limits.pop(sensor, None)
-        if self._needs_gpu and not self._cards & self._heated_by.keys():
+        if self._has_gpu and not self._cards & self._heated_by.keys():
             raise _no_gpu_value()
         if not self._names:
             raise _StoppedError("FanControl shows no temperatures.")
@@ -1036,7 +1011,7 @@ class CoolingTest:
         self._total = len(self._plan.loads) * (slower + steps_with_all(self._plan))
         if self._earlier is not None:
             self._go_on_from(self._earlier)
-            if self._needs_gpu and not self._cards & self._heated_by.keys():
+            if self._has_gpu and not self._cards & self._heated_by.keys():
                 raise _gpu_not_in_test()
 
     def _possible_loads(self) -> tuple[tuple[Load, ...], ...]:
@@ -1101,13 +1076,11 @@ class CoolingTest:
         self._left_out = [*earlier.left_out]
         self._checks = [*earlier.checks]
         self._checked = dict(earlier.checked)
-        self._up_to_limits = earlier.up_to_limits
         self._few = earlier.few_cores
         # These are made anew from the steps, and by the next check.
         old = power_notes(earlier)
         over = (
             ENDED_EARLY,
-            ENDED_EARLY_0_0_1,
             _CHECKING,
             _NOT_CHECKED,
             _NOT_CONFIRMED,
@@ -1800,7 +1773,7 @@ class CoolingTest:
             f"{self._called(sensor)} got {OVER_LIMIT} even with "
             f"{less_load(self._shares)} and all fans at 100%"
         )
-        if self._needs_gpu and rest and not _loads_gpu(rest):
+        if self._has_gpu and rest and not _loads_gpu(rest):
             # It stays in the plan, to be tried again when the test goes on.
             raise _HotError(
                 f"{even}, so the GPU could not be tested under load. Without that, "
@@ -2091,7 +2064,7 @@ class CoolingTest:
             ):
                 # The RAM load can warm a processor by hardly a degree.
                 continue
-            if source == "gpu" and self._needs_gpu and stayed_idle(recording, source):
+            if source == "gpu" and self._has_gpu and stayed_idle(recording, source):
                 raise _idle_gpu()
             names = " and ".join(self._names[sensor] for sensor in sensors)
             raise _StoppedError(
@@ -2154,7 +2127,6 @@ class CoolingTest:
             shares=self._shares,
             rpm=speeds.rpm(),
             others=speeds.others(self._fans),
-            pauses=True,
         )
 
     def _is_steady(self, recording: Recording) -> bool:
@@ -2258,7 +2230,6 @@ class CoolingTest:
         self._new_check = False
         self._checks.clear()
         self._checked.clear()
-        self._up_to_limits = True
         if self._few is not None:
             self._few = replace(self._few, check=None)
         which, nearest = 0, ""

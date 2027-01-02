@@ -3,16 +3,14 @@
 import json
 import math
 import os
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict, replace
+from collections.abc import Mapping
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 
-from ..profile.json_object import JsonObject
+from ..profile.json_object import JsonObject, unreadable
 from .cooling_model import (
-    ENDED_EARLY,
-    ENDED_EARLY_0_0_1,
     CoolingResult,
     CoolingStep,
     CoolingTestPlan,
@@ -24,7 +22,6 @@ from .cooling_model import (
     TemperatureLog,
     WhyLeftOut,
 )
-from .cooling_resume import FULL
 from .cooling_step import MeasuredStep
 
 FORMAT_VERSION = 2
@@ -54,13 +51,10 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
         "load_shares": _pairs(result.load_shares),
         "has_gpu": result.has_gpu,
         "gpu_sensor": result.gpu_sensor,
-        "maximums": None
-        if result.maximums is None
-        else {"known": _pairs(result.maximums)},
+        "maximums": {"known": _pairs(result.maximums)},
         "few_cores": None
         if result.few_cores is None
         else _few_cores_data(result.few_cores),
-        "up_to_limits": result.up_to_limits,
         "own_names": [
             {"identifier": sensor, "name": name}
             for sensor, name in result.own_names.items()
@@ -78,23 +72,9 @@ def save_cooling(result: CoolingResult, path: Path) -> None:
 
 def load_cooling(path: Path) -> CoolingResult:
     try:
-        data = JsonObject(json.loads(path.read_text(encoding="utf-8"))).filled(
-            {
-                "checks": [],
-                "checked": [],
-                "load_shares": [],
-                "has_gpu": None,
-                "gpu_sensor": "",
-                "maximums": None,
-                "few_cores": None,
-                "up_to_limits": False,
-                "own_names": [],
-                "sound_file": "",
-                "measured": "",
-            }
-        )
+        data = JsonObject(json.loads(path.read_text(encoding="utf-8")))
         version = data.integer("format_version")
-        if version not in (1, FORMAT_VERSION):
+        if version != FORMAT_VERSION:
             raise ValueError(f"it has format version {version}, not {FORMAT_VERSION}")
         sensors = data.many(
             "temperatures",
@@ -104,37 +84,25 @@ def load_cooling(path: Path) -> CoolingResult:
                 item.optional_number("limit_c"),
             ),
         )
+        (plan,) = data.many("plan", _plan)
         (everyday,) = data.many("everyday", _log)
-        notes = [str(note) for note in data.items("notes")]
-        if version == 1:
-            steps = data.many("steps", _step_of_version_1)
-            plan = _plan_of_version_1(steps, notes)
-            fans, left_out = dict[str, str](), list[LeftOutStep]()
-        else:
-            steps = data.many("steps", _step)
-            (plan,) = data.many("plan", _plan)
-            fans = dict(
-                data.many("fans", lambda f: (f.text("identifier"), f.text("name")))
-            )
-            left_out = data.many("left_out", _left_out)
         return CoolingResult(
             plan,
-            fans,
+            dict(data.many("fans", lambda f: (f.text("identifier"), f.text("name")))),
             {sensor: name for sensor, name, _ in sensors},
             {sensor: limit for sensor, _, limit in sensors if limit is not None},
-            steps,
+            data.many("steps", _step),
             everyday,
             data.many("load_rises", _log),
-            left_out,
-            notes,
+            data.many("left_out", _left_out),
+            [str(note) for note in data.items("notes")],
             data.many("checks", _step),
             _read_pairs(data, "checked"),
             _read_shares(data, "load_shares"),
-            data.optional_flag("has_gpu"),
+            data.flag("has_gpu"),
             data.text("gpu_sensor"),
-            data.optional("maximums", lambda known: _read_pairs(known, "known")),
+            data.inner("maximums", lambda known: _read_pairs(known, "known")),
             data.optional("few_cores", _few_cores),
-            data.flag("up_to_limits"),
             dict(
                 data.many("own_names", lambda s: (s.text("identifier"), s.text("name")))
             ),
@@ -142,7 +110,7 @@ def load_cooling(path: Path) -> CoolingResult:
             data.text("measured"),
         )
     except (TypeError, ValueError) as error:
-        raise ValueError(f"cannot read {path.name}: {error}") from error
+        raise unreadable(path, error) from error
 
 
 def _step_data(step: CoolingStep) -> dict[str, object]:
@@ -152,7 +120,6 @@ def _step_data(step: CoolingStep) -> dict[str, object]:
             "shares": _pairs(step.shares),
             "rpm": _pairs(step.rpm),
             "others": _pairs(step.others),
-            "pauses": step.pauses,
         }
     return {
         "loads": step.loads,
@@ -227,13 +194,20 @@ def _few_cores(data: JsonObject) -> FewCores:
 
 
 def _step(data: JsonObject) -> CoolingStep:
-    step = replace(
-        _step_of_version_1(data),
-        fan=data.optional_text("fan"),
-        asked=data.number("asked"),
-        power_change=_power_change(data.text("power_change")),
-        part=data.integer("part"),
+    step = CoolingStep(
+        _loads(data.items("loads")),
+        _read_pairs(data, "percents"),
+        _read_pairs(data, "temperatures"),
+        data.flag("settled"),
+        {_source(k): watts for k, watts in _read_pairs(data, "power_w").items()},
+        data.flag("steady"),
+        data.optional_text("fan"),
+        data.number("asked"),
+        _power_change(data.text("power_change")),
+        data.integer("part"),
     )
+    if not data.has("measured"):  # with the CPU load on a few cores
+        return step
 
     def measured(more: JsonObject) -> CoolingStep:
         return MeasuredStep(
@@ -250,28 +224,9 @@ def _step(data: JsonObject) -> CoolingStep:
             _read_shares(more, "shares"),
             _read_pairs(more, "rpm"),
             _read_pairs(more, "others"),
-            more.filled({"pauses": False}).flag("pauses"),
         )
 
-    # Files from before 0.1.0 do not have this.
-    return data.filled({"measured": None}).optional("measured", measured) or step
-
-
-def _step_of_version_1(data: JsonObject) -> CoolingStep:
-    percents = _read_pairs(data, "percents")
-    slowest = min(percents, key=percents.__getitem__, default=None)
-    if slowest is not None and percents[slowest] >= FULL:
-        slowest = None
-    return CoolingStep(
-        _loads(data.items("loads")),
-        percents,
-        _read_pairs(data, "temperatures"),
-        data.flag("settled"),
-        {_source(k): watts for k, watts in _read_pairs(data, "power_w").items()},
-        data.flag("steady"),
-        slowest,
-        FULL if slowest is None else percents[slowest],
-    )
+    return data.inner("measured", measured)
 
 
 def _loads(value: object) -> tuple[Load, ...]:
@@ -281,7 +236,6 @@ def _loads(value: object) -> tuple[Load, ...]:
 
 
 def _plan(data: JsonObject) -> CoolingTestPlan:
-    data = data.filled({"shared": []})
     return CoolingTestPlan(
         tuple(str(fan) for fan in data.items("fans")),
         tuple(_loads(item) for item in data.items("loads")),
@@ -292,19 +246,7 @@ def _plan(data: JsonObject) -> CoolingTestPlan:
     )
 
 
-def _plan_of_version_1(
-    steps: Sequence[CoolingStep], notes: Sequence[str]
-) -> CoolingTestPlan:
-    """It does not tell what was still to come."""
-    fans = dict.fromkeys(fan for step in steps for fan in step.percents)
-    loads = dict.fromkeys(step.loads for step in steps)
-    if any(note.startswith((ENDED_EARLY, ENDED_EARLY_0_0_1)) for note in notes):
-        loads |= dict.fromkeys(CoolingTestPlan.loads)
-    return CoolingTestPlan(tuple(fans), tuple(loads))
-
-
 def _left_out(data: JsonObject) -> LeftOutStep:
-    data = data.filled({"percents": [], "reached_c": 0.0, "part": 0})
     return LeftOutStep(
         _loads(data.items("loads")),
         data.text("fan"),

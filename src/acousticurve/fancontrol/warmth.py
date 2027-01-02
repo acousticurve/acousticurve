@@ -67,7 +67,7 @@ def part_of(temperature: Temperature) -> Part:
 
 def _board_part(name: str, own: str) -> Part:
     """name: with the board before it, or what people call it. own: only the sensor's.
-    Empty in older results."""
+    Empty where that is not known."""
     own = own or own_name(name)
     kind = board_kind(own)
     is_theirs = not name.endswith(own)

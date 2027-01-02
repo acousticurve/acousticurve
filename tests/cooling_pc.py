@@ -115,8 +115,8 @@ class SimulatedPC:
     chip_s: float = 3.0
     cooler_s: float = 60.0
     can: list[Load] = field(default_factory=lambda: ["cpu", "gpu", "ram"])
-    has_gpu: bool | None = True
-    """Whether Windows shows a separate one. None: nobody knows."""
+    has_gpu: bool = True
+    """Whether Windows shows a separate one."""
     active: tuple[Load, ...] = ()
     missing: set[str] = field(default_factory=set)
     """Temperatures that show nothing."""

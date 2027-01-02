@@ -60,8 +60,7 @@ def in_which(loads: Iterable[tuple[Load, ...]]) -> tuple[Load, ...] | None:
 
 def has_more_room(few: FewCores, limits: Mapping[str, float]) -> bool:
     """It was stopped below the limit of now, so nobody knows whether it gets hotter
-    than that. The limit was lower then, or the test is an older one, which stopped
-    before a limit."""
+    than that. The limit was lower then."""
     if not few.too_hot or few.too_hot not in limits:
         return False
     return few.reached_c < limits[few.too_hot]

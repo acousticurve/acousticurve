@@ -374,8 +374,8 @@ def _changed(
 
 
 def _fans_then(result: CoolingResult) -> set[str]:
-    """Also those that were not in the test. Empty if an earlier version made it, which
-    did not keep them."""
+    """Also those that were not in the test. Empty if the test kept no reading of any
+    fan."""
     steps = [s for s in (*result.steps, *result.checks) if isinstance(s, MeasuredStep)]
     others = {fan for step in steps for fan in (*step.rpm, *step.others)}
     return others | {*result.plan.fans} if others else set()

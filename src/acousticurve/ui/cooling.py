@@ -13,10 +13,10 @@ from ..fancontrol.guards import LIMIT_BELOW_C
 from ..fancontrol.maximum import without_entry
 from ..fancontrol.model import Fan, Readings, Temperature
 from ..measure.cooling import (
+    OVER_LIMIT,
     CoolingProgress,
     CoolingTestError,
     GpuTrouble,
-    is_about_heat,
 )
 from ..measure.cooling_model import CoolingResult, CoolingTestPlan
 from ..measure.cooling_resume import open_steps
@@ -58,7 +58,6 @@ from .cooling_results import (
     few_cores_message,
     is_unconfirmed,
     is_whole,
-    may_be_quieter,
     notes,
     spins_from,
     under_load,
@@ -111,8 +110,7 @@ _SOURCES = {"memory": ("RAM", "Memory"), "drives": ("drives", "Storage")}
 _NO_CURVES = Message(
     "problem",
     "This test gives no curves.",
-    "It did not measure a separate GPU under load, or it is from before AcoustiCurve "
-    "asked for one.",
+    "It did not measure a separate GPU under load.",
 )
 _CURVES_STAY = "Your curves are still there."
 _NO_SOUND = "Run the sound test first."
@@ -229,10 +227,6 @@ class Cooling:
         def loaded(latest: SavedCooling | None) -> None:
             if latest is None or self.result is not None or self.running is not None:
                 return
-            # Only older versions, which did not save the maximums, kept what people
-            # chose nowhere else.
-            if not self._limits.is_chosen and latest.result.maximums is None:
-                self._limits.remember(latest.result.limits)
             self.open(latest)
 
         worker.submit(self._services.load_latest, loaded, _logger.warning)
@@ -637,7 +631,7 @@ class Cooling:
         if sound is None or self._gpu.missing() or self._why_not_run() is not None:
             return None
         limits, air = self._limits_now(), self._fans.air_cooled
-        gpu = self._gpu.separate
+        gpu = self._gpu.separate is not False
         if self._goes_on and self.result is not None:
             if self._waiting() or self._ends_here:
                 return None
@@ -680,7 +674,7 @@ class Cooling:
             limits.by_sensor(found.with_board),
             sound,
             air_cooled=self._fans.air_cooled,
-            has_gpu=self._gpu.separate,
+            has_gpu=self._gpu.separate is not False,
             sound_file=self._sound_file(),
         )
 
@@ -999,7 +993,7 @@ class Cooling:
             text=text,
             next=way.next,
             messages=tuple(messages),
-            fans=fan_rows(result, fahrenheit=fahrenheit, spins=self._spins()),
+            fans=fan_rows(result, fahrenheit=fahrenheit),
             again=again,
             can_change_limits=self._can_change_limits(result, way),
             notes=notes(result, fahrenheit=fahrenheit),
@@ -1077,7 +1071,7 @@ class Cooling:
         return can_rise(too_close(why, names), limits, self._shown)
 
     def _with_advice(self, why: str, result: CoolingResult | None) -> str:
-        if not is_about_heat(why):
+        if OVER_LIMIT not in why:
             return why
         return f"{why} {heat_advice(self._rises(why, result))}"
 
@@ -1122,8 +1116,6 @@ class Cooling:
         if self.too_high(result):
             return self._way_to_go_on(result)
         if whole and result.checked:
-            if may_be_quieter(result) and self._fans.why_not_ready() is None:
-                return self._way_to_go_on(result)
             return Way(Next("Create curves"), "curves")
         if (why := self._fans.why_not_ready()) is not None:
             return Way(Next("Go to the Start page", why), "start")

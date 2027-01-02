@@ -146,23 +146,6 @@ def test_an_hour_of_temperatures_is_a_small_file(tmp_path: Path) -> None:
     assert path.stat().st_size < 50_000
 
 
-def test_an_older_file_has_no_room(tmp_path: Path) -> None:
-    path = tmp_path / "result.json"
-    save_profile(PROFILE, SPECTRA, path)
-    fields = json.loads(path.read_text(encoding="utf-8"))
-    for added in ("measured", "room_db", "full_speed_db", "dba_offset_db"):
-        del fields[added]
-    del fields["remaining"], fields["loudness_compares"], fields["surroundings"]
-    for added in ("ended", "ended_by", "unfinished", "heat", "temperatures", "pairs"):
-        del fields[added]
-    for added in ("silent", "followed", "alone"):
-        del fields["fans"][0][added]
-    path.write_text(json.dumps(fields), encoding="utf-8")
-    assert load_profile(path) == replace(
-        PROFILE, fans=[replace(FAN, followed=True, silent=[])]
-    )
-
-
 def test_a_crash_while_saving_leaves_the_earlier_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

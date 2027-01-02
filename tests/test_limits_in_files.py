@@ -17,8 +17,8 @@ from acousticurve.ui.cooling_limits import too_high
 def test_a_result_raises_no_limit_of_the_ram(limit: float) -> None:
     """The page allows 65 degrees."""
     found = list_temperatures(own_config(), sensors())
-    assert too_high({DIMM: 65.0}, found) == ((), ())
-    assert too_high({DIMM: limit}, found) != ((), ())
+    assert too_high({DIMM: 65.0}, found, {}) == ((), ())
+    assert too_high({DIMM: limit}, found, {}) != ((), ())
 
 
 def test_a_result_raises_no_limit_of_the_board() -> None:
@@ -30,8 +30,8 @@ def test_a_result_raises_no_limit_of_the_board() -> None:
         own_name="VRM",
         maximum_c=None,
     )
-    assert too_high({board.identifier: 97.0}, [board]) == ((), ())
-    assert too_high({board.identifier: 250.0}, [board]) != ((), ())
+    assert too_high({board.identifier: 97.0}, [board], {}) == ((), ())
+    assert too_high({board.identifier: 250.0}, [board], {}) != ((), ())
 
 
 @pytest.mark.parametrize("limit", [0.0, -5.0, 250.0])

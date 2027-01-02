@@ -49,7 +49,7 @@ def saved(
     *,
     keeps_rpm: bool = True,
 ) -> CoolingResult:
-    """keeps_rpm: not if an earlier version made the test."""
+    """keeps_rpm: not if the fans had none then."""
     steps = [step(p, {"in": intake[p], "out": exhaust[p]}) for p in intake]
     if not keeps_rpm:
         steps = [replace(one, rpm={}, others={}) for one in steps]
@@ -226,7 +226,7 @@ def test_a_fan_without_rpm_cannot_be_told(rpm: float | None) -> None:
 
 
 def test_a_fan_whose_rpm_the_app_reads_only_now_is_no_other_fan() -> None:
-    """Earlier versions did not know the sensors that FanControl pairs by itself."""
+    """FanControl may have paired it with its RPM sensor only since the test."""
     steps = [step(percent, {"out": rpm}) for percent, rpm in EXHAUST.items()]
     result = replace(saved(), steps=steps)
     found = fit_of(result, FANS, PARTS, now(**{"in": (40, 2500)}))
@@ -238,7 +238,7 @@ def test_a_fan_whose_rpm_the_app_reads_only_now_is_no_other_fan() -> None:
 
 
 def test_a_result_without_any_rpm_cannot_be_told() -> None:
-    """Of an earlier version, and of fans that had no RPM then."""
+    """Of fans that had no RPM then."""
     found = fit_of(saved(keeps_rpm=False), FANS, PARTS, now())
     assert found.answer == "cannot-tell" and len(found.why) == 2
     assert found.why[0].startswith("The tests have no RPM of Intake.")

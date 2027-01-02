@@ -867,8 +867,6 @@ test starts, and before curves can be saved:
 DiscreteGPU counts. An integrated GPU heats the CPU, whose temperature is watched. If the list cannot be read, the page
 asks "Does your PC have a separate GPU?". The answer is kept in the result as `has_gpu`.
 
-**Results from before this rule** have no `has_gpu`. Unless a GPU was heated in them, they give no curves.
-
 **A GPU that people read another way (2026-12-30).** Some turn FanControl's GPU sources off on purpose, as the GPU driver can
 answer so slowly under load that FanControl's fans stand still, and read the GPU with another program or a plugin.
 Nothing in FanControl then says which sensor that is. So where no source shows a separate GPU, the page lists the
@@ -918,9 +916,7 @@ limit a test is given:
 - New curves reach 100% at 3 °C above the limit, so at most 2 °C below the maximum.
 - A saved result whose limit is less than 5 °C below the maximum known now gives no curves until the new speeds were
   tried again with a lower limit. The same goes for a limit that only a known maximum allows, once nobody knows it any
-  more. For that, a result keeps the maximums of its time. Results of older versions have none, and still count up to
-  85 °C: only an NVIDIA driver allowed more than the usual 80 °C for a GPU then, and it gave 85 °C for a card with 95
-  °C.
+  more. For that, a result keeps the maximums of its time.
 - If FanControl already uses such curves, the Curves page says so and names the config to go back to. After a restart of the
   app it can only say that the config in use is one of ours, not from which test.
 - An AI assistant can only lower limits, for the test that it asked for. No request can change the choice or enter a maximum.
@@ -1015,8 +1011,7 @@ more, 1.4 to 1.8 times the sum of the single steps.
 **The model.** One number per fan, never below 0: what it adds is in proportion to 1/speed. On 300 simulated PCs this
 was as good as forms in which effects multiply or airflows add up, and one more number for how the fans add up made the
 error at most 8% smaller. Where a combination was measured, the measurement counts. A speed that was left out for heat
-counts as "at least that warm". A load without a shared step is calculated as before, so older results give the same
-curves.
+counts as "at least that warm". A load without a shared step is calculated as before.
 
 **Simulated** with `tests/cooling_designs.py`: the real test, search, check and curves on random PCs like the typical
 ones of the tests, with two to eight fans that share airflow in four ways, 0.4 °C of noise, a room that changes, and
@@ -1185,7 +1180,7 @@ Interface between the two halves, in `src/acousticurve/pairs.py`:
 
 ```python
 @dataclass(frozen=True)
-class ListenedPair:            # Profile.pairs, a list; [] in older results
+class ListenedPair:            # Profile.pairs, a list
     fans: tuple[str, str]      # identifiers
     percents: tuple[float, float]
     freq_hz: float             # of the louder tone
@@ -1351,7 +1346,8 @@ limit, the fans speed up to 100%."
 - *The start* has not changed: every part 10 °C below its limit.
 - *The choices are gone.* The Curves page shows the limits with the expected temperatures, and **Change the limits**. Low,
   Medium and High limits stay as suggestions. An assistant saves "the curves", without an option, and cannot raise a limit.
-- *Older results* load. If their speeds were confirmed some degrees below every limit, the pages offer to check slower ones.
+- *Older results* do not load from version 0.1.5 on, unless they have every value that is saved today (those of 0.1.2 and
+  later do). The pages say how many cannot be read, and the files stay.
 
 Simulated on 300 PCs that were not used for any choice, half of them with limits that were lowered by 1 to 12 °C, and a quick
 test each. The curves then ran on the 84 PCs of the first 96 that both versions confirmed:
@@ -1748,9 +1744,7 @@ limits, begins a new file once it has measured something, and the one before sta
 their own each time. A test that was stopped during its check, before any speeds were confirmed, goes on in its file as well.
 
 **What belongs together.** A cooling result keeps the file name of its sound test, and a saved config those of both tests, in
-the app's own folder. For older files: the newest sound test from before the cooling test that has all its fans. An earlier
-version wrote a later check into the same file, so the day in its name counts and not only the time of the file. If there is
-none, the entry says so and can only be looked at. An older config names no tests, and nobody guesses them.
+the app's own folder. If the sound test is gone, the entry says so and can only be looked at. Nobody guesses another one.
 
 **The list** never keeps the spectra (20 MB each) and reads a file again only when it has changed: 100 results took 1.1 s the
 first time and 3 ms after that. The names and what was opened last are in `saved-results.json`. The name that people gave a

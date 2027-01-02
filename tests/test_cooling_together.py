@@ -66,7 +66,7 @@ def test_both_tests_slow_all_fans_together_first() -> None:
 
 def test_a_single_fan_has_no_others_to_slow() -> None:
     assert not CoolingTestPlan.quick(FANS[:1]).slows_together
-    assert not CoolingTestPlan(FANS).slows_together, "a plan of an older version"
+    assert not CoolingTestPlan(FANS).slows_together, "a plan without a shared speed"
 
 
 @pytest.mark.parametrize(

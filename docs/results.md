@@ -26,8 +26,7 @@ noise masks the fans. Levels are relative to the loudest signal the microphone c
 has several sensors, the hottest one is shown. The shaded areas show what the selected fans were doing: all at full
 speed, all stopped, or one of them being measured (with its name). Above the dashed line, overheat protection for the
 CPU speeds the fans up. A warning icon marks the moments when that happened. Temperatures can also drop while the fans
-are stopped, because the load on the PC changes. The same chart is shown live on the Sound test page. Older results
-don't have it.
+are stopped, because the load on the PC changes. The same chart is shown live on the Sound test page.
 
 ## How loud each fan is
 
@@ -54,9 +53,8 @@ microphone measures louder, so this may be different where you sit. This line on
 Differences below 3 dB are shown as "about as loud".
 
 If the microphone or the background noise changed between two parts of a test, fans aren't compared with each other or
-with the background noise. Each fan is then only compared with its own slowest speed. The same applies to older results
-without a background noise recording. If the microphone may have filtered out steady noise, a warning tells you, and the
-fans may be louder than shown.
+with the background noise. Each fan is then only compared with its own slowest speed. If the microphone may have filtered
+out steady noise, a warning tells you, and the fans may be louder than shown.
 
 ## Open an earlier result
 

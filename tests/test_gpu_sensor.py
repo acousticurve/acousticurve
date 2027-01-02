@@ -117,14 +117,6 @@ def test_people_are_told_about_their_gpu_not_about_a_plugin() -> None:
     assert not any("Virtual 1" in message for message in seen)
 
 
-def test_results_from_before_have_no_such_sensor(tmp_path: Path) -> None:
-    path = tmp_path / "it.json"
-    save_cooling(run(SimulatedPC()), path)
-    text = path.read_text(encoding="utf-8").replace('"gpu_sensor": ""', '"other": ""')
-    path.write_text(text, encoding="utf-8")
-    assert load_cooling(path).gpu_sensor == ""
-
-
 def test_another_sensor_does_not_share_a_curve_with_it() -> None:
     result = run(plugin_pc())
     second = "Plugin/some-program/2"
