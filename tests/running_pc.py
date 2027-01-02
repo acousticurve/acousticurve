@@ -106,7 +106,7 @@ class RunningPC:
     def record(self, seconds: float) -> tuple[Floats, int]:
         whole = max(int(seconds), 1)
         sound = fan_sound(0, 9, self._takes % 4, whole, hums=False).copy()
-        sound += room_rumble(self._takes, len(sound))
+        sound += room_rumble(self._takes % 5, len(sound))
         for number, fan in enumerate(self.pc.fans):
             percent = self._runs_at(fan)
             if percent:

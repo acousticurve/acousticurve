@@ -79,11 +79,11 @@ class Part:
 
     def aims(self, shares: Shares, percent: Mapping[str, float]) -> list[float]:
         slower = sum(
-            share * (1 - percent[fan] / FULL) for fan, share in self.fans.items()
+            [share * (1 - percent[fan] / FULL) for fan, share in self.fans.items()]
         )
         return [
-            sum(self.chip.get(load, 0) * much for load, much in shares.items()),
-            sum(self.cooler.get(load, 0) * much for load, much in shares.items())
+            sum([self.chip.get(load, 0) * much for load, much in shares.items()]),
+            sum([self.cooler.get(load, 0) * much for load, much in shares.items()])
             * (1 + slower),
         ]
 
@@ -177,6 +177,10 @@ class SimulatedPC:
         self._card_at = -math.inf
         """When the graphics card last had something to do."""
         self.heat = {part: [0.0, 0.0] for part in self.parts}
+        self._aims: dict[str, list[float]] = {}
+        """Where the heat of each part is going."""
+        self._aims_for: object = None
+        """What these depend on."""
         self._shown: dict[str, tuple[float, float]] = {}
         """When each temperature was last read, and what it was."""
         self._guards: dict[str, float] = {}
@@ -187,25 +191,48 @@ class SimulatedPC:
 
     def sleep(self, seconds: float) -> None:
         self.now += seconds
-        for due in [due for due in self.at if due <= self.now]:
-            self.at.pop(due)()
-        for fan, percent in self._wanted().items():
-            most = self.slew * seconds
-            self._gets[fan] += max(-most, min(most, percent - self._gets[fan]))
-            needs = self.stops_below if self._turns[fan] else self.starts_at
-            self._turns[fan] = self._gets[fan] >= needs.get(fan, 0)
+        if self.at:
+            for due in [due for due in self.at if due <= self.now]:
+                self.at.pop(due)()
+        wanted = self._wanted()
+        if wanted != self._gets or self.stops_below or self.starts_at:
+            for fan, percent in wanted.items():
+                most = self.slew * seconds
+                self._gets[fan] += max(-most, min(most, percent - self._gets[fan]))
+                needs = self.stops_below if self._turns[fan] else self.starts_at
+                self._turns[fan] = self._gets[fan] >= needs.get(fan, 0)
         if "gpu" in self.active:
             self._card_at = self.now
+        actual = wanted if self.slew == math.inf else self._gets
+        blows = {f: p if self._turns[f] else 0 for f, p in actual.items()}
+        # A test of hours sleeps a hundred thousand times, and little changes.
+        now = blows, self.runs, self.busy, self.extra_w, self.parts
+        if now != self._aims_for:
+            self._aims = self._find_aims(blows)
+            self._aims_for = (
+                blows,
+                dict(self.runs),
+                self.busy,
+                dict(self.extra_w),
+                dict(self.parts),
+            )
+        chip = min(seconds / self.chip_s, 1.0)
+        cooler = min(seconds / self.cooler_s, 1.0)
+        for key, aims in self._aims.items():
+            heat = self.heat[key]
+            heat[0] += (aims[0] - heat[0]) * chip
+            heat[1] += (aims[1] - heat[1]) * cooler
+
+    def _find_aims(self, blows: Mapping[str, float]) -> dict[str, list[float]]:
+        found: dict[str, list[float]] = {}
         for key, part in self.parts.items():
-            blows = {f: p if self._turns[f] else 0 for f, p in self.actual().items()}
             aims = part.aims(self.cores.heats(self.runs, self.busy), blows)
             aims[0] += part.spot_c * self.cores.more_w(self.runs, self.busy)
             aims[1] += _WARMER_PER_WATT * sum(
                 watts for source, watts in self.extra_w.items() if source == key
             )
-            for i, slowness in enumerate((self.chip_s, self.cooler_s)):
-                share = min(seconds / slowness, 1.0)
-                self.heat[key][i] += (aims[i] - self.heat[key][i]) * share
+            found[key] = aims
+        return found
 
     def actual(self) -> dict[str, float]:
         """What FanControl shows. On most boards that is at once what was asked."""
@@ -228,9 +255,12 @@ class SimulatedPC:
         return min(max([0.0, *asked]), FULL)
 
     def rpm(self, fan: str) -> float | None:
+        return self._rpm(fan, self.actual())
+
+    def _rpm(self, fan: str, actual: Mapping[str, float]) -> float | None:
         if fan in self.no_rpm:
             return None
-        return _RPM_PER_PERCENT * self.actual()[fan] if self._turns[fan] else 0.0
+        return _RPM_PER_PERCENT * actual[fan] if self._turns[fan] else 0.0
 
     def steady(
         self, loads: Sequence[Load], percent: Mapping[str, float]
@@ -282,8 +312,9 @@ class SimulatedPC:
         }
         shown = self.power or self.steady_power
         power = {source: shown(source) for source in ("cpu", "gpu")}
-        rpm = {fan: self.rpm(fan) for fan in self.names}
-        return Readings(rpm, self.actual(), temperatures, power)
+        actual = self.actual()
+        rpm = {fan: self._rpm(fan, actual) for fan in self.names}
+        return Readings(rpm, actual, temperatures, power)
 
     def _is_missing(self, key: str) -> bool:
         asleep = self.card_sleeps and self.now - self._card_at > _AWAKE_S

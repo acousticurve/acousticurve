@@ -19,13 +19,19 @@ concurrency:
 
 jobs:
   checks:
-    name: ${{ matrix.system }}
+    name: ${{ matrix.system }}, part ${{ matrix.part }} of ${{ matrix.of }}
     strategy:
       fail-fast: false
-      matrix:
-        system: [ubuntu-latest, windows-latest]
+      matrix: # the parts of the tests, each on a machine of its own; Windows is slower
+        include:
+          - { system: ubuntu-latest, part: 1, of: 2 }
+          - { system: ubuntu-latest, part: 2, of: 2 }
+          - { system: windows-latest, part: 1, of: 4 }
+          - { system: windows-latest, part: 2, of: 4 }
+          - { system: windows-latest, part: 3, of: 4 }
+          - { system: windows-latest, part: 4, of: 4 }
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 60
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -33,6 +39,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # with what a pull request changes
+      - name: See whether a pull request only changes the docs
+        id: change
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --name-only HEAD^1 | grep -qvE '^(docs/|[^/]+\.md$)'; then
+            echo "only=docs" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install what Qt needs
         if: runner.os == 'Linux'
         run: |
@@ -44,11 +58,39 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run --locked ruff check
-      - run: uv run --locked ruff format --check
-      - run: uv run --locked pyrefly check
+      - if: matrix.part == 1
+        run: uv run --locked ruff check
+      - if: matrix.part == 1
+        run: uv run --locked ruff format --check
+      - if: matrix.part == 1
+        run: uv run --locked pyrefly check
       - name: qmllint
+        if: matrix.part == 1
         run: >-
           uv run --locked pyside6-qmllint --max-warnings 0
           -i src/acousticurve/ui/qml/qmldir src/acousticurve/ui/qml/*.qml
-      - run: uv run --locked pytest
+      - name: The tests of the docs
+        if: steps.change.outputs.only == 'docs'
+        run: uv run --locked pytest --part ${{ matrix.part }}/${{ matrix.of }} tests/test_docs.py tests/test_draw_docs.py
+      # A push to main always runs every test: GitHub drops a run that still waits when the
+      # next push comes, and that one may only change the docs.
+      - name: This part of the tests, and the slowest of them
+        if: steps.change.outputs.only != 'docs'
+        run: uv run --locked pytest --part ${{ matrix.part }}/${{ matrix.of }} --durations=20
+
+  # The rules of main ask for these two names, however many parts there are.
+  all:
+    name: ${{ matrix.system }}
+    needs: checks
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, windows-latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part on both systems has passed
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.checks.result }}
