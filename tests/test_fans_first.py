@@ -175,5 +175,6 @@ def test_the_fans_come_back_at_once(app: App, way: str) -> None:
     while not app.fans_are_back():
         assert time.monotonic() - asked < 5
         time.sleep(0.01)
-    if closes.is_alive():
-        closes.join()  # app closes the session too, and the app does that only once
+    app.release.set()
+    if closes.ident is not None:
+        closes.join()  # the fixture closes the session too, and two at once cannot be
