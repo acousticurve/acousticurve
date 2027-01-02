@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
@@ -528,6 +529,12 @@ class _Sound:
         self._at = 0
         self._phases: dict[tuple[str, float, int], float] = {}
 
+    def apart(self) -> _Sound:
+        """The same sound, which goes on by itself."""
+        other = copy(self)
+        other._phases = {}
+        return other
+
     def render(
         self,
         count: int,
@@ -579,6 +586,8 @@ class _DemoMicrophone:
         self._on_block = on_block
         self._pc = pc
         self._recorded = _Sound(pc.fans, seed=2)
+        self._looks = self._recorded.apart()
+        """Short pieces, so that a result does not depend on how many there were."""
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._play, daemon=True)
         self._thread.start()
@@ -597,8 +606,8 @@ class _DemoMicrophone:
         if self._pc.deaf:
             percents = dict.fromkeys(percents, 0.0)
         pc = self._pc
-        sound = self._recorded.render(count, percents, pc.far_db, in_air=pc.in_air)
-        return sound, _RATE
+        sound = self._recorded if seconds > 1 else self._looks
+        return sound.render(count, percents, pc.far_db, in_air=pc.in_air), _RATE
 
     def stop(self) -> None:
         self._stop.set()
