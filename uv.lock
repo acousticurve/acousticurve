@@ -16,7 +16,7 @@ wheels = [
 
 [[package]]
 name = "acousticurve"
-version = "0.1.3"
+version = "0.1.4"
 source = { editable = "." }
 dependencies = [
     { name = "audio-hotplug", marker = "sys_platform == 'win32'" },
