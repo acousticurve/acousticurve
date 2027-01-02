@@ -1,12 +1,19 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace, TracebackType
+from typing import Self
 
 import pytest
 from fake_fancontrol import Clock, FakeFanControl, FakeStartup
 
-from acousticurve.fancontrol import restart, restore
+from acousticurve.fancontrol import restart, restore, startup
 from acousticurve.fancontrol.restore import Session, save_session, state_path
+from acousticurve.fancontrol.startup import RunKey
+
+ADD, REMOVE = RunKey.add, RunKey.remove
+"""Before conftest.py takes them away from every test."""
 
 
 @pytest.fixture
@@ -170,3 +177,77 @@ def test_a_command_too_long_for_windows_is_not_registered(
     assert not restart.prepare(state, startup)
     assert startup.command is None
     assert "too long" in caplog.text
+
+
+def test_the_users_config_is_on_the_disk_before_a_test_relies_on_it(
+    pc: Restarted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without that, a power cut can leave an empty file, and nobody knows which config
+    to load."""
+    done: list[object] = []
+    replace = os.replace
+
+    def fsync(file: int) -> None:
+        done.append(os.fstat(file).st_size)
+
+    def rename(old: Path, new: Path) -> None:
+        done.append(new)
+        replace(old, new)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", rename)
+    save_session(pc.state, pc.session)
+    assert done == [pc.state.stat().st_size, pc.state]
+
+
+class FakeRunKey:
+    """Windows' list of what starts at sign-in. No test touches the real one."""
+
+    def __init__(self) -> None:
+        self.commands: dict[str, str] = {}
+
+    def open(self, *_: object) -> Self:
+        return self
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None: ...
+
+    def set(self, _key: Self, name: str, _zero: int, _kind: int, command: str) -> None:
+        self.commands[name] = command
+
+    def flush(self, _key: Self) -> None: ...
+
+    def delete(self, _key: Self, name: str) -> None:
+        if name not in self.commands:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+        del self.commands[name]
+
+
+def test_windows_starts_the_restore_until_the_fans_are_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = FakeRunKey()
+    winreg = SimpleNamespace(
+        HKEY_CURRENT_USER=1,
+        KEY_SET_VALUE=2,
+        REG_SZ=1,
+        CreateKey=key.open,
+        OpenKey=key.open,
+        SetValueEx=key.set,
+        FlushKey=key.flush,
+        DeleteValue=key.delete,
+    )
+    monkeypatch.setitem(sys.modules, "winreg", winreg)
+    monkeypatch.setattr(startup, "sys", SimpleNamespace(platform="win32"))
+    ADD(RunKey(), "the restore")
+    assert [*key.commands.values()] == ["the restore"]
+    REMOVE(RunKey())
+    REMOVE(RunKey())  # there may be none
+    assert key.commands == {}
