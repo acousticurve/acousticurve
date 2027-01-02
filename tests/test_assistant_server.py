@@ -27,7 +27,7 @@ from acousticurve.assistant.server import make_server
 from acousticurve.settings import Settings, save_settings
 from acousticurve.ui.session import Session
 
-pytestmark = pytest.mark.usefixtures("application")
+pytestmark = pytest.mark.usefixtures("application", "clockwork")
 
 type Mode = Literal["2026-07-28", "legacy"]
 type Talk[T] = Callable[[Client], Awaitable[T]]

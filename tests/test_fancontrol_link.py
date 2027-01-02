@@ -1462,10 +1462,10 @@ def test_a_locked_file_does_not_hide_that_the_fans_are_back(
             raise PermissionError(13, "Access is denied")
         unlink(self, missing_ok)
 
-    monkeypatch.setattr(Path, "unlink", locked)
-    setup.link.end()
-    assert setup.fake.current_config() == setup.fake.config
-    monkeypatch.undo()
+    with monkeypatch.context() as meanwhile:
+        meanwhile.setattr(Path, "unlink", locked)
+        setup.link.end()
+        assert setup.fake.current_config() == setup.fake.config
     # The file that is left does no harm to the next test.
     setup.new_link().begin([EXHAUST], 0)
     assert len(setup.fake.loads) == 3

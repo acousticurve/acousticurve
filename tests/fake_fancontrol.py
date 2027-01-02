@@ -6,7 +6,7 @@ What it has loaded is kept in a file, so a second process sees the same FanContr
 import json
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import replace
+from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 
@@ -200,9 +200,10 @@ class FakeFanControl:
 
     @property
     def loads(self) -> list[Path]:
-        if not self._log.exists():
+        try:
+            return [Path(p) for p in _read(self._log).splitlines()]
+        except FileNotFoundError:
             return []
-        return [Path(p) for p in self._log.read_text(encoding="utf-8").splitlines()]
 
     def set_value(self, identifier: str, value: float | None) -> None:
         old = self._sensors[identifier]
@@ -230,7 +231,10 @@ class FakeFanControl:
         self._updates += not self.frozen
         clock = Sensor("/amdcpu/0/clock/1", "Frequency", "Core", "", self._updates)
         shown = self.values(self._sensors)
-        now = [replace(s, value=shown[i]) for i, s in self._sensors.items()]
+        now = [
+            Sensor(i, s.kind, s.name, s.origin, shown[i])
+            for i, s in self._sensors.items()
+        ]
         return [*now, clock]
 
     def values(self, identifiers: Iterable[str]) -> dict[str, float | None]:
@@ -242,7 +246,8 @@ class FakeFanControl:
 
     def current_config(self) -> Path:
         self._check()
-        return self.loads[-1] if self.loads else self.config
+        loads = self.loads
+        return loads[-1] if loads else self.config
 
     def remembered_config(self) -> Path | None:
         if self.unreadable:
@@ -274,8 +279,7 @@ class FakeFanControl:
 
     def _commands(self) -> dict[str, float]:
         """What each control on a curve gets from the loaded config."""
-        text = self.current_config().read_text(encoding="utf-8-sig")
-        config = json.loads(text)["FanControl"]
+        config = _parsed(_read(self.current_config()))["FanControl"]
         curves = {c["Name"]: c for c in config["FanCurves"]}
         files = {
             c["Identifier"]: Path(c["FileFullName"])
@@ -287,10 +291,11 @@ class FakeFanControl:
         controls = {c["Identifier"]: c for c in config["Controls"]}
 
         def temperature(identifier: str) -> float | None:
-            if identifier in files and not files[identifier].exists():
-                return None
             if identifier in files:
-                return float(files[identifier].read_text(encoding="ascii"))
+                try:
+                    return float(_read(files[identifier]))
+                except FileNotFoundError:
+                    return None
             if identifier in controls:
                 return command(identifier)
             known = self._sensors.get(identifier)
@@ -301,6 +306,7 @@ class FakeFanControl:
             values = [temperature(p["Identifier"]) for p in parts if p]
             return max((v for v in values if v is not None), default=None)
 
+        @lru_cache(None)  # many fans share the curves of the overheat protection
         def follow(name: str) -> float | None:
             """None without a value: a mix goes on with its other curves."""
             curve = curves.get(name, {})
@@ -323,8 +329,7 @@ class FakeFanControl:
             celsius = temperature(source.get("Identifier", ""))
             if celsius is None:
                 return None
-            points = [tuple(float(n) for n in p.split(",")) for p in curve["Points"]]
-            return _between(points, celsius)
+            return _between(_points(*curve["Points"]), celsius)
 
         def command(identifier: str) -> float | None:
             control = controls.get(identifier)
@@ -349,6 +354,21 @@ class FakeFanControl:
             and (c["SelectedFanCurve"] or {}).get("Name") in curves
         }
         return {fan: percent for fan, percent in asked.items() if percent is not None}
+
+
+_parsed = lru_cache(maxsize=32)(json.loads)
+"""The same text gives the same config. Nobody here changes what it returns."""
+
+
+def _read(path: Path) -> str:
+    """Every time, as FanControl does: tests and a second process write these files."""
+    with path.open("rb", buffering=0) as file:
+        return file.read().decode("utf-8-sig")
+
+
+@lru_cache(maxsize=512)
+def _points(*texts: str) -> list[tuple[float, ...]]:
+    return [tuple(float(n) for n in text.split(",")) for text in texts]
 
 
 _MIXES: tuple[Callable[[Sequence[float]], float], ...] = (
