@@ -154,6 +154,27 @@ def test_one_that_is_gone_is_looked_for_before_it_starts(rig: Rig) -> None:
     assert [m.name for m in rig.opened] == [UMIK.name]
 
 
+def test_a_press_on_one_that_was_just_pulled_out_ends_the_other_first(
+    rig: Rig,
+) -> None:
+    """The library must not start again under a microphone that is still open."""
+    use_umik(rig)
+    rig.session.choose_device(0)
+    rig.session.show("microphone")
+    rig.listen()
+    rig.answers_refresh.clear()
+    plug(rig, WEBCAM)
+    rig.until(lambda: rig.refreshed == 2)
+    rig.session.choose_device(1)  # it is still in the list
+    rig.answers_refresh.set()
+    rig.until(lambda: rig.refreshed == 3)
+    settled(rig, 3)
+    assert all(microphone.stopped for microphone in rig.opened)
+    assert page(rig).state == "off"
+    assert "not connected" in page(rig).message.text
+    assert rig.session.microphone_page().next.enabled is False
+
+
 def test_refresh_gives_up_on_one_that_is_gone(rig: Rig) -> None:
     use_umik(rig)
     plug(rig, WEBCAM)

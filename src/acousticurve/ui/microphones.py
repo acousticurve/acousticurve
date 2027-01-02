@@ -77,6 +77,10 @@ type MicrophoneState = Literal["off", "busy", "on"]
 _logger = logging.getLogger(__name__)
 
 
+def _nothing(_: str | None) -> None:
+    """One that is gone may not stop either, which is of no use to people."""
+
+
 class Microphones:
     """Belongs to the window's thread, like the session."""
 
@@ -212,9 +216,10 @@ class Microphones:
         if self.state == "busy" or device is None:
             return
         if self._looking or self._is_gone:
-            # Its number is only known after a look.
+            # Its number is only known after a look, which starts the library again.
+            if (other := self._let_go()) is not None:
+                self._worker.submit(other.stop, _nothing, _nothing)
             self._start_after = True
-            self.state = "busy"
             self._look()
             return
         old = self._let_go()
