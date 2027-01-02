@@ -4,9 +4,10 @@ import math
 from pathlib import Path
 
 import pytest
-from fake_fancontrol import EXHAUST
+from fake_fancontrol import EXHAUST, Clock
 from test_fancontrol_link import Setup
 
+from acousticurve.fancontrol import restore
 from acousticurve.fancontrol.config import objects, section
 from acousticurve.fancontrol.guards import (
     LONG_TEST_BAND_C,
@@ -88,7 +89,10 @@ def test_the_tests_own_config_lets_a_part_stay_at_its_limit(
 
 
 @pytest.fixture
-def setup(tmp_path: Path) -> Setup:
+def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
+    clock = Clock()
+    monkeypatch.setattr(restore, "sleep", clock.sleep)
+    monkeypatch.setattr(restore, "monotonic", clock)
     setup = Setup(tmp_path)
     for number, name, value in (
         (2, "Core (Tctl/Tdie)", 50.0),

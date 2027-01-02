@@ -1,5 +1,5 @@
 # Builds the portable zip and tries the packaged program. A tag such as v0.0.1 also
-# makes a draft pre-release with it, which a person looks at and publishes. Started by
+# makes a draft release with it, which a person looks at and publishes. Started by
 # hand, it only builds.
 name: Package
 
@@ -83,6 +83,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft --prerelease \
-            --title "AcoustiCurve $version" \
-            --notes-file "docs/release-notes/$version.md"
+          python3 packaging/notes.py "docs/release-notes/$version.md" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft \
+            --title "AcoustiCurve $version" --notes-file notes.md

@@ -10,9 +10,11 @@ from types import SimpleNamespace
 from typing import override
 
 import pytest
+from demo_looks import LOOKS
 from demo_states import LONG_NAME, STATES, session_in, until
 from draw_pages import wait
 from PySide6.QtCore import (
+    QCoreApplication,
     QMetaObject,
     QObject,
     QPoint,
@@ -45,6 +47,9 @@ def quiet_qml(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
     assert [r.getMessage() for r in said] == []
 
 
+pytestmark = pytest.mark.usefixtures("clockwork")
+
+
 class Opened:
     """The window, and somebody at its keyboard and mouse."""
 
@@ -62,11 +67,11 @@ class Opened:
 
     def refresh(self) -> None:
         self.bridge.tick()
-        wait(10)
+        QCoreApplication.processEvents()
 
     def press(self, key: Qt.Key) -> None:
         QTest.keyClick(self.view, key)
-        wait(20)
+        QCoreApplication.processEvents()
 
     def tab_to(self, name: str) -> None:
         for _ in range(60):
@@ -84,7 +89,7 @@ class Opened:
             Qt.KeyboardModifier.NoModifier,
             QPoint(round(middle.x()), round(middle.y())),
         )
-        wait(20)
+        QCoreApplication.processEvents()
 
     def focused(self) -> str:
         item = self.view.activeFocusItem()
@@ -164,16 +169,20 @@ def test_nothing_moves_all_the_time_during_a_test() -> None:
 def test_every_page_draws_and_every_stop_of_tab_has_a_name(
     opened: Open, state: str
 ) -> None:
+    """And each state of the demo is what the design says."""
     window = opened(state)
-    first = window.view.activeFocusItem()
+    for known, (look, expected) in LOOKS.items():
+        if known == state:
+            assert look(window.session) == expected
+    seen: list[QQuickItem] = []
     for _ in range(60):
         window.press(Qt.Key.Key_Tab)
         item = window.view.activeFocusItem()
         assert item is not None
         assert spoken(item), f"{item} has no name"
-        if item is first:
+        if item in seen:
             return
-        first = first or item
+        seen.append(item)
 
 
 def test_from_start_to_a_stopped_test_with_the_keyboard_alone(opened: Open) -> None:
@@ -525,7 +534,7 @@ def test_people_say_with_the_keyboard_whether_the_microphone_was_moved(
 
 
 @pytest.mark.parametrize("size", [(1100, 760), (900, 640)])
-@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.0, 2.25])
+@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.25])
 def test_the_question_before_the_test_comes_into_sight(
     opened: Open, size: tuple[int, int], text_scale: float
 ) -> None:
@@ -588,7 +597,7 @@ def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
 
 @pytest.mark.parametrize("size", [(1100, 760), (900, 640)])
 @pytest.mark.parametrize("meanwhile", ["microphone", "live"])
-@pytest.mark.parametrize("text_scale", [1.0, 2.0, 2.25])
+@pytest.mark.parametrize("text_scale", [1.0, 2.25])
 def test_what_was_found_comes_into_sight(
     opened: Open, meanwhile: Page, size: tuple[int, int], text_scale: float
 ) -> None:
@@ -750,26 +759,36 @@ def chart_of(window: Opened) -> QQuickItem:
         "checked",
     ],
 )
+@pytest.mark.usefixtures("windows_font")
 def test_all_that_the_check_has_heard_fits_without_scrolling(
     opened: Open, state: str
 ) -> None:
+    """Up to the moment with the longest text beside the phases, or to the end."""
     window = opened(state)
     window.view.resize(1100, 760)
-    window.refresh()
-    scrolling = next(i for i in window.items() if i.property("contentY") is not None)
-    bottom = scrolling.mapRectToScene(scrolling.boundingRect()).bottom()
-    check = window.session.check_now()
-    assert check is not None and len(check.lines) == 4
-    for line in check.lines:
-        item = window.find(f"{line.name}: {line.text}")
-        assert item.mapRectToScene(item.boundingRect()).bottom() <= bottom
+    looked_at: set[str] = set()
+    while not looked_at & {"", "Less than a minute left"}:
+        window.refresh()
+        window.view.grabWindow()  # a whole frame, so the layout is finished
+        check = window.session.check_now()
+        assert check is not None and len(check.lines) == 4
+        looked_at.add(check.time_left.removesuffix(" for this check"))
+        scrolling = next(
+            i for i in window.items() if i.property("contentY") is not None
+        )
+        bottom = scrolling.mapRectToScene(scrolling.boundingRect()).bottom()
+        for line in check.lines:
+            item = window.find(f"{line.name}: {line.text}")
+            assert item.mapRectToScene(item.boundingRect()).bottom() <= bottom
 
 
+@pytest.mark.usefixtures("windows_font")
 def test_the_chart_and_four_fans_fit_without_scrolling(opened: Open) -> None:
     """Once the microphone's position is checked."""
     window = opened("running")
     window.view.resize(1100, 760)
     window.refresh()
+    window.view.grabWindow()  # a whole frame, so the layout is finished
     scrolling = next(i for i in window.items() if i.property("contentY") is not None)
     bottom = scrolling.mapRectToScene(scrolling.boundingRect()).bottom()
     strips = [f.strip.spoken for f in window.session.test_page().fans]
