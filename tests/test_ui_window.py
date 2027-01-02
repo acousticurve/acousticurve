@@ -529,7 +529,7 @@ def test_people_say_with_the_keyboard_whether_the_microphone_was_moved(
         return titles[-1].startswith("Measuring")
 
     window.until(measures)
-    assert ("Checking your microphone" in titles) == answer.startswith("No")
+    assert ("Position the microphone" in titles) == answer.startswith("No")
     assert window.focused() not in ("Stop the test", "")
 
 
@@ -573,7 +573,7 @@ def test_why_the_fans_still_run_is_said_once_and_above_the_hints(
     window.view.resize(1100, 760)
     window.refresh()
     (why,) = [name for name in window.names() if "full speed" in name]
-    assert "on purpose until you press a button" in why
+    assert "on purpose while you move the microphone" in why
     check = window.session.microphone_page().check
     assert check is not None
     place = window.session.test_page().place or check.place
@@ -780,6 +780,47 @@ def test_all_that_the_check_has_heard_fits_without_scrolling(
         for line in check.lines:
             item = window.find(f"{line.name}: {line.text}")
             assert item.mapRectToScene(item.boundingRect()).bottom() <= bottom
+
+
+POSITIONS = (
+    "position-first",
+    "position-ready",
+    "position-air",
+    "position-moved",
+    "test-position",
+)
+
+
+@pytest.mark.parametrize("state", POSITIONS)
+@pytest.mark.usefixtures("windows_font")
+def test_all_that_helps_to_position_it_fits_without_scrolling(
+    opened: Open, state: str
+) -> None:
+    window = opened(state)
+    window.view.resize(1100, 760)
+    window.refresh()
+    window.view.grabWindow()
+    check = window.session.check_now()
+    assert check is not None
+    scrolling = next(i for i in window.items() if i.property("contentY") is not None)
+    bottom = scrolling.mapRectToScene(scrolling.boundingRect()).bottom()
+    lines = [f"{line.name}: {line.text}" for line in check.lines]
+    for name in ("Check this position", *lines):
+        item = window.find(name)
+        assert item.mapRectToScene(item.boundingRect()).bottom() <= bottom
+
+
+def test_people_go_on_with_the_keyboard_once_it_is_in_its_place(opened: Open) -> None:
+    window = opened("position-first")
+    window.refresh()
+    window.tab_to("Check this position")
+    window.press(Qt.Key.Key_Return)
+    window.until(
+        lambda: getattr(window.session.check_now(), "position", window) is None
+    )
+    window.refresh()
+    assert "Check this position" not in window.names()
+    assert window.focused() not in ("Stop the check", "")
 
 
 @pytest.mark.usefixtures("windows_font")

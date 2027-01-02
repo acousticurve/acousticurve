@@ -106,14 +106,14 @@ def test_only_what_is_recorded_counts(window: Window) -> None:
     assert window.says("Fans") == "Recorded first, at full speed."
     window.tell("microphone", SoFar(recording=True))
     window.hear(FULL[: RATE // 2])
-    assert "audible" not in window.says("Fans")
+    assert "At least" not in window.says("Fans")
     window.hear(FULL[: 4 * RATE])
-    assert window.says("Fans").startswith("Clearly audible")
+    assert window.says("Fans").startswith("At least 2")
     window.tell("flush", SoFar(full=FULL_SPEED))
     window.hear(FULL[: 2 * RATE])
     window.tell("room", SoFar(full=FULL_SPEED))
     window.hear(FULL[: 2 * RATE])
-    assert "louder than" not in window.says("Fans"), "the fans are still slowing down"
+    assert "About" not in window.says("Fans"), "the fans are still slowing down"
     window.tell("room", SoFar(recording=True, full=FULL_SPEED))
     window.hear(ROOM[: 4 * RATE])
     assert window.says("Fans").startswith("About 2")
@@ -220,7 +220,7 @@ def test_a_background_that_the_heat_interrupts_is_forgotten(window: Window) -> N
     rumbling = FULL + 30 * ROOM
     window.hear(rumbling[: 4 * RATE])
     assert window.says("Airflow") == before
-    assert window.says("Fans").startswith("Clearly audible")
+    assert window.says("Fans").startswith("At least 2")
     window.tell("room", SoFar(full=FULL_SPEED))
     window.hear(FULL[: 2 * RATE])
-    assert "louder than" not in window.says("Fans"), "the fans are still slowing down"
+    assert "About" not in window.says("Fans"), "the fans are still slowing down"

@@ -683,7 +683,7 @@ def test_a_card_that_changes_with_the_fans_off_is_heard_again() -> None:
         card.percent = 45
 
     (result,) = pc.run(BusyMicrophone(pc, {ROOM: speed_up})).profile.fans
-    still = "Don't move the microphone until the test is finished."
+    still = "Leave the microphone where it is now."
     assert any(p.detail.startswith(f"{still} Card fan changed") for p in pc.progress)
     assert not any(
         "background noise recording" in note or "background noise was" in note
@@ -1243,7 +1243,7 @@ def test_stopping_does_not_wait_for_an_analysis(
     pc = PC([simulated_fan("Exhaust")])
     busy, release = threading.Event(), threading.Event()
 
-    def takes_long(*_: object) -> None:
+    def takes_long(*_: object, **__: object) -> None:
         busy.set()
         release.wait(30)
 

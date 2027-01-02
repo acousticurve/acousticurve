@@ -25,6 +25,9 @@ class Person:
         self.pc = pc
         self.acts = list(acts)
         self.shown: list[Place] = []
+        """By the guide, after a check."""
+        self.positioned: list[Place] = []
+        """Before the first recording."""
         self.fans: list[float] = []
         """How fast the first fan was asked to run while the guide was open."""
         self.opened = 0
@@ -46,7 +49,9 @@ class Person:
                 self.reasons.append(progress.detail)
             if progress.stage == "place" and self.acts:
                 self.acts.pop(0)()
-        if progress.place is not None:
+        if progress.place is not None and progress.stage == "position":
+            self.positioned.append(progress.place)
+        elif progress.place is not None:
             self.found = progress.detail
             self.shown.append(progress.place)
             self.fans.append(self.pc.link.read().percent["/exhaust"] or 0)
@@ -93,7 +98,7 @@ def test_after_moving_closer_the_test_goes_on_by_itself(pc: PC) -> None:
 
 def test_the_fans_run_at_full_speed_while_people_look(pc: PC) -> None:
     def stop_soon() -> None:
-        pc.microphone.after(24, pc.cancelled.set)
+        pc.microphone.after_looks(24, pc.cancelled.set)
 
     person = Person(pc, stop_soon)
     assert outcome_of(pc, person) == "You stopped the test."
@@ -104,7 +109,7 @@ def test_gives_no_advice_while_the_fans_still_speed_up(pc: PC) -> None:
     """It said "closer" at 0 dB, when it had heard only slow fans."""
     full = pc.link.simulated["/exhaust"].full_rpm
     seen: list[tuple[float, str]] = []
-    person = Person(pc, lambda: pc.microphone.after(24, pc.cancelled.set))
+    person = Person(pc, lambda: pc.microphone.after_looks(24, pc.cancelled.set))
 
     def see(progress: Progress) -> None:
         person.see(progress)
@@ -124,8 +129,8 @@ def test_the_bar_follows_the_microphone(pc: PC) -> None:
         pc.microphone.near = NEAR
 
     def approach() -> None:
-        pc.microphone.after(16, move)
-        pc.microphone.after(48, pc.cancelled.set)
+        pc.microphone.after_looks(16, move)
+        pc.microphone.after_looks(48, pc.cancelled.set)
 
     person = Person(pc, approach)
     outcome_of(pc, person)
@@ -172,7 +177,7 @@ def test_after_ten_minutes_the_fans_go_back(pc: PC) -> None:
 
 def test_says_how_long_the_fans_will_run_like_this(pc: PC) -> None:
     def wait() -> None:
-        pc.clock.now += 400
+        pc.clock.now += 380
 
     person = Person(pc, wait)
     assert outcome_of(pc, person) != ""

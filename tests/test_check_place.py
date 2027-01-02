@@ -55,7 +55,14 @@ def test_a_good_place_ends_after_the_first_part(pc: PC) -> None:
     person = Person(pc)
     found = check(pc, person)
     assert found.placement.verdict == "good" and found.ended == ""
-    assert person.stages == ["countdown", "microphone", "flush", "room", "restoring"]
+    assert person.stages == [
+        "countdown",
+        "position",
+        "microphone",
+        "flush",
+        "room",
+        "restoring",
+    ]
     assert {percent for _, _, percent in pc.link.commands} == {0, 100}
     assert pc.link.holds_others
 
@@ -118,7 +125,7 @@ def test_a_webcam_in_the_air_of_a_fan_gives_the_fans_back(
         ("perhaps air", "too loud", "uneven sound"),
     )
 
-    def judge(*given: object) -> Placement:
+    def judge(*given: object, **_: object) -> Placement:
         return found
 
     monkeypatch.setattr(soundtest, "judge_place", judge)
@@ -159,7 +166,7 @@ def test_the_guide_says_at_once_what_was_found(
     assert first.place is not None and first.place.minutes_left == 10
     assert (
         f"{first.message}. {first.detail} The selected fans run at full speed on "
-        "purpose until you press a button, for 10 more minutes at most."
+        "purpose while you move the microphone, for 10 more minutes at most."
     ) in caplog.messages
 
 
@@ -188,15 +195,14 @@ def test_says_not_to_move_the_microphone_until_it_is_checked(
         test.check_place(see, pc.cancelled)
     else:
         test.run(see, pc.cancelled)
-    what = "check" if alone else "test"
-    still = f"Don't move the microphone until the {what} is finished."
+    still = "Leave the microphone where it is now."
     first_fan = next((i for i, p in enumerate(shown) if p.fan), len(shown))
     stages = ("microphone", "flush", "room")
     checks = [p for p in shown[:first_fan] if p.stage in stages]
     assert {p.stage for p in checks} == {*stages}
     assert {p.message for p in checks} >= {"Checking this position"}
     for progress in checks:
-        assert progress.detail.startswith(still) and progress.detail.count("move") == 1
+        assert progress.detail.startswith(still) and progress.detail.count("still") == 0
     others = [p for p in shown if p not in checks]
     assert others and not any(still in p.detail for p in others)
 
@@ -215,7 +221,7 @@ def test_a_recording_that_noise_spoiled_still_says_not_to_move_it(
     again = [p for p in shown if p.stage == "room" and "(repeat)" in p.message]
     assert again
     for progress in again:
-        assert progress.detail.startswith("Don't move the microphone until the check")
+        assert progress.detail.startswith("Leave the microphone where it is now.")
 
 
 def test_the_test_itself_still_goes_on_where_it_is_usable(pc: PC) -> None:
@@ -368,7 +374,7 @@ def test_a_pc_that_slept_is_named_as_the_reason() -> None:
 def test_something_unexpected_gives_the_fans_back(
     pc: PC, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail(*given: object) -> None:
+    def fail(*given: object, **_: object) -> None:
         raise ZeroDivisionError
 
     monkeypatch.setattr(soundtest, "judge_place", fail)

@@ -24,6 +24,7 @@ noticed. "built-in" is a laptop's or monitor's own."""
 
 type Stage = Literal[
     "countdown",
+    "position",
     "microphone",
     "flush",
     "room",
@@ -35,8 +36,8 @@ type Stage = Literal[
     "restoring",
 ]
 """pair: two fans run together, to hear whether they pulse. flush: the ticked fans run
-at full speed, to cool the PC. place: they do so while people look for a better place
-for the microphone."""
+at full speed, to cool the PC. position: they do so while people may position the
+microphone. place: the same, after a check found that its place is not good enough."""
 
 type Wish = Literal["check", "go on", "skip"]
 """What people press while they look for one, and to leave out the rest of the pairs."""
@@ -170,6 +171,11 @@ class Place:
     """About air, where that is not sure."""
     minutes_left: int
     """Until the test ends by itself."""
+    at_least: bool = False
+    """The fans may stand out by more: that is known once they have stopped."""
+    starts_in_s: int | None = None
+    """Until the fans are recorded, if the microphone stays where it is. None if that
+    waits for a better place, or for the fans."""
 
 
 @dataclass(frozen=True)

@@ -65,9 +65,10 @@ def test_says_before_the_press_what_will_happen(rig: Rig) -> None:
     assert check.next.label == "Check position" and check.next.enabled
     assert check.text == (
         "The 2 selected fans run at full speed, then stop while the background noise "
-        "is recorded. This takes about 1 to 2 minutes. Your fan settings are restored "
-        "afterwards. Save changes in FanControl first, or they are lost. You can skip "
-        "this, as the sound test checks the position too."
+        "is recorded. You can move the microphone while the fans run. This takes about "
+        "1 to 2 minutes. Your fan settings are restored afterwards. Save changes in "
+        "FanControl first, or they are lost. You can skip this, as the sound test "
+        "checks the position too."
     )
     rig.session.tick("b", False)
     assert panel(rig).text.startswith("The selected fan runs at full speed, then stops")
@@ -256,8 +257,8 @@ def test_the_bar_and_the_hints_are_on_the_page(rig: Rig) -> None:
     shown = panel(rig).place
     assert shown is not None and shown.advice == "Move it closer."
     assert shown.waits == (
-        "The selected fans run at full speed on purpose until you press a button, for "
-        "10 more minutes at most."
+        "The selected fans run at full speed on purpose while you move the "
+        "microphone, for 10 more minutes at most."
     )
     assert rig.session.test_page().place is None
     rig.session.check_place()

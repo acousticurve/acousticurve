@@ -247,6 +247,10 @@ class FakeMicrophone:
 
     def __init__(self, link: FakeLink, clock: Clock) -> None:
         self.takes = 0
+        self.looks = 0
+        """Short pieces, for which nobody waits in silence: they are no takes."""
+        self.sound: Callable[[Floats, bool], Floats] = lambda samples, _look: samples
+        """What else happens to the sound of a take or a look."""
         self.spoiled: set[int] = set()
         """Takes, counted from 0, in which somebody talks."""
         self.repeats = True
@@ -260,6 +264,7 @@ class FakeMicrophone:
         self.air_con = False
         """It is loud at low pitches, and hardly at high ones."""
         self._later: list[tuple[int, Callable[[], None]]] = []
+        self._looked: list[tuple[int, Callable[[], None]]] = []
         self.heard: list[dict[str, float]] = []
         """The speed of each fan in rpm, for each take."""
         self._link = link
@@ -268,30 +273,38 @@ class FakeMicrophone:
     def after(self, takes: int, act: Callable[[], None]) -> None:
         self._later.append((self.takes + takes, act))
 
+    def after_looks(self, looks: int, act: Callable[[], None]) -> None:
+        self._looked.append((self.looks + looks, act))
+
     def record(self, seconds: float) -> tuple[Floats, int]:
-        for due, act in self._later:
-            if due == self.takes:
+        is_look = seconds <= 1
+        number = self.looks if is_look else self.takes
+        for due, act in self._looked if is_look else self._later:
+            if due == number:
                 act()
         self._link.catch_up()
         fans = self._link.simulated
-        self.heard.append({i: f.rpm for i, f in fans.items()})
+        if not is_look:
+            self.heard.append({i: f.rpm for i, f in fans.items()})
         whole = max(int(seconds), 1)
         again = self.repeats and whole > 1
         own, rumbles, turning = (4, 5, 3) if again else (1000, 1000, 100)
-        sound = fan_audio(2, seed=1000 + self.takes % own, seconds=whole)
-        sound += room_rumble(2000 + self.takes % rumbles, len(sound))
+        sound = fan_audio(2, seed=1000 + number % own, seconds=whole)
+        sound += room_rumble(2000 + number % rumbles, len(sound))
         sound *= self.room
         if self.air_con:
-            sound += _air_con(3000 + self.takes % own, len(sound))
-        for number, f in enumerate(self._link.turning()):
+            sound += _air_con(3000 + number % own, len(sound))
+        for nth, f in enumerate(self._link.turning()):
             if f.rpm > 0:
-                sound += self.near * _sound(
-                    f, 100 * number + self.takes % turning, whole
-                )
+                sound += self.near * _sound(f, 100 * nth + number % turning, whole)
         sound = sound[: round(seconds * RATE)]
-        if self.takes in self.spoiled:
-            sound[: len(sound) // 3] *= 30
-        self.takes += 1
+        sound = self.sound(sound, is_look)
+        if is_look:
+            self.looks += 1
+        else:
+            if self.takes in self.spoiled:
+                sound[: len(sound) // 3] *= 30
+            self.takes += 1
         self._clock.now += seconds
         self._link.catch_up()
         return sound * self.volume, RATE

@@ -22,6 +22,13 @@ def heard(session: Session, name: str) -> str:
     return next(line.text for line in check.lines if line.name == name)
 
 
+def positions(session: Session) -> str:
+    """What to do while people position the microphone."""
+    check = session.check_now()
+    assert check is not None and check.position is not None
+    return check.position.advice
+
+
 def next_of(session: Session) -> str:
     following = session.results_page().next
     return "" if following is None else following.label
@@ -44,6 +51,17 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "same-place": (lambda s: s.test_page().same_place is not None, True),
     "same-place-running": (lambda s: heard(s, "Background"), "Being recorded."),
     "checked": (lambda s: heard(s, "Recording").split(",")[0], "Clean"),
+    "position-first": (lambda s: positions(s).startswith("The fans are clearly"), True),
+    "position-ready": (lambda s: positions(s).startswith("This is a good spot"), True),
+    "position-air": (lambda s: positions(s).startswith("Air is blowing"), True),
+    "position-moved": (
+        lambda s: position(s).text.startswith("The sound changed"),
+        True,
+    ),
+    "test-position": (
+        lambda s: (s.page, positions(s).startswith("The fans are clearly")),
+        ("test", True),
+    ),
     "position-full-speed": (lambda s: "tone" in heard(s, "Fans"), True),
     "position-cooling": (
         lambda s: (position(s).title, "tone" in heard(s, "Fans")),

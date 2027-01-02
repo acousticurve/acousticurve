@@ -71,7 +71,7 @@ class _QuietMicrophone(demo._DemoMicrophone):
     def play_block(self) -> None:
         pc = self._pc
         count = int(_BLOCK_S * self.rate)
-        samples = self._sound.render(count, pc.percents(), pc.far_db)
+        samples = self._sound.render(count, pc.percents(), pc.far_db, in_air=pc.in_air)
         self._played += 1
         if self._played % demo._TAP_EVERY_BLOCKS == 0 and not pc.taken:
             samples *= 40

@@ -237,9 +237,7 @@ def test_calls_people_once_when_the_microphone_needs_a_better_place(
     assert title == "The fans are too quiet at this position"
     assert text.startswith("The check is finished, but this position is not good")
     assert "At the last check, the fans were" in text
-    assert text.endswith(
-        "on purpose until you press a button, for 10 more minutes at most."
-    )
+    assert text.endswith("while you move the microphone, for 10 more minutes at most.")
 
 
 def test_says_how_a_stopped_test_ended(reach: Reach) -> None:

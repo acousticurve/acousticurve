@@ -411,6 +411,11 @@ PageFrame {
             spare: page.viewHeight - Theme.px(396) - doing.height
             visible: page.hears
             width: parent.width
+
+            onPositioned: {
+                page.actions.check_place();
+                now.forceActiveFocus(Qt.OtherFocusReason);
+            }
         }
 
         Panel {
