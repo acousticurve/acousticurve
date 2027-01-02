@@ -21,7 +21,21 @@ that folder.
 **"FanControl is not responding."** It is closed or has frozen. Start it, wait until it shows your fans, then press
 **Try again**.
 
-**"Your version of FanControl is too old for AcoustiCurve."** Update FanControl.
+**"Your version of FanControl is too old for AcoustiCurve."** Update FanControl to V273 or newer. That is the first version
+in which AcoustiCurve can check that the files are the original ones.
+
+**"AcoustiCurve could not verify that this is the original FanControl ..."** AcoustiCurve runs parts of FanControl, so it
+first checks that they are the original files. Install FanControl again from
+[its GitHub page](https://github.com/Rem0o/FanControl.Releases). `acousticurve.log` says which file it was. Windows may need
+the internet once to check a signature.
+
+**"AcoustiCurve does not know this version of FanControl yet."** FanControl is newer than your AcoustiCurve and has a part that
+it can't check. [Get the newest AcoustiCurve](https://github.com/acousticurve/acousticurve/releases). If there is none yet,
+please [report it](#report-a-problem).
+
+**"A test was interrupted, and your own config ... is not loaded yet."** This comes with one of the messages above. The fans
+of the test run at full speed until then. Load your config in FanControl, or do what the message says: AcoustiCurve then
+loads it.
 
 **"This is the .NET Framework edition of FanControl ..."** There are two editions of FanControl, and AcoustiCurve only
 supports the .NET 10 edition. Save a copy of your config, then install that edition instead.

@@ -6,7 +6,7 @@ waiting.
 ## Before you start
 
 1. **Install FanControl** if you don't have it, from [its GitHub page](https://github.com/Rem0o/FanControl.Releases).
-   Choose the .NET 10 edition. AcoustiCurve doesn't support the .NET Framework edition.
+   Choose the .NET 10 edition, V273 or newer. AcoustiCurve doesn't support the .NET Framework edition.
 2. **Set up FanControl.** It should list your fans and control them. Give the fans names you recognise, because
    AcoustiCurve shows the same names.
 3. **Save your config in FanControl.** Unsaved changes are lost when a test starts.

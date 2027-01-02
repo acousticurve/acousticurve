@@ -36,7 +36,7 @@ on your PC. [Understand the results](docs/results.md) explains more.
 ## What you need
 
 - Windows 10 or 11, 64-bit.
-- A current version of [FanControl](https://github.com/Rem0o/FanControl.Releases) (.NET 10 edition). It must be running
+- [FanControl](https://github.com/Rem0o/FanControl.Releases) V273 or newer (.NET 10 edition). It must be running
   and already controlling your fans. AcoustiCurve controls the fans through it.
 - A microphone. A webcam or a wired headset is fine. See [Choose and position a microphone](docs/microphone.md).
 - A quiet room and a cool, idle PC.

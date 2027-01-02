@@ -9,20 +9,46 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .find import fancontrol_folder
-from .model import FanControlError, NoAnswerError, WrongFanControlError
+from .genuine import (
+    FANCONTROL,
+    GOOGLE,
+    NotGenuineError,
+    UnknownFileError,
+    file_version,
+    read_known,
+    read_signed,
+)
+from .model import (
+    FanControlError,
+    NewerFanControlError,
+    NoAnswerError,
+    WrongFanControlError,
+)
 from .noted import noted_config
 from .rpc import Rpc, Sensor
 
 if TYPE_CHECKING:
     from Grpc.Core import CallOptions
 
-_LIBRARIES = (
-    "Google.Protobuf.dll",
-    "Grpc.Core.Api.dll",
-    "GrpcDotNetNamedPipes.dll",
-    "FanControl.IPC.dll",
-)
+OLDEST = 273
+"""The first version whose library is signed."""
+NAMED_PIPES_SHA256 = "6e52773a19c16dc5860ce9600ead3f869b7ca9b841d706c7ffe64b0b7857d90e"
+"""Of lib/net8.0 in version 3.1.0 on nuget.org. Nobody signs this library, and it is the
+same file in every .NET 10 edition from V248 to V291."""
+DOTNET = Path(__file__).with_name("dotnet.runtimeconfig.json")
+"""Which .NET FanControl needs. It has such a file too, but nobody signs that one, and
+it could also name code that .NET runs at its start."""
+_PROGRAM = "FanControl.exe"
+_NAMED_PIPES = "GrpcDotNetNamedPipes.dll"
+_LIBRARIES = {
+    "Google.Protobuf.dll": GOOGLE,
+    "Grpc.Core.Api.dll": GOOGLE,
+    _NAMED_PIPES: None,
+    "FanControl.IPC.dll": FANCONTROL,
+}
+"""Who signs each. Each comes after those that it needs."""
 _SETTINGS = "FanControl.runtimeconfig.json"
+_loaded: set[str] = set()
 _ANSWER_S = 3.0
 
 _logger = logging.getLogger(__name__)
@@ -53,17 +79,63 @@ def check_edition(folder: Path) -> None:
             "AcoustiCurve does not support. Install the .NET 10 edition "
             "and try again."
         )
+    version = file_version(folder / _PROGRAM)
+    if version is not None and version < OLDEST:
+        raise WrongFanControlError(
+            f"Your version of FanControl is too old for AcoustiCurve. You have "
+            f"V{version}. Update to V{OLDEST} or newer and try again."
+        )
+
+
+def checked_libraries(folder: Path) -> dict[str, bytes]:
+    """What is in them, if all are those of the original FanControl."""
+    try:
+        read_signed(folder / _PROGRAM, FANCONTROL)
+        signed = {
+            library: read_signed(folder / library, signer)
+            for library, signer in _LIBRARIES.items()
+            if signer is not None
+        }
+        # Last, so that only the original FanControl can be one that is too new.
+        pipes = read_known(folder / _NAMED_PIPES, NAMED_PIPES_SHA256)
+        return {library: signed.get(library, pipes) for library in _LIBRARIES}
+    except UnknownFileError as error:
+        _logger.warning("FanControl in %s was not used: %s", folder, error)
+        raise NewerFanControlError(
+            "AcoustiCurve does not know this version of FanControl yet. Get the newest "
+            "version of AcoustiCurve, then try again."
+        ) from error
+    except (NotGenuineError, OSError) as error:
+        _logger.warning("FanControl in %s was not used: %s", folder, error)
+        raise WrongFanControlError(
+            "AcoustiCurve could not verify that this is the original FanControl, so it "
+            "did not connect to it. Install FanControl again from its GitHub page, "
+            "then try again."
+        ) from error
 
 
 def _load_libraries(folder: Path) -> None:
+    """Only what was checked, and not by its path: .NET would look beside it for more,
+    and the file could be another one by then."""
+    if _loaded.issuperset(_LIBRARIES):
+        return  # also if FanControl was updated since: nothing of the new one runs here
+    checked = checked_libraries(folder)
     try:
         import pythonnet
 
-        pythonnet.load("coreclr", runtime_config=str(folder / _SETTINGS))
+        pythonnet.load("coreclr", runtime_config=str(DOTNET))
         import clr
+        from System import Array, Byte
+        from System.IO import MemoryStream
+        from System.Runtime.Loader import AssemblyLoadContext
 
-        for library in _LIBRARIES:
-            clr.AddReference(str(folder / library))
+        for library, content in checked.items():
+            if library in _loaded:
+                continue
+            stream = MemoryStream(Array[Byte](content))
+            AssemblyLoadContext.Default.LoadFromStream(stream)
+            clr.AddReference(Path(library).stem)  # it is there, so no file is read
+            _loaded.add(library)
     except Exception as error:  # .NET has its own kinds, unknown until it is loaded
         _logger.exception("FanControl's libraries could not be loaded")
         raise WrongFanControlError(

@@ -26,6 +26,7 @@ from acousticurve.fancontrol.model import (
     FansStandStillError,
     Finding,
     LongTestLink,
+    NewerFanControlError,
     NotPump,
     PossiblePump,
     Readings,
@@ -539,6 +540,14 @@ def test_a_missing_or_wrong_fancontrol_has_a_way_to_get_it(rig: Rig) -> None:
     rig.until(lambda: rig.session.status().lamp == "lost")
     need = rig.session.start_page().needs[0]
     assert (need.button, need.can_retry) == ("get-fancontrol", True)
+
+
+def test_a_fancontrol_that_is_too_new_asks_for_another_acousticurve(rig: Rig) -> None:
+    rig.connect_error = NewerFanControlError("AcoustiCurve does not know it.")
+    rig.session.start()
+    rig.until(lambda: rig.session.status().lamp == "lost")
+    assert rig.session.start_page().needs[0].button == "try-again"
+    assert rig.session._fans.why_not_ready() == "Update AcoustiCurve first."
 
 
 def test_losing_fancontrol_keeps_the_ticks(rig: Rig) -> None:

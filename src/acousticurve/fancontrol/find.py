@@ -4,16 +4,20 @@ import ctypes
 import sys
 from pathlib import Path
 
+from .genuine import FANCONTROL, is_signed
+
 DEFAULT_FOLDER = Path(r"C:\Program Files (x86)\FanControl")
 _NAMES = {"fancontrol.exe", "fancontrol.service.exe"}
 _MAY_ASK_FOR_NAME = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
 
 
 def fancontrol_folder() -> Path:
-    for path in _running_programs():
-        if path.name.lower() in _NAMES:
+    """Any program can have its name, so one that its author has signed comes first."""
+    running = [p for p in _running_programs() if p.name.lower() in _NAMES]
+    for path in running:
+        if is_signed(path, FANCONTROL):
             return path.parent
-    return DEFAULT_FOLDER
+    return running[0].parent if running else DEFAULT_FOLDER
 
 
 def _running_programs() -> list[Path]:

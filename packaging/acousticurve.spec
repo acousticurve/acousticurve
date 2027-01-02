@@ -9,7 +9,7 @@ from acousticurve.fancontrol.watchdog import HELPER as HELPER_NAME
 HERE = Path(SPECPATH)
 UI = HERE.parent / "src" / "acousticurve" / "ui"
 ASSISTANT = UI.parent / "assistant"
-MAXIMUMS = UI.parent / "fancontrol" / "maximums.json"
+FANCONTROL = UI.parent / "fancontrol"
 ICON = UI / "acousticurve.ico"
 WINDOW, CLI, HELPER = ENTRIES = "entry_window", "entry_cli", "entry_helper"
 
@@ -85,7 +85,8 @@ analysis = Analysis(
     datas=[
         (str(UI / "qml"), "acousticurve/ui/qml"),
         (str(ICON), "acousticurve/ui"),
-        (str(MAXIMUMS), "acousticurve/fancontrol"),
+        (str(FANCONTROL / "maximums.json"), "acousticurve/fancontrol"),
+        (str(FANCONTROL / "dotnet.runtimeconfig.json"), "acousticurve/fancontrol"),
         *copy_metadata("acousticurve"),
         (str(ASSISTANT / "skills"), "acousticurve/assistant/skills"),
         # Its libraries look up their own versions and plugins.

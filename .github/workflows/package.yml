@@ -41,6 +41,20 @@ jobs:
           if ("v$version" -cne $env:GITHUB_REF_NAME) {
             throw "The tag is $env:GITHUB_REF_NAME, but pyproject.toml says $version"
           }
+      - name: Get the oldest FanControl that the app accepts, and the newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $from = 'Rem0o/FanControl.Releases'
+          $releases = Join-Path $env:RUNNER_TEMP 'releases of FanControl'
+          foreach ($tag in 'V273', (gh release view --repo $from --json tagName --jq .tagName)) {
+            $zip = Join-Path $env:RUNNER_TEMP "$tag.zip"
+            gh release download $tag --repo $from --pattern '*_net_10_0.zip' --output $zip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "FanControl $tag could not be downloaded" }
+            Expand-Archive $zip (Join-Path $releases $tag) -Force
+          }
+          # A test checks them, and nothing of them runs.
+          "FANCONTROL_RELEASES=$releases" >> $env:GITHUB_ENV
       - run: packaging\build.ps1
       - name: Unzip it elsewhere and let it check itself
         run: |
