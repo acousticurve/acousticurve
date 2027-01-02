@@ -125,6 +125,7 @@ PageFrame {
     SavedList {
         id: list
 
+        objectName: "saved.list"
         saved: page.saved
         visible: page.saved.rows.length > 0
         width: parent.width

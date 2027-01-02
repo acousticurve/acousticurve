@@ -188,6 +188,7 @@ PageFrame {
         }
 
         Panel {
+            objectName: "microphone.level"
             height: hearing.height + 2 * Theme.px(16)
             width: parent.width
 

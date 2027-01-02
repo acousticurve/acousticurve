@@ -38,6 +38,7 @@ PageFrame {
     Gap {}
 
     SoundChart {
+        objectName: "live.spectrum"
         live: page.live
         visible: page.on
         width: parent.width

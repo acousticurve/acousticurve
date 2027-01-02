@@ -28,6 +28,7 @@ Column {
     }
 
     Column {
+        objectName: "cooling.levels"
         visible: choices.cooling.levels.length > 0
         width: parent.width
 

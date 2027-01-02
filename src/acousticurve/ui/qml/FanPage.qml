@@ -106,6 +106,7 @@ PageFrame {
     }
 
     LoudnessChart {
+        objectName: "fan.loudness"
         fan: page.fan
         visible: page.fan.points.length > 0
         width: parent.width

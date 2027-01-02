@@ -101,6 +101,7 @@ Column {
     }
 
     SoundChart {
+        objectName: "check.spectrum"
         canClear: false
         first: "What the microphone hears now"
         highest: Math.max(Theme.px(200), Math.min(Theme.px(300), panel.spare))
@@ -127,50 +128,55 @@ Column {
         size: 16
     }
 
-    Heading {
-        id: found
+    Column {
+        objectName: "check.findings"
+        width: parent.width
 
-        text: panel.now.done ? "What the check found" : "What it looks like so far"
-    }
+        Heading {
+            id: found
 
-    Gap {
-        size: 8
-    }
+            text: panel.now.done ? "What the check found" : "What it looks like so far"
+        }
 
-    Repeater {
-        model: panel.now.lines.length
+        Gap {
+            size: 8
+        }
 
-        Item {
-            id: saying
+        Repeater {
+            model: panel.now.lines.length
 
-            required property int index
-            readonly property var value: panel.now.lines[index] ?? ({
-                    "name": "",
-                    "text": ""
-                })
+            Item {
+                id: saying
 
-            Accessible.name: `${value.name}: ${value.text}`
-            Accessible.role: Accessible.StaticText
-            height: Math.max(name.height, text.height) + Theme.px(8)
-            width: panel.width
+                required property int index
+                readonly property var value: panel.now.lines[index] ?? ({
+                        "name": "",
+                        "text": ""
+                    })
 
-            Words {
-                id: name
+                Accessible.name: `${value.name}: ${value.text}`
+                Accessible.role: Accessible.StaticText
+                height: Math.max(name.height, text.height) + Theme.px(8)
+                width: panel.width
 
-                Accessible.ignored: true
-                strong: true
-                text: saying.value.name
-                width: Theme.type(104)
-                wrapMode: Text.NoWrap
-            }
+                Words {
+                    id: name
 
-            Words {
-                id: text
+                    Accessible.ignored: true
+                    strong: true
+                    text: saying.value.name
+                    width: Theme.type(104)
+                    wrapMode: Text.NoWrap
+                }
 
-                Accessible.ignored: true
-                anchors.left: name.right
-                anchors.right: parent.right
-                text: saying.value.text
+                Words {
+                    id: text
+
+                    Accessible.ignored: true
+                    anchors.left: name.right
+                    anchors.right: parent.right
+                    text: saying.value.text
+                }
             }
         }
     }
