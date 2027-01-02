@@ -14,6 +14,7 @@ from acousticurve.fancontrol.restore import (
     Session,
     give_back,
     load_session,
+    run_at_full_speed,
     save_session,
     speed,
     state_path,
@@ -177,6 +178,44 @@ def test_a_test_folder_that_leads_elsewhere_is_not_ours(
     assert all(
         f.read_text(encoding="utf-8") == "years of work" for f in documents.iterdir()
     )
+
+
+@pytest.mark.parametrize("noted", ["mine.json", "gone.json"])
+def test_a_file_with_a_second_name_elsewhere_is_not_written(
+    tmp_path: Path, fake: FakeFanControl, noted: str
+) -> None:
+    """Windows calls it a hard link. noted: where FanControl would start with another
+    config, the app writes a copy of the one in use."""
+    folder = tmp_path / "data" / "test-12ab34cd"
+    folder.mkdir(parents=True)
+    others = {name: tmp_path / f"{name}.docx" for name in (NAME, "fan-0.sensor")}
+    for name, other in others.items():
+        other.write_text("years of work", encoding="utf-8")
+        (folder / name).hardlink_to(other)
+    own = folder / "fan-1.sensor"
+    own.write_bytes(speed(20))
+    (tmp_path / "theirs" / "noted.txt").write_text(str(fake.config.with_name(noted)))
+    note = Session(fake.config, folder / NAME)
+    run_at_full_speed(state_path(tmp_path / "data"), note)
+    restore_from(tmp_path, fake, note)
+    for other in others.values():
+        assert other.read_text(encoding="utf-8") == "years of work"
+    assert fake.current_config() == fake.remembered_config() == fake.config
+    assert not folder.exists(), "only the second names go"
+
+
+def test_a_second_name_of_one_speed_file_stops_no_other(
+    tmp_path: Path, fake: FakeFanControl
+) -> None:
+    folder = tmp_path / "data" / "test-12ab34cd"
+    folder.mkdir(parents=True)
+    linked, own = folder / "fan-0.sensor", folder / "fan-1.sensor"
+    for path in (linked, own):
+        path.write_bytes(speed(20))
+    (tmp_path / "other").hardlink_to(linked)
+    note = Session(fake.config, folder / NAME)
+    run_at_full_speed(state_path(tmp_path / "data"), note)
+    assert (linked.read_bytes(), own.read_bytes()) == (speed(20), speed(100))
 
 
 type Note = Literal["free", "locked", "unreadable"]
