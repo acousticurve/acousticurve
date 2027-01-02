@@ -181,7 +181,7 @@ def test_a_change_after_the_question_counts_too(
 
 def plugged(rig: Rig, *devices: InputDevice) -> None:
     looks, rig.devices = rig.refreshed, [*devices]
-    rig.devices_changed()
+    rig.devices_changed(True)
     rig.until(lambda: rig.refreshed > looks)
     rig.until(lambda: len(rig.session.microphone_page().real) == len(devices))
 
@@ -201,6 +201,17 @@ def test_only_another_device_may_come_meanwhile(checked: Rig, went: bool) -> Non
     checked.until(lambda: checked.session.test_page().next.enabled)
     checked.session.show_next()
     assert (question(checked) is None) == went
+
+
+def test_another_microphone_may_come_while_this_one_listens(checked: Rig) -> None:
+    checked.session.show("microphone")
+    plugged(checked, UMIK, replace(WEBCAM, index=9))
+    checked.until(lambda: not checked.opened[-1].stopped)
+    checked.hear(0.01)
+    checked.session.show("test")
+    checked.until(lambda: checked.session.test_page().next.enabled)
+    checked.session.show_next()
+    assert question(checked) is not None
 
 
 def test_another_calibration_file_is_a_change(checked: Rig, tmp_path: Path) -> None:

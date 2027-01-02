@@ -8,8 +8,10 @@ version = "0.1.3"
 source = { editable = "." }
 dependencies = [
     { name = "audio-hotplug", marker = "sys_platform == 'win32'" },
+    { name = "comtypes", marker = "sys_platform == 'win32'" },
     { name = "mcp", extra = ["skills"] },
     { name = "numpy" },
+    { name = "pycaw", marker = "sys_platform == 'win32'" },
     { name = "pyside6-essentials" },
     { name = "pythonnet", marker = "sys_platform == 'win32'" },
     { name = "scipy" },
@@ -33,8 +35,10 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "audio-hotplug", marker = "sys_platform == 'win32'", specifier = ">=0.4" },
+    { name = "comtypes", marker = "sys_platform == 'win32'", specifier = ">=1.5" },
     { name = "mcp", extras = ["skills"], specifier = ">=2.4.1,<2.5" },
     { name = "numpy", specifier = ">=2.5" },
+    { name = "pycaw", marker = "sys_platform == 'win32'", specifier = ">=20260927" },
     { name = "pyside6-essentials", specifier = ">=6.12.1" },
     { name = "pythonnet", marker = "sys_platform == 'win32'", specifier = ">=3.1" },
     { name = "scipy", specifier = ">=1.18" },

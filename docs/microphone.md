@@ -14,8 +14,17 @@ out steady noise. The closer it is to the PC, the better.
 
 Don't move the microphone until the test is finished, because the speeds are compared with each other.
 
-If you plug in a microphone while AcoustiCurve is open, it appears in the list after a few seconds. While the app is
-listening, that waits until you stop listening or press **Refresh**.
+If you plug in a microphone while AcoustiCurve is open, it appears in the list after a few seconds:
+
+| What the app is doing | What happens |
+| --- | --- |
+| Not listening | The list changes. |
+| Listening, with the Microphone page open | The app stops listening for a moment to look for it. It then goes on with the same microphone and the same settings. |
+| Listening, with another page open | The list changes when you go back to the Microphone page, or when the app stops listening. |
+| Testing, or checking the position | The same, but not before the test or check has ended. |
+
+Headphones and speakers don't interrupt anything. If Windows doesn't say what was plugged in, the app goes on listening and
+asks you to press **Refresh**.
 
 ## Find a good position
 

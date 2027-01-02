@@ -75,7 +75,7 @@ def _microphones() -> str:
 
 
 def _new_microphones() -> str:
-    watch = DeviceWatch(lambda: None)
+    watch = DeviceWatch(lambda changed: None)
     works = watch.works()
     watch.end()
     if not works:

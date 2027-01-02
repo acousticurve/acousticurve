@@ -52,6 +52,7 @@ from acousticurve.ui.demo_library import DemoLibrary
 from acousticurve.ui.pages import Message, Next, Page, Pages
 from acousticurve.ui.services import (
     CoolingServices,
+    DevicesChanged,
     LiveMicrophone,
     OnBlock,
     SavedResult,
@@ -238,8 +239,8 @@ class Rig:
         self.answers.set()
         """Cleared: GitHub does not answer."""
         self.newer: Release | Exception | None = None
-        self.devices_changed: Callable[[], None] = lambda: None
-        """Windows calls this when a microphone is plugged in or out."""
+        self.devices_changed: DevicesChanged = lambda changed: None
+        """Called when Windows tells that a device was plugged in or out."""
         self.watch_ended = False
         self.refreshed = 0
         self.refresh_error: Exception | None = None
@@ -268,7 +269,7 @@ class Rig:
             now=lambda: NOON + timedelta(seconds=self.ahead_s),
         )
 
-    def watch_microphones(self, changed: Callable[[], None]) -> Callable[[], None]:
+    def watch_microphones(self, changed: DevicesChanged) -> Callable[[], None]:
         self.devices_changed = changed
 
         def end() -> None:
