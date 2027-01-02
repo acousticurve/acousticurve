@@ -56,8 +56,8 @@ def _card(
             Finding(
                 "card-fans",
                 "test",
-                "Your GPU fans are not listed because FanControl is not set "
-                "to read your GPU.",
+                "Your GPU fans are not listed because FanControl does not control "
+                "them. All of its GPU sources are turned off.",
                 names,
             )
         )
