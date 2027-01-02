@@ -12,7 +12,7 @@ from acousticurve.fancontrol.model import Temperature
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.settings import Settings, load_settings, save_settings
 from acousticurve.ui.pages import MaximumQuestion, Next
-from acousticurve.ui.services import ProposedCurves
+from acousticurve.ui.services import InUse, ProposedCurves
 
 CARD = "GeForce GTX 1080"
 RYZEN = Temperature(CPU, "CPU Package", 90, device="A CPU", maximum_c=95)
@@ -361,6 +361,7 @@ def test_curves_in_use_with_too_high_a_limit_are_named(rig: LevelRig) -> None:
 def test_curves_in_use_since_an_earlier_run_are_named_too(rig: LevelRig) -> None:
     ours = replace(PROPOSED, ours="AcoustiCurve quiet (27 December)", own="Mine")
     rig.proposed = lambda: ours
+    rig.used = InUse(rig.folder / f"{ours.ours}.json", "Mine", ours=True)
     rig.shows(RYZEN, replace(KNOWN, limit_c=80, maximum_c=85))
     rig.with_cooling(HOT)
     session = rig.session

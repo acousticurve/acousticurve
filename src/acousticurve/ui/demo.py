@@ -35,6 +35,7 @@ from ..fancontrol.model import (
     FanLink,
     Finding,
     LongTestLink,
+    PossiblePump,
     Readings,
     Temperature,
     Told,
@@ -393,8 +394,13 @@ class _DemoLink:
             for i in self._pc.unused
         ]
 
-    def pump_speeds(self) -> list[str]:
-        return []
+    def possible_pumps(self) -> list[PossiblePump]:
+        percents = self._pc.percents()
+        return [
+            PossiblePump(f.fan.identifier, f.fan.name, self._rpm(f, percents))
+            for f in self._pc.fans
+            if f.fan.maybe_pump
+        ]
 
     def temperatures(self) -> list[Temperature]:
         return [self._as_told(t) for t, _ in self._pc.temperatures]
@@ -426,12 +432,7 @@ class _DemoLink:
                 name: None if c is None else c + warmer.get(name, 0.0)
                 for name, c in shown.items()
             }
-        rpm = {
-            f.fan.identifier: f.full_rpm * percents[f.fan.identifier] / 100
-            if f.fan.has_speed_signal
-            else None
-            for f in self._pc.fans
-        }
+        rpm = {f.fan.identifier: self._rpm(f, percents) for f in self._pc.fans}
         self._recorder.hear(self._sensors(rpm, percents, shown))
         return Readings(
             rpm,
@@ -441,6 +442,11 @@ class _DemoLink:
             {"cpu": self._pc.cpu_percent, "gpu": 2.0},
             {"GPU fan": 0.0},
         )
+
+    def _rpm(self, fan: _DemoFan, percents: Mapping[str, float]) -> float | None:
+        if not fan.fan.has_speed_signal:
+            return None
+        return fan.full_rpm * percents[fan.fan.identifier] / 100
 
     def _sensors(
         self,

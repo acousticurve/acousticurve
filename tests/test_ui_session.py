@@ -1,3 +1,4 @@
+import json
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -25,6 +26,8 @@ from acousticurve.fancontrol.model import (
     FansStandStillError,
     Finding,
     LongTestLink,
+    NotPump,
+    PossiblePump,
     Readings,
     Temperature,
     Told,
@@ -116,8 +119,9 @@ class FakeLink:
         self.cpu_c: float | None = 45.0
         self.usage: dict[str, float | None] = {}
         self.gaps: list[Finding] = []
-        self.pumps: list[str] = []
-        """Their speeds, where FanControl only shows them."""
+        self.pumps: list[PossiblePump] = []
+        """Those that FanControl only shows."""
+        self.rpm: dict[str, float | None] = {"a": 800.0, "b": None, "p": 2800.0}
         self.reads = 0
 
     def fans(self) -> list[Fan]:
@@ -130,8 +134,15 @@ class FakeLink:
     def unused_headers(self) -> list[UnusedHeader]:
         return [UnusedHeader("u", "System Fan #2")]
 
-    def pump_speeds(self) -> list[str]:
-        return self.pumps
+    def possible_pumps(self) -> list[PossiblePump]:
+        fans = [f for f in self.fans() if f.maybe_pump]
+        return [
+            *(
+                PossiblePump(f.identifier, f.name, self.rpm.get(f.identifier))
+                for f in fans
+            ),
+            *self.pumps,
+        ]
 
     def temperatures(self) -> list[Temperature]:
         return [
@@ -151,10 +162,11 @@ class FakeLink:
             raise FanControlError("FanControl went away. Start it again.")
         self.reads += 1
         return Readings(
-            {"a": 800.0, "b": None, "p": 2800.0},
+            {**self.rpm},
             {"a": 50.0, "b": 40.0, "p": 100.0},
             {CPU: self.cpu_c, GPU: 40.0, "/lpc/x/temperature/1": 99.0},
             usage=self.usage,
+            pump_rpm={one.identifier: one.rpm for one in self.pumps},
         )
 
     def begin(
@@ -549,6 +561,7 @@ class OrdinaryLink(FakeLink):
     def __init__(self, *fans: Fan) -> None:
         super().__init__()
         self._fans = list(fans)
+        self.rpm = {}
 
     @override
     def fans(self) -> list[Fan]:
@@ -564,7 +577,13 @@ class OrdinaryLink(FakeLink):
 
     @override
     def read(self) -> Readings:
-        return Readings({f.identifier: None for f in self._fans}, {}, {CPU: 40.0})
+        self.reads += 1
+        return Readings(
+            {f.identifier: self.rpm.get(f.identifier) for f in self._fans},
+            {},
+            {CPU: 40.0},
+            pump_rpm={one.identifier: one.rpm for one in self.pumps},
+        )
 
 
 @pytest.mark.parametrize("count", [1, 3, 8])
@@ -1101,7 +1120,10 @@ def test_the_steps_speak_of_a_pump_only_where_there_can_be_one(
     assert ("pump" in text) is (water == "yes")
 
 
-def answered_before(rig: Rig, *pumps: str, water: bool = False) -> None:
+CPU_PUMP = NotPump("p", "CPU pump", turned=False)
+
+
+def answered_before(rig: Rig, *pumps: NotPump, water: bool = False) -> None:
     """In an earlier run. Before 0.1.3, the question was only about the CPU, and the app
     did not save which possible pumps a "no" was about."""
     settings = Settings(water_cooled=water, water_fans=("1", "2", "p"), not_pumps=pumps)
@@ -1109,7 +1131,7 @@ def answered_before(rig: Rig, *pumps: str, water: bool = False) -> None:
 
 
 def test_the_answer_is_remembered_and_can_be_changed(rig: Rig) -> None:
-    answered_before(rig, "p")
+    answered_before(rig, CPU_PUMP)
     session = asked(rig)
     assert (session.fans_page().water, ticked(session)) == ("no", ["1", "2", "p"])
     session.answer_water("ask")
@@ -1124,7 +1146,7 @@ def test_a_no_about_the_cpu_says_nothing_of_a_pump_header(rig: Rig) -> None:
     assert (session.fans_page().water, ticked(session)) == ("ask", [])
     assert possible_pumps(session) == ["p"]
     session.answer_water("no")
-    assert load_settings(rig.folder / "settings.json").not_pumps == ("p",)
+    assert load_settings(rig.folder / "settings.json").not_pumps == (CPU_PUMP,)
     session.connect()
     rig.until(lambda: session.status().lamp == "own")
     assert session.fans_page().water == "no", "only once"
@@ -1146,12 +1168,124 @@ def test_a_no_about_the_cpu_says_nothing_of_a_pump_that_is_only_shown(
 ) -> None:
     answered_before(rig)
     rig.link = OrdinaryLink(Fan("1", "Fan #1", True, False))
-    rig.link.pumps = ["/usb/cooler/fan/0"]
+    shown = PossiblePump("/usb/cooler/fan/0", "Some Cooler Pump", 2500.0)
+    rig.link.pumps = [shown]
     rig.connected(answer=False)
     session = rig.session
     assert (session.fans_page().water, ticked(session)) == ("ask", [])
     session.answer_water("no")
     assert (session.fans_page().water, ticked(session)) == ("no", ["1"])
+    rig.link.pumps = [replace(shown, name="Another Cooler Pump")]
+    session.connect()
+    rig.until(lambda: session.fans_page().water == "ask")
+
+
+def test_a_pump_that_is_only_shown_and_does_not_turn_is_no_question(rig: Rig) -> None:
+    """Boards show such a speed for a header without anything on it."""
+    answered_before(rig)
+    rig.link = OrdinaryLink(Fan("1", "Fan #1", True, False))
+    still = PossiblePump("/board/fan/6", "Some Board Pump Fan", 0.0)
+    rig.link.pumps = [still]
+    rig.connected(answer=False)
+    rig.read(2)
+    assert rig.session.fans_page().water == "no"
+    rig.link.pumps = [replace(still, rpm=2500.0)]
+    rig.read(2)
+    assert rig.session.fans_page().water == "ask"
+    rig.session.answer_water("no")
+    for rpm in (0.0, 2500.0):
+        rig.link.pumps = [replace(still, rpm=rpm)]
+        rig.read(2)
+        assert rig.session.fans_page().water == "no"
+
+
+def test_another_name_of_a_pump_header_brings_the_question_back(rig: Rig) -> None:
+    """Such as "AIO pump", once people have built one in."""
+    session = asked(rig)
+    session.answer_water("no")
+    session.tick("p", True)
+    fans = [replace(f, name="AIO pump") if f.maybe_pump else f for f in rig.link.fans()]
+    rig.link = OrdinaryLink(*fans)
+    session.connect()
+    rig.until(lambda: session.fans_page().water == "ask")
+    assert ticked(session) == [], "what was selected after the no counts no more"
+    assert not session.fans_page().next.enabled
+    assert possible_pumps(session) == ["p"]
+
+
+def test_a_header_that_showed_no_speed_and_then_does_is_asked_about_once(
+    rig: Rig,
+) -> None:
+    session = asked(rig)
+    session.answer_water("no")
+    rig.read(3)
+    assert session.fans_page().water == "no", "a fan without a signal stays one"
+    for resting in (None, 0.0):
+        rig.link.rpm = {"p": resting}
+        rig.read(2)
+        assert session.fans_page().water == "no"
+    rig.link.rpm = {"p": 2600.0}
+    rig.read(2)
+    assert (session.fans_page().water, ticked(session)) == ("ask", [])
+    rig.link.rpm = {"p": 0.0}
+    rig.read(2)
+    assert session.fans_page().water == "ask", "until somebody answers"
+    session.answer_water("no")
+    saved = load_settings(rig.folder / "settings.json").not_pumps
+    assert saved == (replace(CPU_PUMP, turned=True),)
+    for rpm in (2600.0, 0.0, 900.0, None, 2600.0):
+        rig.link.rpm = {"p": rpm}
+        rig.read(2)
+        assert session.fans_page().water == "no", "it is settled"
+
+
+def test_that_it_turned_is_never_taken_back(rig: Rig) -> None:
+    session = asked(rig)
+    rig.link.rpm = {"p": 2600.0}
+    rig.read(2)
+    session.answer_water("no")
+    rig.link.rpm = {"p": 0.0}
+    rig.read(2)
+    session.answer_water("ask")
+    session.answer_water("no")
+    rig.link.rpm = {"p": 700.0}
+    rig.read(2)
+    assert session.fans_page().water == "no"
+
+
+def test_a_speed_that_was_there_from_the_start_is_no_news(rig: Rig) -> None:
+    """Before anything was read a second time, or a first."""
+    session = asked(rig)
+    rig.link.rpm = {"p": 2600.0}
+    session.connect()
+    rig.until(lambda: session.status().lamp == "own")
+    session.answer_water("no")
+    rig.read(2)
+    assert session.fans_page().water == "no"
+
+
+def test_a_test_that_makes_it_turn_is_not_disturbed(rig: Rig) -> None:
+    rig.link.rpm = {"a": 800.0, "b": None, "p": 0.0}
+    rig.ready()
+    rig.link.rpm = {"a": 800.0, "b": None, "p": 1500.0}
+    rig.session.start_test()
+    rig.until(lambda: "Exhaust" in rig.session.test_page().title)
+    readings = rig.session.readings
+    assert readings is not None and readings.rpm["p"] == 1500
+    assert rig.session.testing and rig.session.fans_page().water == "no"
+    assert rig.plan is not None and rig.plan.air_cooled
+    rig.finish(result_with(EXHAUST, INTAKE))
+    rig.read(2)
+    assert rig.session.fans_page().water == "ask", "once nothing runs any more"
+
+
+@pytest.mark.parametrize("saved", [["p"], [["p", "CPU pump", True]], "p", None])
+def test_an_answer_that_only_has_identifiers_is_asked_for_again(
+    rig: Rig, saved: object
+) -> None:
+    known = {"water_cooled": False, "water_fans": ["1", "2", "p"], "not_pumps": saved}
+    (rig.folder / "settings.json").write_text(json.dumps(known))
+    assert asked(rig).fans_page().water == "ask"
 
 
 def test_a_yes_about_the_cpu_counts_for_the_whole_pc(rig: Rig) -> None:
@@ -1195,7 +1329,7 @@ def test_a_fan_that_was_not_there_at_the_answer_brings_the_question_back(
     assert known == Settings(
         water_cooled=water,
         water_fans=("1", "2", "p"),
-        not_pumps=() if water else ("p",),
+        not_pumps=() if water else (CPU_PUMP,),
     )
 
     rig.link = OrdinaryLink(*rig.link.fans(), Fan("3", "Fan #3", True, False))
@@ -1904,7 +2038,7 @@ def unfinished_from_another_day(rig: Rig, water: bool | None) -> Session:
     path = rig.folder / "Results 1 December.json"
     rig.latest = SavedResult(result_with(EXHAUST, remaining=["b"]), path)
     fans = () if water is None else ("a", "b", "p")
-    pumps = ("p",) if water is False else ()
+    pumps = (NotPump("p", "Pump", turned=True),) if water is False else ()
     answered = Settings(water_cooled=water, water_fans=fans, not_pumps=pumps)
     save_settings(answered, rig.folder / "settings.json")
     rig.connected(answer=False)

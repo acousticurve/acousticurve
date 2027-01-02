@@ -36,6 +36,13 @@ fan has to stop. Most of this page applies to both tests. [The cooling test](#th
 - The app remembers your answer, and you can change it on the same page. It asks again when a new fan appears in
   FanControl, or when something has "pump" in its name that your No was not about. Up to version 0.1.2, the question was
   only about the CPU, so the app asks once more if it finds such a name.
+- It also asks again if something with "pump" in its name gets another name, or shows an RPM for the first time since you
+  answered No. **Answer the question again after you change your cooling**: the app can't notice a pump without an RPM
+  signal on a header that your No was about.
+- **New curves need the same answer.** If you change your answer, the app makes, saves and uses no new curve for a fan that
+  could be a pump by its name, also from earlier results. Names with "CPU", "AIO", "water", "liquid" or "cooler" count too.
+  After a Yes, select the fan on the Fans page if you are sure that it isn't a pump. If FanControl is already using such a
+  curve, the Fans page and the Curves page say so and name the config to load instead.
 
 ## During the test
 

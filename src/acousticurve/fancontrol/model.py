@@ -97,6 +97,28 @@ class Fan:
     """The percent from which it has to turn. None where nothing tells."""
 
 
+@dataclass(frozen=True)
+class PossiblePump:
+    """Anything that is named after a pump."""
+
+    identifier: str
+    """Of the fan, or of a speed that FanControl only shows."""
+    name: str
+    rpm: float | None
+    """By the sensor that people paired, or else the one with the fan's own number."""
+
+
+@dataclass(frozen=True)
+class NotPump:
+    """What people have said is no pump, although its name speaks of one."""
+
+    identifier: str
+    name: str
+    turned: bool
+    """It has shown an RPM. Another thing may hang on a header that never did, once it
+    shows one."""
+
+
 def without_water(fans: Sequence[Fan]) -> list[Fan]:
     """As they are in a PC without any water cooling, where no name speaks of a pump."""
     return [replace(f, maybe_pump=False, for_cpu_cooler=False) for f in fans]
@@ -193,6 +215,8 @@ class Readings:
     went_along: tuple[str, ...] = ()
     """Those that got slower and faster with a tested fan, but may just show its speed.
     Nobody watches them any more either."""
+    pump_rpm: Mapping[str, float | None] = field(default_factory=dict)
+    """Of every PossiblePump, by its identifier."""
 
 
 class FanLink(Protocol):
@@ -207,9 +231,8 @@ class FanLink(Protocol):
         """
         ...
 
-    def pump_speeds(self) -> list[str]:
-        """Of what turns, is named after a pump and is none of the fans. FanControl only
-        shows these speeds. By identifier."""
+    def possible_pumps(self) -> list[PossiblePump]:
+        """By name: of the fans, and of the speeds that FanControl only shows."""
         ...
 
     def temperatures(self) -> list[Temperature]:

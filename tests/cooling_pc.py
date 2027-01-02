@@ -12,6 +12,7 @@ from acousticurve.fancontrol.model import (
     FanControlError,
     Finding,
     NoAnswerError,
+    PossiblePump,
     Readings,
     Temperature,
     TooWarmError,
@@ -248,7 +249,7 @@ class SimulatedPC:
     def unused_headers(self) -> list[UnusedHeader]:
         return []
 
-    def pump_speeds(self) -> list[str]:
+    def possible_pumps(self) -> list[PossiblePump]:
         return []
 
     def temperatures(self) -> list[Temperature]:

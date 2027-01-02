@@ -359,6 +359,9 @@ class Session:
         if not self.testing and not self.closing:
             recording = self._recording.recorder.on
             self._fans.ask_for_readings(steadily=recording)
+            self._fans.look_at_pumps()
+            self._remember_pumps()
+            self._curves.look_for_pumps(now)
             if recording:
                 # It may start after the app, or be gone for a while.
                 self._fans.keep_trying(_NOT_URGENT_S)
@@ -375,6 +378,12 @@ class Session:
             if not self._may_test_next():
                 self._updates.look_if_due()
         self.desk.look()
+
+    def _remember_pumps(self) -> None:
+        """What people have selected after a yes."""
+        if self._fans.not_pumps != self._settings.not_pumps:
+            known = self._fans.not_pumps
+            self._remember(replace(self._settings, not_pumps=known))
 
     @property
     def testing(self) -> bool:
@@ -750,6 +759,8 @@ class Session:
 
     def fans_page(self) -> FansPage:
         page = self._fans.page()
+        if (pump := self._curves.pump_in_use()) is not None:
+            page = replace(page, warning=pump)
         if not self._resuming:
             return page
         if self._checking:
