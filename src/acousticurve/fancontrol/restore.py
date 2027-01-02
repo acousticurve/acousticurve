@@ -107,8 +107,17 @@ def _is_ours(state_file: Path, test_config: Path) -> bool:
         _TEST_FOLDER.fullmatch(folder.name) is not None  # so it is not ".." either
         and _same(folder.parent, state_file.parent)
         and not (folder.is_junction() or folder.is_symlink())
-        and not test_config.is_symlink()
+        and not _leads_elsewhere(test_config)
     )
+
+
+def _leads_elsewhere(path: Path) -> bool:
+    """Whether writing to this file could change one in another folder. The app itself
+    makes neither links nor second names."""
+    try:
+        return path.is_symlink() or path.stat().st_nlink > 1
+    except OSError:  # there is none, or the writing will say so
+        return False
 
 
 def _is_left_over(rpc: Rpc, test_config: Path) -> bool:
@@ -242,7 +251,7 @@ def run_at_full_speed(state_file: Path, session: Session) -> None:
     if not _is_ours(state_file, session.test_config):
         return
     for path in session.test_config.parent.glob("fan-*.sensor"):
-        if path.is_symlink():
+        if _leads_elsewhere(path):
             continue
         try:
             when_free(partial(overwrite, path, speed(100)))
