@@ -41,16 +41,15 @@ class _Made:
     """One config of the app."""
 
     path: str
-    own: str | None = None
+    own: str | None
     """The user's own, that it was built on. None if nobody knows it."""
-    sound: str = ""
-    cooling: str = ""
-    """The names of both tests' files. Empty if nobody knows, as in a record from before
-    this."""
-    checksum: str = ""
-    """Of the config as it was saved. Empty if nobody knows."""
-    sensors: tuple[str, ...] = ()
-    """Those in it that the app has added, by identifier. Empty if nobody knows."""
+    sound: str
+    cooling: str
+    """The names of both tests' files. Empty for one that was not saved."""
+    checksum: str
+    """Of the config as it was saved. Empty if it could not be read then."""
+    sensors: tuple[str, ...]
+    """Those in it that the app has added, by identifier."""
 
 
 class OwnConfigs:
@@ -98,8 +97,8 @@ class OwnConfigs:
 
     def saved(self) -> list[Path]:
         """Those that still exist, the latest last."""
-        found = (_as_written(Path(made.path)) for made in self._known().values())
-        return [path for path in found if path is not None]
+        found = (Path(made.path) for made in self._known().values())
+        return [path for path in found if path.exists()]
 
     def remember(
         self,
@@ -191,17 +190,15 @@ def _parsed(content: bytes) -> tuple[dict[str, _Made], bool]:
     if not isinstance(data, dict):
         return {}, False
     values: dict[object, object] = dict(data)
-    made = {str(key): _read(str(key), value) for key, value in values.items()}
+    made = {str(key): _read(value) for key, value in values.items()}
     found = {key: one for key, one in made.items() if one is not None}
     return found, len(found) == len(made)
 
 
-def _read(key: str, value: object) -> _Made | None:
+def _read(value: object) -> _Made | None:
     """None if that is no record of a config."""
-    if isinstance(value, str):  # all that earlier versions wrote
-        return _Made(key, value)
     try:
-        data = JsonObject(value).filled({"checksum": "", "sensors": []})
+        data = JsonObject(value)
         return _Made(
             data.text("path"),
             data.optional_text("own"),
@@ -212,19 +209,6 @@ def _read(key: str, value: object) -> _Made | None:
         )
     except TypeError, ValueError:
         return None
-
-
-def _as_written(path: Path) -> Path | None:
-    """With the capitals of its name, which earlier versions did not keep. None if it is
-    gone."""
-    try:
-        names = [entry.name for entry in path.parent.iterdir()]
-    except OSError:
-        return None
-    if path.name in names:
-        return path
-    here = (path.with_name(name) for name in names)
-    return next((one for one in here if _key(one) == _key(path)), None)
 
 
 def _key(path: Path) -> str:
