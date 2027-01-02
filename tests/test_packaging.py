@@ -166,8 +166,11 @@ def test_the_package_has_the_help_as_pages_for_a_browser(tmp_path: Path) -> None
     page = (tmp_path / "docs" / "fancontrol-settings.html").read_text("utf-8")
     assert "<title>FanControl settings that affect the test</title>" in page
     assert "<table>" in page
-    assert "src=" not in page  # nothing to fetch
     assert not [entry for entry in (tmp_path / "docs").iterdir() if entry.is_dir()]
+    for file in (tmp_path / "docs").iterdir():
+        text = file.read_text("utf-8")
+        assert "src=" not in text  # nothing to fetch
+        assert "<p></p>" not in text  # where a picture was
 
 
 class Page(HTMLParser):

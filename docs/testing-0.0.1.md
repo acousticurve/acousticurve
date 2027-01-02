@@ -16,7 +16,7 @@ controlling your fans, and a webcam, headset or other microphone.
 3. Close games, other demanding programs and any other fan control software.
 4. If you have water cooling, find out which header the **pump** is connected to. Never select it, whatever its name is:
    selected fans stop for minutes, and a pump must keep running. If you aren't sure about a header, don't select it. The
-   Fans page asks whether your CPU is water-cooled. No fans are selected until you answer, and with water cooling you
+   Fans page asks whether your PC has water cooling. No fans are selected until you answer, and with water cooling you
    select them yourself.
 5. Unzip AcoustiCurve into a folder you can write to, such as Documents. Start FanControl, then `AcoustiCurve.exe`.
    Windows may warn you because the app is not code-signed. Choose **More info**, then **Run anyway**.
@@ -51,7 +51,8 @@ for more.
 
 ## What to send back
 
-Send it to whoever gave you the app, or open an issue in the repository. Issues are public.
+Send it to whoever gave you the app, or [open an issue on
+GitHub](https://github.com/acousticurve/acousticurve/issues). Issues are public.
 
 - Your motherboard, CPU and GPU, and whether you have water cooling.
 - Which microphone you used and where it was.

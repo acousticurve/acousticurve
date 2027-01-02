@@ -14,11 +14,13 @@ comparing heights: a bar twice as tall isn't twice as loud. The rule is less exa
 | Amber with stripes, amber line below | The fan hums at this speed. |
 | Dashed | Masked by background noise. The fan is no louder than this. |
 
-<!-- Screenshot: Results page, a fan that hums above two that do not. -->
+![The results of four fans, each with a bar chart. Rear exhaust hums at 45 to 55%, Front intake pulses at 40% and above, and the other two do not hum.](pictures/results-fans-light.webp)
 
 **Frequency spectrum** compares the selected fans at full speed with the background noise when they are stopped. The
 bigger the gap between the two lines, the better the microphone picks up your fans. Where the lines overlap, background
 noise masks the fans. Levels are relative to the loudest signal the microphone can record, so they are negative.
+
+![The frequency spectrum of the selected fans at full speed, clearly above the line of the background noise. Narrow peaks between 200 and 1,000 Hz are the tones of the fans.](pictures/results-spectrum-light.webp)
 
 **Temperatures during the test** has one line each for the CPU, GPU, RAM and drives, if FanControl shows them. If a part
 has several sensors, the hottest one is shown. The shaded areas show what the selected fans were doing: all at full
@@ -45,6 +47,8 @@ microphone measures louder, so this may be different where you sit. This line on
 
 **How much quieter a fan is at lower speeds** is on its own page: "Compared with full speed, it is 4 dB quieter at 80%,
 8 dB at 60% and 12 dB at 40%." "At least" means that background noise masks the fan at the lower speed.
+
+![The loudness of one fan at each speed. It rises from 20 to 100%, with a bump that is marked as: Hums 45 to 55%.](pictures/fan-loudness-light.webp)
 
 **The effect of avoiding a hum** is part of the advice: "Run it at 40% or below, or at 60% or above (5 dB louder)."
 Differences below 3 dB are shown as "about as loud".
@@ -76,6 +80,8 @@ The marks in the list:
 | **In use** | FanControl is using these curves. |
 | **Matches your fans** | Your fans have the same names as in the cooling test, and about the same RPM, or you said that they are the same. |
 | **Other fans** | Your fans or temperatures have changed since this test. You can look at the result. |
+
+![The list of saved results: cooling tests, sound tests and curves, each with its date, its fans and marks such as Open now and Matches your fans.](pictures/saved-results-light.webp)
 
 A cooling test or curves with neither of the last two means that the app can't tell yet. See [If you have changed your
 fans](cooling-and-curves.md#if-you-have-changed-your-fans).
@@ -182,6 +188,8 @@ text** gives you a few lines with the same information. The app never sends your
 - With more than four fans, the ones with a problem are listed first and the others are counted.
 - There are no dB values, because they can't be compared with another PC. The bars are only comparable within one test.
 - The picture file contains no hidden metadata.
+
+![The picture that Share makes: Rear exhaust hums at 45 to 55% speed. Run it at 40% or below, or at 60% or above. Below are the bar chart and one line for the other fans.](pictures/share-card-light.webp)
 
 **Save a report** is meant for someone who is helping you. It contains much more, including names and logs. See [Report
 a problem](problems.md#report-a-problem).

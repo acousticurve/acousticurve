@@ -1,0 +1,80 @@
+/* The symbol beside the name, as in the app */
+.sidebar-brand {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.75rem;
+}
+
+.sidebar-logo-container {
+    margin: 0;
+}
+
+.sidebar-logo {
+    width: 32px;
+}
+
+.sidebar-brand-text {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+/* Furo shows nothing when somebody goes to the search box with the keyboard */
+.sidebar-search-container:focus-within {
+    outline: 2px solid var(--color-brand-primary);
+    outline-offset: -2px;
+}
+
+/* Furo writes these in capitals, but the name is AcoustiCurve */
+.caption,
+.caption-text,
+.toc-title {
+    text-transform: none !important;
+}
+
+/* Small letters need more room than capitals */
+.sidebar-tree .caption,
+.toc-title {
+    font-size: var(--font-size--small);
+}
+
+.sidebar-tree .current-page > .reference {
+    color: var(--color-brand-primary);
+    font-weight: 600;
+}
+
+/* A long word has to fit on a phone */
+@media (max-width: 46em) {
+    article h1 {
+        font-size: 2rem;
+    }
+}
+
+article img {
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.5rem;
+    margin: 0.5rem 0;
+}
+
+article td,
+article th {
+    text-align: left;
+    vertical-align: top;
+}
+
+/* The cards of the first page, as wide as the text */
+.sd-container-fluid {
+    padding: 0;
+}
+
+.sd-card {
+    background-color: var(--color-card-background);
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.625rem;
+    box-shadow: none !important; /* sphinx-design has !important too */
+}
+
+.sd-card:hover {
+    border-color: var(--color-brand-primary);
+}

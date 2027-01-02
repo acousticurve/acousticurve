@@ -98,7 +98,7 @@ def write_help(folder: Path) -> None:
     for file in files:
         text = file.read_text(encoding="utf-8")
         title = text.partition("\n")[0].removeprefix("# ")
-        tokens = markdown.parse(text)
+        tokens = without_pictures(markdown.parse(text))
         name_headings(tokens)
         for token in tokens:
             for part in token.children or []:
@@ -107,6 +107,20 @@ def write_help(folder: Path) -> None:
         body = markdown.renderer.render(tokens, markdown.options, {})
         page = frame.replace("TITLE", title).replace("BODY", body)
         (folder / f"{file.stem}.html").write_text(page, encoding="utf-8")
+
+
+def without_pictures(tokens: list[Token]) -> list[Token]:
+    """They show the app, which people have open here, and would make the zip larger."""
+    alone = {
+        number
+        for number, token in enumerate(tokens)
+        if token.children and all(part.type == "image" for part in token.children)
+    }  # each in a paragraph of its own
+    return [
+        token
+        for number, token in enumerate(tokens)
+        if not alone & {number - 1, number, number + 1}
+    ]
 
 
 def name_headings(tokens: list[Token]) -> None:
