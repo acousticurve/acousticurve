@@ -34,8 +34,9 @@ _FEWEST = 3
 """Looks before anything is said about a rumble: gusts come and go."""
 _MOST_NAMED = 3
 _RUMBLE_DB = 8.0
-"""How far the lowest pitches stand above the middle ones. In recordings of fans at full
-speed it was at most 6, and 15 with air on the microphone. A room can do that too."""
+"""How far the lowest pitches stand above the middle ones. For simulated places with a
+microphone that hears them: up to 6 for fans, 15 with strong air, and 11 with an air
+conditioner in the room. So this alone never tells air from the room."""
 
 
 @dataclass(frozen=True, eq=False)
