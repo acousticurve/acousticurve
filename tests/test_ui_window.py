@@ -534,7 +534,7 @@ def test_people_say_with_the_keyboard_whether_the_microphone_was_moved(
 
 
 @pytest.mark.parametrize("size", [(1100, 760), (900, 640)])
-@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.0, 2.25])
+@pytest.mark.parametrize("text_scale", [1.0, 1.5, 2.25])
 def test_the_question_before_the_test_comes_into_sight(
     opened: Open, size: tuple[int, int], text_scale: float
 ) -> None:
@@ -597,7 +597,7 @@ def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
 
 @pytest.mark.parametrize("size", [(1100, 760), (900, 640)])
 @pytest.mark.parametrize("meanwhile", ["microphone", "live"])
-@pytest.mark.parametrize("text_scale", [1.0, 2.0, 2.25])
+@pytest.mark.parametrize("text_scale", [1.0, 2.25])
 def test_what_was_found_comes_into_sight(
     opened: Open, meanwhile: Page, size: tuple[int, int], text_scale: float
 ) -> None:

@@ -265,10 +265,10 @@ def test_stopped_before_anything_is_known(pc: PC) -> None:
 
 def test_after_ten_minutes_the_fans_go_back(pc: PC) -> None:
     def wait() -> None:
-        pc.clock.now += 270  # twice, so that a minute of looking is left
+        pc.clock.now += 540  # so that a minute of looking is left
 
     pc.microphone.near = FAR
-    person = Person(pc, wait, wait)
+    person = Person(pc, wait)
     started = pc.clock.now
     found = check(pc, person)
     assert found.placement.verdict == "not usable"

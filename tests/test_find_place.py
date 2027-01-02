@@ -174,10 +174,7 @@ def test_says_how_long_the_fans_will_run_like_this(pc: PC) -> None:
     def wait() -> None:
         pc.clock.now += 400
 
-    def wait_again() -> None:
-        pc.clock.now += 125
-
-    person = Person(pc, wait, wait_again)
+    person = Person(pc, wait)
     assert outcome_of(pc, person) != ""
     minutes = [place.minutes_left for place in person.shown]
     assert minutes[0] == 10 and minutes[1] == 4 and minutes[-1] == 1
