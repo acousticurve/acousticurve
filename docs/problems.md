@@ -255,6 +255,7 @@ AcoustiCurve never sends the report itself. If the app doesn't open at all, atta
 
 The report contains no audio. In the logs, file paths are shortened to the file name, and your Windows user name is
 replaced with `<user>`. User names of one or two letters are only removed from paths. Other names are not removed, such
-as those of your microphone, calibration file, fans and FanControl config. The logs and the `.json` file open in
+as those of your microphone, calibration file, fans and FanControl config. The `.json` files also have FanControl's
+identifiers of your fans and sensors, and that of a USB device or plugin can contain its serial number. The logs and the `.json` file open in
 Notepad, so look through them first. [Try an early version](testing-0.0.1.md#what-to-send-back) lists what is in each
 file.

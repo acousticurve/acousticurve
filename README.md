@@ -47,7 +47,7 @@ You don't need administrator rights.
 
 1. Download `AcoustiCurve-<version>-win64.zip` from the
    [releases](https://github.com/acousticurve/acousticurve/releases).
-2. Unzip it into a folder you can write to, such as Documents.
+2. Unzip it into a folder of your own that you can write to, such as Documents.
 3. Start FanControl, then `AcoustiCurve.exe`.
 
 Windows may show "Windows protected your PC" because the app is not code-signed. Choose **More info**, then **Run
