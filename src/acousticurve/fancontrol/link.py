@@ -41,6 +41,7 @@ from .model import (
     FanControlError,
     FansStandStillError,
     Finding,
+    PossiblePump,
     Readings,
     Temperature,
     Told,
@@ -100,8 +101,9 @@ class _Setup:
     config: dict[str, object]
     fans: list[Fan]
     unused: list[UnusedHeader]
-    pump_speeds: list[str]
-    """Named after a pump, and of none of the fans above."""
+    possible_pumps: list[PossiblePump]
+    pump_sensors: dict[str, str]
+    """Where each of them shows its RPM."""
     temperatures: list[Temperature]
     speed_sensors: dict[str, str]
     """Of the fans that have one."""
@@ -259,8 +261,8 @@ class FanControlLink:
     def unused_headers(self) -> list[UnusedHeader]:
         return self._look().unused
 
-    def pump_speeds(self) -> list[str]:
-        return self._look().pump_speeds
+    def possible_pumps(self) -> list[PossiblePump]:
+        return self._look().possible_pumps
 
     def temperatures(self) -> list[Temperature]:
         return self._look().temperatures
@@ -296,6 +298,7 @@ class FanControlLink:
             *temperatures,
             *chain.from_iterable([*power.values(), *usage.values()]),
             *setup.other_speeds.values(),
+            *setup.pump_sensors.values(),
         ]
         if self._running is None and self._listener is not None and self._listener.on:
             # One question for both. During a test, GuardWatch looks at all sensors.
@@ -332,6 +335,7 @@ class FanControlLink:
             () if others is None else others.standing,
             () if others is None else others.let_be,
             () if others is None else others.along,
+            {pump: values.get(sensor) for pump, sensor in setup.pump_sensors.items()},
         )
 
     def begin(
@@ -550,11 +554,8 @@ class FanControlLink:
         sensors = self._rpc.sensors()
         values = {s.identifier: s.value for s in sensors}
         speeds = {s.identifier: s for s in sensors if s.kind == "Rpm"}
-        # Without a pair, a fan has most likely the sensor with its own number.
         likely = {
-            f.identifier: setup.speed_sensors.get(
-                f.identifier, _own_speed(f.identifier)
-            )
+            f.identifier: _likely_speed(f.identifier, setup.speed_sensors)
             for f in setup.fans
         }
         tested = {likely[fan] for fan in fans}
@@ -804,13 +805,17 @@ def _understand(
         told.maximums,
         only_nvidia=only_nvidia,
     )
-    own = {speed_sensors.get(f.identifier, _own_speed(f.identifier)) for f in fans}
-    pump_speeds = [
-        s.identifier
+    likely = {f: _likely_speed(f.identifier, speed_sensors) for f in fans}
+    named = [
+        (fan.identifier, fan.name, sensor)
+        for fan, sensor in likely.items()
+        if fan.maybe_pump
+    ]
+    named += [
+        (s.identifier, f"{s.origin} {s.name}".strip(), s.identifier)
         for s in sensors
         if s.kind == "Rpm"
-        and s.value
-        and s.identifier not in own
+        and s.identifier not in likely.values()
         and not is_graphics(s.identifier)
         and names_a_pump(s)
     ]
@@ -818,7 +823,8 @@ def _understand(
         config,
         fans,
         unused,
-        pump_speeds,
+        [PossiblePump(one, name, speeds.get(sensor)) for one, name, sensor in named],
+        {one: sensor for one, _, sensor in named},
         temperatures,
         speed_sensors,
         _power_sensors(sensors),
@@ -874,6 +880,11 @@ def _other_speeds(
 
 def _own_speed(identifier: str) -> str:
     return identifier.replace("/control/", "/fan/")
+
+
+def _likely_speed(identifier: str, speed_sensors: Mapping[str, str]) -> str:
+    """Without a pair, a fan has most likely the sensor with its own number."""
+    return speed_sensors.get(identifier, _own_speed(identifier))
 
 
 def _in_use(

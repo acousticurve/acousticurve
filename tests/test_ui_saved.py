@@ -10,7 +10,7 @@ from typing import ClassVar, override
 
 import pytest
 from assistants import ask, let_in
-from cooling_rig import CHECKED, HALF, WHOLE, CoolingRig
+from cooling_rig import CHECKED, HALF, WHOLE, CoolingRig, PumpLink
 from test_ui_session import EXHAUST, INTAKE, result_with
 
 from acousticurve.dsp.spectrum import Spectrum
@@ -449,6 +449,21 @@ def test_saved_curves_are_used_after_a_question(full: SavedRig) -> None:
     page = session.saved_page()
     assert page.news is not None and MINE in page.news.fact
     assert page.choice is not None and not page.choice.use.label
+
+
+def test_curves_for_a_possible_pump_cannot_be_used(full: SavedRig) -> None:
+    """They are from a time when people said that there is none."""
+    full.link = PumpLink()
+    full.open_page()
+    assert full.choose(full.config).use.enabled
+    session = full.session
+    session.ask_to_use(True)
+    session.answer_water("yes")
+    use = full.choose(full.config).use
+    assert not use.enabled and "Pump Fan could be a pump" in use.note
+    session.use_entry(full.config)
+    full.settle()
+    assert full.asked.used == 0
 
 
 def test_curves_of_other_fans_cannot_be_used(full: SavedRig) -> None:

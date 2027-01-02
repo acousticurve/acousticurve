@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from acousticurve.assistant.folder import is_allowed
+from acousticurve.fancontrol.model import NotPump
 from acousticurve.settings import Settings, UpdateState, load_settings, save_settings
 
 
@@ -14,7 +15,7 @@ def test_keeps_what_was_saved(tmp_path: Path) -> None:
         "dark",
         water_cooled=True,
         water_fans=("a",),
-        not_pumps=("b",),
+        not_pumps=(NotPump("b", "Pump Fan", turned=True),),
         has_gpu=False,
         assistants=True,
         level="high",
@@ -53,8 +54,14 @@ def test_one_damaged_value_leaves_the_others(tmp_path: Path) -> None:
     )
     path.write_text('{"calibration_file": "mic.txt", "water_fans": 7}')
     assert load_settings(path) == Settings(calibration_file="mic.txt")
-    path.write_text('{"calibration_file": "mic.txt", "not_pumps": ["p", null]}')
-    assert load_settings(path) == Settings(calibration_file="mic.txt", not_pumps=("p",))
+    path.write_text(
+        '{"calibration_file": "mic.txt", "not_pumps": ["p", null, {"identifier": "p"}, '
+        '{"identifier": "q", "name": "Pump", "turned": 1}, '
+        '{"identifier": "r", "name": "Pump", "turned": false}]}'
+    )
+    assert load_settings(path) == Settings(
+        calibration_file="mic.txt", not_pumps=(NotPump("r", "Pump", turned=False),)
+    )
     path.write_text('{"calibration_file": "mic.txt", "water_cooled": "yes"}')
     assert load_settings(path) == Settings(calibration_file="mic.txt")
     path.write_text('{"calibration_file": "mic.txt", "has_gpu": 1}')

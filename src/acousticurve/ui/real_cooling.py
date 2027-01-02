@@ -10,7 +10,7 @@ from queue import Empty, SimpleQueue
 
 from ..curves.builder import build_plan
 from ..curves.check import CurveCheck
-from ..curves.config import without_hiding
+from ..curves.config import identifier, objects, section_of, without_hiding
 from ..curves.current import current_curve
 from ..curves.export import about_cards, export_config
 from ..curves.plan import CurveError, CurvePlan
@@ -88,8 +88,13 @@ def real_cooling(
         return saved
 
     def in_use() -> InUse:
-        found = used()
-        return InUse(own_config(), found.own, bool(found.ours))
+        found, now = used(), own_config()
+        if not found.ours:
+            return InUse(now, found.own, ours=False)
+        _, cooling = configs.made_from(now)
+        base = found.base if found.own else None
+        fans = _fans_with_curves(now, base, folder / cooling if cooling else None)
+        return InUse(now, found.own, ours=True, fans=fans)
 
     def use_own_config(name: str) -> None:
         found = used()
@@ -185,6 +190,27 @@ class _Run:
         return self._test.run(
             on_progress, cancelled.is_set, save, make_check=make_check
         )
+
+
+def _fans_with_curves(
+    saved: Path, own: Path | None, cooling: Path | None
+) -> tuple[str, ...]:
+    """Those that have a new curve in a config of the app: the fans of its cooling test.
+    Without that, those with another curve than in the user's own config."""
+    if cooling is not None:
+        try:
+            return tuple(read_cooling(cooling).result.plan.fans)
+        except (OSError, ValueError) as error:
+            _logger.warning("the cooling test of a config is not there: %s", error)
+    if own is None:
+        return ()
+    before, now = _chosen_curves(own), _chosen_curves(saved)
+    return tuple(fan for fan, curve in now.items() if curve != before.get(fan))
+
+
+def _chosen_curves(config: Path) -> dict[str, object]:
+    controls = objects(section_of(read_config(config)), "Controls")
+    return {identifier(one): one.get("SelectedFanCurve") for one in controls}
 
 
 def _with_time(result: CoolingResult) -> CoolingResult:

@@ -31,6 +31,7 @@ from acousticurve.fancontrol.model import (
     FanLink,
     LongTestLink,
     NoAnswerError,
+    PossiblePump,
     Told,
     TooWarmError,
 )
@@ -459,14 +460,36 @@ def test_without_water_a_speed_named_after_a_pump_may_rest_too(
 def test_tells_of_a_pump_that_fancontrol_only_shows(tmp_path: Path) -> None:
     """Nobody can select it, but an answer about water cooling counts for it too."""
     setup = Setup(tmp_path)
-    assert setup.link.pump_speeds() == [], "the header's own speed is no second pump"
+    header = PossiblePump(PUMP, "Cooler", 2000.0)
+    assert setup.link.possible_pumps() == [header], "its own speed is no second one"
     for number, (name, rpm) in enumerate(
         (("Pump", 2500.0), ("Pump 2", 0.0), ("Fan", 900.0))
     ):
         sensor = Sensor(f"/usb/cooler/fan/{number}", "Rpm", name, "Some Cooler", rpm)
         setup.fake.add(sensor)
     setup.fake.add(Sensor("/gpu-x/0/fan/3", "Rpm", "GPU Pump", "Card", 2000.0))
-    assert setup.link.pump_speeds() == ["/usb/cooler/fan/0"]
+    assert setup.link.possible_pumps() == [
+        header,
+        PossiblePump("/usb/cooler/fan/0", "Some Cooler Pump", 2500.0),
+        PossiblePump("/usb/cooler/fan/1", "Some Cooler Pump 2", 0.0),
+    ]
+    setup.fake.set_value("/usb/cooler/fan/1", 1900.0)
+    assert setup.link.read().pump_rpm == {
+        PUMP: 2000.0,
+        "/usb/cooler/fan/0": 2500.0,
+        "/usb/cooler/fan/1": 1900.0,
+    }
+
+
+def test_a_pump_header_without_a_pair_shows_the_speed_with_its_number(
+    tmp_path: Path,
+) -> None:
+    """Else it would count as one without an RPM for ever."""
+    lonely = control(PUMP, "Cooler", PairedFanSensor=UNPAIRED)
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust"), lonely))
+    assert setup.link.possible_pumps() == [PossiblePump(PUMP, "Cooler", 2000.0)]
+    readings = setup.link.read()
+    assert readings.rpm[PUMP] is None and readings.pump_rpm == {PUMP: 2000.0}
 
 
 def test_a_cpu_fan_that_fancontrol_only_shows_may_be_a_pump(

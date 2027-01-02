@@ -198,6 +198,37 @@ def window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Window]:
     window.session.close()
 
 
+def test_a_pump_that_went_through_the_test_as_a_fan_gets_no_curve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """People said that they have no water cooling, and see later that they do."""
+    typical = next(pc for pc in TYPICAL_PCS if {*pc.pumps} & {*pc.fans[:2]})
+    window = Window(tmp_path, monkeypatch, typical)
+    session = window.session
+    try:
+        session.answer_water("no")
+        for fan in window.pc.link.fans():
+            session.tick(fan.identifier, fan.identifier in window.fans)
+        session.show("cooling")
+        window.run()
+        session.show_next()
+        for state in ("ready", "saved", "in-use"):
+            window.until(lambda state=state: session.curves_page().state == state)
+            if state != "in-use":
+                session.show_next()
+        session.answer_water("yes")
+        window.until(lambda: "Pump Fan" in str(session.fans_page().warning))
+        warning = session.fans_page().warning
+        assert warning is not None and warning.mark == "problem"
+        assert f"load {window.pc.fake.config.stem}" in warning.text.replace('"', "")
+        page = session.curves_page()
+        assert page.state == "none" and warning in page.messages
+        assert session.why_not_save() and session.why_not_switch()
+        assert session.why_not_go_back() == ""
+    finally:
+        session.close()
+
+
 def test_from_the_cooling_test_to_the_new_config(window: Window) -> None:
     session = window.session
     before = window.pc.fake.config.read_bytes()

@@ -39,7 +39,7 @@ from acousticurve.measure.cooling_model import (
     Load,
     TemperatureLog,
 )
-from acousticurve.measure.cooling_store import load_cooling
+from acousticurve.measure.cooling_store import load_cooling, save_cooling
 from acousticurve.ui import desktop, real_cooling
 from acousticurve.ui.cooling_results import spins_from
 from acousticurve.ui.own_config import OWN_CONFIGS, OwnConfigs
@@ -252,7 +252,11 @@ def test_it_says_which_config_is_in_use_and_what_was_there_before(
     proposed = services.propose_curves(pc.link, profile(known), measured(pc))
     saved = services.save_curves(pc.link, proposed, "Results.json", "Cooling.json")
     services.use_curves(pc.link, saved)
-    assert services.in_use(pc.link) == InUse(saved.path, own.stem, ours=True)
+    in_use = InUse(saved.path, own.stem, ours=True, fans=(fan,))
+    assert services.in_use(pc.link) == in_use, "its curve is another one"
+    tested = replace(measured(pc), plan=CoolingTestPlan.quick((fan, "another")))
+    save_cooling(tested, tmp_path / "Cooling.json")
+    assert services.in_use(pc.link).fans == (fan, "another")
 
 
 def test_fancontrol_starts_with_the_curves_that_the_app_loaded(

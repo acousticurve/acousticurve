@@ -552,6 +552,12 @@ since 0.1.3 **[owner, 2027-01-02]** it is about the whole PC, and after a "no" n
 the link (`without_water`). The settings keep which possible pumps a "no" was about (`not_pumps`). Any other asks again, also
 one whose speed FanControl only shows. So an old "no" is asked about once more where there is such a name.
 
+With each of them, `not_pumps` keeps the name and whether it had shown an RPM, by the paired sensor or the one with its number.
+Another name asks again, and so does the first RPM of one that had shown none. That it turned is never taken back, so a fan
+that rests now and then is asked about once. Nothing of this is looked at during a test. After a "yes", `not_pumps` keeps what
+people have selected themselves since. Curves follow the same rule (`Fans.possible_pumps`): none is made, saved or used for
+a fan that could be a pump by name, or by the name of a CPU cooler, unless a "no" or such a selection counts for it.
+
 Two connectors can also run alike without FanControl knowing. So every speed that FanControl shows is watched, by its number
 where nobody paired it, rather too many than too few. If one that turned stands still for 10 s, the test ends if it could be
 a pump by name, or has the name of a CPU cooler, unless people have said that there is no water cooling. For any other, the ticked

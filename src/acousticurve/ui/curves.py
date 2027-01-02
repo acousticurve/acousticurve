@@ -49,6 +49,7 @@ from .state import isolated, listed
 from .worker import Worker, in_words
 
 _LEAST_DB = 0.5
+_ASK_EVERY_S = 5.0
 _COLDEST_C = 20.0
 _ABOVE_LIMIT_C = 5.0
 
@@ -134,12 +135,14 @@ class Curves:
         self.in_use: InUse | None = None
         """What FanControl has now. None while nobody has asked, or if it did not
         say."""
+        self._asked_of: object = None
+        self._ask_next = 0.0
 
     def look(self) -> None:
         """While the page is open: calculate what is missing. If a limit was too high,
         only to learn from it which config FanControl uses."""
         sound, cooling = self._sound(), self._measured()
-        if sound is None or cooling is None:
+        if sound is None or cooling is None or self._pumps(cooling):
             return
         self._gpu.look_once()
         found = self._fans.found
@@ -203,7 +206,43 @@ class Curves:
     def _whole(self) -> CoolingResult | None:
         """One that gives curves."""
         cooling = self._measured()
-        return None if cooling is None or self._too_high(cooling) else cooling
+        if cooling is None or self._too_high(cooling) or self._pumps(cooling):
+            return None
+        return cooling
+
+    def _pumps(self, cooling: CoolingResult) -> str:
+        """Why it gives no curves, as one of its fans could be a pump."""
+        return self._fans.why_no_curves(cooling.plan.fans)
+
+    def pump_in_use(self) -> Message | None:
+        """That FanControl slows down what could be a pump, with curves from here."""
+        used = self.in_use
+        if used is None or not used.ours:
+            return None
+        pumps = self._fans.possible_pumps(used.fans)
+        if not pumps:
+            return None
+        which = listed([fan.name for fan in pumps])
+        name = used.path.stem
+        return Message(
+            "problem",
+            f'FanControl is using "{name}", which has a new curve for {which}.',
+            f"It could be a pump, and the curve can slow it down. "
+            f"{to_go_back(used.own)} {self._fans.if_no_pump()}",
+        )
+
+    def look_for_pumps(self, now: float) -> None:
+        """Whether FanControl uses such curves. Only asked where there can be any."""
+        found = self._fans.found
+        if found is None or self.is_busy or now < self._ask_next:
+            return
+        if not self._fans.possible_pumps():
+            return
+        is_known = self.in_use is not None and self._asked_of is found
+        if is_known and self.pump_in_use() is None:
+            return
+        self._asked_of, self._ask_next = found, now + _ASK_EVERY_S
+        self.look_in_use()
 
     def press(self) -> Literal["cooling", "check", "fans", "limits", "start", ""]:
         """The main button. Returns what else has to follow."""
@@ -211,6 +250,8 @@ class Curves:
         if page.next is None or not page.next.enabled:
             return ""
         if page.state == "none":
+            if (cooling := self._measured()) is not None and self._pumps(cooling):
+                return "fans"
             if self._whole() is None:
                 return "cooling"
             if self._broken:
@@ -301,7 +342,8 @@ class Curves:
         page = self.page()
         if self._saved is None:
             return "No new curves have been saved since AcoustiCurve was opened."
-        if why := self._only_to_look():
+        cooling = self._measured()
+        if why := self._only_to_look() or (cooling and self._pumps(cooling)):
             return why
         if page.state == "saved" and (why := self._not_compared()):
             return why
@@ -348,6 +390,8 @@ class Curves:
     def why_not_use(self, cooling: CoolingResult) -> str:
         """Why FanControl may not switch to earlier curves from this test now, besides
         its fans. Empty if it may."""
+        if why := self._pumps(cooling):
+            return why
         if not self._gpu.is_known:
             return "Looking for your GPU..."
         if not self._gpu.gives_curves(cooling):
@@ -406,7 +450,7 @@ class Curves:
         def went_back(_: None) -> None:
             self._state, self._saved, self._failed = "", None, ""
             self._made_from, self._went_back = None, True
-            self._proposed = None
+            self._proposed = self.in_use = None  # not the one from before
             self.look_in_use()
             self._fans.connect(quietly=True)  # its fans have other curves now
             done("")
@@ -510,6 +554,15 @@ class Curves:
                 "No curves yet",
                 "The cooling test is not finished.",
                 Next("Go to the cooling test"),
+            )
+        if why := self._pumps(cooling):
+            used = self.pump_in_use()
+            return CurvesPage(
+                "none",
+                "No new curve for a possible pump",
+                "",
+                Next("Go to the Fans page"),
+                (Message("problem", "", why), *([used] if used else ())),
             )
         if why_not := self._too_high(cooling):
             return CurvesPage(

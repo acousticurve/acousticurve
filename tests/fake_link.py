@@ -14,6 +14,7 @@ from acousticurve.fancontrol.model import (
     Fan,
     FanControlError,
     Finding,
+    PossiblePump,
     Readings,
     Temperature,
     UnusedHeader,
@@ -133,7 +134,7 @@ class FakeLink:
     def unused_headers(self) -> list[UnusedHeader]:
         return []
 
-    def pump_speeds(self) -> list[str]:
+    def possible_pumps(self) -> list[PossiblePump]:
         return []
 
     def findings(self) -> list[Finding]:

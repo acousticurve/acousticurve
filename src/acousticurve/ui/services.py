@@ -219,6 +219,8 @@ class InUse:
     """The name of the user's own. Empty if nobody knows it."""
     ours: bool
     """The app has saved it, and it is not the user's own."""
+    fans: tuple[str, ...] = ()
+    """The identifiers of those that have a new curve in it, as far as anybody knows."""
 
 
 class FitOf(Protocol):

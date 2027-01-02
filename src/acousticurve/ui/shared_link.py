@@ -9,6 +9,7 @@ from ..fancontrol.model import (
     FansStandStillError,
     Finding,
     LongTestLink,
+    PossiblePump,
     Readings,
     Temperature,
     UnusedHeader,
@@ -56,8 +57,8 @@ class SharedLink:
     def unused_headers(self) -> list[UnusedHeader]:
         return self._link.unused_headers()
 
-    def pump_speeds(self) -> list[str]:
-        return self._link.pump_speeds()
+    def possible_pumps(self) -> list[PossiblePump]:
+        return self._link.possible_pumps()
 
     def temperatures(self) -> list[Temperature]:
         return self._link.temperatures()

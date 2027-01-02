@@ -6,9 +6,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
+from typing import override
 
 from cooling_results import CHECKED, CPU, GPU, HALF, WHOLE
-from test_ui_session import EXHAUST, INTAKE, Rig, result_with
+from test_ui_session import EXHAUST, INTAKE, FakeLink, Rig, result_with
 
 from acousticurve.analysis import FanResult
 from acousticurve.curves.plan import CurveError
@@ -150,6 +151,15 @@ class Compared:
     sound: Profile | None
 
 
+class PumpLink(FakeLink):
+    """The second fan hangs on a header that is named after a pump."""
+
+    @override
+    def fans(self) -> list[Fan]:
+        first, second, _ = super().fans()
+        return [first, replace(second, name="Pump Fan", maybe_pump=True)]
+
+
 class CoolingRig(Rig):
     def __init__(self, folder: Path) -> None:
         self.setups: list[CoolingSetup] = []
@@ -176,6 +186,8 @@ class CoolingRig(Rig):
         self.made_from = ("", "")
         """The files that the saved curves are from."""
         self.used = InUse(folder / "Mine.json", "Mine", ours=False)
+        self.curves_for: tuple[str, ...] = ("a", "b")
+        """The fans that the saved curves are for."""
         self.fit = Fit("fits")
         self.fits: list[tuple[CoolingResult, Fit]] = []
         """Of these results, if not the one above."""
@@ -233,7 +245,7 @@ class CoolingRig(Rig):
         self.asked.used += 1
         if self.curve_error is not None:
             raise self.curve_error
-        self.used = InUse(saved.path, saved.before, ours=True)
+        self.used = InUse(saved.path, saved.before, ours=True, fans=self.curves_for)
 
     def use_own_config(self, link: FanLink, name: str) -> None:
         if self.curve_error is not None:
