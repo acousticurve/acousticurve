@@ -33,9 +33,10 @@ the internet once to check a signature.
 it can't check. [Get the newest AcoustiCurve](https://github.com/acousticurve/acousticurve/releases). If there is none yet,
 please [report it](#report-a-problem).
 
-**"A test was interrupted, and your own config ... is not loaded yet."** This comes with one of the messages above. The fans
-of the test run at full speed until then. Load your config in FanControl, or do what the message says: AcoustiCurve then
-loads it.
+**"A test was interrupted, and your own config ... may not be loaded yet."** This comes with one of the messages above, as
+AcoustiCurve can't look without a connection. Load your config in FanControl, or do what the message says: AcoustiCurve then
+loads it. Until then, the fans of the test usually run at full speed. They may not if you have moved or copied the folder
+of AcoustiCurve since.
 
 **"This is the .NET Framework edition of FanControl ..."** There are two editions of FanControl, and AcoustiCurve only
 supports the .NET 10 edition. Save a copy of your config, then install that edition instead.
