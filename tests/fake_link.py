@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 from synth import RATE, fan_audio, room_rumble
@@ -272,14 +273,16 @@ class FakeMicrophone:
         fans = self._link.simulated
         self.heard.append({i: f.rpm for i, f in fans.items()})
         whole = max(int(seconds), 1)
-        sound = fan_audio(2, seed=1000 + self.takes, seconds=whole)
-        sound += room_rumble(2000 + self.takes, len(sound))
+        # No two takes that follow each other are alike, but the noises are not drawn
+        # anew for each of them: that took most of the time of a simulated test.
+        sound = fan_audio(2, seed=1000 + self.takes % 4, seconds=whole)
+        sound += room_rumble(2000 + self.takes % 5, len(sound))
         sound *= self.room
         if self.air_con:
-            sound += _air_con(3000 + self.takes, len(sound))
+            sound += _air_con(3000 + self.takes % 4, len(sound))
         for number, f in enumerate(self._link.turning()):
             if f.rpm > 0:
-                sound += self.near * _sound(f, 100 * number + self.takes, whole)
+                sound += self.near * _sound(f, 100 * number + self.takes % 3, whole)
         sound = sound[: round(seconds * RATE)]
         if self.takes in self.spoiled:
             sound[: len(sound) // 3] *= 30
@@ -289,6 +292,7 @@ class FakeMicrophone:
         return sound * self.volume, RATE
 
 
+@lru_cache(maxsize=8)
 def _air_con(seed: int, n: int) -> Floats:
     noise = np.fft.rfft(np.random.default_rng(seed).normal(size=n))
     freqs = np.fft.rfftfreq(n, 1 / RATE)

@@ -411,7 +411,10 @@ class Rig:
 
     def read(self, times: int) -> None:
         """Let the window ask FanControl this often, once a second."""
+        fans = self.session._fans
         for _ in range(times + 1):  # the last one only shows the one before
+            # An answer that is still on its way would put the next one off.
+            self.until(lambda: not fans._reading)
             before = self.link.reads
             self.ahead_s += 1
             self.until(lambda before=before: self.link.reads > before)
