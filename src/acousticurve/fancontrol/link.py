@@ -181,8 +181,8 @@ def recover(work_folder: Path) -> bool:
     except (WrongFanControlError, NewerFanControlError) as error:
         raise type(error)(
             f"{error} A test was interrupted, and your own config "
-            f"{session.user_config.name} is not loaded yet. You can load it in "
-            "FanControl."
+            f"{session.user_config.name} may not be loaded yet. You can load it "
+            "in FanControl."
         ) from error
     give_back(rpc, state_file, session, RunKey())
     return True
@@ -510,7 +510,7 @@ class FanControlLink:
 
     def _user_config(self) -> Path:
         path = self._rpc.current_config()
-        if path.is_relative_to(self._work_folder):
+        if is_test_config(path) or path.is_relative_to(self._work_folder):
             raise FanControlError(
                 "FanControl is still using the config from an earlier test. "
                 "Load your own config in FanControl, then try again."

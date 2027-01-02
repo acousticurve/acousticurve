@@ -1204,8 +1204,8 @@ def test_a_speed_file_in_use_is_tried_again(
         errors: str | None = None,
         newline: str | None = None,
     ) -> object:
-        # The watch on the guard reads files meanwhile, on a thread of its own.
-        if failures and mode != "r":
+        # Other threads read files meanwhile, such as the watch on the guard.
+        if failures and mode == "r+b":
             raise failures.pop()
         return opened(self, mode, buffering, encoding, errors, newline)
 
