@@ -139,7 +139,9 @@ def test_a_file_that_no_test_has_made_stays(
     assert other.read_text(encoding="utf-8") == "years of work"
 
 
-@pytest.mark.parametrize("server", ["//server/share", r"\\server\share"])
+@pytest.mark.parametrize(
+    "server", ["//server/share", r"\\server\share", r"\??\UNC\server\share"]
+)
 @pytest.mark.parametrize("noted", ["it", "another", "nobody knows"])
 def test_no_server_is_asked_that_fancontrol_does_not_use(
     fake: FakeFanControl, server: str, noted: str
