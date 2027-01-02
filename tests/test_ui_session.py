@@ -28,6 +28,7 @@ from acousticurve.fancontrol.model import (
     LongTestLink,
     NewerFanControlError,
     NotPump,
+    OwnConfigError,
     PossiblePump,
     Readings,
     Temperature,
@@ -548,6 +549,39 @@ def test_a_fancontrol_that_is_too_new_asks_for_another_acousticurve(rig: Rig) ->
     rig.until(lambda: rig.session.status().lamp == "lost")
     assert rig.session.start_page().needs[0].button == "try-again"
     assert rig.session._fans.why_not_ready() == "Update AcoustiCurve first."
+
+
+def ask_for_the_own_config(rig: Rig) -> str:
+    rig.connect_error = OwnConfigError(["Rear fan"], Path("configs", "quiet.json"))
+    return str(rig.connect_error)
+
+
+def test_it_goes_on_by_itself_once_people_have_loaded_their_config(rig: Rig) -> None:
+    text = ask_for_the_own_config(rig)
+    session = rig.session
+    session.start()
+    rig.until(lambda: session.status().lamp == "lost")
+    assert session.start_page().needs[0].message == Message("problem", "", text)
+    assert session._fans.why_not_ready() == "Load your own config in FanControl first."
+    rig.ahead_s += 6
+    rig.until(lambda: rig.connects == 2 and not session._fans._connecting)
+    assert session.start_page().needs[0].message.text == text
+    rig.connect_error = None
+    rig.ahead_s += 6
+    rig.until(lambda: session.status().lamp == "own")
+    assert not session._fans.needs_config
+
+
+def test_a_lost_fancontrol_that_is_back_may_still_need_the_own_config(rig: Rig) -> None:
+    rig.begin_test()
+    rig.link.never_ends = True
+    rig.connect_error = FanControlError("FanControl isn't running.")
+    rig.finish(ZeroDivisionError("oops"))
+    rig.until(lambda: not rig.session._fans._connecting)
+    text = ask_for_the_own_config(rig)
+    rig.ahead_s += 6
+    rig.until(lambda: rig.session._fans.needs_config)
+    assert rig.session.start_page().needs[0].message.text == text
 
 
 def test_losing_fancontrol_keeps_the_ticks(rig: Rig) -> None:

@@ -55,16 +55,19 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def no_startup_entry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test changes what Windows starts on this PC. A real test may need it."""
+    """No test changes the registry of this PC. A real test may need what is there."""
 
-    def refuse(_key: RunKey, _command: str) -> None:
+    def refuse(_key: RunKey, *_: str) -> None:
         raise OSError("not in a test")
 
-    def nothing(_key: RunKey) -> None:
+    def nothing(_key: RunKey, *_: str) -> None:
         pass
 
     monkeypatch.setattr(RunKey, "add", refuse)
     monkeypatch.setattr(RunKey, "remove", nothing)
+    monkeypatch.setattr(RunKey, "keep_config", refuse)
+    monkeypatch.setattr(RunKey, "kept_config", nothing)
+    monkeypatch.setattr(RunKey, "drop_config", nothing)
 
 
 @pytest.fixture(autouse=True)

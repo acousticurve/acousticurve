@@ -64,6 +64,7 @@ def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> i
         return 1
     _logger.info("After sign-in: a test was interrupted")
     until = monotonic() + _KEEP_TRYING_S
+    failure: FanControlError | None = None
     while monotonic() < until:
         try:
             rpc = connect()
@@ -75,10 +76,10 @@ def restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> i
                 return 0
         except FansStandStillError:
             return 1  # the next start of the app looks again, and tells
-        except FanControlError:
-            pass
+        except FanControlError as error:
+            failure = error
         sleep(5)
-    _logger.warning("FanControl did not respond; trying again at the next sign-in")
+    _logger.warning("%s Trying again at the next sign-in", failure or "No config yet.")
     return 1
 
 
