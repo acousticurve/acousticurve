@@ -6,7 +6,7 @@ This is the only module that needs .NET.
 import logging
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from .find import fancontrol_folder
 from .genuine import (
@@ -24,7 +24,7 @@ from .model import (
     NoAnswerError,
     WrongFanControlError,
 )
-from .noted import noted_config
+from .noted import noted_config, own_folder
 from .rpc import Rpc, Sensor
 
 if TYPE_CHECKING:
@@ -159,6 +159,9 @@ def _too_new() -> NewerFanControlError:
 
 
 class _DotNetRpc:
+    _logged: ClassVar[object] = None
+    """The version. Some connect every few seconds, and would fill the log with it."""
+
     def __init__(self, folder: Path) -> None:
         self._folder = folder
         try:
@@ -178,7 +181,9 @@ class _DotNetRpc:
         )
         # Only for the log, so a FanControl that does not say it is fine.
         version: object = getattr(reply, "Version", "of an unknown version")
-        _logger.info("Connected to FanControl %s", version)
+        if version != _DotNetRpc._logged:
+            _DotNetRpc._logged = version
+            _logger.info("Connected to FanControl %s", version)
 
     def sensors(self) -> list[Sensor]:
         from clr import GetAllSensorsRequest
@@ -224,6 +229,9 @@ class _DotNetRpc:
 
     def remembered_config(self) -> Path | None:
         return noted_config(self._folder)
+
+    def config_folder(self) -> Path:
+        return own_folder(self._folder)
 
     def load_config(self, path: Path) -> None:
         from clr import LoadConfigRequest

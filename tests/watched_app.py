@@ -39,6 +39,15 @@ class NoStartup(RunKey):
     @override
     def remove(self) -> None: ...
 
+    @override
+    def keep_config(self, test: str, config: str) -> None: ...
+
+    @override
+    def kept_config(self, test: str) -> str | None: ...
+
+    @override
+    def drop_config(self, test: str) -> None: ...
+
 
 def say(*words: object) -> None:
     print(*words, flush=True)

@@ -6,6 +6,7 @@ own connection stays behind this interface.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from threading import Event
 from typing import Literal, Protocol
 
@@ -71,6 +72,32 @@ class FansStandStillError(FanControlError):
 def _listed(names: Sequence[str]) -> str:
     *first, last = names
     return f"{', '.join(first)} and {last}" if first else last
+
+
+_LONGEST = 80
+
+
+class OwnConfigError(FanControlError):
+    """Nobody can tell for sure which config is the user's, or it is gone."""
+
+    def __init__(self, fans: Sequence[str], config: Path) -> None:
+        which = _listed(fans) if fans else "your fans"
+        super().__init__(
+            f"A test was interrupted, so {which} may be too slow or too loud. Load "
+            "your own config in FanControl, and this message goes away. It may be "
+            f'"{_cut(config.name)}" in "{_cut(str(config.parent))}". Only load that '
+            "one if you know it."
+        )
+
+
+def _cut(words: str) -> str:
+    """Without its middle if it is long. It can come from a file that somebody else
+    wrote, so it also gets no lines and no quotation marks of its own."""
+    words = " ".join(words.replace('"', "'").split())
+    if len(words) <= _LONGEST:
+        return words
+    half = (_LONGEST - 3) // 2
+    return f"{words[:half]}...{words[-half:]}"
 
 
 class WrongFanControlError(FanControlError):

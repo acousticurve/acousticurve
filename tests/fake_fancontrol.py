@@ -121,10 +121,11 @@ def sensors() -> list[Sensor]:
 
 
 class FakeStartup:
-    """Stands in for the list in the registry of what starts at sign-in."""
+    """Stands in for what the app keeps in the registry."""
 
     def __init__(self) -> None:
         self.command: str | None = None
+        self.configs: dict[str, str] = {}
         self.fails = False
 
     def add(self, command: str) -> None:
@@ -134,6 +135,17 @@ class FakeStartup:
     def remove(self) -> None:
         self._check()
         self.command = None
+
+    def keep_config(self, test: str, config: str) -> None:
+        self._check()
+        self.configs[test] = config
+
+    def kept_config(self, test: str) -> str | None:
+        return self.configs.get(test)
+
+    def drop_config(self, test: str) -> None:
+        self._check()
+        self.configs.pop(test, None)
 
     def _check(self) -> None:
         if self.fails:
@@ -256,6 +268,9 @@ class FakeFanControl:
         if self._noted.exists():
             return Path(self._noted.read_text(encoding="utf-8"))
         return self.config
+
+    def config_folder(self) -> Path:
+        return self.config.parent
 
     def start_with(self, path: Path) -> None:
         """After a restart of the PC. Without a file there, it controls no fan."""

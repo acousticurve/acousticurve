@@ -39,6 +39,17 @@ AcoustiCurve can't look without a connection. Load your config in FanControl, or
 loads it. Until then, the fans of the test usually run at full speed. They may not if you have moved or copied the folder
 of AcoustiCurve since.
 
+**"A test was interrupted, so ... may be too slow or too loud."** AcoustiCurve can't tell for sure which config is yours, so
+it loads none. Load your own config in FanControl. AcoustiCurve notices that within a few seconds, and the message goes
+away. Until then, the fans of the test run at full speed. They may stay slow if you moved or copied the folder of
+AcoustiCurve after the test started, so load your config soon.
+
+The message names a config from a file in the `data` folder. Only load that one if you know it. This can happen if:
+
+- the test ran with version 0.1.4 or older, and your config is not in FanControl's own `Configurations` folder
+- your config was renamed, moved or deleted since the test started
+- the `data` folder comes from another PC or another Windows account
+
 **"This is the .NET Framework edition of FanControl ..."** There are two editions of FanControl, and AcoustiCurve only
 supports the .NET 10 edition. Save a copy of your config, then install that edition instead.
 
