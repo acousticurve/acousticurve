@@ -29,6 +29,8 @@ _MIDDLE = (250.0, 600.0)
 _FANS = (100.0, 5000.0)
 _OCTAVES = tuple((100.0 * 2**n, 200.0 * 2**n) for n in range(6))
 _NOTHING = 1e-20
+SILENCE_DB = -150.0
+"""No microphone that is on gets as quiet as this, in Moments.fans_db."""
 
 type AirflowState = Literal["blowing", "possible", "none", "unknown"]
 

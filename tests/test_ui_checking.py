@@ -144,8 +144,9 @@ def test_the_airflow_agrees_with_the_sentence_above_it(window: Window) -> None:
     assert window.says("Airflow") == "No strong low rumble."
     heard = window.says("Fans")
     window.tell("microphone", SoFar(recording=True))
+    window.hear(FULL[5 * RATE : int(6.5 * RATE)])
     assert window.says("Airflow") == "No strong low rumble.", "it goes on"
-    assert window.says("Fans") == heard
+    assert window.says("Fans").split(",")[0] == heard.split(",")[0]
 
 
 def test_the_guide_has_the_page_for_itself(window: Window) -> None:

@@ -13,6 +13,7 @@ import numpy as np
 
 from ..analysis import Recording, is_unspoiled
 from ..dsp.airflow import (
+    SILENCE_DB,
     AirflowState,
     Moments,
     has_gusts,
@@ -36,8 +37,6 @@ _FEWEST = 3
 _TONES_KNOWN = 5
 """Looks before it says that there is no tone: until then, one may not count yet."""
 _MOST_NAMED = 3
-_SILENCE_DB = -150.0
-"""No microphone that is on gets as quiet as this."""
 _RUMBLE_DB = 8.0
 """How far the lowest pitches stand above the middle ones. For simulated places with a
 microphone that hears them: up to 6 for fans, 15 with strong air, and 11 with an air
@@ -91,7 +90,7 @@ class Ear:
         there is sound in all of it."""
         self._rate = rate
         earlier = hear_moments(before, rate)
-        sounds = bool(np.min(earlier.fans_db) > _SILENCE_DB)
+        sounds = bool(np.min(earlier.fans_db) > SILENCE_DB)
         self._before = earlier if sounds else None
         self._full: deque[Moments] = deque(maxlen=_KEPT)
         self._room: deque[Moments] = deque(maxlen=_KEPT)

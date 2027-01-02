@@ -121,11 +121,16 @@ class Stillness:
 
     def keep(self, recorded: Moments) -> None:
         """Compare with this from now on."""
-        self._recorded, self._jumped, self._other = recorded, False, 0
+        self._recorded = recorded
+        self.forget()
+        self._recent.extend(recorded[i : i + 1] for i in range(-_LOOK, -1))
+
+    def forget(self) -> None:
+        """Begin again, but compare with the same recording."""
+        self._jumped, self._other = False, 0
         self.moved = False
         self._calm = 0
         self._recent.clear()
-        self._recent.extend(recorded[i : i + 1] for i in range(-_LOOK, -1))
 
     def add(self, moment: Moments) -> None:
         self._recent.append(moment)

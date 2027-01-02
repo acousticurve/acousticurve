@@ -1,6 +1,7 @@
 """Telling a microphone that is moved from everything else that happens beside it."""
 
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -57,6 +58,8 @@ def test_a_move_is_noticed(places: tuple[Place, Place], mic: Mic, at_s: float) -
 @pytest.mark.parametrize("place", [NEAR, FAR], ids=["near", "far"])
 def test_what_people_do_beside_it_is_no_move(place: Place, mic: Mic) -> None:
     for seed in range(2):
+        windy = replace(place, air=WINDY.air)
+        assert not is_moved(running(windy, mic, seed, 11 + SURE_S))
         assert not is_moved(running(place, mic, seed, 11 + SURE_S))
         assert not is_moved(with_voice(place, mic, seed, 11 + SURE_S, 4.5, 7))
         assert not is_moved(with_door(place, mic, seed, 11 + SURE_S, 6))
@@ -67,6 +70,26 @@ def test_what_people_do_beside_it_is_no_move(place: Place, mic: Mic) -> None:
 def test_somebody_who_talks_from_the_end_of_it_on_is_no_move(mic: Mic) -> None:
     for seed in range(3):
         assert not is_moved(with_voice(NEAR, mic, seed, 11 + SURE_S, 8, 11 + SURE_S))
+
+
+def is_moved_later(sound: Floats) -> bool:
+    """After the 8 seconds of the recording."""
+    heard = hear_moments(sound, RATE)
+    stillness = Stillness()
+    stillness.keep(heard[: 8 * MOMENTS_PER_S])
+    for i in range(8 * MOMENTS_PER_S, len(heard)):
+        stillness.add(heard[i : i + 1])
+    return stillness.moved
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_talking_while_the_pc_cools_is_no_move(seed: int) -> None:
+    """Speech can fill most of two seconds, but not their quietest moments."""
+    assert not is_moved_later(with_voice(FAR, DESK, seed, 14, 8, 14))
+
+
+def test_gusts_while_the_pc_cools_are_no_move() -> None:
+    assert not is_moved_later(running(Place(air=Air(-45, 6)), DESK, 6, 14))
 
 
 @MIC
@@ -127,12 +150,17 @@ def test_a_fade_while_people_position_it_is_remembered(fades_s: float) -> None:
     assert guide.faded
 
 
-@pytest.mark.parametrize("sound", ["steady", "moved away", "moved closer", "talking"])
+@pytest.mark.parametrize(
+    "sound", ["steady", "moved at once", "moved away", "moved closer", "talking"]
+)
 def test_nothing_else_is_a_fade(sound: str) -> None:
     guide = PlaceGuide(None, RATE, "webcam", at_least=True)
     guide.add(
         {
             "steady": lambda: running(NEAR, DESK, 1, 12),
+            "moved at once": lambda: carried(
+                (NEAR, AWAY), DESK, 1, 12, 1, quietly=True
+            ),
             "moved away": lambda: carried((NEAR, AWAY), DESK, 1, 12, 4),
             "moved closer": lambda: carried((NEAR, CLOSER), DESK, 1, 12, 4),
             "talking": lambda: with_voice(NEAR, DESK, 1, 12, 0, 4),
@@ -167,6 +195,13 @@ def test_air_is_heard_before_the_fans_have_stopped() -> None:
     guide = PlaceGuide(room, RATE, "desk", at_least=True)
     guide.add(running(WINDY, DESK, 1, 6))
     assert guide.now.advice == "out of the air" and not guide.now.good
+
+
+def test_a_steady_rumble_is_no_air_before_the_fans_have_stopped() -> None:
+    """Another fan, or the room, can make it, and only the background tells."""
+    guide = PlaceGuide(running(NEAR, DESK, 2, 5, 40), RATE, "desk", at_least=True)
+    guide.add(running(Place(air=Air(-72, 0)), DESK, 1, 4))
+    assert guide.now.good
 
 
 def test_a_place_is_not_called_good_before_air_is_judged() -> None:

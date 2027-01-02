@@ -11,10 +11,12 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 from ..analysis import Recording, is_unspoiled, record
 from ..dsp.airflow import (
     MOMENTS_PER_S,
+    SILENCE_DB,
     Airflow,
     AirflowState,
     Moments,
@@ -446,12 +448,21 @@ def _typical(levels: Floats) -> float:
 
 
 type Advice = Literal[
-    "listening", "out of the air", "further away", "hold still", "closer", "stay"
+    "no sound",
+    "listening",
+    "out of the air",
+    "further away",
+    "hold still",
+    "closer",
+    "stay",
 ]
 
 _FADES_IN_S = 3
 _FADES_AT_ONCE = 0.25
 """So much of a fade comes in the first of these seconds."""
+_JUMPS = 0.15
+"""A fade is fastest as it begins. If half a second later on takes this share of it more
+than the first, somebody moved the microphone away."""
 _WINDOW = int(2.5 * MOMENTS_PER_S)
 _FEWEST = MOMENTS_PER_S
 _RECENT = MOMENTS_PER_S
@@ -562,7 +573,13 @@ class PlaceGuide:
         fell = float(levels[0] - levels[-1])
         begun = float(levels[0] - levels[_FADES_IN_S - 1])
         rises = float(np.max(levels - np.minimum.accumulate(levels)))
-        return fell >= _FADED_DB and begun >= _FADES_AT_ONCE * fell and rises <= 1.0
+        if fell < _FADED_DB or begun < _FADES_AT_ONCE * fell or rises > 1.0:
+            return False
+        size = MOMENTS_PER_S // 2
+        halves = np.median(sliding_window_view(course, size), axis=1)
+        falls = halves[:-size] - halves[size:]
+        later, first = (float(np.max(part)) for part in (falls[2:], falls[:2]))
+        return later - first <= _JUMPS * fell
 
     def add(self, samples: Floats, clipped: bool = False) -> None:
         self._clipping |= clipped
@@ -579,6 +596,13 @@ class PlaceGuide:
             self._judge()
 
     def _judge(self) -> None:
+        if all(float(m.fans_db[0]) <= SILENCE_DB for m in self._recent):
+            self._say("no sound")
+            return
+        if self.now.advice == "no sound":  # it has just been switched on
+            self._recent = deque([self._recent[-1]], maxlen=_WINDOW)
+            self._value = None
+            self._say("listening")
         # Gusts come and go, and only a good place can be recorded within seconds.
         if len(self._recent) < (_WINDOW if self._at_least else _FEWEST):
             return
@@ -621,6 +645,11 @@ class PlaceGuide:
             self._at_least,
         )
 
+    def _say(self, advice: Advice) -> None:
+        """Without anything that could be judged."""
+        text = _live_text(advice, self._kind)
+        self.now = LivePlace(0.0, 0.0, advice, text, at_least=self._at_least)
+
     def _wanted(self, moments: Moments, value: float, blowing: bool) -> Advice:
         if blowing:
             return "out of the air"
@@ -652,6 +681,8 @@ def _live_hint(advice: Advice, air: AirflowState, *, windy: bool) -> str:
 
 def _live_text(advice: Advice, kind: MicrophoneKind) -> str:
     match advice:
+        case "no sound":
+            return NO_SOUND
         case "listening":
             return "Listening to the fans."
         case "out of the air":
