@@ -119,6 +119,23 @@ whole window. Give a name only to what a picture or a test needs. A test checks 
 The text is in Selawik, from `tests/fonts/`, because Segoe UI may not be copied. It has no minus sign (U+2212), so don't
 show a block with one.
 
+## Tests
+
+A test has to show that the app does something right that a change could break: a fan keeps its speed, a hum is found, a
+button can be reached with the keyboard. Before you add one, think of the mistake that it would find. If no mistake in
+the app makes it fail, or only a changed text or constant that it repeats, leave it out. If another test already fails
+for the same mistake, extend that one. Of a table with many values, keep those at the edges.
+
+Most tests take a few milliseconds. One that runs a whole simulated test may take a few seconds. Never wait for real
+time: move the clock. The fixture `clockwork` does that for the demo, and the simulated PCs have a clock of their own. On
+GitHub, a test fails that takes more than 45 seconds on the CPU, or 90 seconds in all, and each run ends with its 20
+slowest tests. Make a slow test faster with a shorter recording, a clock that is moved, or a result that several tests
+share. Don't skip it, and don't make its limits looser.
+
+The tests of the fans' settings, the overheat protection and the safety helper are the last to remove.
+
+GitHub runs the tests in two parts on each system. `uv run pytest --part 1/2` runs the first one.
+
 ## Changes that affect fans
 
 A mistake here can leave someone's fans stopped. If you change `fancontrol/` or `measure/`, explain in the pull request
