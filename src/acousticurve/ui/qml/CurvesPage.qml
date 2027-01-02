@@ -80,6 +80,7 @@ PageFrame {
     }
 
     HeatPanel {
+        objectName: "curves.expected"
         heat: page.curves.heat
         text: "Under full load, parts can get as warm as their limits. Above a limit, the fans that cool this part speed up to 100%. If that is not enough, all fans do. " + page.curves.loudness
         title: "Your limits and what to expect under load"
@@ -88,6 +89,7 @@ PageFrame {
     }
 
     Column {
+        objectName: "curves.charts"
         visible: page.curves.fans.length > 0
         width: parent.width
 

@@ -3,6 +3,19 @@
 During a sound test, the selected fans **stop for minutes at a time** while each one is tested from slow to fast. This
 page explains how the PC is kept cool in the meantime and what happens if something goes wrong.
 
+**In short:**
+
+- Your FanControl config is never changed. The tests use a copy, and new curves are saved as a separate config.
+- A test doesn't start if the PC is too hot or if there is no valid CPU temperature. During a test, FanControl speeds the
+  fans up if a part gets too hot, even if AcoustiCurve has crashed.
+- You can stop at any time. Your fan settings are restored when you stop, when the test ends and when you close the app.
+  If the app crashes, the [safety helper](#the-safety-helper) restores them. If Windows restarts, they are restored after
+  you sign in.
+- Never select a pump. If your PC has water cooling, answer **Yes** on the Fans page and select the fans yourself.
+- **To restore your fans yourself, open FanControl and load your own config.**
+
+## What has been tested
+
 These protections are tested with a simulated FanControl. Some were also tested on one real PC. The fan settings were
 restored within seconds after pressing **Stop the test**, closing the window, ending the app in Task Manager, and ending
 both the app and its helper and then reopening the app. In a separate check, FanControl sped a fan up on a simulated
@@ -11,8 +24,10 @@ tried with real fans. Full sound tests have only been run on that one PC, so sta
 
 **The cooling test has only run on one real PC so far.** There, version 0.1.2 confirmed quieter speeds under load, and in
 an earlier version, the fan settings were also restored within seconds when the test was ended from outside. The new
-curves held the limits through 25 minutes of full load, but nobody has used them every day yet. The cooling test works differently from the sound test: the PC is under load, and no
-fan has to stop. Most of this page applies to both tests. [The cooling test](#the-cooling-test) lists what is different.
+curves held the limits through 25 minutes of full load, but nobody has used them every day yet.
+
+The cooling test works differently from the sound test: the PC is under load, and no fan has to stop. Most of this page
+applies to both tests. [The cooling test](#the-cooling-test) lists what is different.
 
 ## Before the test
 
@@ -74,7 +89,9 @@ model. If the app can't tell for certain which one a sensor belongs to, the driv
 it speeds a fan up during a recording, the app cools the PC down and repeats that recording. If that doesn't help, the
 test stops.
 
-**The app cools the PC before that point.** All selected fans run at full speed until temperatures stop dropping, for up
+### Cooling breaks
+
+The app cools the PC before that point. All selected fans run at full speed until temperatures stop dropping, for up
 to 2 minutes:
 
 - when the test starts;
@@ -91,7 +108,9 @@ The test also has a time limit. When it takes more than twice as long as planned
 planned time, it stops and keeps the results of finished fans. If only one fan is selected, there are no other fans to
 run at 25%, so this limit is what ends a test that keeps having to cool the PC.
 
-**If the microphone barely picks up the fans**, the test waits while you find a better position for it. The selected
+### While you move the microphone
+
+If the microphone barely picks up the fans, the test waits while you find a better position for it. The selected
 fans run at full speed for up to 10 minutes and stop for about half a minute each time you check a position. All
 protections on this page stay active, and you can still stop the test or close the window. If no better position is
 found within 10 minutes, the test stops and your own config is restored. This time doesn't count towards the time limit
@@ -100,6 +119,8 @@ of the test.
 **Check position** on the Microphone page is this first part of the sound test alone. Everything on this page applies to it
 as well. If the position is good or usable, the check ends and your fan settings are restored. Only if it isn't usable do
 the fans stay at full speed while you move the microphone, until you press a button or for 10 minutes at most.
+
+### If the PC sleeps or a reading stops
 
 The app keeps Windows from going to sleep during a test. If the PC sleeps anyway, for example because a laptop is
 closed, the test stops when it wakes up and tells you why.
@@ -114,6 +135,8 @@ degrees, and an idle PC can stay at the same value for minutes. The test stops i
 for a minute even though the CPU has been working harder for 10 seconds: its power draw rose by 15 W, its load rose by
 25 percentage points, or another CPU temperature rose by 5 °C. If the reading gets stuck and nothing else changes, the
 app can't detect it.
+
+### Fans you didn't select
 
 Fans you didn't select keep following your own curves and never run slower than those curves ask for. To avoid constant
 speed changes, each one also stays at the highest speed its curve has set since the test began. This is done in the
@@ -160,7 +183,9 @@ If the maximum isn't known, it is never higher than in the table above.
 for that test only, even if you continue it after you restart the app. Only you can raise them. It can't choose between
 low, medium and high limits, and it can't enter a maximum temperature.
 
-**How slow the fans get.** All fans in the test start at 100%. Then they run at 80% and at 60% together, but only as
+### How slow the fans get
+
+All fans in the test start at 100%. Then they run at 80% and at 60% together, but only as
 long as every part has enough room below its limit to slow one more fan down. From there, one at a time runs slower:
 at 30 to 40% in the Quick test, at 25% and at 38 to 50% in the Full test. If there is no room to slow all fans down,
 or a part is less than 1 °C below its limit with all fans at 100%, the others stay at 100%. At the end, the app tries
@@ -168,7 +193,9 @@ the calculated speeds of all fans together. No fan in the test is set below 25%,
 the sound test found it spinning. Fans that aren't in the test follow your own curves. A fan or pump that follows a
 tested fan never runs slower than it did when the test began.
 
-**What happens when a part gets hot**, from the first step to the last:
+### When a part gets hot
+
+This happens, from the first step to the last:
 
 1. **From 1 °C above a limit**, FanControl speeds up all fans in the test, up to 100% at 3 °C above it. This overheat
    protection is part of the test config, so it also works without AcoustiCurve. It starts later than in the sound
@@ -182,6 +209,8 @@ tested fan never runs slower than it did when the test began.
    app waits until it stops getting cooler. If a part is always that close to its limit, it is enough that it gets as
    cool as it was with all fans at the speed they share.
 3. **If a part stays that hot although all fans run at 100%**, or keeps heating up, the test stops.
+
+### When the load is too much for your PC
 
 **Each load starts with all fans at 100%.** If a part then gets above its limit, there is no room to slow a fan down.
 The app then lowers the load on that part until every part stays cool enough: the GPU and RAM loads to 70%, then 50%,
@@ -200,6 +229,8 @@ cooled down. A core that heats up very quickly can still get a few degrees hotte
 a CPU protects itself by running slower. If the CPU gets there with all fans at 100%, the test goes on without this
 load.
 
+### How the load ends
+
 **The load always stops first.** When the test ends, for whatever reason, the app ends the load and then restores your
 fan settings. The load runs in separate programs, and they also end by themselves. The CPU and RAM loads have a low
 priority, so Windows and your own programs come first. Only the load on a few cores has a normal one, or Windows could
@@ -212,7 +243,9 @@ move it to slow cores. The loads end:
 
 If the app can't end a load, the page tells you to restart the PC.
 
-**The test doesn't start, or stops:**
+### When the test doesn't start, or stops
+
+The test doesn't start, or stops:
 
 - if FanControl shows no valid CPU temperature.
 - if your PC has a separate GPU that the test can't measure under load. This is the case if FanControl doesn't list its
@@ -239,6 +272,8 @@ at the calculated speeds. The overheat protection stays active. Open AcoustiCurv
 
 **While normal use is recorded**, which is optional, your fans are on your own config and the app only reads
 temperatures.
+
+### New curves
 
 **New curves** are only offered for saving after their speeds were tried together, with the load on all cores, and no
 part settled above its limit, with half a degree allowed for the measurement. With only a few busy cores, the CPU can

@@ -71,6 +71,7 @@ PageFrame {
     }
 
     Panel {
+        objectName: "fans.list"
         height: rows.height + 2
         width: parent.width
 

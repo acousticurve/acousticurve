@@ -81,7 +81,21 @@ While the position is checked, here and at the start of a sound test, the page s
   whether a low rumble could be air are only known once the fans have stopped, because your room can rumble too. At the
   end, these lines show what the check found. In a sound test, they stay until the first speed is recorded.
 
+![The live frequency spectrum during the check. What the microphone hears now follows the line of the fans at full speed, and five tones between 212 and 810 Hz have their frequency above them.](pictures/check-spectrum-light.webp)
+
+![What it looks like so far. Fans: about 34 dB louder than the background. Airflow: no sign of air. Background: being recorded. Recording: recording now, please stay quiet.](pictures/check-findings-light.webp)
+
 If a noise spoils the recording of the background, the page says so, and it is recorded again.
+
+## Watch the live spectrum
+
+**Live spectrum** on the left shows which frequencies the microphone hears right now. A humming fan shows up as a tall,
+narrow peak that moves when the fan changes speed. A tone gets its name once it has lasted for about 4 seconds. The
+second line is the highest level so far, and **Clear highest** starts it again.
+
+![The Live spectrum page, with one line for now and one for the highest level so far. Three tones are marked: 95, 103 and 205 Hz.](pictures/live-spectrum-light.webp)
+
+This page is for information only. The sound test doesn't need it.
 
 ## Turn off noise suppression
 

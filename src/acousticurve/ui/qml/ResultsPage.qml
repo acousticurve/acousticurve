@@ -152,6 +152,7 @@ PageFrame {
     }
 
     Panel {
+        objectName: "results.fans"
         height: rows.height
         visible: page.results.rows.length > 0
         width: parent.width
@@ -211,6 +212,7 @@ PageFrame {
     }
 
     Heard {
+        objectName: "results.spectrum"
         sound: page.results.sound
         visible: page.measured && page.results.sound ? true : false
         width: parent.width

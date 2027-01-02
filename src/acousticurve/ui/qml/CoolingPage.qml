@@ -191,6 +191,7 @@ PageFrame {
         }
 
         HeatNow {
+            objectName: "cooling.temperatures"
             spare: page.spare
             temperatures: page.running ? page.shown.temperatures ?? null : null
             width: parent.width
@@ -200,6 +201,7 @@ PageFrame {
     Column {
         id: fans
 
+        objectName: "cooling.fans"
         visible: page.cooling.fans.length > 0
         width: parent.width
 
@@ -222,6 +224,7 @@ PageFrame {
     }
 
     HeatPanel {
+        objectName: "cooling.heat"
         heat: page.cooling.heat
         title: page.cooling.heat_title
         visible: page.after && page.cooling.heat.length > 0

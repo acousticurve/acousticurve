@@ -15,6 +15,7 @@ Window {
     readonly property var news: assistants.news ?? null
     readonly property var opened: shown.opened ?? null
 
+    objectName: "window"
     color: Theme.canvas
     height: Math.min(760, shown.room_height)
     minimumHeight: Math.min(640, shown.room_height)

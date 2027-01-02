@@ -123,6 +123,7 @@ Rectangle {
                         ShareCard {
                             id: card
 
+                            objectName: "share.card"
                             dark: veil.dark
                             scale: preview.width / width
                             transformOrigin: Item.TopLeft

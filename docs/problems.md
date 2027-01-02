@@ -245,7 +245,7 @@ once.
 
 ## Report a problem
 
-Open an issue in this repository. Tell us what you did, what the app said, and which FanControl version, microphone and
+[Open an issue on GitHub](https://github.com/acousticurve/acousticurve/issues). Issues are public. Tell us what you did, what the app said, and which FanControl version, microphone and
 motherboard you have.
 
 Attach a report: press **Share** on the Results page, then **Save a report**. If you have no result, use **Settings**.

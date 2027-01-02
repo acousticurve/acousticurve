@@ -1,0 +1,117 @@
+# The pictures of the README and the docs. Draw them with: uv run python tests/draw_docs.py
+#
+# state: of the demo, as in src/acousticurve/ui/demo.py.
+# page: of the window, as in src/acousticurve/ui/pages.py.
+# block: the objectName of a part of that page, or "window" for all of it.
+# size: of the window. It is made higher if the block does not fit.
+# Each is drawn in every colour of `colours`, as <name>-light.webp and <name>-dark.webp.
+
+colours = ["light", "dark"]
+
+[results-page]
+state = "cooling-results"
+page = "results"
+block = "window"
+size = [1100, 760]
+
+[fans]
+state = "fans-air"
+page = "fans"
+block = "fans.list"
+size = [1100, 760]
+
+[microphone-level]
+state = "microphone"
+page = "microphone"
+block = "microphone.level"
+size = [1100, 760]
+
+[check-spectrum]
+state = "position-cooling"
+page = "microphone"
+block = "check.spectrum"
+size = [1100, 760]
+
+[check-findings]
+state = "position-running"
+page = "microphone"
+block = "check.findings"
+size = [1100, 760]
+
+[sound-test-page]
+state = "running"
+page = "test"
+block = "window"
+size = [1100, 760]
+
+[results-fans]
+state = "cooling-results"
+page = "results"
+block = "results.fans"
+size = [1100, 760]
+
+[results-spectrum]
+state = "cooling-results"
+page = "results"
+block = "results.spectrum"
+size = [1100, 760]
+
+[fan-loudness]
+state = "fan-hums"
+page = "fan"
+block = "fan.loudness"
+size = [1100, 760]
+
+[live-spectrum]
+state = "live"
+page = "live"
+block = "live.spectrum"
+size = [1100, 760]
+
+[saved-results]
+state = "saved"
+page = "saved"
+block = "saved.list"
+size = [1100, 760]
+
+[share-card]
+state = "share"
+page = "results"
+block = "share.card"
+size = [1100, 760]
+
+[cooling-levels]
+state = "cooling"
+page = "cooling"
+block = "cooling.levels"
+size = [1100, 760]
+
+[cooling-temperatures]
+state = "cooling-running"
+page = "cooling"
+block = "cooling.temperatures"
+size = [1100, 760]
+
+[cooling-fans]
+state = "cooling-results"
+page = "cooling"
+block = "cooling.fans"
+size = [1100, 760]
+
+[cooling-heat]
+state = "cooling-results"
+page = "cooling"
+block = "cooling.heat"
+size = [1100, 760]
+
+[curves-expected]
+state = "curves"
+page = "curves"
+block = "curves.expected"
+size = [1100, 760]
+
+[curves-charts]
+state = "curves"
+page = "curves"
+block = "curves.charts"
+size = [1100, 760]

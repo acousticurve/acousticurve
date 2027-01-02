@@ -7,6 +7,7 @@ dist/
 wheels/
 *.egg-info
 .venv
+docs/_build/
 
 # Working files of the build process
 .superpowers/

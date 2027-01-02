@@ -223,6 +223,10 @@ _FAR_DB = 31.0
 """The fans then stand out from the room by a few dB."""
 _RATHER_FAR_DB = 26.0
 """Enough for a test, but not for a good position."""
+_SETTLED_S = 4.5
+"""The live spectrum looks back for two seconds, and a name stays for two more."""
+_STILL_THERE = 0.7
+"""Of the latest looks at a tone that has a name."""
 
 
 @dataclass(frozen=True)
@@ -888,7 +892,14 @@ class DemoSession(Session):
         self._pc = DemoPc()
         self._folder = folder
         self._change_pc(_LIKE.get(state, state), folder)
-        super().__init__(demo_services(folder, pc=self._pc), self._pc.clock)
+        services = demo_services(folder, pc=self._pc)
+        # Looked up at each call, as tests/clockwork.py gives the demo a fixed day.
+        super().__init__(
+            services,
+            self._pc.clock,
+            lambda: datetime.now().date(),
+            lambda: datetime.now(),
+        )
         self._way = self._go_to(state)
         self._waits_for: Callable[[], bool] = lambda: True
 
@@ -1252,6 +1263,7 @@ class DemoSession(Session):
             case "live":
                 yield from self._listen()
                 self.show("live")
+                yield self._names_settled()
             case "live-off":
                 self.show("live")
             case _ if state.startswith("recording"):
@@ -1370,10 +1382,34 @@ class DemoSession(Session):
         self._pc.pace = 1
         yield from self._says(name, text)
 
+    def _names_settled(self) -> Callable[[], bool]:
+        """Whether the names in the live spectrum are of what is heard now: the fans
+        have kept their speeds for a while, and each name has a peak."""
+        before: Mapping[str, float] = {}
+        since = self._pc.clock()
+
+        def settled() -> bool:
+            nonlocal before, since
+            frame, percents = self._microphones._live, self._pc.percents()
+            if percents != before or (self.testing and self._pc.pace < 1):
+                before, since = percents, self._pc.clock()
+            if frame is None or self._pc.clock() - since < _SETTLED_S:
+                return False
+            named = (one.looks for one in frame.heard if one.place is not None)
+            return all(
+                looks[-1][1]
+                and sum(there for _, there in looks) >= _STILL_THERE * len(looks)
+                for looks in named
+            )
+
+        return settled
+
     def _says(self, name: str, text: str) -> Iterator[Callable[[], bool]]:
+        settled = self._names_settled()
+
         def says() -> bool:
             now = self.check_now()
-            if now is None:
+            if not settled() or now is None:
                 return False
             chart = self.check_chart()
             drawn = chart is not None and len(chart.peaks.across) > 0

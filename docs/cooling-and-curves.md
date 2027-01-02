@@ -4,13 +4,22 @@ The sound test finds the speeds at which your fans hum. The cooling test measure
 results, AcoustiCurve calculates new fan curves: as quiet as your temperature limits allow, and without the speeds that
 hum. It saves them as a new FanControl config, next to your own.
 
-**So far, the cooling test has run on one real PC, and nobody has used the new curves every day yet.** On that PC, version
-0.1.2 checked the new speeds under load and confirmed quieter ones after two rounds, which took 56 minutes. By
-calculation, they are about 11 dB quieter than all fans at 100%. The new curves then ran in FanControl for 48 minutes:
-no part got above its limit in 25 minutes of full load, and about 5 minutes later the fans were quiet again. A heavy load
-on only a few cores was tried with an earlier version of these curves, and got that CPU above its limit of 90 °C. Everything else was tested with simulated PCs and a
-simulated FanControl. Stay at your PC during the test, and keep an eye on the temperatures for the first days with new
-curves.
+1. [Choose a test](#choose-a-test) and [set the temperature limits](#set-the-temperature-limits).
+2. [The test runs](#what-happens-in-the-test), which takes longer than an hour.
+3. [Read the result](#read-the-result), then [create the curves](#create-the-curves).
+4. [Save them and switch to them](#save-switch-and-go-back). You can go back to your own config at any time.
+
+**So far, the cooling test has run on one real PC, and nobody has used the new curves every day yet.** Stay at your PC
+during the test, and keep an eye on the temperatures for the first days with new curves. On that PC:
+
+- Version 0.1.2 checked the new speeds under load and confirmed quieter ones after two rounds, which took 56 minutes. By
+  calculation, they are about 11 dB quieter than all fans at 100%.
+- The new curves then ran in FanControl for 48 minutes. No part got above its limit in 25 minutes of full load, and about
+  5 minutes later the fans were quiet again.
+- A heavy load on only a few cores was tried with an earlier version of these curves, and got that CPU above its limit of
+  90 °C.
+
+Everything else was tested with simulated PCs and a simulated FanControl.
 
 ## Before you start
 
@@ -64,6 +73,8 @@ parts:
 | **Low limits** | 15 °C below the maximum. Cooler parts, faster fans | 80 °C and 78 °C |
 | **Medium limits** (recommended) | 10 °C below the maximum | 85 °C and 83 °C |
 | **High limits** | 5 °C below the maximum. Warmer parts allow slower, quieter fans | 90 °C and 88 °C |
+
+![The question How warm may your PC get, with the cards Low limits, Medium limits and High limits. Medium limits is recommended and selected.](pictures/cooling-levels-light.webp)
 
 RAM starts at 65 °C, SSDs at 70 °C and other drives at 50 °C with all three, or lower if a drive reports that it can
 stand less. "Drive" stands for hard disks, and for drives that FanControl doesn't show as an SSD. Hard disks may get up
@@ -134,6 +145,8 @@ either. If only the source for your RAM or drives is turned off in FanControl, t
    it calculates faster speeds and tries again.
 6. Your fan settings are restored.
 
+![The temperatures while the cooling test runs. CPU and GPU get warmer under load, and the CPU again when its cooler runs slower. A dashed line marks the limit of the CPU.](pictures/cooling-temperatures-light.webp)
+
 If a part gets above its limit at a slower speed, all fans go to 100% until every part has cooled down enough, which
 can take up to 10 minutes. The test skips that speed and continues. If a part gets above its limit even with all fans
 at 100%, the test puts less load on that part, or none on the CPU if half a load doesn't help. The results say how
@@ -155,6 +168,8 @@ is different, and you start a new test.
 ## Read the result
 
 The title sums it up, such as "3 of your 4 fans make a difference". Each fan then has a line:
+
+![The list What each fan cools. CPU cooler: CPU 7 °C warmer at 40% than at 80%. The other three fans each have a line like it.](pictures/cooling-fans-light.webp)
 
 - **"GPU 5 °C and RAM 2 °C warmer at 30% than at 60%."** All other fans ran at 60%. When this one went from 60% to 30%,
   these parts got that much warmer.
@@ -190,7 +205,10 @@ start a new test.
 
 If none of these three is there, a few cores don't get your CPU hotter, or the result is from a test without this step.
 
-**"The new speeds were tried together under load."** You can save new curves.
+**"The new speeds were tried together under load."** You can save new curves. **How hot your PC got with the new speeds**
+shows each part with its limit.
+
+![How hot the PC got with the new speeds: CPU 78 °C with a limit of 85 °C, GPU 74 °C with a limit of 80 °C, and RAM 53 °C with a limit of 65 °C.](pictures/cooling-heat-light.webp)
 
 **"Under the load of this test, all fans have to run at 100%."** This was tried too, and you can save new curves. The
 text names the parts that got above their limits with slower fans. With less load, the curves run your fans slower.
@@ -230,12 +248,16 @@ part, so there is nothing to calculate from. The fans still speed up as it gets 
 its limit. If FanControl showed no temperature for your RAM or drives, the page says that the curves can't take them
 into account.
 
+![Your limits and what to expect under load: about 85 °C for the CPU, 78 °C for the GPU and 55 °C for the RAM, each with its limit. The SSD is not known, as the test did not heat it.](pictures/curves-expected-light.webp)
+
 **To make your PC cooler or quieter, press Change the limits.** What was measured of each fan stays. Only the new speeds
 are calculated and tried together again.
 
 Each fan has a chart with its new curve, your current curve in grey, and the speeds that the new one skips. The
 sentence above it says which parts the fan follows, and over how many seconds the curve averages the temperature of
 the CPU or GPU.
+
+![The charts of four fans, each with the new curve and the current one. The new curve of the rear exhaust fan jumps from 40 to 60%, so that it skips the speeds at which the fan hums.](pictures/curves-charts-light.webp)
 
 **A fan speeds up only for the parts that it cools**, and only as far as each of them needs it. If only your CPU is hot, a
 fan that cools your RAM and not your CPU stays quiet. If a fan only cooled sensors of your motherboard that have no limit,

@@ -9,6 +9,7 @@ uv run prek run --all-files
 ```
 
 The last line runs ruff and pyrefly, both with strict settings. `uv run prek install` runs them before each commit.
+[Contributing](https://github.com/acousticurve/.github/blob/main/CONTRIBUTING.md) says what a pull request needs.
 
 ## What runs where
 
@@ -80,6 +81,43 @@ that say what happened and what to do next.
 | 45%, 45 to 55% | 45 % |
 
 Only claim what was measured. "10 dB above background noise" is a measurement; "loud" is an opinion.
+
+## Work on the docs
+
+Each page is a Markdown file in `docs/`, and is shown in three places: on GitHub, on [the
+site](https://acousticurve.github.io/acousticurve/), and as HTML in the zip, where the app opens it. So use plain
+Markdown and relative links, such as `results.md#a-pulsing-sound`. Only `docs/index.rst`, the first page of the site, uses
+more than that.
+
+```sh
+uv run --isolated --only-group docs sphinx-build -W docs docs/_build/html
+uv run --no-project python tests/check_site.py docs/_build/html
+```
+
+Then open `docs/_build/html/index.html`. A new page needs an entry in `docs/index.rst`. The app, the release notes and
+other sites link to these pages, so don't rename a file or a heading without need. `docs/superpowers/` has internal plans
+and isn't on the site.
+
+### Pictures
+
+The pictures show the demo, never a real PC. One command draws all of them, without a screen, a microphone, FanControl
+or the internet. They are the same on Linux and Windows, and each time. Another command says which ones are out of date:
+
+```sh
+uv run python tests/draw_docs.py
+uv run python tests/draw_docs.py --check
+```
+
+`docs/pictures/pictures.toml` says for each picture which state of the demo, page and block of the page it shows. Each is
+drawn in light and dark. A page names only the light one, as in `![What it shows](pictures/fans-light.webp)`. The site adds
+the dark one, and the zip has no pictures.
+
+**A block is found by its name alone,** never by its text, its position or its order. The name is the `objectName` of the
+item in QML. It is the page or panel, a dot, and the part: `fans.list`, `check.spectrum`, `curves.charts`. `window` is the
+whole window. Give a name only to what a picture or a test needs. A test checks that each block of the list is there.
+
+The text is in Selawik, from `tests/fonts/`, because Segoe UI may not be copied. It has no minus sign (U+2212), so don't
+show a block with one.
 
 ## Changes that affect fans
 
