@@ -302,9 +302,11 @@ def too_high(
     known = {device_of(t.identifier) for t in temperatures if t.maximum_c is not None}
     for one in temperatures:
         part, limit = part_of(one), limits.get(one.identifier)
-        if limit is None or not part.known:
+        if limit is None or (not part.known and part.board is None):
             continue
-        if one.maximum_c is not None:
+        if one.maximum_c is not None or part.source is None:
+            # For RAM, SSDs and the board, nobody has to know a maximum. But the page
+            # allows no higher limit, so the file is from somewhere else, or damaged.
             if limit > guards.highest_limit(one):
                 lower.append(part.name)
         elif part.source is not None:
