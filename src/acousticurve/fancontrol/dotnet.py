@@ -3,12 +3,17 @@
 This is the only module that needs .NET.
 """
 
+import json
 import logging
 from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
+from .config import objects, section, text
 from .find import fancontrol_folder
+from .genuine import FANCONTROL, GOOGLE, NotGenuineError, read_known, read_signed
 from .model import FanControlError, NoAnswerError, WrongFanControlError
 from .noted import noted_config
 from .rpc import Rpc, Sensor
@@ -16,13 +21,22 @@ from .rpc import Rpc, Sensor
 if TYPE_CHECKING:
     from Grpc.Core import CallOptions
 
-_LIBRARIES = (
-    "Google.Protobuf.dll",
-    "Grpc.Core.Api.dll",
-    "GrpcDotNetNamedPipes.dll",
-    "FanControl.IPC.dll",
-)
+_PROGRAM = "FanControl.exe"
+_LIBRARIES: dict[str, Callable[[Path], bytes]] = {
+    "Google.Protobuf.dll": partial(read_signed, signer=GOOGLE),
+    "Grpc.Core.Api.dll": partial(read_signed, signer=GOOGLE),
+    # Nobody signs this one. It is lib/net8.0 of version 3.1.0 on nuget.org, and the
+    # same in every .NET 10 edition from V248 to V291.
+    "GrpcDotNetNamedPipes.dll": partial(
+        read_known,
+        sha256="6e52773a19c16dc5860ce9600ead3f869b7ca9b841d706c7ffe64b0b7857d90e",
+    ),
+    "FanControl.IPC.dll": partial(read_signed, signer=FANCONTROL),
+}
+"""How each is read and checked. Each comes after those that it needs."""
 _SETTINGS = "FanControl.runtimeconfig.json"
+_FRAMEWORKS = ("Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App")
+_loaded: set[str] = set()
 _ANSWER_S = 3.0
 
 _logger = logging.getLogger(__name__)
@@ -56,20 +70,61 @@ def check_edition(folder: Path) -> None:
 
 
 def _load_libraries(folder: Path) -> None:
+    """Only what was checked, and not by its path: .NET would look beside it for more,
+    and the file could be another one by then."""
     try:
-        import pythonnet
-
-        pythonnet.load("coreclr", runtime_config=str(folder / _SETTINGS))
+        read_signed(folder / _PROGRAM, FANCONTROL)
+        checked = {
+            library: read(folder / library)
+            for library, read in _LIBRARIES.items()
+            if library not in _loaded
+        }
+    except (NotGenuineError, OSError) as error:
+        _logger.warning("FanControl in %s was not used: %s", folder, error)
+        raise WrongFanControlError(
+            "AcoustiCurve could not verify that this is the original FanControl, so it "
+            "did not connect to it. Get the newest versions of FanControl and "
+            "AcoustiCurve from their official pages, then try again."
+        ) from error
+    try:
+        _start_dotnet(folder / _SETTINGS)
         import clr
+        from System import Array, Byte
+        from System.IO import MemoryStream
+        from System.Runtime.Loader import AssemblyLoadContext
 
-        for library in _LIBRARIES:
-            clr.AddReference(str(folder / library))
+        for library, content in checked.items():
+            stream = MemoryStream(Array[Byte](content))
+            AssemblyLoadContext.Default.LoadFromStream(stream)
+            clr.AddReference(Path(library).stem)  # it is there, so no file is read
+            _loaded.add(library)
     except Exception as error:  # .NET has its own kinds, unknown until it is loaded
         _logger.exception("FanControl's libraries could not be loaded")
         raise WrongFanControlError(
             "Could not connect to FanControl. Update FanControl, restart "
             "AcoustiCurve and try again."
         ) from error
+
+
+def _start_dotnet(settings: Path) -> None:
+    import pythonnet
+
+    with TemporaryDirectory() as folder:
+        ours = Path(folder, "acousticurve.runtimeconfig.json")
+        ours.write_text(json.dumps(runtime_settings(settings)), encoding="utf-8")
+        pythonnet.load("coreclr", runtime_config=str(ours))
+
+
+def runtime_settings(settings: Path) -> dict[str, object]:
+    """Only which .NET FanControl needs. Nobody signs this file, and it could also name
+    code that .NET runs at its start."""
+    options = section(json.loads(settings.read_bytes()), "runtimeOptions")
+    frameworks = [
+        {"name": text(one, "name"), "version": text(one, "version")}
+        for one in objects(options.get("frameworks"))
+        if text(one, "name") in _FRAMEWORKS
+    ]
+    return {"runtimeOptions": {"rollForward": "LatestMinor", "frameworks": frameworks}}
 
 
 def _too_old() -> WrongFanControlError:

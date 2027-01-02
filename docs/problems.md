@@ -220,6 +220,12 @@ the reason:
 
 **"Waiting for FanControl."** Start FanControl. The app connects by itself within about 20 seconds.
 
+**"AcoustiCurve could not verify that this is the original FanControl."** AcoustiCurve runs parts of FanControl, so it first
+checks that FanControl's author signed them and that nobody changed them. Install FanControl again from
+[its GitHub page](https://github.com/Rem0o/FanControl.Releases), and get the newest AcoustiCurve: a new version of
+FanControl can have a part that an older AcoustiCurve doesn't know. `acousticurve.log` says which file it was. Windows may
+need the internet once to check the signature.
+
 **The CSV file has wrong numbers in Excel, such as 453 instead of 45.3.** Choose **As in Windows** under **Numbers in the
 file** and export again.
 
