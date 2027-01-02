@@ -9,6 +9,7 @@ from functools import cached_property
 import numpy as np
 
 from ..dsp.arrays import Bools, Floats
+from ..dsp.lasting import LEAST_EXCESS_DB, Lasting, follow, name_loudest, named
 from ..dsp.loudness import BlockLevels
 from ..dsp.spectrum import Correction, QuickSpectrum, Spectrum
 from ..dsp.tones import Tone, find_tones
@@ -19,8 +20,6 @@ HIGHEST_HZ = 20000.0
 
 _WINDOW_S = 2
 _MOST_TONES = 5
-_TONE_EXCESS_DB = 10.0
-"""More than a sound test asks for: two seconds average out less of the noise."""
 _COLUMNS = 500
 """Points in a drawn curve; a screen shows no more."""
 _BOTTOM_DB = -170.0
@@ -79,13 +78,6 @@ class LiveSnapshot:
     silent: bool
     """No signal at all: muted, not quiet."""
     clipped: bool
-
-    @cached_property
-    def tones(self) -> tuple[Tone, ...]:
-        """The strongest, loudest first. One moment cannot tell a fan's from others."""
-        tones = find_tones(self.spectrum, _TONE_EXCESS_DB)
-        tones.sort(key=lambda t: t.level_db, reverse=True)
-        return tuple(tones[:_MOST_TONES])
 
 
 class LiveView:
@@ -183,12 +175,22 @@ class LiveFrame:
     now: Curve
     peaks: Curve
     limits: tuple[float, float]
-    tones: tuple[Tone, ...]
-    """Those of the snapshot, or for a moment still those before."""
+    heard: tuple[Lasting, ...]
+    """All tones of the last looks, also those that may be chance."""
     at: float
     tones_at: float
+    """When they were looked for."""
     recorded: tuple[Curve, ...] = ()
     """Of earlier recordings, on the same axis."""
+
+    @cached_property
+    def tones(self) -> tuple[Tone, ...]:
+        """The strongest of those that last, loudest first."""
+        return named(self.heard)
+
+    @property
+    def lasting(self) -> tuple[Tone, ...]:
+        return tuple(one.tone for one in self.heard if one.lasts)
 
     def marks(self) -> tuple[ToneMark, ...]:
         return tuple(
@@ -220,9 +222,11 @@ def make_frame(
     at: in seconds, of any clock. recorded: to draw with it.
     """
     if earlier is not None and at - earlier.tones_at < _TONES_EVERY_S:
-        tones, tones_at = earlier.tones, earlier.tones_at
+        tones, tones_at = earlier.heard, earlier.tones_at
     else:
-        tones, tones_at = snapshot.tones, at
+        known = () if earlier is None else earlier.heard
+        found = find_tones(snapshot.spectrum, LEAST_EXCESS_DB)
+        tones, tones_at = name_loudest(follow(known, found, at), _MOST_TONES), at
     outline = snapshot.outline
     now = outline.tops(snapshot.spectrum.level_db)
     peaks = outline.tops(snapshot.peak_hold_db)

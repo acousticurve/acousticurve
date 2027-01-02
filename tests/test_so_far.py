@@ -207,6 +207,17 @@ def test_the_recording_of_the_fans_is_judged_by_itself() -> None:
     assert now == "Too loud for the microphone right now."
 
 
+def test_says_that_there_is_no_tone_only_after_a_while() -> None:
+    _, full = recordings(Place(), DESK, 3)
+    ear = Ear(full[: 2 * RATE], RATE)
+    ear.hear_full_speed()
+    said: list[tuple[float, ...] | None] = []
+    for _ in range(6):
+        ear.hear(full[:RATE], ())
+        said.append(ear.heard.tones_hz)
+    assert said == [None] * 4 + [()] * 2
+
+
 def test_one_look_costs_little() -> None:
     _, full = recordings(Place(), DESK, 3)
     ear = Ear(full[: 2 * RATE], RATE)

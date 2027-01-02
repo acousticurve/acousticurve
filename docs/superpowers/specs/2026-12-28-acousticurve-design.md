@@ -2034,6 +2034,10 @@ left, the live spectrum with both recordings in it, and a line each for fans, ai
 the test began, as the background is no louder than those. A low rumble "may be air on the microphone, or a sound of the
 room". Once `judge_place` has spoken, the lines are its findings and nothing else (`measure/so_far.py`).
 
+**Names of tones** (`dsp/lasting.py`). The five strongest of each look changed 24 to 50 times in 10 seconds beside a real PC,
+as noise decides which weak peaks are found. Now a tone needs most looks over about 4 seconds of sound, and keeps its name
+until it is gone for 2. The lines count only such tones.
+
 **Out of the way.** The test only adds to its progress what it has recorded anyway (`SoFar`). Listening along happens once a
 second on the thread of the live spectrum (`ui/checking.py`). A screen reader gets changes every 8 seconds at most, and the
 result at once.

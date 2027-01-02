@@ -122,7 +122,7 @@ class LiveCheck:
         now = monotonic()
         if now - max(self._listens_from, self._heard_at) >= EVERY_S:
             self._heard_at = now
-            self._ear.hear(view.latest(EVERY_S), frame.snapshot.tones)
+            self._ear.hear(view.latest(EVERY_S), frame.lasting)
 
     def chart(self, frame: LiveFrame | None) -> CheckChart:
         if frame is None:

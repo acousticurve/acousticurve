@@ -32,6 +32,8 @@ _KEPT = 10
 """Looks. The fans may get louder or quieter until the recording of them ends."""
 _FEWEST = 3
 """Looks before anything is said about a rumble: gusts come and go."""
+_TONES_KNOWN = 5
+"""Looks before it says that there is no tone: until then, one may not count yet."""
 _MOST_NAMED = 3
 _SILENCE_DB = -150.0
 """No microphone that is on gets as quiet as this."""
@@ -75,7 +77,7 @@ class Heard:
     air: AirflowState | None = None
     """By the room so far."""
     tones_hz: tuple[float, ...] | None = None
-    """Heard twice in a row. None: too early to say."""
+    """None: too early to say."""
 
 
 class Ear:
@@ -91,12 +93,10 @@ class Ear:
         self._full: deque[Moments] = deque(maxlen=_KEPT)
         self._room: deque[Moments] = deque(maxlen=_KEPT)
         self._into: deque[Moments] | None = None
-        self._tones: Sequence[Tone] | None = None
         self.heard = Heard()
 
     def hear_full_speed(self) -> None:
         self._full = self._into = deque(maxlen=_KEPT)
-        self._tones = None
         self.heard = Heard()
 
     def hear_room(self) -> None:
@@ -111,7 +111,7 @@ class Ear:
         self._into = None
 
     def hear(self, samples: Floats, tones: Sequence[Tone]) -> None:
-        """tones: that stand out right now."""
+        """tones: all that have lasted for a while."""
         into = self._into
         if into is None:
             return
@@ -120,11 +120,7 @@ class Ear:
         now = self.heard
         if into is self._full:
             th = Thresholds()
-            steady = now.tones_hz
-            if self._tones is not None:
-                both = _in_both(tones, self._tones, th)
-                steady = both or steady or ()
-            self._tones = tones
+            steady = tuple(sorted(tone.freq_hz for tone in tones))
             whole = join_moments(full)
             early = len(full) < _FEWEST
             rise = None if self._before_db is None else _level(whole) - self._before_db
@@ -132,7 +128,7 @@ class Ear:
                 rise,
                 None if early else rumble_db(whole) >= _RUMBLE_DB,
                 not early and has_gusts(whole, th),
-                tones_hz=steady,
+                tones_hz=None if not steady and len(full) < _TONES_KNOWN else steady,
             )
         elif full and room:
             loud, quiet = join_moments(full), join_moments(room)
@@ -148,20 +144,6 @@ class Ear:
             )
         if into is self._into:  # else it began to hear something else meanwhile
             self.heard = now
-
-
-def _in_both(
-    tones: Sequence[Tone], before: Sequence[Tone], th: Thresholds
-) -> tuple[float, ...]:
-    return tuple(
-        sorted(
-            tone.freq_hz
-            for tone in tones
-            if any(
-                abs(tone.freq_hz - t.freq_hz) <= th.same_frequency_hz for t in before
-            )
-        )
-    )
 
 
 def _level(moments: Moments) -> float:

@@ -1,16 +1,19 @@
 import threading
+from itertools import pairwise
 
 import numpy as np
 import pytest
 from synth import RATE, fan_audio
 
 from acousticurve.dsp.arrays import Floats
+from acousticurve.dsp.lasting import LEAST_EXCESS_DB
 from acousticurve.dsp.loudness import measure_loudness
 from acousticurve.dsp.spectrum import Spectrum, compute_spectrum
-from acousticurve.dsp.tones import Tone
+from acousticurve.dsp.tones import Tone, find_tones
 from acousticurve.ui import live
 from acousticurve.ui.live import (
     LevelMeter,
+    LiveFrame,
     LiveSnapshot,
     LiveView,
     Outline,
@@ -42,6 +45,25 @@ def heard(samples: Floats, clipped: bool = False) -> LiveSnapshot:
     return snapshot_of(view)
 
 
+def listened(samples: Floats, every_s: float = 0.1) -> list[LiveFrame]:
+    """One picture after the other, as the listener makes them."""
+    view = LiveView(RATE)
+    frames: list[LiveFrame] = []
+    size = int(every_s * RATE)
+    for i in range(1, len(samples) // size + 1):
+        view.add(samples[(i - 1) * size : i * size], False)
+        if (snapshot := view.snapshot()) is not None:
+            earlier = frames[-1] if frames else None
+            frames.append(make_frame(snapshot, earlier, i * every_s))
+    return frames
+
+
+def changes(frames: list[LiveFrame]) -> int:
+    """How many names came or went."""
+    names = [{round(t.freq_hz) for t in frame.tones} for frame in frames]
+    return sum(len(a ^ b) for a, b in pairwise(names))
+
+
 def test_waits_for_two_seconds() -> None:
     view = LiveView(RATE)
     view.add(noise(1.9), False)
@@ -51,22 +73,40 @@ def test_waits_for_two_seconds() -> None:
 
 
 def test_marks_a_tone() -> None:
-    tones = heard(noise(2) + tone(243, 2)).tones
+    tones = listened(noise(5) + tone(243, 5))[-1].tones
     assert len(tones) == 1
     assert tones[0].freq_hz == pytest.approx(243, abs=2)
 
 
+def test_the_noise_does_not_decide_whether_a_tone_has_a_name() -> None:
+    """Near the limit, a tone is found in one look and not in the next."""
+    samples = noise(20)
+    for hz, amplitude in ((218, 4.5e-5), (335, 4.5e-5), (656, 4.8e-5), (1164, 4.8e-5)):
+        samples = samples + tone(hz, 20, amplitude)
+    frames = listened(samples)
+    assert len(frames[-1].tones) >= 2
+    assert changes(frames) <= 6, "each comes about once"
+
+
+def test_a_name_goes_soon_after_its_tone() -> None:
+    frames = listened(np.concatenate([noise(6) + tone(243, 6), noise(5)]))
+    gone = next(f.at for f in frames if f.at > 6 and not f.tones)
+    assert 6 < gone <= 10.5
+
+
 def test_noise_has_no_tones() -> None:
     rng = np.random.default_rng(5)
-    for _ in range(100):
-        assert heard(rng.normal(size=2 * RATE) * 1e-3).tones == ()
+    frames = listened(rng.normal(size=60 * RATE) * 1e-3)
+    assert all(frame.tones == () for frame in frames)
 
 
 def test_marks_the_five_strongest_tones_loudest_first() -> None:
-    samples = noise(2)
+    samples = noise(5)
     for i in range(7):
-        samples = samples + tone(1000 + 500 * i, 2, 0.01 * (i + 1))
-    freqs = [t.freq_hz for t in heard(samples).tones]
+        samples = samples + tone(1000 + 500 * i, 5, 0.001 * 1.6**i)
+    frame = listened(samples)[-1]
+    assert len(frame.lasting) == 7, "all of them count"
+    freqs = [t.freq_hz for t in frame.tones]
     assert freqs == pytest.approx([4000, 3500, 3000, 2500, 2000], abs=2)
 
 
@@ -75,7 +115,7 @@ def test_keeps_only_the_last_two_seconds() -> None:
     view.add(noise(1) + tone(243, 1), False)
     for block in np.split(noise(2), 20):
         view.add(block, False)
-    assert snapshot_of(view).tones == ()
+    assert find_tones(snapshot_of(view).spectrum, LEAST_EXCESS_DB) == []
 
 
 def test_order_survives_the_wrap_around() -> None:
@@ -111,7 +151,7 @@ def test_peaks_are_held_until_reset() -> None:
 def test_no_signal_is_silence_and_quiet_is_not() -> None:
     silent = heard(np.zeros(2 * RATE))
     assert silent.silent
-    assert silent.tones == ()
+    assert find_tones(silent.spectrum, LEAST_EXCESS_DB) == []
     assert not heard(noise(2, 1e-6)).silent
 
 
@@ -205,7 +245,7 @@ def test_tones_are_only_looked_for_when_their_names_may_change(
 
 
 def test_a_curve_goes_down_from_the_top_of_its_chart() -> None:
-    frame = make_frame(heard(noise(2) + tone(1000, 2)), None, 0)
+    frame = listened(noise(5) + tone(1000, 5))[-1]
     low, high = frame.limits
     assert np.all((frame.now.down >= 0) & (frame.now.down <= 1))
     top = np.max(frame.snapshot.spectrum.level_db)
@@ -234,13 +274,12 @@ def test_the_axis_does_not_shrink_while_listening() -> None:
 
 def test_the_names_of_tones_do_not_flicker() -> None:
     """The curve moves about 30 times a second. Nobody could read names that do."""
-    first = make_frame(heard(noise(2) + tone(243, 2)), None, 10)
+    first = listened(noise(5) + tone(243, 5))[-1]
     other = heard(noise(2) + tone(600, 2))
-    soon = make_frame(other, first, 10.2)
-    assert soon.tones == first.tones
-    assert soon.now != first.now
-    later = make_frame(other, soon, 10.35)
-    assert later.tones == other.tones != first.tones
+    for after_s in (0.2, 0.35, 0.7, 1.0):
+        later = make_frame(other, first, first.at + after_s)
+        assert [t.freq_hz for t in later.tones] == [t.freq_hz for t in first.tones]
+        assert later.now != first.now
 
 
 @pytest.mark.parametrize(
