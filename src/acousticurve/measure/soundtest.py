@@ -1000,7 +1000,7 @@ class SoundTest:
         while True:
             _logger.info("%s. %s", _POSITION, found)
             self._show(SoFar(positioning=True))
-            self._position(guide, found)
+            self._position(guide, found, in_air=again == _IN_THE_AIR)
             # Weak air is often heard too late, and only once it is worth more time.
             good = guide.now.good and not warned
             self._tell("microphone", "Recording the fans")
@@ -1044,13 +1044,15 @@ class SoundTest:
             guide.add(sounds[-1])  # it says at once that there is no sound
         return guide
 
-    def _position(self, guide: PlaceGuide, found: str) -> None:
+    def _position(self, guide: PlaceGuide, found: str, *, in_air: bool) -> None:
         """Until the microphone is still in a good place, or for long in any other, or
-        somebody presses the button."""
+        somebody presses the button. in_air: it picked up air where it was, and a lull
+        looks like a good place."""
         until = self._clock() + _RESTLESS_MOST_S
 
         def starts_in_s() -> float:
-            wait_s = _STILL_S if guide.now.good else _STILL_ELSEWHERE_S
+            good = guide.now.good and (guide.stillness.moved or not in_air)
+            wait_s = _STILL_S if good else _STILL_ELSEWHERE_S
             still_s = guide.stillness.still_s
             return min(wait_s - still_s, until - self._clock())
 

@@ -511,7 +511,9 @@ def test_a_recording_with_a_move_in_it_is_not_used_again(pc: PC, keeps: bool) ->
     assert len(kept) == (not keeps)
 
 
-def test_air_that_is_heard_late_lets_people_move_it_once_more(pc: PC) -> None:
+def in_late_air(pc: PC, person: Person, *, lulls: bool = False) -> None:
+    """Weak air, heard only once the fans have been recorded, on a PC that cools
+    slowly. lulls: until the microphone can be moved once more."""
     pc.link.heat, pc.link.cpu_c = Heat(20, joules_per_c=900), 60
     wind = moving_air(Air(-60, 4), np.random.default_rng(3), 60 * RATE)
 
@@ -519,11 +521,17 @@ def test_air_that_is_heard_late_lets_people_move_it_once_more(pc: PC) -> None:
         rpm = pc.link.read().rpm["/exhaust"] or 0
         if person.stages[-1] in ("countdown", "room") or not pc.microphone.takes:
             return samples
+        if lulls and person.stages.count("position") == 2:
+            return samples
         at = int(pc.clock.now * RATE) % (50 * RATE)
         return samples + wind[at : at + len(samples)] * (rpm > 1000)
 
     pc.microphone.sound = sound
+
+
+def test_air_that_is_heard_late_lets_people_move_it_once_more(pc: PC) -> None:
     person = Person(pc, pc.cancelled.set)
+    in_late_air(pc, person)
     left: list[float] = []
 
     def see(progress: Progress) -> None:
@@ -541,6 +549,47 @@ def test_air_that_is_heard_late_lets_people_move_it_once_more(pc: PC) -> None:
     )
     assert not found.kept_changing
     assert left[0] >= 19, "time to get up"
+
+
+@pytest.mark.parametrize("then", ["nothing", "moved", "pressed"])
+def test_after_the_notice_about_air_there_is_time_to_get_up(pc: PC, then: str) -> None:
+    """A lull is enough for weak air to look like a good place."""
+    person = Person(pc)
+    in_late_air(pc, person, lulls=True)
+    began: list[tuple[str, float]] = []
+
+    def act() -> None:
+        if then == "moved":
+            pc.microphone.near *= 3
+        elif then == "pressed":
+            person.wishes.put("check")
+
+    def see(progress: Progress) -> None:
+        person.see(progress)
+        if not began or began[-1][0] != progress.stage:
+            began.append((progress.stage, pc.clock.now))
+            if person.stages.count("position") == 2 and progress.stage == "position":
+                pc.microphone.after_looks(13, act)
+
+    pc.sound_test(person.wishes).check_place(see, pc.cancelled)
+    assert person.stages == [*ONCE[:4], *ONCE[1:]]
+    took_s = began[5][1] - began[4][1]
+    if then == "nothing":
+        assert all(p.good for p in person.positioned[-40:]), "it looks like one"
+        assert 20 <= took_s <= 25
+    elif then == "moved":
+        assert 3 <= took_s <= 12, "it is where people want it now"
+    else:
+        assert took_s <= 4
+
+
+def test_a_press_in_the_countdown_does_not_count(pc: PC) -> None:
+    pc.microphone.near = HEARD_A_LITTLE
+    person = Person(pc)
+    pc.microphone.after_looks(2, lambda: person.wishes.put("check"))
+    check(pc, person)
+    starts = [p.starts_in_s for p in person.positioned if p.starts_in_s is not None]
+    assert starts[-1] == 1, "the whole wait"
 
 
 def test_a_muted_microphone_is_said_at_once(pc: PC) -> None:

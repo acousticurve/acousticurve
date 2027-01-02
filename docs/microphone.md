@@ -95,7 +95,9 @@ starts can look like one. Talking or a door usually doesn't. If the sound has ch
 counts, and the app says so.
 
 **Weak moving air is often heard only after some more seconds.** If the recording has begun as in a good position by then, the
-app goes back to this page once, says so and gives you 20 seconds to move the microphone.
+app goes back to this page once, says so and gives you 20 seconds to move the microphone, even if the air seems to be gone
+meanwhile. Once it hears that you have moved it to a good position, 3 seconds are enough again. **Check this position** starts
+the recording right away here too.
 
 ### Watch the check
 

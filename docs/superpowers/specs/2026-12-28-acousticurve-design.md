@@ -2078,10 +2078,11 @@ found it in all of them.
 
 **Weak air after all.** If the recording began as in a good place and the guide says "Air is blowing" while the PC cools, the live
 part comes back once, with 20 s to move the microphone and its own sentence: "The microphone picked up moving air, so the fans are
-recorded again." That is no move and doesn't count as one. The second recording counts, with or without air. It matters most in
-a sound test, where air is only a note afterwards. Of 48 simulated places in weak air (-65 dB per Hz, gusts of 5 dB) 29 were
-recorded as good. All 29 were sent back if the PC took its time to cool, and 20 if it was cool at once. None of 98 and 122 such
-recordings without air was.
+recorded again." The 20 s also hold if the place looks good meanwhile, as a lull is enough for that. Only after the microphone
+was moved are 3 s enough again, and the button records at once. Going back for air doesn't count as a move. The second recording
+counts, with or without air. It matters most in a sound test, where air is only a note afterwards. Of 48 simulated places in
+weak air (-65 dB per Hz, gusts of 5 dB) 29 were recorded as good. All 29 were sent back if the PC took its time to cool, and 20
+if it was cool at once. None of 98 and 122 such recordings without air was.
 
 **No sound at all** is said from the beginning if the countdown was silent, and not "Closer to the PC is better". The microphone
 can still be switched on until the recording.
