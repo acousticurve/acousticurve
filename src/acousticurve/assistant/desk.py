@@ -376,9 +376,11 @@ class Desk:
         if isinstance(wanted, SoundRequest):
             left = [names[f] for f in wanted.fans if not session.may_be_tested(f)]
             if left:
+                why = "The person has deselected it."
+                if session.fans_page().water != "no":
+                    why = "This may be a pump, or a fan that the person has deselected."
                 raise RefusedError(
-                    f"Not selected on the Fans page: {listed(left)}. This may be a "
-                    f"pump, or a fan that the person has deselected. {_PERSON}"
+                    f"Not selected on the Fans page: {listed(left)}. {why} {_PERSON}"
                 )
             self._check_unfinished(wanted.fans, names)
             return

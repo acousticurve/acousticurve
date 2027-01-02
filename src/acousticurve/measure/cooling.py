@@ -416,7 +416,7 @@ class CoolingTest:
         earlier: of a test that was stopped, or whose speeds were not checked, to go on
         with it. The plan is then the earlier result's own.
 
-        air_cooled: people have said that no water cools the processor.
+        air_cooled: people have said that there is no water cooling in the PC.
 
         spins_from: the slowest percent at which each fan is known to spin. It runs no
         slower in the test. One of which nothing is known is not in it.

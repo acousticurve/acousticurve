@@ -124,7 +124,7 @@ class SoundTestPlan:
     only records the background and listens to the pairs that are left."""
 
     air_cooled: bool = False
-    """People have said that no water cools the processor."""
+    """People have said that there is no water cooling in the PC."""
 
     wishes: SimpleQueue[Wish] | None = field(default=None, compare=False)
     """None where nobody can press anything. The test then ends if the microphone hears

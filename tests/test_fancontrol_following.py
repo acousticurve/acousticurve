@@ -224,6 +224,19 @@ def test_a_pump_that_follows_nobody_ticked_is_not_touched(tmp_path: Path) -> Non
     assert objects(section(written, "FanControl")["Controls"])[0] == pump
 
 
+def test_without_water_a_fan_on_a_pump_header_is_held_like_any_other(
+    tmp_path: Path,
+) -> None:
+    top = on(f"Sync {EXHAUST}", PUMP, "Top")
+    controls = [top, on("Quiet", EXHAUST, "Exhaust"), on("Quiet", FRONT, "Front")]
+    for folder, air_cooled in (("water", False), ("air", True)):
+        pc = PC(tmp_path / folder, config_with(controls, [sync(EXHAUST)]))
+        pc.link.begin([FRONT], 0, hold_others=True, air_cooled=air_cooled)
+        written = json.loads(pc.fake.current_config().read_text(encoding="utf-8"))
+        kept = objects(section(written, "FanControl")["Controls"])[0]
+        assert (kept != top) == air_cooled
+
+
 def refusal(pc: PC, *fans: str) -> str:
     with pytest.raises(FanControlError) as refused:
         pc.link.begin(fans, 100, hold_others=True)
@@ -246,6 +259,8 @@ def test_no_test_if_the_speed_of_a_follower_is_unknown(
     assert text.startswith("AIO pump follows Front, and FanControl does not show")
     assert text.endswith(f"Give AIO pump its own curve {OWN_CURVE}")
     assert "Select" not in text, "nobody should select a pump"
+    with pytest.raises(FanControlError, match="Select AIO pump too, or give it"):
+        pc.link.begin([FRONT], 100, air_cooled=True)
 
 
 def test_no_test_if_a_follower_cannot_be_held(tmp_path: Path) -> None:

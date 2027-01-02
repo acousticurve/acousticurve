@@ -90,7 +90,7 @@ always need your OK in the window. [AI assistants](docs/mcp.md) has the setup.
 - You can stop at any time. Your fan settings are restored when you stop, when the test ends and when you close the app.
   If the app crashes, a small helper program restores them. If Windows restarts, they are restored after you sign in.
 - A water-cooling pump must keep running, and AcoustiCurve can only recognise one if "pump" is in its name. That's why
-  no fans are selected until you say whether your CPU is water-cooled. If it is, you select the fans yourself.
+  no fans are selected until you say whether your PC has water cooling. If it does, you select the fans yourself.
 
 [How your fans are protected](docs/safety.md) covers each case, including what to do after a power cut.
 

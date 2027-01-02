@@ -65,6 +65,9 @@ _STEP_S = 470.0
 _WARMS_S = 70.0
 _CONFIG = "Quiet.json"
 _POWER_W: Mapping[HeatSource, float] = {"cpu": 142.0, "gpu": 250.0}
+_NOT_TESTED = (
+    "System Fan 5 / Pump has not finished both tests, so it keeps its current curve."
+)
 _GPU_FOUND = GpuFound(separate=True, runs_load=True)
 _FEW_CORES = 4
 _HOT_CORE = ("demo/cpu-temp", 5.0)
@@ -619,7 +622,7 @@ def _propose(
         -7.0,
         tuple(one for one in expected if one.part in (known, "CPU", "RAM", "SSD")),
         bool(cooling.checked),
-        ("AIO pump has not finished both tests, so it keeps its current curve.",),
+        (_NOT_TESTED,),
         ours="" if pc.current == _CONFIG else pc.current.removesuffix(".json"),
         own=_CONFIG.removesuffix(".json"),
     )

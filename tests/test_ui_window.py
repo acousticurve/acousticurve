@@ -877,6 +877,16 @@ def test_the_fans_page_speaks_of_the_pump(opened: Open) -> None:
     note = window.session.fans_page().pump_note
     assert note is not None and "pump" in note.text
     assert f"{note.fact} {note.text}" in window.names()
+    assert "Possible pumps" in window.names()
+    window.click("No")
+    window.refresh()
+    assert not [name for name in window.names() if "possible pump" in name.lower()]
+    assert "Your PC has no water cooling." in window.names()
+    window.click("Change answer")
+    window.refresh()
+    window.click("Yes")
+    window.refresh()
+    assert "Possible pumps" in window.names()
 
 
 def test_settings_opens_the_folder_and_the_licences(

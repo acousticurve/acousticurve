@@ -26,15 +26,20 @@ every page shows whether your fans are using your own settings.
 
 ## Select the fans
 
-**Is your CPU water-cooled?** The page asks this because a water-cooling pump must keep running, and it can be connected
-to any fan header under any name. No fans are selected until you answer.
+**Does your PC have water cooling?** The page asks this because a water-cooling pump must keep running, and it can be
+connected to any fan header under any name. The question is about the whole PC: an all-in-one (AIO) cooler counts, and so
+does water cooling for the GPU. No fans are selected until you answer.
 
-- **Air-cooled:** most fans are selected for you. Anything with "pump" in its name is left out, and so are GPU fans
-  ([why](fancontrol-settings.md#gpus)).
-- **Water-cooled:** nothing is selected. Find out which header the pump is connected to, and only select fans you are
-  sure about. Pumps often run above 2,000 RPM at an almost constant speed, but that isn't proof.
+- **No:** all fans are selected for you, except GPU fans ([why](fancontrol-settings.md#gpus)). This includes fans on a
+  header with "pump" in its name. Many motherboards have such headers, and without water cooling, a normal fan is
+  connected there.
+- **Yes:** nothing is selected, and anything with "pump" in its name is listed under **Possible pumps**. Find out which
+  header the pump is connected to, and only select fans you are sure about. Pumps often run above 2,000 RPM at an almost
+  constant speed, but that isn't proof.
 
-<!-- Screenshot: Fans page, four fans selected, one possible pump. -->
+If you aren't sure, choose **Yes**.
+
+<!-- Screenshot: Fans page after "No", six fans selected. -->
 
 Most names stand for one fan header on the motherboard. If a splitter or hub connects several fans to it, they are
 tested together.

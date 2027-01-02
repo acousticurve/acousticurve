@@ -248,6 +248,9 @@ class SimulatedPC:
     def unused_headers(self) -> list[UnusedHeader]:
         return []
 
+    def pump_speeds(self) -> list[str]:
+        return []
+
     def temperatures(self) -> list[Temperature]:
         return [
             Temperature(

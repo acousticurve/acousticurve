@@ -90,7 +90,7 @@ class CoolingSetup:
     earlier: CoolingResult | None = None
     """To go on with. One with all its steps goes straight to the speeds together."""
     air_cooled: bool = False
-    """People have said that no water cools the processor."""
+    """People have said that there is no water cooling in the PC."""
     has_gpu: bool | None = None
     """A separate one, as Windows or people have said."""
     sound_file: str = ""

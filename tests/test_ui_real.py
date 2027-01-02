@@ -178,11 +178,12 @@ def test_the_log_says_what_people_saw(
         bridge = Bridge(session)
         cpu = ("demo/cpu", "demo/rear", "demo/front", "demo/top")
         known = (*cpu, "demo/pump", "demo/chassis")
-        answered = Settings(water_cooled=False, water_fans=known)
+        answered = Settings(water_cooled=True, water_fans=known)
         save_settings(answered, folder / "settings.json")
         session.start()
         until(session, lambda: session.microphone_page().state == "off", bridge.tick)
-        session.tick("demo/top", False)
+        for fan in cpu[:3]:
+            session.tick(fan, True)
         session.start_microphone()
         until(session, lambda: session.test_page().next.enabled, bridge.tick)
         session.start_test()
@@ -201,9 +202,9 @@ def test_the_log_says_what_people_saw(
     log = (tmp_path / "acousticurve.log").read_text(encoding="utf-8")
     for text in (
         f"AcoustiCurve {version('acousticurve')} on {platform.platform()}",
-        "Fan: CPU cooler, ticked",
-        "Fan: AIO pump, could be a pump",
-        "Fan: Chassis Fan 4, no RPM reading, could be a pump",
+        "Fan: CPU cooler",
+        "Fan: System Fan 5 / Pump, could be a pump",
+        "Fan: System Fan 6 / Pump, no RPM reading, could be a pump",
         "Temperature: CPU package 45 °C, limit 85 °C",
         "Microphone: HD Webcam, webcam, exclusive, 48000 Hz",
         "Sound test of CPU cooler, Rear exhaust and Front intake, webcam",

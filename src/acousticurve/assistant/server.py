@@ -62,7 +62,7 @@ request: the window of AcoustiCurve shows it, and only the person at the PC can 
 it there. A request is not done when the tool returns. Tell the person what you are
 about to request and why, then follow it with get_test_progress.
 
-Questions about the PC, such as whether the CPU is water-cooled, are for the person to
+Questions about the PC, such as whether it has water cooling, are for the person to
 answer in the window. A wrong answer can stop a pump. Do not guess, and do not tell them
 what to answer.
 

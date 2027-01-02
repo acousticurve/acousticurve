@@ -238,11 +238,11 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "unplugged": (lambda s: s.microphone_page().can_retry, True),
     "fans": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("ask", "Answer the question about your CPU cooler first."),
+        ("ask", "Answer the question about water cooling first."),
     ),
     "fans-air": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("no", "4 fans, about 25 to 55 minutes"),
+        ("no", "6 fans, about 40 to 85 minutes"),
     ),
     "fans-water": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),

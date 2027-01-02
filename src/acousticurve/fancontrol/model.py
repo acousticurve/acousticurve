@@ -5,7 +5,7 @@ own connection stays behind this interface.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from threading import Event
 from typing import Literal, Protocol
 
@@ -85,7 +85,8 @@ class Fan:
     name: str
     has_speed_signal: bool
     maybe_pump: bool
-    """A pump header by name. Not tested or stopped unless the user calls it a fan."""
+    """By name. Not tested or stopped unless people select it, or say that there is no
+    water cooling: many boards have such headers, and a normal fan can hang there."""
     stands_still_below: float = 0.0
     """Percent, from FanControl's calibration; 0 where there is none."""
     for_cpu_cooler: bool = False
@@ -94,6 +95,11 @@ class Fan:
     """The fans, by identifier, that its curve makes it run along with."""
     turns_from: float | None = None
     """The percent from which it has to turn. None where nothing tells."""
+
+
+def without_water(fans: Sequence[Fan]) -> list[Fan]:
+    """As they are in a PC without any water cooling, where no name speaks of a pump."""
+    return [replace(f, maybe_pump=False, for_cpu_cooler=False) for f in fans]
 
 
 @dataclass(frozen=True)
@@ -201,6 +207,11 @@ class FanLink(Protocol):
         """
         ...
 
+    def pump_speeds(self) -> list[str]:
+        """Of what turns, is named after a pump and is none of the fans. FanControl only
+        shows these speeds. By identifier."""
+        ...
+
     def temperatures(self) -> list[Temperature]:
         """All real ones; the guard watches those that say so."""
         ...
@@ -238,8 +249,9 @@ class FanLink(Protocol):
         Never slower than its curve, and nothing changes for one that could be a pump,
         has no curve or is set by hand.
 
-        air_cooled: that no water cools the processor. Else an unticked fan with a name
-        such as "CPU Fan" ends the test when it stands still, as it could be a pump.
+        air_cooled: that there is no water cooling in the whole PC. Else an unticked fan
+        with a name such as "Pump" or "CPU Fan" ends the test when it stands still, as
+        it could be a pump.
 
         cancelled: starting takes seconds. If this is set meanwhile, no fan is taken and
         FanControlError is raised.
