@@ -9,6 +9,7 @@ from typing import NamedTuple
 from ..fancontrol import guards
 from ..fancontrol.board import FIRST_LIMIT_C
 from ..fancontrol.model import Readings, Temperature
+from ..fancontrol.options import device_of
 from ..fancontrol.warmth import Part, by_part, part_of, separate_gpus
 from ..limits import FULL_SPEED_C
 from ..units import format_temperature
@@ -292,9 +293,13 @@ def too_high(
 ) -> TooHigh:
     """known_then: the maximums at the time of the test, or None if it did not save
     them. Older versions had higher limits only for NVIDIA cards, up to 85 °C for one
-    with 95 °C. So these still count, although the driver may not tell now."""
+    with 95 °C. So these still count, although the driver may not tell now.
+
+    Some sensors in a CPU, such as that of its cache, never have a maximum. One of these
+    hides nothing as long as that of the CPU is known."""
     lower: list[str] = []
     unknown: list[str] = []
+    known = {device_of(t.identifier) for t in temperatures if t.maximum_c is not None}
     for one in temperatures:
         part, limit = part_of(one), limits.get(one.identifier)
         if limit is None or not part.known:
@@ -303,6 +308,9 @@ def too_high(
             if limit > guards.highest_limit(one):
                 lower.append(part.name)
         elif part.source is not None:
+            never_had_one = known_then is not None and one.identifier not in known_then
+            if never_had_one and device_of(one.identifier) in known:
+                continue
             highest = guards.highest_limit(one)
             if known_then is None:
                 highest = max(highest, _USUAL_C[part.name])

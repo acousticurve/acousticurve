@@ -210,8 +210,9 @@ for example because you have corrected it. There are no curves from this result 
 which tries them again with a lower limit. If FanControl is already using these curves, the Curves page says so, and how
 to go back to your own config.
 
-**"The limit of your GPU is too high as long as its maximum is not known."** You removed the maximum that you had entered,
-or the GPU's driver doesn't report it any more. Enter it again, or check the new speeds with a lower limit.
+**"AcoustiCurve does not know the maximum temperature of your GPU any more."** High limits need a known maximum. You removed
+the one that you had entered, or the GPU's driver doesn't report it any more. Enter it again, or check the new speeds with
+a lower limit. Versions 0.1.2 and older could say this of a CPU by mistake while their own curves were in use.
 
 **"The new speeds are not confirmed ..."** The part named there got above its limit with all speeds that were
 tried. If its limit can still be raised, and the part allows it, press **Change the limits**. The steps that were
@@ -282,9 +283,11 @@ The page still shows the name of your own config, also after AcoustiCurve was cl
 it was, because the `data` folder is new or your own config is gone, the page says so. The new curves are then made for
 the config in use.
 
-**The new config is a tidy copy of yours.** Your own curves that no fan uses any more are left out, and the page says how
-many. They are still in your own config. If your config has something that AcoustiCurve doesn't know, such as a new kind of
-curve, all of your curves stay. Your sensors always stay.
+**The new config starts fresh.** It replaces your old curves and sensors. Only what is still needed stays: the curve of a
+running fan that didn't get a new one, such as a pump, and sensors that this curve or the new ones read. A fan that is turned
+off in FanControl loses its old curve, and stays off. The page says how many curves and sensors were left out. Your own
+config isn't changed and still has all of them. If it has something that AcoustiCurve doesn't know, such as a new kind of
+curve, all of your curves and sensors stay.
 
 **In FanControl you see one new curve for each fan**, or one for several fans that need exactly the same. It is made of
 several curves and sensors. Sensors of one part, such as the cores of your CPU, often share a curve, which then
