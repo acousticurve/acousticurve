@@ -137,7 +137,7 @@ def _run(
 
 def _fast_clock() -> float:
     """The test waits long for fans without a speed signal."""
-    return 5 * time.monotonic()
+    return 20 * time.monotonic()
 
 
 @pytest.fixture

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import override
 
 import pytest
+from demo_looks import LOOKS
 from demo_states import LONG_NAME, STATES, session_in, until
 from draw_pages import wait
 from PySide6.QtCore import (
@@ -167,7 +168,11 @@ def test_nothing_moves_all_the_time_during_a_test() -> None:
 def test_every_page_draws_and_every_stop_of_tab_has_a_name(
     opened: Open, state: str
 ) -> None:
+    """And each state of the demo is what the design says."""
     window = opened(state)
+    for known, (look, expected) in LOOKS.items():
+        if known == state:
+            assert look(window.session) == expected
     first = window.view.activeFocusItem()
     for _ in range(60):
         window.press(Qt.Key.Key_Tab)
