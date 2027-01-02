@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from clockwork import Clockwork
 from PySide6.QtGui import QGuiApplication
 
 from acousticurve.fancontrol.startup import RunKey
@@ -31,6 +32,14 @@ def no_garbage_stays() -> Iterator[None]:
     yield
     if not gc.isenabled():
         gc.collect()
+
+
+@pytest.fixture
+def clockwork() -> Iterator[Clockwork]:
+    """The demo does not wait for its clock: demo_states.until() moves it."""
+    with Clockwork(strict=False).running() as running:
+        yield running
+        running.finish()
 
 
 @pytest.fixture(scope="session")

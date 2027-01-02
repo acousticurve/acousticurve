@@ -45,6 +45,9 @@ def quiet_qml(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
     assert [r.getMessage() for r in said] == []
 
 
+pytestmark = pytest.mark.usefixtures("clockwork")
+
+
 class Opened:
     """The window, and somebody at its keyboard and mouse."""
 
