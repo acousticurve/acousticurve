@@ -5,6 +5,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from ..analysis import FanResult
+from ..fancontrol.options import NVIDIA_SLOWEST, is_nvidia
 from ..limits import FITS_C
 from ..measure.board_sensors import wrong_sensors
 from ..measure.cooling_model import CoolingResult, CoolingStep, load_name
@@ -323,11 +324,19 @@ def skipped_speeds(control: Mapping[str, object]) -> list[Range]:
     return ranges
 
 
+def _that_it_can_run(fan: FanResult) -> FanResult:
+    """Without the speeds that an NVIDIA card does not really run its fan at. It is
+    faster then, but FanControl can show the speed that the sound test asked for."""
+    if fan.identifier is None or not is_nvidia(fan.identifier):
+        return fan
+    return replace(fan, steps=[s for s in fan.steps if s.percent >= NVIDIA_SLOWEST])
+
+
 def _measured_fans(
     profile: Profile, model: CoolingModel, cooling: CoolingResult, notes: list[str]
 ) -> dict[str, FanResult]:
     fans: dict[str, FanResult] = {}
-    for fan in profile.fans:
+    for fan in map(_that_it_can_run, profile.fans):
         if fan.identifier is None or fan.identifier not in model.fans or not fan.steps:
             notes.append(
                 f"{fan.name} has not finished both tests, so it keeps its "
