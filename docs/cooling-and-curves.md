@@ -210,8 +210,9 @@ for example because you have corrected it. There are no curves from this result 
 which tries them again with a lower limit. If FanControl is already using these curves, the Curves page says so, and how
 to go back to your own config.
 
-**"The limit of your GPU is too high as long as its maximum is not known."** You removed the maximum that you had entered,
-or the GPU's driver doesn't report it any more. Enter it again, or check the new speeds with a lower limit.
+**"AcoustiCurve does not know the maximum temperature of your GPU any more."** High limits need a known maximum. You removed
+the one that you had entered, or the GPU's driver doesn't report it any more. Enter it again, or check the new speeds with
+a lower limit. Versions 0.1.2 and older could say this of a CPU by mistake while their own curves were in use.
 
 **"The new speeds are not confirmed ..."** The part named there got above its limit with all speeds that were
 tried. If its limit can still be raised, and the part allows it, press **Change the limits**. The steps that were

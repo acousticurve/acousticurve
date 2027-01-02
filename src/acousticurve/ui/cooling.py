@@ -1039,11 +1039,11 @@ class Cooling:
             messages.append(
                 Message(
                     "problem",
-                    f"The limit of your {listed(parts)} is too high as long as its "
-                    "maximum is not known.",
-                    "The maximum was known in this test, but it is not now. If you "
-                    "can, enter it under Change the limits. Otherwise the new speeds "
-                    "have to be checked again with a lower limit.",
+                    "AcoustiCurve does not know the maximum temperature of your "
+                    f"{listed(parts)} any more.",
+                    "The limit in this test is so high that it needs a known maximum. "
+                    "Enter the maximum under Change the limits, or check the new "
+                    "speeds again with a lower limit.",
                 )
             )
         return tuple(messages)

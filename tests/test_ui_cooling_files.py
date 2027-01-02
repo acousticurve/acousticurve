@@ -223,7 +223,7 @@ def test_a_limit_that_is_too_high_now_gives_no_curves(
     check_again(rig, replace(earlier, limits={**LIMITS, CPU: 120.0}))
     page = stop(rig)
     assert page.title == "You stopped the test"
-    assert "is too high" in said(page) and "still there" not in said(page)
+    assert "needs a known maximum" in said(page) and "still there" not in said(page)
     assert page.next.label == "Check the new speeds"
     rig.session.show_next()
     rig.until(lambda: rig.session.testing)
