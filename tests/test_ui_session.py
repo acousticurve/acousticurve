@@ -2302,11 +2302,13 @@ def test_goes_on_trying_until_the_fans_are_back(rig: Rig) -> None:
     rig.finish(ZeroDivisionError("oops"))
     session, tries = rig.session, rig.connects
     for _ in range(3):
+        rig.until(lambda: not session._fans._connecting)  # so that the time counts
         rig.ahead_s += 6
         rig.until(lambda before=rig.connects: rig.connects > before)
         assert session.status().text == "Not connected", "it does not flicker"
         assert session.fans_left == LEFT
     assert rig.connects == tries + 3
+    rig.until(lambda: not session._fans._connecting)
     rig.connect_error = None
     rig.ahead_s += 6
     rig.until(lambda: session.fans_left is None)

@@ -14,6 +14,7 @@ from demo_looks import LOOKS
 from demo_states import LONG_NAME, STATES, session_in, until
 from draw_pages import wait
 from PySide6.QtCore import (
+    QCoreApplication,
     QMetaObject,
     QObject,
     QPoint,
@@ -66,11 +67,11 @@ class Opened:
 
     def refresh(self) -> None:
         self.bridge.tick()
-        wait(10)
+        QCoreApplication.processEvents()
 
     def press(self, key: Qt.Key) -> None:
         QTest.keyClick(self.view, key)
-        wait(20)
+        QCoreApplication.processEvents()
 
     def tab_to(self, name: str) -> None:
         for _ in range(60):
@@ -88,7 +89,7 @@ class Opened:
             Qt.KeyboardModifier.NoModifier,
             QPoint(round(middle.x()), round(middle.y())),
         )
-        wait(20)
+        QCoreApplication.processEvents()
 
     def focused(self) -> str:
         item = self.view.activeFocusItem()
@@ -173,15 +174,15 @@ def test_every_page_draws_and_every_stop_of_tab_has_a_name(
     for known, (look, expected) in LOOKS.items():
         if known == state:
             assert look(window.session) == expected
-    first = window.view.activeFocusItem()
+    seen: list[QQuickItem] = []
     for _ in range(60):
         window.press(Qt.Key.Key_Tab)
         item = window.view.activeFocusItem()
         assert item is not None
         assert spoken(item), f"{item} has no name"
-        if item is first:
+        if item in seen:
             return
-        first = first or item
+        seen.append(item)
 
 
 def test_from_start_to_a_stopped_test_with_the_keyboard_alone(opened: Open) -> None:
