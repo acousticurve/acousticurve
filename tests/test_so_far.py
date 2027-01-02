@@ -164,7 +164,7 @@ def test_a_microphone_that_cannot_hear_air_says_so(mic: Mic) -> None:
     assert check.air().startswith("This microphone can't tell")
 
 
-@pytest.mark.parametrize("mic", MICS, ids=lambda m: m.kind)
+@pytest.mark.parametrize("mic", [DESK, HEADSET], ids=lambda m: m.kind)
 @pytest.mark.parametrize(
     "place",
     [
@@ -216,6 +216,8 @@ def test_says_that_there_is_no_tone_only_after_a_while() -> None:
         ear.hear(full[:RATE], ())
         said.append(ear.heard.tones_hz)
     assert said == [None] * 4 + [()] * 2
+    now = fans_text(SoFar(recording=True), ear.heard, stopping=False)
+    assert now.startswith("No steady tone. ")
 
 
 def test_one_look_costs_little() -> None:

@@ -411,7 +411,10 @@ class Rig:
 
     def read(self, times: int) -> None:
         """Let the window ask FanControl this often, once a second."""
+        fans = self.session._fans
         for _ in range(times + 1):  # the last one only shows the one before
+            # An answer that is still on its way would put the next one off.
+            self.until(lambda: not fans._reading)
             before = self.link.reads
             self.ahead_s += 1
             self.until(lambda before=before: self.link.reads > before)
@@ -2299,11 +2302,13 @@ def test_goes_on_trying_until_the_fans_are_back(rig: Rig) -> None:
     rig.finish(ZeroDivisionError("oops"))
     session, tries = rig.session, rig.connects
     for _ in range(3):
+        rig.until(lambda: not session._fans._connecting)  # so that the time counts
         rig.ahead_s += 6
         rig.until(lambda before=rig.connects: rig.connects > before)
         assert session.status().text == "Not connected", "it does not flicker"
         assert session.fans_left == LEFT
     assert rig.connects == tries + 3
+    rig.until(lambda: not session._fans._connecting)
     rig.connect_error = None
     rig.ahead_s += 6
     rig.until(lambda: session.fans_left is None)
