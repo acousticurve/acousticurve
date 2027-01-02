@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from clockwork import Clockwork
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QFontDatabase, QGuiApplication
 
 from acousticurve.fancontrol.startup import RunKey
 from acousticurve.ui.window import make_application
@@ -51,3 +51,15 @@ def application(tmp_path_factory: pytest.TempPathFactory) -> QGuiApplication:
         os.environ["QT_QPA_FONTDIR"] = str(Path(os.environ["WINDIR"], "Fonts"))
     os.environ["QT_QUICK_BACKEND"] = "software"
     return make_application()
+
+
+@pytest.fixture
+def windows_font(application: QGuiApplication) -> Iterator[None]:
+    """Text as wide as people see it. Selawik has the widths of Segoe UI, which Windows
+    has itself. The usual fonts of Linux are wider, so less fits into the window."""
+    before = application.font()
+    for file in sorted((Path(__file__).parent / "fonts").glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(file))
+    application.setFont("Selawik")
+    yield
+    application.setFont(before)
