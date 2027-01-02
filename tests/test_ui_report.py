@@ -13,6 +13,8 @@ from acousticurve.ui.demo import DemoPc, demo_services, example_result
 from acousticurve.ui.services import SavedResult
 from acousticurve.ui.session import Session
 
+pytestmark = pytest.mark.usefixtures("clockwork")
+
 RESULT = {"Results 28 December.json", "Results 28 December.spectra.npz"}
 
 type Reach = Callable[[str], Session]

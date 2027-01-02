@@ -7,10 +7,11 @@ whose strength follows gusts.
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 import numpy as np
+from synth import sine
 
 from acousticurve.dsp.arrays import Floats
 from acousticurve.dsp.spectrum import Spectrum
@@ -128,15 +129,27 @@ def _plain(level_db: float, freq_hz: float) -> float:
     return level_db - float(a_weighting_db(np.array([freq_hz]))[0])
 
 
-def _real_density(levels: Floats) -> Density:
-    freqs = _real().freqs
-    return lambda f: np.interp(f, freqs[4:], levels[4:])
-
-
-def _noise(density: Density, rng: np.random.Generator, n: int) -> Floats:
+def _sizes(density: Density, n: int) -> Floats:
+    """Of the parts of a noise with this density."""
     freqs = np.fft.rfftfreq(n, 1 / RATE)
-    size = np.sqrt(10 ** (density(np.maximum(freqs, 1.0)) / 10) * RATE * n / 4)
-    parts = size * (rng.normal(size=len(freqs)) + 1j * rng.normal(size=len(freqs)))
+    return np.sqrt(10 ** (density(np.maximum(freqs, 1.0)) / 10) * RATE * n / 4)
+
+
+@lru_cache(maxsize=16)
+def _real_sizes(fan: str, n: int) -> Floats:
+    """Without the name of a fan, those of the room."""
+    real = _real()
+    levels = real.fans[fan] if fan else real.room
+    return _sizes(lambda f: np.interp(f, real.freqs[4:], levels[4:]), n)
+
+
+@lru_cache(maxsize=16)
+def _hiss_sizes(mic: Mic, n: int) -> Floats:
+    return _sizes(lambda f: np.full_like(f, mic.hiss_db), n)
+
+
+def _noise(size: Floats, rng: np.random.Generator, n: int) -> Floats:
+    parts = size * (rng.normal(size=len(size)) + 1j * rng.normal(size=len(size)))
     parts[0] = 0
     return np.fft.irfft(parts, n)
 
@@ -157,12 +170,15 @@ def moving_air(air: Air, rng: np.random.Generator, n: int) -> Floats:
         fall = 5 * air.slope * np.log10(1 + (f / air.corner_hz) ** 2)
         return air.rumble_db - fall
 
-    return _noise(density, rng, n) * 10 ** (air.gusts_db * _slow(rng, n, 2.0) / 20)
+    return _noise(_sizes(density, n), rng, n) * 10 ** (
+        air.gusts_db * _slow(rng, n, 2.0) / 20
+    )
 
 
 def _conditioner(level_db: float, rng: np.random.Generator, n: int) -> Floats:
     t = np.arange(n) / RATE
-    sound = _noise(lambda f: level_db - 6 * np.log2(np.maximum(f, 30) / 100), rng, n)
+    sizes = _sizes(lambda f: level_db - 6 * np.log2(np.maximum(f, 30) / 100), n)
+    sound = _noise(sizes, rng, n)
     for hz in (50, 100, 200):
         sound += 6 * 10 ** (level_db / 20) * np.sin(2 * np.pi * hz * t)
     return sound
@@ -192,15 +208,19 @@ def _bumped(rng: np.random.Generator, n: int, count: int) -> Floats:
     return sound
 
 
-def _through(mic: Mic, sound: Floats, rng: np.random.Generator) -> Floats:
-    """As the microphone hands it on."""
-    n = len(sound)
+@lru_cache(maxsize=8)
+def _gain(mic: Mic, n: int) -> Floats:
     freqs = np.fft.rfftfreq(n, 1 / RATE)
     ratio = freqs / mic.lowest_hz
     gain = (ratio / np.sqrt(1 + ratio**2)) ** mic.order
-    gain /= np.sqrt(1 + (freqs / mic.highest_hz) ** 80)
-    heard = np.fft.irfft(np.fft.rfft(sound) * gain, n)
-    return heard + _noise(lambda f: np.full_like(f, mic.hiss_db), rng, n)
+    return gain / np.sqrt(1 + (freqs / mic.highest_hz) ** 80)
+
+
+def _through(mic: Mic, sound: Floats, rng: np.random.Generator) -> Floats:
+    """As the microphone hands it on."""
+    n = len(sound)
+    heard = np.fft.irfft(np.fft.rfft(sound) * _gain(mic, n), n)
+    return heard + _noise(_hiss_sizes(mic, n), rng, n)
 
 
 def recordings(
@@ -211,12 +231,12 @@ def recordings(
     n = int(seconds * RATE)
     real = _real()
     t = np.arange(n) / RATE
-    room, full = (_noise(_real_density(real.room), rng, n) for _ in range(2))
+    room, full = (_noise(_real_sizes("", n), rng, n) for _ in range(2))
     for fan in place.fans:
         gain = 10 ** (place.nearer_db / 20)
-        full += gain * _noise(_real_density(real.fans[fan]), rng, n)
+        full += gain * _noise(_real_sizes(fan, n), rng, n)
         for hz, size in real.tones[fan]:
-            full += gain * size * np.sin(2 * np.pi * hz * t + rng.uniform(0, 6))
+            full += gain * size * sine(hz, t, rng.uniform(0, 6))
     if place.big_fan:
         full += 4e-3 * np.sin(2 * np.pi * 62 * t)
         full += 1e-3 * np.sin(2 * np.pi * 124 * t)
