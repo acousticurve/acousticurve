@@ -94,7 +94,7 @@ class _Real:
 
 
 @cache
-def _real() -> _Real:
+def _real(percent: float = 100) -> _Real:
     with np.load(DATA) as data:
         freqs: Floats = data["freqs"].astype(np.float64)
         levels: Floats = data["level_db"].astype(np.float64)
@@ -107,7 +107,7 @@ def _real() -> _Real:
     fans: dict[str, Floats] = {}
     tones: dict[str, tuple[tuple[float, float], ...]] = {}
     for i, group in enumerate(groups):
-        if percents[i] != 100:
+        if percents[i] != percent:
             continue
         spectrum = Spectrum(freqs, levels[i])
         added = 10 ** ((spectrum.floor_db - weighting) / 10) - 10 ** (room / 10)
@@ -136,9 +136,9 @@ def _sizes(density: Density, n: int) -> Floats:
 
 
 @lru_cache(maxsize=16)
-def _real_sizes(fan: str, n: int) -> Floats:
+def _real_sizes(fan: str, n: int, percent: float = 100) -> Floats:
     """Without the name of a fan, those of the room."""
-    real = _real()
+    real = _real(percent)
     levels = real.fans[fan] if fan else real.room
     return _sizes(lambda f: np.interp(f, real.freqs[4:], levels[4:]), n)
 
@@ -256,3 +256,99 @@ def recordings(
     change = float(np.std(room) / np.std(full))
     full *= change**place.volume
     return room * place.gain, full * place.gain
+
+
+def running(
+    place: Place, mic: Mic, seed: int, seconds: float, percent: float = 100
+) -> Floats:
+    """The fans at this speed. Of the real recordings, there are 25, 40, 55, 75 and
+    100%."""
+    rng = np.random.default_rng(seed)
+    return _through(mic, _running(place, rng, int(seconds * RATE), percent), rng)
+
+
+def _running(
+    place: Place, rng: np.random.Generator, n: int, percent: float = 100
+) -> Floats:
+    real = _real(percent)
+    t = np.arange(n) / RATE
+    gain = 10 ** (place.nearer_db / 20)
+    sound = _noise(_real_sizes("", n), rng, n)
+    for fan in place.fans:
+        sound += gain * _noise(_real_sizes(fan, n, percent), rng, n)
+        for hz, size in real.tones[fan]:
+            sound += gain * size * sine(hz, t, rng.uniform(0, 6))
+    if place.air is not None:
+        weaker_db = 60 * float(np.log10(percent / 100))
+        air = replace(place.air, rumble_db=place.air.rumble_db + weaker_db)
+        sound += moving_air(air, rng, n)
+    if place.conditioner_db is not None:
+        sound += _conditioner(place.conditioner_db, rng, n)
+    if place.talking:
+        sound += _talk(rng, n)
+    if place.bumps:
+        sound += _bumped(rng, n, place.bumps)
+    return sound
+
+
+def carried(
+    places: tuple[Place, Place],
+    mic: Mic,
+    seed: int,
+    seconds: float,
+    at_s: float,
+    *,
+    takes_s: float = 1.5,
+    quietly: bool = False,
+) -> Floats:
+    """The microphone is moved from one place to the other, at full speed. quietly: no
+    hand is heard on it."""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * RATE)
+    there = np.clip((np.arange(n) / RATE - at_s) / takes_s, 0, 1)
+    before, after = (_running(place, rng, n) for place in places)
+    sound = before * np.sqrt(1 - there) + after * np.sqrt(there)
+    if not quietly:
+        first, size = int(at_s * RATE), int(takes_s * RATE)
+        sound[first : first + size] += _bumped(rng, size, 4)
+        sound[first : first + size] += 3e-3 * rng.normal(size=size)
+    return _through(mic, sound, rng)
+
+
+def with_voice(
+    place: Place, mic: Mic, seed: int, seconds: float, from_s: float, to_s: float
+) -> Floats:
+    """Somebody beside the microphone says something, louder than in talking."""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * RATE)
+    t = np.arange(n) / RATE
+    voice = 3 * _talk(rng, n) * ((t >= from_s) & (t < to_s))
+    return _through(mic, _running(place, rng, n) + voice, rng)
+
+
+def with_door(place: Place, mic: Mic, seed: int, seconds: float, at_s: float) -> Floats:
+    rng = np.random.default_rng(seed)
+    sound = _running(place, rng, int(seconds * RATE))
+    t = np.arange(int(0.6 * RATE)) / RATE
+    bang = 0.1 * np.exp(-t / 0.15) * np.sin(2 * np.pi * 55 * t)
+    bang += 0.02 * rng.normal(size=len(t)) * np.exp(-t / 0.08)
+    first = int(at_s * RATE)
+    sound[first : first + len(t)] += bang
+    return _through(mic, sound, rng)
+
+
+def warming(
+    place: Place, mic: Mic, seed: int, seconds: float, louder_db: float
+) -> Floats:
+    """Everything gets louder little by little."""
+    sound = running(place, mic, seed, seconds)
+    return sound * 10 ** (np.linspace(0, louder_db, len(sound)) / 20)
+
+
+def suppressed(
+    sound: Floats, depth_db: float, fades_s: float, since_s: float = 0.0
+) -> Floats:
+    """By the noise suppression of a headset, which began since_s before: a steady sound
+    fades with this time constant."""
+    t = since_s + np.arange(len(sound)) / RATE
+    return sound * 10 ** (-depth_db * (1 - np.exp(-t / fades_s)) / 20)

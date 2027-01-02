@@ -84,6 +84,15 @@ def faster_fans(now: Surroundings, before: Surroundings) -> set[str]:
     }
 
 
+def other_fans_changed(now: Surroundings, before: Surroundings) -> bool:
+    """Alone they can make the fans' sound another one."""
+    return any(
+        _moved(rpm.low, rpm.high)
+        or _moved(before.fans.get(name, rpm).typical, rpm.typical)
+        for name, rpm in now.fans.items()
+    )
+
+
 def busy_with(usage: Mapping[str, float | None]) -> str:
     """Such as "CPU at 98%"; empty when the PC has little to do."""
     return ", ".join(
