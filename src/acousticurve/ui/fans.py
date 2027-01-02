@@ -12,6 +12,7 @@ from ..fancontrol.model import (
     FansStandStillError,
     Finding,
     LongTestLink,
+    NewerFanControlError,
     NotPump,
     PossiblePump,
     Readings,
@@ -96,6 +97,8 @@ class Fans:
         self._state: FanControlState = "connecting"
         self._message = ""
         self._needs_install = False
+        self._needs_update = False
+        """AcoustiCurve itself."""
         self._ticks: dict[str, bool] = {}
         self._water_cooled: bool | None = None
         """Whether people have water cooling in their PC. None before they said so."""
@@ -122,13 +125,13 @@ class Fans:
         """quietly: until it succeeds, the window shows what it showed."""
         if not quietly:
             self._state = "connecting"
-            self._needs_install = False
+            self._needs_install = self._needs_update = False
         self._connecting += 1
-        needs_install = False
+        needs_install = needs_update = False
         told = Told(self.gpu_sensor, self.maximums)
 
         def connect() -> Found:
-            nonlocal needs_install
+            nonlocal needs_install, needs_update
             still = ""
             try:
                 try:
@@ -138,6 +141,9 @@ class Fans:
                     link = self._connect(told)
             except WrongFanControlError:
                 needs_install = True
+                raise
+            except NewerFanControlError:
+                needs_update = True
                 raise
             temperatures = link.temperatures()
             return Found(
@@ -162,6 +168,7 @@ class Fans:
             if not quietly:
                 self.lose(message)
                 self._needs_install = needs_install
+                self._needs_update = needs_update
 
         self._worker.submit(connect, connected, failed)
 
@@ -441,6 +448,8 @@ class Fans:
             case "missing":
                 if self._needs_install:
                     return "Install or update FanControl first."
+                if self._needs_update:
+                    return "Update AcoustiCurve first."
                 return "Start FanControl first."
             case "connected":
                 return None

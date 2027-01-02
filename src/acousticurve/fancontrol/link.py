@@ -41,12 +41,14 @@ from .model import (
     FanControlError,
     FansStandStillError,
     Finding,
+    NewerFanControlError,
     PossiblePump,
     Readings,
     Temperature,
     Told,
     TooWarmError,
     UnusedHeader,
+    WrongFanControlError,
     without_water,
 )
 from .options import (
@@ -174,7 +176,15 @@ def recover(work_folder: Path) -> bool:
     if session is None:
         return False
     run_at_full_speed(state_file, session)  # also when FanControl is not there
-    give_back(connect_rpc(), state_file, session, RunKey())
+    try:
+        rpc = connect_rpc()
+    except (WrongFanControlError, NewerFanControlError) as error:
+        raise type(error)(
+            f"{error} A test was interrupted, and your own config "
+            f"{session.user_config.name} is not loaded yet. You can load it in "
+            "FanControl."
+        ) from error
+    give_back(rpc, state_file, session, RunKey())
     return True
 
 

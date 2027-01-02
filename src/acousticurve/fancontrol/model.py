@@ -77,6 +77,10 @@ class WrongFanControlError(FanControlError):
     """FanControl has to be installed or updated first."""
 
 
+class NewerFanControlError(FanControlError):
+    """AcoustiCurve has to be updated first."""
+
+
 @dataclass(frozen=True)
 class Fan:
     """One fan header; it may drive several fans."""

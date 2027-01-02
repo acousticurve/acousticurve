@@ -12,7 +12,9 @@ Call `get_status`. The reason is in `fancontrol`, `waits_for`, `open_questions` 
 
 | Reason | Steps for the person |
 | --- | --- |
-| FanControl is not found or not running | Start FanControl. It has to be the .NET 10 edition, in a current version, and already control the fans |
+| FanControl is not found or not running | Start FanControl. It has to be the .NET 10 edition, V273 or newer, and already control the fans |
+| FanControl is too old, or could not be verified | Update FanControl, or install it again, from its GitHub page |
+| AcoustiCurve does not know this version of FanControl yet | Get the newest version of AcoustiCurve. Another FanControl does not help |
 | A fan is missing, or cannot be controlled | Set it up in FanControl first. AcoustiCurve only sees what FanControl controls |
 | FanControl is not set to read the GPU, or shows no GPU temperature | 1. In FanControl's settings, turn on **GPU**. If nothing shows for the card, turn on **NvAPI** (NVIDIA) or **ADLX** (AMD). 2. Close FanControl completely and start it again. 3. Check that the temperature shows and that fans and curves are still there. 4. Save the config. 5. Press **Check again** on the Cooling test page |
 | None of these sources shows the GPU, but another sensor does | The Cooling test page asks which sensor shows the GPU temperature. The person selects it there, if they are sure that it is the GPU chip. Do not choose it for them |

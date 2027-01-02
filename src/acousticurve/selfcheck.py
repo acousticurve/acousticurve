@@ -42,6 +42,7 @@ def self_check() -> int:
         passed.append(_check("new microphones", _new_microphones))
     passed.append(_check("analysis", _analysis))
     passed.append(_check("maximum temperatures", _maximums))
+    passed.append(_check(".NET of FanControl", _dotnet))
     passed.append(_check("MCP server", _mcp_server))
     if not all(passed):
         return 1
@@ -87,6 +88,13 @@ def _maximums() -> str:
     from .fancontrol.maximum import count_listed
 
     return f"{count_listed()} CPUs and GPUs"
+
+
+def _dotnet() -> str:
+    from .fancontrol.dotnet import DOTNET
+
+    frameworks = json.loads(DOTNET.read_bytes())["runtimeOptions"]["frameworks"]
+    return ", ".join(f"{one['name']} {one['version']}" for one in frameworks)
 
 
 def _mcp_server() -> str:

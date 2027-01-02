@@ -1,7 +1,8 @@
 """Whether a file is from whom it should be, before any of its code runs in this app.
 
-FanControl's author signs every release, but with a new certificate every few days. So
-what counts is the name in it, which Microsoft has checked, and not the certificate.
+FanControl's author signs its program since V251 and its library since V273, with a new
+certificate every few days. So what counts is the name in it, which Microsoft has
+checked, and not the certificate.
 """
 
 import ctypes
@@ -28,6 +29,10 @@ class NotGenuineError(Exception):
     """It was changed, or is from somebody else. The text is for the log."""
 
 
+class UnknownFileError(NotGenuineError):
+    """One that nobody signs, and that is not the file we know."""
+
+
 def read_signed(path: Path, signer: Signer) -> bytes:
     """What is in it, if this signer has signed exactly that."""
     content, found = _read(path)
@@ -41,7 +46,7 @@ def read_known(path: Path, sha256: str) -> bytes:
     content = path.read_bytes()
     found = hashlib.sha256(content).hexdigest()
     if found != sha256:
-        raise NotGenuineError(f"{path.name} is an unknown file, with SHA-256 {found}")
+        raise UnknownFileError(f"{path.name} is an unknown file, with SHA-256 {found}")
     return content
 
 
@@ -51,6 +56,28 @@ def is_signed(path: Path, signer: Signer) -> bool:
     except NotGenuineError, OSError:
         return False
     return True
+
+
+def file_version(path: Path) -> int | None:
+    """The first number of it, such as 291. None if it has none. Runs nothing of it."""
+    if sys.platform != "win32":
+        return None
+    windows = ctypes.WinDLL("version")
+    size = windows.GetFileVersionInfoSizeW(str(path), None)
+    if not size:
+        return None
+    content = ctypes.create_string_buffer(size)
+    found, length = ctypes.c_void_p(), wintypes.UINT()
+    if not (
+        windows.GetFileVersionInfoW(str(path), 0, size, content)
+        and windows.VerQueryValueW(
+            content, "\\", ctypes.byref(found), ctypes.byref(length)
+        )
+        and found.value
+    ):
+        return None
+    # VS_FIXEDFILEINFO: its signature, its own version, then that of the file.
+    return wintypes.DWORD.from_address(found.value + 8).value >> 16
 
 
 class _File(ctypes.Structure):

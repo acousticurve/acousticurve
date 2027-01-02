@@ -10,17 +10,23 @@ from fake_fancontrol import Clock, FakeFanControl, FakeStartup
 from acousticurve.fancontrol import dotnet, find, genuine, link, restart, restore
 from acousticurve.fancontrol.genuine import (
     FANCONTROL,
+    GOOGLE,
     NotGenuineError,
     Signer,
     is_signed,
     read_known,
     read_signed,
 )
-from acousticurve.fancontrol.model import WrongFanControlError
+from acousticurve.fancontrol.model import (
+    FanControlError,
+    NewerFanControlError,
+    WrongFanControlError,
+)
 from acousticurve.fancontrol.restore import Session, save_session, speed, state_path
 from acousticurve.fancontrol.rpc import Rpc
 
 on_windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows checks them")
+PIPES = "GrpcDotNetNamedPipes.dll"
 WINDOWS = Signer("Microsoft Windows", "US")
 
 
@@ -88,41 +94,129 @@ def test_a_program_that_only_has_the_name_does_not_hide_the_real_one(
     assert find.fancontrol_folder() == tmp_path / "other"
 
 
-@pytest.mark.parametrize("program_is_real", [True, False])
-def test_nothing_of_another_fancontrol_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, program_is_real: bool
+def original(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Signer | None]:
+    """A FanControl that passes, and who has signed each of its files."""
+    signers: dict[str, Signer | None] = {
+        "FanControl.exe": FANCONTROL,
+        "FanControl.IPC.dll": FANCONTROL,
+        "Google.Protobuf.dll": GOOGLE,
+        "Grpc.Core.Api.dll": GOOGLE,
+    }
+    for name in (*signers, PIPES, "FanControl.runtimeconfig.json"):
+        (folder / name).write_text(name, encoding="utf-8")
+
+    def read(path: Path) -> tuple[bytes, Signer | None]:
+        return path.read_bytes(), signers[path.name]
+
+    monkeypatch.setattr(genuine, "_read", read)
+    known = hashlib.sha256(PIPES.encode()).hexdigest()
+    monkeypatch.setattr(dotnet, "NAMED_PIPES_SHA256", known)
+    monkeypatch.setattr(dotnet, "fancontrol_folder", lambda: folder)
+    return signers
+
+
+def test_the_original_passes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original(tmp_path, monkeypatch)
+    checked = dotnet.checked_libraries(tmp_path)
+    assert list(checked) == list(dotnet._LIBRARIES), "each after those that it needs"
+    assert all(content == name.encode() for name, content in checked.items())
+
+
+@pytest.mark.parametrize("signer", [None, Signer("Somebody Else", "US")])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FanControl.exe",
+        "FanControl.IPC.dll",
+        "Google.Protobuf.dll",
+        "Grpc.Core.Api.dll",
+    ],
+)
+def test_each_file_has_to_be_signed_by_its_author(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, signer: Signer | None
 ) -> None:
     """No fan can be slowed then either, as that needs the connection."""
-    for name in ("FanControl.exe", "FanControl.runtimeconfig.json", *dotnet._LIBRARIES):
-        (tmp_path / name).touch()
-    signed_by(monkeypatch, {tmp_path.name: FANCONTROL if program_is_real else None})
-    monkeypatch.setattr(dotnet, "fancontrol_folder", lambda: tmp_path)
-    started: list[Path] = []
-    monkeypatch.setattr(dotnet, "_start_dotnet", started.append)
+    original(tmp_path, monkeypatch)[name] = signer
+    (tmp_path / PIPES).write_text("another", encoding="utf-8")  # this comes first
     with pytest.raises(WrongFanControlError, match="could not verify"):
         dotnet.connect_rpc()
-    assert not started
 
 
-def test_only_the_frameworks_are_taken_from_the_settings(tmp_path: Path) -> None:
-    core = {"name": "Microsoft.NETCore.App", "version": "10.0.0"}
-    settings = tmp_path / "FanControl.runtimeconfig.json"
-    options = {
-        "frameworks": [core, {"name": "Another.App", "version": "1.0.0"}],
-        "additionalProbingPaths": ["C:/elsewhere"],
-        "configProperties": {"STARTUP_HOOKS": "C:/elsewhere/code.dll"},
-    }
-    settings.write_text(json.dumps({"runtimeOptions": options}), encoding="utf-8")
-    assert dotnet.runtime_settings(settings) == {
-        "runtimeOptions": {"rollForward": "LatestMinor", "frameworks": [core]}
-    }
-
-
-@pytest.mark.parametrize("at", ["sign-in", "start of the app"])
-def test_an_interrupted_test_waits_at_full_speed_for_a_version_that_knows_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str
+def test_a_library_that_nobody_signs_has_to_be_known(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Such as when FanControl was updated after the PC lost power in a test."""
+    """An update of FanControl would not help, so it must not ask for one."""
+    original(tmp_path, monkeypatch)
+    (tmp_path / PIPES).write_text("a newer one", encoding="utf-8")
+    with pytest.raises(NewerFanControlError, match="newest version of AcoustiCurve"):
+        dotnet.connect_rpc()
+
+
+@pytest.mark.parametrize(
+    ("version", "why"), [(272, "You have V272. Update to V273"), (273, ""), (None, "")]
+)
+def test_the_oldest_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int | None, why: str
+) -> None:
+    original(tmp_path, monkeypatch)
+
+    def file_version(_: Path) -> int | None:
+        return version
+
+    monkeypatch.setattr(dotnet, "file_version", file_version)
+    if why:
+        with pytest.raises(WrongFanControlError, match=why):
+            dotnet.check_edition(tmp_path)
+    else:
+        dotnet.check_edition(tmp_path)
+    (tmp_path / "FanControl.runtimeconfig.json").unlink()
+    with pytest.raises(WrongFanControlError, match=r"\.NET Framework edition"):
+        dotnet.check_edition(tmp_path)
+
+
+def test_an_update_does_not_matter_once_the_libraries_are_loaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app may have to give fans back then."""
+    original(tmp_path, monkeypatch)
+    (tmp_path / PIPES).write_text("a newer one", encoding="utf-8")
+    monkeypatch.setattr(dotnet, "_loaded", set(dotnet._LIBRARIES))
+    dotnet._load_libraries(tmp_path)
+
+
+@on_windows
+def test_the_version_of_a_program() -> None:
+    assert genuine.file_version(explorer()) == 10
+
+
+def test_a_file_without_a_version(tmp_path: Path) -> None:
+    (tmp_path / "FanControl.exe").write_bytes(b"MZ")
+    assert genuine.file_version(tmp_path / "FanControl.exe") is None
+
+
+@pytest.mark.skipif("FANCONTROL_RELEASES" not in os.environ, reason="needs them")
+def test_the_releases_of_fancontrol_pass() -> None:
+    """package.yml gets the oldest and the newest one before it builds a package."""
+    folders = [*Path(os.environ["FANCONTROL_RELEASES"]).iterdir()]
+    assert folders
+    for folder in folders:
+        dotnet.check_edition(folder)
+        assert len(dotnet.checked_libraries(folder)) == 4
+        theirs = json.loads((folder / "FanControl.runtimeconfig.json").read_bytes())
+        ours = json.loads(dotnet.DOTNET.read_bytes())
+        for key in ("frameworks", "rollForward"):
+            assert ours["runtimeOptions"][key] == theirs["runtimeOptions"][key]
+
+
+@pytest.mark.parametrize("refused", [WrongFanControlError, NewerFanControlError])
+@pytest.mark.parametrize("at", ["sign-in", "start of the app"])
+def test_an_interrupted_test_waits_at_full_speed_until_one_is_updated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    at: str,
+    refused: type[FanControlError],
+) -> None:
+    """The PC lost power in a test, and now FanControl is too old, or too new."""
     clock, startup = Clock(), FakeStartup()
     for module in (restart, restore):
         monkeypatch.setattr(module, "sleep", clock.sleep)
@@ -141,7 +235,7 @@ def test_an_interrupted_test_waits_at_full_speed_for_a_version_that_knows_it(
 
     def connect() -> Rpc:
         if not known:
-            raise WrongFanControlError("could not verify")
+            raise refused("Update it.")
         return fake
 
     def give_back() -> None:
@@ -155,7 +249,7 @@ def test_an_interrupted_test_waits_at_full_speed_for_a_version_that_knows_it(
     if at == "sign-in":
         give_back()
     else:
-        with pytest.raises(WrongFanControlError):
+        with pytest.raises(refused, match=r"^Update it\..*own config.*not loaded yet"):
             give_back()
     assert slowed.read_bytes() == speed(100)
     assert state.exists() and startup.command is not None
