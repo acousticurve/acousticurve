@@ -163,14 +163,17 @@ def test_the_fans_are_back_before_the_window_draws_that_it_closes(app: App) -> N
 @pytest.mark.parametrize("way", ["stop", "fault"])
 def test_the_fans_come_back_at_once(app: App, way: str) -> None:
     app.begin_test()
+    closes = threading.Thread(target=app.session.close)
     asked = time.monotonic()
     if way == "stop":
         app.session.stop_test()
     else:  # what follows a fault in the window
-        threading.Thread(target=app.session.close).start()
+        closes.start()
     while not app.fans_run():
         assert time.monotonic() - asked < 1
         time.sleep(0.01)
     while not app.fans_are_back():
         assert time.monotonic() - asked < 5
         time.sleep(0.01)
+    if closes.is_alive():
+        closes.join()  # app closes the session too, and the app does that only once
