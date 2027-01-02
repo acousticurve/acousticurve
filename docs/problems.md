@@ -30,8 +30,9 @@ first checks that they are the original files. Install FanControl again from
 the internet once to check a signature.
 
 **"AcoustiCurve does not know this version of FanControl yet."** FanControl is newer than your AcoustiCurve and has a part that
-it can't check. [Get the newest AcoustiCurve](https://github.com/acousticurve/acousticurve/releases). If there is none yet,
-please [report it](#report-a-problem).
+it can't check. [Get the newest AcoustiCurve](https://github.com/acousticurve/acousticurve/releases). If you have
+it already, install FanControl again, as a file of it may be missing. If that doesn't help, please
+[report it](#report-a-problem).
 
 **"A test was interrupted, and your own config ... may not be loaded yet."** This comes with one of the messages above, as
 AcoustiCurve can't look without a connection. Load your config in FanControl, or do what the message says: AcoustiCurve then

@@ -140,7 +140,7 @@ def _load_libraries(folder: Path) -> None:
         _logger.exception("FanControl's libraries could not be loaded")
         raise WrongFanControlError(
             "Could not connect to FanControl. Get the newest versions of FanControl "
-            "and AcoustiCurve, then try again."
+            "and AcoustiCurve, restart AcoustiCurve and try again."
         ) from error
 
 
