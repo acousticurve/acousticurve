@@ -116,8 +116,9 @@ found within 10 minutes, the test stops and your own config is restored. This ti
 of the test.
 
 **Check position** on the Microphone page is this first part of the sound test alone. Everything on this page applies to it
-as well. If the position is good or usable, the check ends and your fan settings are restored. Only if it isn't usable do
-the fans stay at full speed while you move the microphone, until you press a button or for 10 minutes at most.
+as well. If the position is good or usable, the check ends and your fan settings are restored. You can move the
+microphone in the first seconds at full speed, which the PC needs for cooling anyway. If the sound keeps changing, or the
+position isn't usable, the fans stay at full speed for longer while you move the microphone, for 10 minutes at most.
 
 ### If the PC sleeps or a reading stops
 

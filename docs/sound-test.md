@@ -29,9 +29,11 @@ noise. The page shows the time left, which goes up if the PC needs more cooling 
 
 Press **Start the sound test**, then stay quiet and leave the PC alone. After a short countdown:
 
-1. **All selected fans run at full speed** for up to 2 minutes. This cools the PC and checks the microphone. If you have
-   checked the position before and neither it nor the input volume has changed, this is skipped while the PC is cool.
-   The page shows [what the microphone hears](microphone.md#watch-the-check) and what it looks like so far.
+1. **All selected fans run at full speed** for up to 2 minutes. This cools the PC and checks the microphone. You can still
+   [move the microphone](microphone.md#position-it-while-the-fans-run) until the page says **Recording the fans**. If it is in
+   a good place, you don't have to do anything. The page shows [what it hears](microphone.md#watch-the-check) and what it
+   looks like so far. If you have checked the position before and neither it nor the input volume has changed, this is
+   skipped while the PC is cool.
 2. **They all stop,** and the background noise is recorded for 10 seconds. If the fans are barely louder than that, the
    app helps you find a [better microphone position](microphone.md#what-the-test-checks). It waits up to 10 minutes for
    you.

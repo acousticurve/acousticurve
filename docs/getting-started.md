@@ -61,7 +61,8 @@ stops listening once all selected fans are tested.
 
 **Placement guide** opens [Choose and position a microphone](microphone.md). If you want to know how good the position is
 before the sound test, press [**Check position**](microphone.md#check-the-position). The selected fans then run at full
-speed and stop, for about 1 to 2 minutes. You can skip this, as the sound test checks the position too.
+speed and stop, for about 1 to 2 minutes. While they run, you can move the microphone and see whether it gets better. You can
+skip this, as the sound test does the same at its start.
 
 ## Run the sound test
 
