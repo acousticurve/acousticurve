@@ -14,7 +14,7 @@ from acousticurve.ui.demo import DemoSession
 from acousticurve.ui.pages import NO_CURVE, Curve
 from acousticurve.ui.session import Session
 
-pytestmark = pytest.mark.usefixtures("application")
+pytestmark = pytest.mark.usefixtures("application", "clockwork")
 
 type Reach = Callable[[str], tuple[Session, Bridge]]
 
