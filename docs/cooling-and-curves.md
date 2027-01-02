@@ -283,9 +283,11 @@ The page still shows the name of your own config, also after AcoustiCurve was cl
 it was, because the `data` folder is new or your own config is gone, the page says so. The new curves are then made for
 the config in use.
 
-**The new config is a tidy copy of yours.** Your own curves that no fan uses any more are left out, and the page says how
-many. They are still in your own config. If your config has something that AcoustiCurve doesn't know, such as a new kind of
-curve, all of your curves stay. Your sensors always stay.
+**The new config starts fresh.** It replaces your old curves and sensors. Only what is still needed stays: the curve of a
+running fan that didn't get a new one, such as a pump, and sensors that this curve or the new ones read. A fan that is turned
+off in FanControl loses its old curve, and stays off. The page says how many curves and sensors were left out. Your own
+config isn't changed and still has all of them. If it has something that AcoustiCurve doesn't know, such as a new kind of
+curve, all of your curves and sensors stay.
 
 **In FanControl you see one new curve for each fan**, or one for several fans that need exactly the same. It is made of
 several curves and sensors. Sensors of one part, such as the cores of your CPU, often share a curve, which then

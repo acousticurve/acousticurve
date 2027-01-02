@@ -658,7 +658,7 @@ def cooling_services(pc: DemoCooling, folder: Path) -> CoolingServices:
                     "Rear exhaust: the new config leaves out its offset of 5%, because "
                     "the new curve was calculated without it."
                 ),
-                *about_cards(2, _CONFIG.removesuffix(".json"), hides=True),
+                *about_cards(2, 0, _CONFIG.removesuffix(".json"), hides=True),
             ),
         )
 

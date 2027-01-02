@@ -42,9 +42,9 @@ def used_curves(
 
 
 def unused_sensors(
-    config: Mapping[str, object], of_app: Collection[str], needed: Collection[str] = ()
+    config: Mapping[str, object], these: Collection[str], needed: Collection[str] = ()
 ) -> frozenset[str]:
-    """Those of the app that nothing in this config names, by identifier.
+    """Those of these sensors that nothing in this config names, by identifier.
 
     needed: more that are used.
     """
@@ -59,7 +59,7 @@ def unused_sensors(
         unused = {
             name
             for one in sensors
-            if (name := identifier(one)) in of_app
+            if (name := identifier(one)) in these
             and not any(name in text for text in others)
             and not any(
                 name in _texts(other) for other in sensors if identifier(other) != name

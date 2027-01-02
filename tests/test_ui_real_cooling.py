@@ -168,7 +168,7 @@ def test_it_says_what_is_left_out_and_what_is_hidden(
     assert own.read_bytes() == before
     left_out, hidden = saved.notes[-2:]
     assert left_out.startswith("The new config leaves out ")
-    assert " curves that no fan uses. " in left_out and f'"{own.stem}"' in left_out
+    assert " that no running fan needs. " in left_out and f'"{own.stem}"' in left_out
     assert '"Show hidden cards"' in hidden
     made = section_of(read_config(saved.path))
     names = {curve["Name"] for curve in objects(made, "FanCurves")}
@@ -179,15 +179,17 @@ def test_it_says_what_is_left_out_and_what_is_hidden(
 
 
 @pytest.mark.parametrize(
-    ("number", "words"),
+    ("curves", "sensors", "words"),
     [
-        (0, ""),
-        (1, "1 curve that no fan uses. It is still"),
-        (2, "2 curves that no fan uses. They are still"),
+        (0, 0, ""),
+        (1, 0, "1 curve that no running fan needs. It is still"),
+        (2, 0, "2 curves that no running fan needs. They are still"),
+        (0, 1, "1 sensor that no running fan needs. It is still"),
+        (1, 2, "1 curve and 2 sensors that no running fan needs. They are still"),
     ],
 )
-def test_it_counts_the_curves_that_are_left_out(number: int, words: str) -> None:
-    notes = about_cards(number, "Mine", hides=False)
+def test_it_counts_what_is_left_out(curves: int, sensors: int, words: str) -> None:
+    notes = about_cards(curves, sensors, "Mine", hides=False)
     assert " ".join(notes) == (
         f'The new config leaves out {words} in "Mine".' if words else ""
     )
