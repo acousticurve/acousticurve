@@ -14,6 +14,8 @@ from acousticurve.assistant.live import limits
 from acousticurve.assistant.protocol import Ask, Call, RefusedError
 from acousticurve.ui.session import Session
 
+pytestmark = pytest.mark.usefixtures("clockwork")
+
 type Reach = Callable[[str], Session]
 
 ASKS: tuple[Ask, ...] = get_args(Ask.__value__)

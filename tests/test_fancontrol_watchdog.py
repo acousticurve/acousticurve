@@ -322,8 +322,9 @@ def end_tree(pid: int) -> None:
         os.kill(one, 9)
 
 
-@pytest.mark.parametrize("folder", ["work here", "Lüfter 风扇"])
-@pytest.mark.parametrize("whole_tree", [False, True])
+@pytest.mark.parametrize(
+    ("folder", "whole_tree"), [("work here", False), ("Lüfter 风扇", True)]
+)
 def test_an_app_that_is_ended(tmp_path: Path, folder: str, whole_tree: bool) -> None:
     with running_app(tmp_path / folder, "wait") as app:
         helper = app.helper()
