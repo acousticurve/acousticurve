@@ -169,6 +169,17 @@ def test_air_is_heard_before_the_fans_have_stopped() -> None:
     assert guide.now.advice == "out of the air" and not guide.now.good
 
 
+def test_a_place_is_not_called_good_before_air_is_judged() -> None:
+    """Gusts come and go: after the first second, it said so in the air too."""
+    room = running(NEAR, DESK, 2, 5, 40)
+    guide = PlaceGuide(room, RATE, "desk", at_least=True)
+    sound = running(NEAR, DESK, 1, 4)
+    guide.add(sound[: int(2.4 * RATE)])
+    assert guide.now.advice == "listening" and not guide.now.good
+    guide.add(sound[int(2.4 * RATE) : 3 * RATE])
+    assert guide.now.good
+
+
 def test_a_microphone_that_cuts_out_shows_no_level_yet() -> None:
     guide = PlaceGuide(None, RATE, "desk", at_least=True)
     guide.add(running(NEAR, DESK, 1, 4))

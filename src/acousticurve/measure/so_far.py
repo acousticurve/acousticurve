@@ -51,7 +51,7 @@ class SoFar:
     recording: bool = False
     """A recording runs right now."""
     positioning: bool = False
-    """People may move the microphone, and nothing is recorded yet."""
+    """The fans are fast, people may move the microphone, nothing is recorded yet."""
     full: Recording | None = None
     """The fans at full speed."""
     is_earlier: bool = False

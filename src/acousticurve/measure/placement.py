@@ -579,7 +579,8 @@ class PlaceGuide:
             self._judge()
 
     def _judge(self) -> None:
-        if len(self._recent) < _FEWEST:
+        # Gusts come and go, and only a good place can be recorded within seconds.
+        if len(self._recent) < (_WINDOW if self._at_least else _FEWEST):
             return
         moments = join_moments(self._recent)
         room = self._room = self._room or moments

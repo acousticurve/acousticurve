@@ -78,7 +78,7 @@ A check and a sound test both begin with the fans at full speed, and with a page
 has to be cooled then anyway, so this usually takes no extra time. If the microphone is already in a good place, you don't
 have to do anything.
 
-![While the microphone is positioned. One sentence says: The fans are clearly louder than the background noise. Closer to the PC is better. Recording starts in 16 s. Beside it is the button Check this position. A bar below shows by how much the fans are louder at least.](pictures/check-position-light.webp)
+![While the microphone is positioned. One sentence says: The fans are clearly louder than the background noise. Closer to the PC is better. Recording starts in 13 s. Beside it is the button Check this position. A bar below shows by how much the fans are louder at least.](pictures/check-position-light.webp)
 
 - **One sentence says what to do,** such as moving the microphone out of the airflow or closer to the PC.
 - **The bar shows how much louder the fans are at least.** The app compares them with the seconds before they sped up, when

@@ -2049,7 +2049,7 @@ need to position a microphone. Nothing is added, and no fan changes its speed on
 | --- | --- | --- |
 | Countdown, fans as usual | 5 s, **listens now** | "Starting in 5 seconds. Please stay quiet." |
 | Fans speed up | 7.5 s | "Position the microphone. Move it now if you like." |
-| **Live:** the microphone is positioned | 3 s if good, 20 s if not, from when it is still | What it hears, a bar, one sentence, "Recording starts in 12 s", **Check this position** |
+| **Live:** the microphone is positioned, the first 2.5 s only "Listening to the fans." | 3 s if good, 20 s if not, from when it is still | What it hears, a bar, one sentence, "Recording starts in 12 s", **Check this position** |
 | Fans are recorded | 8 s | "Recording the fans. Leave the microphone where it is now." |
 | The rest of the cooling, **still listening** | until 45 s after the start of full speed, 90 s on a warm PC | "Cooling your PC. Leave the microphone where it is now." |
 | Fans stop | 20 s | "Selected fans stopped. Leave the microphone where it is now." |
@@ -2069,6 +2069,11 @@ may have to stay where it is. The page counts them down, and a change starts the
 fits into the 45 s that a PC typically cools anyway. The PC is never cooled for less time than before this section, and one that
 cools at once takes up to 5 s more in a place that isn't good. If the sound never keeps still, as often in strong air, it goes on
 after 45 s.
+
+The first sentence about the position comes after 2.5 s of sound, as gusts come and go. After only 1 s, 6 to 14 of 20 simulated
+places in moving air were called good for a moment. Now it is 1 to 9. In strong air the recording never started as in a good place,
+in medium air in 1 and 2 of 20 cases, and in weak air in 4 and 9. The air is judged again once the fans have stopped, and that
+found it in all of them.
 
 **Moved** means: in most of six octaves from 100 Hz to 6.4 kHz the quieter moments of 2 s differ by 4 dB or more from those
 before, or the lowest pitches by 10 dB, as when the microphone leaves the air. The quieter moments, because a voice, a door or

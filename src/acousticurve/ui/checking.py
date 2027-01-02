@@ -106,7 +106,7 @@ class LiveCheck:
         again = ("place", "position", "microphone", "restoring")
         if judged and progress.stage not in again:
             return
-        self._add_position(progress)
+        self._position = progress.place if progress.stage == "position" else None
         if progress.stage == "place":
             self._moved = True
             self._ear = Ear(np.zeros(self._rate), self._rate)
@@ -130,7 +130,10 @@ class LiveCheck:
             return
         self._so_far = now
         begins = now.recording and not before.recording
-        if begins and before.positioning:
+        if now.positioning and not before.positioning:
+            self._ear.hear_full_speed(moving=True)
+            self._listens_from = monotonic() + _LATE_S
+        elif begins and before.positioning:
             self._ear.stays()
         elif begins or (now.again and now.again != before.again):
             if progress.stage == "microphone":
@@ -140,16 +143,6 @@ class LiveCheck:
             self._listens_from = monotonic() + _LATE_S
         elif before.recording and not now.recording and progress.stage == "room":
             self._pause()
-
-    def _add_position(self, progress: Progress) -> None:
-        """Listen as soon as the fans keep their speed."""
-        before, now = self._position, progress.place
-        self._position = now if progress.stage == "position" else None
-        if self._position is None or self._position.starts_in_s is None:
-            return
-        if before is None or before.starts_in_s is None:
-            self._ear.hear_full_speed(moving=True)
-            self._listens_from = monotonic() + _LATE_S
 
     def _pause(self) -> None:
         self._listens_from = math.inf
@@ -186,9 +179,13 @@ class LiveCheck:
     def _lines(self) -> tuple[CheckLine, ...]:
         so_far, heard = self._so_far, self._ear.heard
         stopping = self._stage != "countdown" and self._stage not in _FAST
+        air = air_text(so_far, heard)
+        if heard.rumbles is None and self._position is not None and self._position.good:
+            # A good place is one without a sign of air, and this hears a little later.
+            air = "No sign of air so far."
         live = (
             CheckLine("Fans", fans_text(so_far, heard, stopping=stopping)),
-            CheckLine("Airflow", air_text(so_far, heard)),
+            CheckLine("Airflow", air),
         )
         if self._position is not None:
             return live  # the others say nothing new yet

@@ -969,7 +969,7 @@ class SoundTest:
         while the PC cools. All of it again if the microphone is moved."""
         found = f"{why} {_MOVE_IT_NOW} {_WHY_FAST}".strip()
         early = Place(_SPEEDING_UP, 0.0, False, False, "", 10, at_least=True)
-        self._so_far = SoFar(positioning=True)
+        self._so_far = SoFar()
         self._forget_wishes()
         self._tell("position", _POSITION, found, place=early)
         self._settle(fans)
@@ -982,7 +982,6 @@ class SoundTest:
             _logger.info("%s. %s", _POSITION, found)
             self._show(SoFar(positioning=True))
             self._position(guide, found)
-            self._so_far = SoFar()
             self._tell("microphone", "Recording the fans")
             full, loud, rate, moved = self._record_in_place(fans, guide)
             if not moved:
@@ -1258,6 +1257,7 @@ class SoundTest:
                 _logger.info("%s (%.0f dB)", said, now.stands_out_db)
             left_s = starts_in_s()
             may_go_on = can_go_on or now.stands_out_db >= HEARD_DB
+            knows = now.advice != "listening"  # else the time is a guess
             shown = Place(
                 said,
                 now.share,
@@ -1266,7 +1266,7 @@ class SoundTest:
                 now.hint,
                 0 if until == math.inf else math.ceil((until - now_s) / 60),
                 now.at_least,
-                math.ceil(left_s) if 0 < left_s < math.inf else None,
+                math.ceil(left_s) if knows and 0 < left_s < math.inf else None,
             )
             self._tell(stage, title, found, place=shown)
             if left_s <= 0:

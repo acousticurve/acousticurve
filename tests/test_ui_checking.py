@@ -126,6 +126,28 @@ def test_a_noise_is_said_where_the_recording_is(window: Window) -> None:
     assert window.says("Recording") == AGAIN
 
 
+def test_the_airflow_agrees_with_the_sentence_above_it(window: Window) -> None:
+    """Beside "This is a good spot", it said "Listening"."""
+
+    def place(advice: str, *, good: bool) -> None:
+        now = PlaceNow(advice, 0.8, good, False, "", 0, at_least=True)
+        so_far = SoFar(positioning=True)
+        window.check.add(Progress("position", "", 0, 10, place=now, so_far=so_far))
+
+    window.tell("countdown")
+    place("Listening to the fans.", good=False)
+    window.hear(FULL[:RATE])
+    assert window.says("Airflow") == "Listening."
+    place("This is a good spot.", good=True)
+    assert window.says("Airflow") == "No sign of air so far."
+    window.hear(FULL[RATE : 5 * RATE])
+    assert window.says("Airflow") == "No strong low rumble."
+    heard = window.says("Fans")
+    window.tell("microphone", SoFar(recording=True))
+    assert window.says("Airflow") == "No strong low rumble.", "it goes on"
+    assert window.says("Fans") == heard
+
+
 def test_the_guide_has_the_page_for_itself(window: Window) -> None:
     window.tell("microphone", SoFar(recording=True))
     window.hear(FULL[: 4 * RATE])

@@ -60,7 +60,7 @@ def test_a_good_place_goes_on_after_three_seconds(pc: PC) -> None:
     person = Person(pc)
     assert check(pc, person).placement.verdict == "good"
     starts = [p.starts_in_s for p in person.positioned if p.starts_in_s is not None]
-    assert max(starts[8:]) <= 3 and person.positioned[-1].good
+    assert starts and max(starts) <= 3 and person.positioned[-1].good
     assert all(p.at_least and not p.can_go_on for p in person.positioned)
 
 
@@ -71,7 +71,7 @@ def test_any_other_place_leaves_time_to_get_up(pc: PC) -> None:
     starts = [p.starts_in_s for p in person.positioned if p.starts_in_s is not None]
     assert starts[0] == 20 and starts[-1] == 1
     assert starts == sorted(starts, reverse=True)
-    assert len(starts) >= 19 / soundtest._GUIDE_PART_S
+    assert len(starts) >= 17 / soundtest._GUIDE_PART_S
 
 
 def test_the_wait_begins_again_when_it_is_moved(pc: PC) -> None:
@@ -80,8 +80,9 @@ def test_the_wait_begins_again_when_it_is_moved(pc: PC) -> None:
     person = Person(pc)
     check(pc, person)
     starts = [p.starts_in_s for p in person.positioned if p.starts_in_s is not None]
-    assert 8 <= min(starts[:48]) <= 12
-    assert max(starts[50:]) == 20
+    lowest = starts.index(min(starts[:45]))
+    assert 8 <= starts[lowest] <= 12
+    assert max(starts[lowest:]) == 20
 
 
 def test_moved_before_the_recording_it_is_judged_where_it_is(pc: PC) -> None:
