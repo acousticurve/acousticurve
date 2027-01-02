@@ -72,3 +72,19 @@ jobs:
       - name: Half of the tests, and the slowest of them
         if: steps.change.outputs.only != 'docs'
         run: uv run --locked pytest --part ${{ matrix.part }}/2 --durations=20
+
+  # The rules of main ask for these two names, however many parts there are.
+  all:
+    name: ${{ matrix.system }}
+    needs: checks
+    if: always()
+    strategy:
+      matrix:
+        system: [ubuntu-latest, windows-latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part on both systems has passed
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.checks.result }}
