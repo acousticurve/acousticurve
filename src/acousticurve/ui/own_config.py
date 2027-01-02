@@ -66,6 +66,13 @@ class OwnConfigs:
         self._lock = threading.Lock()
         self._known()
 
+    @property
+    def is_damaged(self) -> bool:
+        """Whether the file has something that could not be understood. What it said is
+        then not known, until a new one is written."""
+        self._known()
+        return self._damaged is not None
+
     def look(self, used: Path) -> Used:
         """used: the config that FanControl uses now."""
         made = self._known().get(_key(used))

@@ -133,6 +133,10 @@ changing its speed. Only you know whether you have replaced it. The curves and t
 The page names them. You can still look at the result. For new curves, run a new test. If you only renamed a fan or a
 sensor, give it its old name in FanControl.
 
+**"AcoustiCurve could not read all of its list of saved configs ..."** The file `own-configs.json` in the `data` folder may
+be damaged or from another version. Before you save new curves, load your own config in FanControl, so that they are made
+for that one.
+
 **"Use these curves" can't be pressed.** The row says why. If the tests of a config are gone or can't be read, the app
 can't compare your fans with them. You can still load the config in FanControl.
 

@@ -203,7 +203,9 @@ def test_a_damaged_record_is_kept_beside_the_new_one(
         record.write_text(damaged, encoding="utf-8")
         configs = OwnConfigs(record)
         assert len([*tmp_path.glob("own*")]) == number, "nothing is saved yet"
+        assert configs.is_damaged
         configs.remember(ours, mine)
+        assert not configs.is_damaged, "the new one is whole"
         assert OwnConfigs(record).look(ours).own == "Mine"
         configs.remember(ours, mine)
     kept = {path for path in tmp_path.glob("own*") if path != record}

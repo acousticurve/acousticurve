@@ -786,9 +786,16 @@ def to_go_back(own: str) -> str:
 
 
 def _about_configs(proposed: ProposedCurves) -> list[Message]:
-    """If FanControl uses a config that was saved here."""
+    """If FanControl uses a config that was saved here, or nobody knows."""
+    messages: list[Message] = []
+    if proposed.list_is_damaged:
+        text = (
+            "AcoustiCurve could not read all of its list of saved configs, so it may "
+            "not know which config is your own."
+        )
+        messages.append(Message("unknown", "", text))
     if not proposed.ours:
-        return []
+        return messages
     base = "The new curves are made for this one."
     if proposed.own:
         base = (
@@ -796,7 +803,8 @@ def _about_configs(proposed: ProposedCurves) -> list[Message]:
             "Changes that you have made to the config in use are not in them."
         )
     fact = f'FanControl is using "{proposed.ours}" from AcoustiCurve.'
-    return [Message("unknown", fact, f"{base} {to_go_back(proposed.own)}")]
+    messages.append(Message("unknown", fact, f"{base} {to_go_back(proposed.own)}"))
+    return messages
 
 
 def _parts_known(cooling: CoolingResult) -> set[str]:

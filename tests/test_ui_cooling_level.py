@@ -361,6 +361,24 @@ def test_curves_in_use_since_an_earlier_run_are_named_too(rig: LevelRig) -> None
     assert session.why_not_go_back() == ""
 
 
+@pytest.mark.parametrize("ours", ["", "AcoustiCurve quiet (27 December)"])
+def test_a_list_of_saved_configs_that_cannot_be_read_is_told(
+    rig: LevelRig, ours: str
+) -> None:
+    """Without it, a config that people have renamed seems to be their own."""
+    lost = replace(PROPOSED, ours=ours, own="", list_is_damaged=True)
+    rig.proposed = lambda: lost
+    rig.with_cooling(CHECKED)
+    session = rig.session
+    session.show("curves")
+    rig.until(lambda: session.curves_page().state == "ready")
+    told = (
+        "AcoustiCurve could not read all of its list of saved configs, so it may not "
+        "know which config is your own."
+    )
+    assert [m.text for m in session.curves_page().messages].count(told) == 1
+
+
 def test_the_lower_limits_of_a_request_count_for_that_test_only(rig: LevelRig) -> None:
     rig.with_sound()
     session = rig.session

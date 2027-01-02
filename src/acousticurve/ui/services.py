@@ -197,6 +197,9 @@ class ProposedCurves:
     plan is then made for the one that the user had before, if that is known."""
     own: str = ""
     """The name of the user's own, to go back to. Empty if nobody knows it."""
+    list_is_damaged: bool = False
+    """The list of saved configs could not be read, or not all of it. So both names may
+    be wrong."""
 
 
 @dataclass(frozen=True)

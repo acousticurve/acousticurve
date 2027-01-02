@@ -235,6 +235,20 @@ def test_going_back_loads_the_config_that_the_curves_were_made_for(
     assert pc.link.user_config() == own
 
 
+def test_new_curves_know_of_a_damaged_list_of_configs(
+    pc: RunningPC, tmp_path: Path
+) -> None:
+    fan = pc.pc.fans[0]
+    known = replace(sound(FRONT), identifier=fan, name=name_of(pc, fan))
+    for content, is_damaged in (("{}", False), ("{", True)):
+        (tmp_path / OWN_CONFIGS).write_text(content, encoding="utf-8")
+        services = real_cooling.real_cooling(
+            tmp_path, tmp_path / "work", pc.link.user_config
+        )
+        proposed = services.propose_curves(pc.link, profile(known), measured(pc))
+        assert proposed.list_is_damaged is is_damaged
+
+
 def test_it_says_which_config_is_in_use_and_what_was_there_before(
     pc: RunningPC, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
