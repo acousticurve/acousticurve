@@ -14,6 +14,7 @@ from ..fancontrol.model import (
     LongTestLink,
     NewerFanControlError,
     NotPump,
+    OwnConfigError,
     PossiblePump,
     Readings,
     Temperature,
@@ -99,6 +100,8 @@ class Fans:
         self._needs_install = False
         self._needs_update = False
         """AcoustiCurve itself."""
+        self.needs_config = False
+        """The user's own, which people have to load in FanControl."""
         self._ticks: dict[str, bool] = {}
         self._water_cooled: bool | None = None
         """Whether people have water cooling in their PC. None before they said so."""
@@ -125,13 +128,13 @@ class Fans:
         """quietly: until it succeeds, the window shows what it showed."""
         if not quietly:
             self._state = "connecting"
-            self._needs_install = self._needs_update = False
+            self._needs_install = self._needs_update = self.needs_config = False
         self._connecting += 1
-        needs_install = needs_update = False
+        needs_install = needs_update = needs_config = False
         told = Told(self.gpu_sensor, self.maximums)
 
         def connect() -> Found:
-            nonlocal needs_install, needs_update
+            nonlocal needs_install, needs_update, needs_config
             still = ""
             try:
                 try:
@@ -144,6 +147,9 @@ class Fans:
                 raise
             except NewerFanControlError:
                 needs_update = True
+                raise
+            except OwnConfigError:
+                needs_config = True
                 raise
             temperatures = link.temperatures()
             return Found(
@@ -165,10 +171,11 @@ class Fans:
         def failed(message: str) -> None:
             self._connecting -= 1
             self._next_try = self._clock() + _TRY_AGAIN_S
-            if not quietly:
+            if not quietly or needs_config > self.needs_config:
                 self.lose(message)
                 self._needs_install = needs_install
                 self._needs_update = needs_update
+                self.needs_config = needs_config
 
         self._worker.submit(connect, connected, failed)
 
@@ -450,6 +457,8 @@ class Fans:
                     return "Install or update FanControl first."
                 if self._needs_update:
                     return "Update AcoustiCurve first."
+                if self.needs_config:
+                    return "Load your own config in FanControl first."
                 return "Start FanControl first."
             case "connected":
                 return None
@@ -682,6 +691,7 @@ class Fans:
         self._log(found)
         self._state = "connected"
         self._message = ""
+        self.needs_config = False
         self._next_reading = 0.0
 
     def _log(self, found: Found) -> None:

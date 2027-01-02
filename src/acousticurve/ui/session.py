@@ -345,7 +345,7 @@ class Session:
             # Connecting again gives them back first.
             self._fans_lost = False
             self._came_back(self._fans.found.still)
-        if self._fans_lost and not self.testing:
+        if (self._fans_lost or self._fans.needs_config) and not self.testing:
             self._fans.keep_trying()
         self._microphones.watch(testing=self.testing)
         now, before = self._clock(), self._pumped_at

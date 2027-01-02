@@ -4,8 +4,10 @@ Tests and the demo use a stand-in with the same methods, and a change in FanCont
 own connection stays behind this interface.
 """
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from threading import Event
 from typing import Literal, Protocol
 
@@ -50,8 +52,9 @@ class FansStandStillError(FanControlError):
                 if len(names) == 1
                 else ("do", "them", "their curves")
             )
+            which = _listed([_cut(name) for name in names])
             texts.append(
-                f"{_listed(names)} {does} not spin, although FanControl is telling "
+                f"{which} {does} not spin, although FanControl is telling "
                 f"{it} to. Briefly set {it} to 100% in FanControl, then back to {its}."
             )
         for fan in unsure:
@@ -64,13 +67,50 @@ class FansStandStillError(FanControlError):
                     f"FanControl sets it to {fan.percent:.0f}%, which may be too slow "
                     "for this fan. Calibrate it in FanControl to find its lowest speed."
                 )
-            texts.append(f"{fan.name} is not spinning. {why}")
+            texts.append(f"{_cut(fan.name)} is not spinning. {why}")
         super().__init__(" ".join(texts))
 
 
 def _listed(names: Sequence[str]) -> str:
     *first, last = names
     return f"{', '.join(first)} and {last}" if first else last
+
+
+_LONGEST = 80
+_MOST_FANS = 3
+_TURNS = re.compile("[\u202a-\u202e\u2066-\u2069]")
+"""These change the direction in which the rest of a text is written."""
+
+
+class OwnConfigError(FanControlError):
+    """Nobody can tell for sure which config is the user's, or it is gone."""
+
+    def __init__(self, fans: Sequence[str], config: Path) -> None:
+        shown = [_cut(fan) for fan in fans[:_MOST_FANS]]
+        if len(fans) > _MOST_FANS:
+            shown.append(f"{len(fans) - _MOST_FANS} more")
+        which = _listed(shown) if shown else "your fans"
+        super().__init__(
+            f"A test was interrupted, so {which} may be too slow or too loud. Load "
+            "your own config in FanControl, and this message goes away. It may be "
+            f"{_quoted(config.name)} in {_quoted(str(config.parent))}. Only load that "
+            "one if you know it."
+        )
+
+
+def _quoted(words: str) -> str:
+    """Without quotation marks of its own."""
+    return f'"{_cut(words.replace('"', "'"))}"'
+
+
+def _cut(words: str) -> str:
+    """Without its middle if it is long. It can come from a file that somebody else
+    wrote, so it stays on one line and does not change the text after it."""
+    words = " ".join(_TURNS.sub("", words).split())
+    if len(words) <= _LONGEST:
+        return words
+    half = (_LONGEST - 3) // 2
+    return f"{words[:half]}...{words[-half:]}"
 
 
 class WrongFanControlError(FanControlError):

@@ -9,12 +9,17 @@ from .model import FanControlError
 _FOLDER = "Configurations"
 
 
+def own_folder(fancontrol: Path) -> Path:
+    """Where it keeps the configs, unless people have chosen another folder."""
+    return fancontrol / _FOLDER
+
+
 def noted_config(fancontrol: Path) -> Path | None:
     """fancontrol: its folder. None if nobody can tell, as with other versions of it.
 
     Raises FanControlError if the file cannot be read now: another program may have it
     for itself, or FanControl writes it at this moment."""
-    folder = fancontrol / _FOLDER
+    folder = own_folder(fancontrol)
     try:
         found = as_object(
             json.loads((folder / "CACHE").read_text(encoding="utf-8-sig"))

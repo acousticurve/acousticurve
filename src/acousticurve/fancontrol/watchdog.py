@@ -13,6 +13,7 @@ import sys
 import threading
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Protocol
@@ -23,7 +24,9 @@ from .dotnet import connect_rpc
 from .model import FanControlError, FansStandStillError
 from .processes import Identity, Process
 from .restore import (
+    Session,
     give_back,
+    kept_own_config,
     last_beat,
     load_session,
     run_at_full_speed,
@@ -61,6 +64,7 @@ class Watchdog:
 
     def __init__(self, state_file: Path, helper: _Helper) -> None:
         self._state_file = state_file
+        self._begun = _begun(state_file)
         self._helper: _Helper | None = helper
         self._over = threading.Event()
         self._keeper = threading.Thread(target=self._keep, daemon=True)
@@ -106,7 +110,7 @@ class Watchdog:
             _logger.warning(
                 "No test without a safety helper: restoring the fan settings"
             )
-            _restore(self._state_file, connect_rpc, RunKey())
+            _restore(self._state_file, connect_rpc, RunKey(), self._begun)
 
 
 class _Apart:
@@ -230,6 +234,7 @@ def watch(
     state_file: Path, app_gone: Callable[[], bool], rpc: Rpc, startup: Startup
 ) -> int:
     """Wait until the app has given the fans back, or do it when the app cannot."""
+    begun = _begun(state_file)
     seen: int | None = None
     since = monotonic()
     while (beat := last_beat(state_file)) is not None:
@@ -239,13 +244,27 @@ def watch(
         if gone or monotonic() - since >= HEARTBEAT_LIMIT_S:
             why = "is gone" if gone else f"was silent for {HEARTBEAT_LIMIT_S:.0f} s"
             _logger.warning("AcoustiCurve %s during a test", why)
-            return _restore(state_file, lambda: rpc, startup)
+            return _restore(state_file, lambda: rpc, startup, begun)
         sleep(1)
     _logger.info("The test is over; the safety helper exits")
     return 0
 
 
-def _restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> int:
+def _begun(state_file: Path) -> Session | None:
+    """What the app has just written, as it starts a test."""
+    with suppress(FanControlError, OSError):
+        return load_session(state_file)
+    return None
+
+
+def _restore(
+    state_file: Path,
+    connect: Callable[[], Rpc],
+    startup: Startup,
+    begun: Session | None = None,
+) -> int:
+    """begun: if the note is still the same, it needs no other proof. Only the registry
+    can know better."""
     first: Path | None = None
     until = monotonic() + _KEEP_TRYING_S
     while monotonic() < until:
@@ -257,6 +276,8 @@ def _restore(state_file: Path, connect: Callable[[], Rpc], startup: Startup) -> 
             first = first or session.test_config
             if session.test_config != first:
                 return 0  # the app has given the fans back, and begun another test
+            kept = kept_own_config(session, startup)
+            session = replace(session, is_known=kept is None and session == begun)
             run_at_full_speed(state_file, session)
             try:
                 give_back(connect(), state_file, session, startup, nobody_looks=True)

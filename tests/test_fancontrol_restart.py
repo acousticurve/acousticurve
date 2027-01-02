@@ -13,6 +13,7 @@ from acousticurve.fancontrol.restore import Session, save_session, state_path
 from acousticurve.fancontrol.startup import RunKey
 
 ADD, REMOVE = RunKey.add, RunKey.remove
+KEEP, KEPT, DROP = RunKey.keep_config, RunKey.kept_config, RunKey.drop_config
 """Before conftest.py takes them away from every test."""
 
 
@@ -201,7 +202,7 @@ def test_the_users_config_is_on_the_disk_before_a_test_relies_on_it(
 
 
 class FakeRunKey:
-    """Windows' list of what starts at sign-in. No test touches the real one."""
+    """A key of the registry. No test touches the real one."""
 
     def __init__(self) -> None:
         self.commands: dict[str, str] = {}
@@ -224,15 +225,20 @@ class FakeRunKey:
 
     def flush(self, _key: Self) -> None: ...
 
+    def query(self, _key: Self, name: str) -> tuple[str, int]:
+        self._check(name)
+        return self.commands[name], 1
+
     def delete(self, _key: Self, name: str) -> None:
-        if name not in self.commands:
-            raise FileNotFoundError(2, "The system cannot find the file specified")
+        self._check(name)
         del self.commands[name]
 
+    def _check(self, name: str) -> None:
+        if name not in self.commands:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
 
-def test_windows_starts_the_restore_until_the_fans_are_back(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+
+def pretend_windows(monkeypatch: pytest.MonkeyPatch) -> FakeRunKey:
     key = FakeRunKey()
     winreg = SimpleNamespace(
         HKEY_CURRENT_USER=1,
@@ -241,13 +247,34 @@ def test_windows_starts_the_restore_until_the_fans_are_back(
         CreateKey=key.open,
         OpenKey=key.open,
         SetValueEx=key.set,
+        QueryValueEx=key.query,
         FlushKey=key.flush,
         DeleteValue=key.delete,
     )
     monkeypatch.setitem(sys.modules, "winreg", winreg)
     monkeypatch.setattr(startup, "sys", SimpleNamespace(platform="win32"))
+    return key
+
+
+def test_windows_starts_the_restore_until_the_fans_are_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = pretend_windows(monkeypatch)
     ADD(RunKey(), "the restore")
     assert [*key.commands.values()] == ["the restore"]
     REMOVE(RunKey())
     REMOVE(RunKey())  # there may be none
     assert key.commands == {}
+
+
+def test_windows_keeps_the_users_config_for_each_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = pretend_windows(monkeypatch)
+    assert KEPT(RunKey(), "test-1") is None
+    KEEP(RunKey(), "test-1", "quiet.json")
+    KEEP(RunKey(), "test-2", "loud.json")
+    assert KEPT(RunKey(), "test-1") == "quiet.json"
+    DROP(RunKey(), "test-1")
+    DROP(RunKey(), "test-1")  # there may be none
+    assert key.commands == {"test-2": "loud.json"}

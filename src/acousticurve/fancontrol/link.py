@@ -67,6 +67,7 @@ from .restore import (
     forget,
     give_back,
     is_test_config,
+    keep_own_config,
     load_session,
     overwrite,
     run_at_full_speed,
@@ -222,6 +223,7 @@ def remind(
     except OSError:
         _logger.warning("no note of the config in use", exc_info=True)
         return
+    keep_own_config(session, startup)
     give_back(rpc, state_file, session, startup, slowed=False)
 
 
@@ -669,6 +671,7 @@ class FanControlLink:
             raise FanControlError(
                 f"The test files could not be written to {self._work_folder}."
             ) from error
+        keep_own_config(session, self._startup)
         self._restart_covered = restart.prepare(self._state_file, self._startup)
         try:
             helper = self._start_watchdog(self._state_file)

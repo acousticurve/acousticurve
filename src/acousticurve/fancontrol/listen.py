@@ -46,6 +46,9 @@ class ListenedRpc:
     def remembered_config(self) -> Path | None:
         return self._rpc.remembered_config()
 
+    def config_folder(self) -> Path:
+        return self._rpc.config_folder()
+
     def load_config(self, path: Path) -> None:
         self._rpc.load_config(path)
 

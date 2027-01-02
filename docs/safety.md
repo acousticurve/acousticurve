@@ -403,7 +403,15 @@ fans are using your own config, then run this in Windows Terminal or Command Pro
 reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v "AcoustiCurve restore" /f
 ```
 
-Windows limits the length of these entries. If the path of your AcoustiCurve folder is too long, the entry can't be
+During a test, AcoustiCurve also keeps the path of your own config in the registry, under `HKCU\Software\AcoustiCurve`. It
+knows which config to load even if its folder was copied or changed since. This is removed together with the entry above.
+If you deleted the AcoustiCurve folder before that, you can remove it with:
+
+```text
+reg delete HKCU\Software\AcoustiCurve /f
+```
+
+Windows limits the length of the startup entries. If the path of your AcoustiCurve folder is too long, the entry can't be
 created, and the results page tells you to open AcoustiCurve yourself after a restart.
 
 ## What it doesn't protect against
