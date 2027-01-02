@@ -249,6 +249,9 @@ class FakeMicrophone:
         self.takes = 0
         self.spoiled: set[int] = set()
         """Takes, counted from 0, in which somebody talks."""
+        self.repeats = True
+        """Long takes do not get noises of their own: that took most of the time of a
+        simulated test. No two that follow each other are alike."""
         self.volume = 1.0
         self.near = 1.0
         """How loud the fans are in its place."""
@@ -273,9 +276,8 @@ class FakeMicrophone:
         fans = self._link.simulated
         self.heard.append({i: f.rpm for i, f in fans.items()})
         whole = max(int(seconds), 1)
-        # No two long takes that follow each other are alike, but their noises are not
-        # drawn anew for each of them: that took most of the time of a simulated test.
-        own, rumbles, turning = (4, 5, 3) if whole > 1 else (1000, 1000, 100)
+        again = self.repeats and whole > 1
+        own, rumbles, turning = (4, 5, 3) if again else (1000, 1000, 100)
         sound = fan_audio(2, seed=1000 + self.takes % own, seconds=whole)
         sound += room_rumble(2000 + self.takes % rumbles, len(sound))
         sound *= self.room
