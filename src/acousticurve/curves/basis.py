@@ -25,6 +25,8 @@ CLOSE_C = 2.0
 SLOWEST_UNDER_LOAD = 25.0
 """Percent. Fans may only be slower while the PC is cool."""
 _LONGEST_INTERVAL_S = 60.0
+_HIGHEST_LIMIT_C = 100.0
+"""No test has a higher one, as the curves of FanControl end there."""
 _ROUNDED_BY = 1.0
 """A board may show a little more than 100%."""
 
@@ -274,7 +276,8 @@ def _is_damaged(cooling: CoolingResult) -> bool:
     logs = (cooling.everyday, *cooling.load_rises)
     return not (
         all(0 <= percent <= FULL + _ROUNDED_BY for percent in percents)
-        and all(map(math.isfinite, (*degrees, *cooling.limits.values())))
+        and all(map(math.isfinite, degrees))
+        and all(0 < limit <= _HIGHEST_LIMIT_C for limit in cooling.limits.values())
         and all((*sets, *cooling.plan.loads))
         and all(0 < log.interval_s <= _LONGEST_INTERVAL_S for log in logs)
     )
