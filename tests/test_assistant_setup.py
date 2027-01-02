@@ -82,6 +82,7 @@ def test_a_checkout_names_its_own_data_folder(tmp_path: Path) -> None:
     command = server_command(tmp_path)
     assert command == (
         sys.executable,
+        "-P",
         "-m",
         "acousticurve.assistant",
         "--data",

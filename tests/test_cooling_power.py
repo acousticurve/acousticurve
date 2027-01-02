@@ -1,4 +1,3 @@
-import shutil
 import subprocess
 import sys
 import time
@@ -92,23 +91,21 @@ def test_nothing_before_the_first_value(
 
 
 def test_no_nvidia_card(monkeypatch: pytest.MonkeyPatch, meter: NvidiaPower) -> None:
-    where: dict[str, str] = {}
-    monkeypatch.setattr(shutil, "which", where.get)
+    monkeypatch.setattr(power, "nvidia_smi", lambda: None)
     meter.start()
     assert meter.watts() is None
 
     def missing(command: list[str], **options: object) -> None:
         raise FileNotFoundError
 
-    where["nvidia-smi"] = "nvidia-smi"
+    monkeypatch.setattr(power, "nvidia_smi", lambda: "nvidia-smi")
     monkeypatch.setattr(subprocess, "Popen", missing)
     meter.start()
     assert meter.watts() is None
 
 
 def test_one_query_that_keeps_running(monkeypatch: pytest.MonkeyPatch) -> None:
-    where = {"nvidia-smi": "C:/nvidia-smi.exe"}
-    monkeypatch.setattr(shutil, "which", where.get)
+    monkeypatch.setattr(power, "nvidia_smi", lambda: "C:/nvidia-smi.exe")
     assert power._command() == [
         "C:/nvidia-smi.exe",
         "--id=0",
