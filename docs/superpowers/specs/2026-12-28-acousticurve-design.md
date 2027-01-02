@@ -2066,21 +2066,33 @@ Stopping the fans first would show the real value, but costs every PC one more c
 **It goes on by itself.** A place is good if the fans stand out by 15 dB, nothing is too loud, and no air is heard. Then 3 s
 without a change are enough. Otherwise it is 20 s: people read what it hears, get up and go to the PC **[owner]**, and a webcam
 may have to stay where it is. The page counts them down, and a change starts them again. With 7.5 s before and 8 s after, this
-fits into the 45 s that a PC typically cools anyway. The PC is never cooled for less time than before this section, and one that
-cools at once takes up to 5 s more in a place that isn't good. If the sound never keeps still, as often in strong air, it goes on
-after 45 s.
+fits into the 45 s that a PC typically cools anyway. The fans stop by the same rule as before, once no temperature has fallen in the last 15 s, and not sooner than without
+this section. So the readings of the last 15 s are kept while people position the microphone and while the fans are recorded, as a
+program may have warmed the PC meanwhile. A PC that cools at once takes up to 5 s more in a place that isn't good. If the sound
+never keeps still, as often in strong air, it goes on after 45 s.
 
 The first sentence about the position comes after 2.5 s of sound, as gusts come and go. After only 1 s, 6 to 14 of 20 simulated
 places in moving air were called good for a moment. Now it is 1 to 9. In strong air the recording never started as in a good place,
 in medium air in 1 and 2 of 20 cases, and in weak air in 4 and 9. The air is judged again once the fans have stopped, and that
 found it in all of them.
 
+**Weak air after all.** If the recording began as in a good place and the guide says "Air is blowing" while the PC cools, the live
+part comes back once, with 20 s to move the microphone and its own sentence: "The microphone picked up moving air, so the fans are
+recorded again." That is no move and doesn't count as one. The second recording counts, with or without air. It matters most in
+a sound test, where air is only a note afterwards. Of 48 simulated places in weak air (-65 dB per Hz, gusts of 5 dB) 29 were
+recorded as good. All 29 were sent back if the PC took its time to cool, and 20 if it was cool at once. None of 98 and 122 such
+recordings without air was.
+
+**No sound at all** is said from the beginning if the countdown was silent, and not "Closer to the PC is better". The microphone
+can still be switched on until the recording.
+
 **Moved** means: in most of six octaves from 100 Hz to 6.4 kHz the quieter moments of 2 s differ by 4 dB or more from those
 before, or the lowest pitches by 10 dB, as when the microphone leaves the air. The quieter moments, because a voice, a door or
 a knock only adds sound and leaves gaps. At least 75% of that has to come within 2 s, as noise suppression and a PC that gets
 warmer take longer. Where air blows before and after, it takes three times as much. A change in the recording has to be there
-for 3 more seconds. It is no move if another fan changed its speed meanwhile. The page never claims a move: "The sound changed,
-as if the microphone was moved."
+for 3 more seconds. It is no move if another fan changed its speed meanwhile. While one runs otherwise than in the recording,
+nothing counts, and the comparison begins again once it is back. The page never claims a move: "The sound changed, as if the
+microphone was moved."
 
 `tests/placement_rates.py 16 moves` measures it with simulated places, a desk microphone and a headset (2027-01-02, moved in
 the recording or within 12 s after it):
@@ -2092,7 +2104,7 @@ the recording or within 12 s after it):
 | Into air, out of air | 100%, 81 to 100% |
 | Nothing, a door, knocks, somebody talks, a PC that gets 3 dB louder | 0% |
 | Somebody speaks for 10 s without a gap beside a microphone far from the PC | 25 to 31% |
-| Steady air of any strength | 0% |
+| Air that blows all the time: a rumble of -65, -55 or -45 dB per Hz, with gusts of 5 to 6 dB (standard deviation) | 0% |
 | Noise suppression that takes 12 or 20 dB in 1 to 8 s | 0% |
 
 The move, the air, the voice and the noise suppression are simulated. No real microphone was moved for this.
@@ -2100,10 +2112,13 @@ The move, the air, the voice and the noise suppression are simulated. No real mi
 **After a move** the live part comes back, with that sentence, and then it records again. This also goes for the rest of the
 cooling. After the third time it keeps the last complete recording and says: "The sound kept changing, so the last recording
 counts. If you have moved the microphone since, check the position again." Once the fans stop, a move can't be heard any
-more, as everything gets quieter.
+more, as everything gets quieter. What was recorded while the sound kept changing is not offered to the next sound test, which
+then checks the position itself.
 
 **If the place is not usable** the guide of 9.10 comes, with the real background. It also goes on by itself now, once the place is
-good and the microphone has been still for 3 s. Then the fans and the background are recorded as before.
+good and the microphone has been still for 3 s. Then the fans and the background are recorded as before. If the sound changes in
+that recording, a press before it still counts: it records again after 3 s without a change, in any place, and "Continue anyway"
+stays said.
 
 | Meanwhile | What happens |
 | --- | --- |
@@ -2117,7 +2132,8 @@ good and the microphone has been still for 3 s. Then the fans and the background
 | Nobody can press anything (no window) | No live part. |
 
 **What stays:** `judge_place` and its limits, the cooling rule, the heat limits, and what a sound test measures. "The
-microphone fades out steady sounds" is also found if it fades during the live part, before the recording.
+microphone fades out steady sounds" is also found if it fades during the live part, before the recording. Such a fade is fastest as
+it begins. If the level holds first and falls later, somebody moved the microphone away.
 
 ## 10. Changes from the idea document
 

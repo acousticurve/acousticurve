@@ -202,7 +202,8 @@ def test_says_not_to_move_the_microphone_until_it_is_checked(
     assert {p.stage for p in checks} == {*stages}
     assert {p.message for p in checks} >= {"Checking this position"}
     for progress in checks:
-        assert progress.detail.startswith(still) and progress.detail.count("still") == 0
+        assert progress.detail.startswith(still)
+        assert progress.detail.count("Leave the microphone") == 1
     others = [p for p in shown if p not in checks]
     assert others and not any(still in p.detail for p in others)
 

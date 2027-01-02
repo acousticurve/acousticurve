@@ -94,6 +94,9 @@ fans begin to stop, because everything gets quieter then. The app can't hear a s
 starts can look like one. Talking or a door usually doesn't. If the sound has changed three times, the last recording
 counts, and the app says so.
 
+**Weak moving air is often heard only after some more seconds.** If the recording has begun as in a good position by then, the
+app goes back to this page once, says so and gives you 20 seconds to move the microphone.
+
 ### Watch the check
 
 While the position is checked, here and at the start of a sound test, the page shows:
@@ -152,9 +155,10 @@ microphone](#position-it-while-the-fans-run). Then they stop. The app compares t
 
 **Find a better position.** The selected fans run at full speed while you move the microphone. A bar shows how much
 louder they are than the background noise, and a hint tells you what to do next. When it looks good and the
-microphone is still, the app records by itself. You can also press **Check this position** at any time. The bar can't show
-everything: whether a rumble or an uneven sound is gone, only the next check can tell. The fans are recorded, then they
-stop and the background noise is recorded again. If the position is good enough, the test continues automatically.
+microphone is still, the app records by itself. You can also press **Check this position** at any time. If you move the
+microphone after that, the app records again as soon as it is still. The bar can't show everything: whether a rumble or an
+uneven sound is gone, only the next check can tell. The fans are recorded, then they stop and the background noise is
+recorded again. If the position is good enough, the test continues automatically.
 
 **Continue anyway** is available as soon as the fans are at least slightly louder than the background noise, in case you
 can't move the microphone. Quieter fans may then come out as "Inconclusive". The page shows how much longer the test

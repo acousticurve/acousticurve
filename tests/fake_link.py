@@ -115,6 +115,8 @@ class FakeLink:
         """The guard starts at 80."""
         self.heat: Heat | None = None
         """Without it, the processor stays as warm as it is."""
+        self.load_w: Callable[[float], float] = lambda now: 0.0
+        """What a program makes the processor take on top, at this time."""
         self.warmest_c = 0.0
         self._asked: dict[str, float] = {}
         self.read_at: list[float] = []
@@ -234,7 +236,8 @@ class FakeLink:
         cooling = heat.still_w_per_c
         cooling += heat.fans_w_per_c * sum(turning) / len(turning)
         lost_w = cooling * (self.cpu_c - heat.room_c)
-        self.cpu_c += (heat.watts - lost_w) / heat.joules_per_c * _TICK_S
+        taken_w = heat.watts + self.load_w(self._time)
+        self.cpu_c += (taken_w - lost_w) / heat.joules_per_c * _TICK_S
         self.warmest_c = max(self.warmest_c, self.cpu_c)
         guard = min(max((self.cpu_c - 80) * 10, 0), 100)
         for fan, asked in self._asked.items():
@@ -267,6 +270,8 @@ class FakeMicrophone:
         self._looked: list[tuple[int, Callable[[], None]]] = []
         self.heard: list[dict[str, float]] = []
         """The speed of each fan in rpm, for each take."""
+        self.meanwhile: Callable[[], object] = lambda: None
+        """Called twice a second while it records. A real PC is read then."""
         self._link = link
         self._clock = clock
 
@@ -305,8 +310,11 @@ class FakeMicrophone:
             if self.takes in self.spoiled:
                 sound[: len(sound) // 3] *= 30
             self.takes += 1
-        self._clock.now += seconds
-        self._link.catch_up()
+        ends = self._clock.now + seconds
+        while self._clock.now < ends:
+            self._clock.now = min(self._clock.now + 0.5, ends)
+            self._link.catch_up()
+            self.meanwhile()
         return sound * self.volume, RATE
 
 

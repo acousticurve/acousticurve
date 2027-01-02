@@ -17,7 +17,7 @@ from test_ui_session import (
 from acousticurve.assistant import live
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.model import STOPPED, Place, Progress, SoundTestError
-from acousticurve.measure.soundtest import CheckedPlace
+from acousticurve.measure.soundtest import KEEPS_CHANGING, CheckedPlace
 from acousticurve.ui.checking import LiveCheck
 from acousticurve.ui.live import LiveFrame, LiveView
 from acousticurve.ui.pages import Next, PositionCheck
@@ -266,6 +266,13 @@ def test_the_bar_and_the_hints_are_on_the_page(rig: Rig) -> None:
     assert rig.plan.wishes.get() == "check"
     rig.session.stop_test()
     rig.until(lambda: not rig.session.testing)
+
+
+def test_says_that_the_microphone_may_be_elsewhere_by_now(rig: Rig) -> None:
+    rig.ready()
+    begin(rig)
+    end(rig, replace(GOOD_PLACE, kept_changing=True))
+    assert KEEPS_CHANGING in said(rig)
 
 
 @pytest.mark.parametrize("change", ["device", "kind"])

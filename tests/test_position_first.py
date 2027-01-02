@@ -2,10 +2,12 @@
 
 import math
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
+import numpy as np
 import pytest
-from fake_link import FakeMicrophone, simulated_fan
+from fake_link import FakeMicrophone, Heat, simulated_fan
+from placement_sounds import RATE, Air, moving_air
 from test_check_place import check, failure
 from test_find_place import FAR, NEAR, Person, outcome_of
 from test_soundtest import PC
@@ -13,7 +15,8 @@ from test_soundtest import PC
 from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.arrays import Floats
 from acousticurve.measure import soundtest
-from acousticurve.measure.model import STOPPED, Progress
+from acousticurve.measure.miccheck import NO_SOUND
+from acousticurve.measure.model import STOPPED, Progress, Wish
 from acousticurve.measure.placement import describe
 
 ONCE = ["countdown", "position", "microphone", "flush", "room", "restoring"]
@@ -308,3 +311,250 @@ def test_time_for_the_position_does_not_count_against_the_test(pc: PC) -> None:
     person = Person(pc)
     assert outcome_of(pc, person) == ""
     assert not person.slow
+
+
+@dataclass(frozen=True)
+class Stop:
+    """When the fans stopped for the background."""
+
+    after_s: float
+    """They were asked for full speed."""
+    cpu_c: float
+    fell_c: float
+    """In the 15 seconds before it."""
+
+
+def stop_of(
+    load_w: Callable[[float], float],
+    near: float,
+    *,
+    positions: bool,
+    sound: Callable[[PC, Floats, bool], Floats] | None = None,
+) -> Stop:
+    """In a small PC with a program that makes it warm now and then."""
+    pc = PC([simulated_fan("Exhaust"), simulated_fan("Intake")])
+    pc.link.heat, pc.link.cpu_c = Heat(40, joules_per_c=60, fans_w_per_c=3), 45
+    pc.link.load_w, pc.microphone.near = load_w, near
+    if sound is not None:
+        pc.microphone.sound = lambda samples, is_look: sound(pc, samples, is_look)
+    test = pc.sound_test(Person(pc).wishes if positions else None)
+    seen: list[tuple[float, float]] = []
+
+    def read() -> None:
+        test._read()
+        seen.append((pc.clock.now, pc.link.cpu_c))
+
+    pc.microphone.meanwhile = read
+
+    def see(progress: Progress) -> None:
+        seen.append((pc.clock.now, pc.link.cpu_c))
+
+    test.check_place(see, pc.cancelled)
+    begins = pc.link.commands[0][0]
+    stops = next(now for now, _, percent in pc.link.commands if percent == 0)
+
+    def celsius(at_s: float) -> float:
+        return [c for now, c in seen if now <= at_s][-1]
+
+    warm = celsius(stops)
+    return Stop(stops - begins, warm, celsius(stops - 15) - warm)
+
+
+@pytest.mark.parametrize("near", [NEAR, HEARD_A_LITTLE])
+@pytest.mark.parametrize(("from_s", "to_s"), [(13, 20), (14, 32), (20, 40)], ids=str)
+def test_a_load_that_comes_and_goes_does_not_stop_warm_fans(
+    from_s: float, to_s: float, near: float
+) -> None:
+    """It compared with before the load: "no warmer than then" was enough."""
+
+    def load(now: float) -> float:
+        return 120 if from_s <= now < to_s else 0
+
+    before = stop_of(load, near, positions=False)
+    now = stop_of(load, near, positions=True)
+    assert now.after_s >= before.after_s - 1
+    assert now.cpu_c <= before.cpu_c + 0.5
+    assert now.fell_c <= 0.6 or now.after_s >= 119
+
+
+def test_after_the_last_move_the_pc_is_cooled_all_the_same() -> None:
+    def sound(pc: PC, samples: Floats, is_look: bool) -> Floats:
+        if not is_look and pc.microphone.takes < 3:
+            times = (0.3, 3, 0.3)[pc.microphone.takes]
+            samples[len(samples) // 2 :] *= times
+            pc.microphone.near *= times
+        return samples
+
+    def load(now: float) -> float:
+        return 120 if now < 60 else 0
+
+    now = stop_of(load, NEAR, positions=True, sound=sound)
+    assert now.fell_c <= 0.6 or now.after_s >= 119
+
+
+def test_time_for_the_position_is_taken_off_the_ten_minutes(pc: PC) -> None:
+    pc.microphone.near = FAR
+
+    def later() -> None:
+        pc.clock.now += 300
+
+    pc.microphone.after_looks(5 + 8, later)
+    person = Person(pc, pc.cancelled.set)
+    check(pc, person)
+    assert person.shown[0].minutes_left <= 5
+
+
+def test_a_sound_that_is_never_still_waits_45_seconds(pc: PC) -> None:
+    def sound(samples: Floats, is_look: bool) -> Floats:
+        assert pc.clock.now < 200, "it waits for ever"
+        up_db = 6 * np.sin(2 * np.pi * pc.clock.now / 7) if is_look else 0
+        return samples * 10 ** (up_db / 20)
+
+    pc.microphone.sound = sound
+    pc.microphone.near = HEARD_A_LITTLE
+    began: dict[str, float] = {}
+
+    def see(progress: Progress) -> None:
+        began.setdefault(progress.stage, pc.clock.now)
+
+    pc.sound_test(Person(pc).wishes).check_place(see, pc.cancelled)
+    assert 45 <= began["microphone"] - began["position"] <= 45 + 11
+
+
+def test_another_fan_that_changes_while_it_records_is_no_move(pc: PC) -> None:
+    card = pc.link.card = simulated_fan("Card fan")
+    card.full_rpm, card.percent, card.rpm = 3000, 20, 600
+    moved_in(pc, {0}, near=0.3)
+    pc.microphone.after(0, lambda: setattr(card, "percent", 60))
+    person = Person(pc)
+    test = pc.sound_test(person.wishes)
+    pc.microphone.meanwhile = test._read
+    test.check_place(person.see, pc.cancelled)
+    assert person.stages.count("microphone") == 1
+
+
+def test_another_fan_that_runs_for_some_seconds_is_no_move(pc: PC) -> None:
+    """It was one as soon as that fan stood still again."""
+    pc.link.heat, pc.link.cpu_c = Heat(20, joules_per_c=900), 60
+    card = pc.link.card = simulated_fan("Card fan")
+    card.full_rpm, card.percent, card.rpm = 4000, 0, 0
+    person = Person(pc)
+
+    def see(progress: Progress) -> None:
+        if progress.stage == "flush" and person.stages[-1] != "flush":
+            card.percent = 100
+            at = pc.microphone.looks
+            pc.microphone.after_looks(16, lambda: setattr(card, "percent", 0))
+            assert at
+        person.see(progress)
+
+    pc.sound_test(person.wishes).check_place(see, pc.cancelled)
+    assert person.stages == ONCE
+
+
+@pytest.mark.parametrize("wish", ["check", "go on"])
+def test_a_press_counts_although_it_is_moved_while_it_records(
+    pc: PC, wish: Wish
+) -> None:
+    """The guide waited for another press, and the test ended after ten minutes."""
+    pc.microphone.near = 0.05 if wish == "go on" else FAR
+    person = Person(pc, lambda: person.wishes.put(wish))
+    if wish == "check":
+        moved_in(pc, {2}, near=HEARD_A_LITTLE / FAR)
+        assert check(pc, person).placement.verdict == "usable"
+        assert pc.clock.now < 180, "nor does it wait for a press"
+    else:
+
+        def turned_up(samples: Floats, is_look: bool) -> Floats:
+            if not is_look and pc.microphone.takes == 2:
+                samples[len(samples) // 2 :] *= 3
+                pc.microphone.after(1, lambda: setattr(pc.microphone, "volume", 3.0))
+            return samples * (3 if is_look and pc.microphone.takes > 2 else 1)
+
+        pc.microphone.sound = turned_up
+        assert outcome_of(pc, person) == ""
+    first = person.stages.index("place")
+    assert person.stages[first:][:5] == ["place", "microphone"] * 2 + ["room"]
+    assert person.opened == 2, "and no third time"
+
+
+def test_a_press_before_the_guide_opened_does_not_count(pc: PC) -> None:
+    pc.microphone.near = FAR
+    person = Person(pc, lambda: pc.microphone.after_looks(20, pc.cancelled.set))
+
+    def see(progress: Progress) -> None:
+        if progress.stage == "room" and person.stages[-1] != "room":
+            person.wishes.put("check")
+        person.see(progress)
+
+    pc.sound_test(person.wishes).check_place(see, pc.cancelled)
+    assert len(person.shown) >= 20 and person.opened == 1
+
+
+@pytest.mark.parametrize("keeps", [False, True])
+def test_a_recording_with_a_move_in_it_is_not_used_again(pc: PC, keeps: bool) -> None:
+    """A test "in the same place" would compare with it."""
+    kept: list[object] = []
+    pc.plan = replace(pc.plan, on_heard=kept.append)
+    moves = iter([0.3, 3, 0.3])
+
+    def sound(samples: Floats, is_look: bool) -> Floats:
+        if keeps and not is_look and pc.microphone.takes < 3:
+            times = next(moves)
+            samples[len(samples) // 2 :] *= times
+            pc.microphone.near *= times
+        return samples
+
+    pc.microphone.sound = sound
+    found = check(pc)
+    assert found.kept_changing == keeps
+    assert len(kept) == (not keeps)
+
+
+def test_air_that_is_heard_late_lets_people_move_it_once_more(pc: PC) -> None:
+    pc.link.heat, pc.link.cpu_c = Heat(20, joules_per_c=900), 60
+    wind = moving_air(Air(-60, 4), np.random.default_rng(3), 60 * RATE)
+
+    def sound(samples: Floats, is_look: bool) -> Floats:
+        rpm = pc.link.read().rpm["/exhaust"] or 0
+        if person.stages[-1] in ("countdown", "room") or not pc.microphone.takes:
+            return samples
+        at = int(pc.clock.now * RATE) % (50 * RATE)
+        return samples + wind[at : at + len(samples)] * (rpm > 1000)
+
+    pc.microphone.sound = sound
+    person = Person(pc, pc.cancelled.set)
+    left: list[float] = []
+
+    def see(progress: Progress) -> None:
+        person.see(progress)
+        place = progress.place
+        if person.stages.count("position") == 2 and place and place.starts_in_s:
+            left.append(place.starts_in_s)
+
+    found = pc.sound_test(person.wishes).check_place(see, pc.cancelled)
+    assert person.stages[:8] == [*ONCE[:4], *ONCE[1:5]]
+    assert person.stages.count("position") == 2, "only once, although it stays"
+    assert person.told[person.stages.index("flush") + 1] == (
+        "The microphone picked up moving air, so the fans are recorded again. Move it "
+        "now if you like."
+    )
+    assert not found.kept_changing
+    assert left[0] >= 19, "time to get up"
+
+
+def test_a_muted_microphone_is_said_at_once(pc: PC) -> None:
+    pc.microphone.volume = 0
+    person = Person(pc)
+    assert NO_SOUND in str(failure(pc, person))
+    assert {p.advice for p in person.positioned} == {NO_SOUND}
+    assert not any(p.good for p in person.positioned)
+
+
+def test_a_microphone_that_is_switched_on_meanwhile_is_judged(pc: PC) -> None:
+    pc.microphone.volume = 0
+    pc.microphone.after_looks(5 + 16, lambda: setattr(pc.microphone, "volume", 1.0))
+    person = Person(pc)
+    assert check(pc, person).placement.verdict == "good"
+    assert not any(p.good for p in person.positioned), "without the countdown"
+    assert person.positioned[-1].advice != NO_SOUND
