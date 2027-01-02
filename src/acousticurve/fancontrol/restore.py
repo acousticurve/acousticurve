@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import shutil
 from collections.abc import Callable, Mapping, Sequence
@@ -38,6 +39,7 @@ the same values before they count as old."""
 _NOTE_AGAIN_AFTER_S = (0.0, 2.0, 5.0)
 """Another program has FanControl's file open only for a moment."""
 _TEST_NAME = "acousticurve-test-"
+_TEST_FOLDER = re.compile(r"test-([0-9A-Za-z]+)")
 _SWITCH_CHECKS = 20
 _SWITCH_CHECK_S = 0.25
 
@@ -91,6 +93,43 @@ def is_test_config(path: Path) -> bool:
 
 def state_path(work_folder: Path) -> Path:
     return work_folder / "restore.json"
+
+
+def _is_ours(state_file: Path, test_config: Path) -> bool:
+    """Whether it is in the folder of a test, in our own folder.
+
+    Only there may anything be written. The note of a test is a plain file: it can be
+    damaged, from a folder that was moved, or written by somebody else, and then its
+    paths can lead to any file of the user's.
+    """
+    folder = test_config.parent
+    return (
+        _TEST_FOLDER.fullmatch(folder.name) is not None  # so it is not ".." either
+        and _same(folder.parent, state_file.parent)
+        and not (folder.is_junction() or folder.is_symlink())
+        and not test_config.is_symlink()
+    )
+
+
+def _is_left_over(rpc: Rpc, test_config: Path) -> bool:
+    """Whether it is the config of a test in another folder, such as the one that ours
+    was copied from. It may be deleted: no file of the user's has such a name in such a
+    folder. Every version has made them in the same way."""
+    number = _TEST_FOLDER.fullmatch(test_config.parent.name)
+    if (
+        number is None
+        or re.fullmatch(r"[0-9a-f]{8}", number[1]) is None
+        or test_config.name != f"{_TEST_NAME}{number[1]}.json"
+    ):
+        return False
+    if not os.fspath(test_config).startswith(("\\\\", "//")):
+        return True
+    # Windows would sign in to that server, which somebody else may have chosen. But if
+    # FanControl starts with this file, it does so too.
+    with suppress(FanControlError):
+        noted = rpc.remembered_config()
+        return noted is not None and _same(noted, test_config)
+    return False
 
 
 def save_session(state_file: Path, session: Session) -> None:
@@ -200,10 +239,11 @@ def run_at_full_speed(state_file: Path, session: Session) -> None:
     It reads them whenever it runs with the test's config, so this helps also when it
     does not answer now and is started later.
     """
-    folder = session.test_config.parent
-    if folder.parent != state_file.parent:
+    if not _is_ours(state_file, session.test_config):
         return
-    for path in folder.glob("fan-*.sensor"):
+    for path in session.test_config.parent.glob("fan-*.sensor"):
+        if path.is_symlink():
+            continue
         try:
             when_free(partial(overwrite, path, speed(100)))
         except OSError:  # give_back tries again
@@ -278,7 +318,7 @@ def _give_back(
 ) -> None:
     _load_own(rpc, state_file, session, _START_S, trouble, reload=reload)
     still = _standing(rpc, state_file, session, trouble) if slowed else _Still()
-    if still.faulty and _can_start_again(rpc, session):
+    if still.faulty and _can_start_again(rpc, state_file, session):
         _logger.warning("%s: full speed again", ", ".join(still.faulty))
         with suppress(FanControlError):
             rpc.load_config(session.test_config)
@@ -314,20 +354,31 @@ def _make_sure(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) -> 
         )
 
     load_own()
-    _make_it_note(rpc, state_file, session, trouble)
+    old, copy = session.test_config, session.test_config
+    if not _is_ours(state_file, old):
+        _logger.warning("The note of the last test names a config outside our folder")
+        copy = test_config(state_file.parent)
+    _make_it_note(rpc, state_file, session, trouble, copy)
     with suppress(OSError):
-        session.test_config.unlink(missing_ok=True)
+        copy.unlink(missing_ok=True)
+        if copy != old:
+            copy.parent.rmdir()
+    with suppress(OSError):
+        if copy != old and _is_left_over(rpc, old):
+            old.unlink(missing_ok=True)
     # Now nobody can load it any more, and this finds out if somebody just has.
     load_own()
 
 
-def _make_it_note(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) -> None:
+def _make_it_note(
+    rpc: Rpc, state_file: Path, session: Session, trouble: _Once, copy: Path
+) -> None:
     """That FanControl starts with the config that it uses now.
 
     It notes that in a file whenever it loads another one. But while some program has
     this file open, such as a virus scanner, it goes without, says nothing, and does not
     try again. After a restart it would look for the test's config, which is gone, and
-    control no fan. So it loads the same config under the test's name, and then again
+    control no fan. So it loads the same config under the name of copy, and then again
     under its own."""
     for wait_s in _NOTE_AGAIN_AFTER_S:
         sleep(wait_s)
@@ -340,14 +391,14 @@ def _make_it_note(rpc: Rpc, state_file: Path, session: Session, trouble: _Once) 
                 # People chose it during the test. Whoever goes on has to know.
                 session = replace(session, user_config=current)
                 save_session(state_file, session)
-            session.test_config.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(current, session.test_config)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(current, copy)
         except (FanControlError, OSError) as error:
             _logger.warning("FanControl's note could not be renewed: %s", error)
             continue
         with suppress(FanControlError):
-            rpc.load_config(session.test_config)
-            switched_to(rpc, session.test_config)
+            rpc.load_config(copy)
+            switched_to(rpc, copy)
         _load_own(
             rpc,
             state_file,
@@ -402,7 +453,7 @@ def _load_own(
         _show_life(state_file)
         try:
             current = _current(rpc)
-            testing = current.name == session.test_config.name
+            testing = _is_testing(current, state_file, session)
             if testing:
                 _let_them_start(rpc, session, start_s)
                 _show_life(state_file)
@@ -428,6 +479,16 @@ def _load_own(
         "stopped. Start FanControl now, or load your config "
         f"{session.user_config.name} in FanControl."
     ) from failure
+
+
+def _is_testing(current: Path, state_file: Path, session: Session) -> bool:
+    """Whether FanControl uses the config of a test, this one or an earlier one. Any
+    other name has to be that of a file of ours: a note that somebody else wrote could
+    name the user's own config, to have it replaced."""
+    test = session.test_config
+    return is_test_config(current) or (
+        _is_ours(state_file, test) and _same(current, test)
+    )
 
 
 def _show_life(state_file: Path) -> None:
@@ -520,8 +581,10 @@ def _told_apart(
     )
 
 
-def _can_start_again(rpc: Rpc, session: Session) -> bool:
+def _can_start_again(rpc: Rpc, state_file: Path, session: Session) -> bool:
     """Not when people have chosen another config meanwhile."""
+    if not _is_ours(state_file, session.test_config):
+        return False
     try:
         current = rpc.current_config()
     except FanControlError:
@@ -541,7 +604,7 @@ def _current(rpc: Rpc) -> Path:
 def forget(state_file: Path, session: Session, startup: Startup) -> None:
     """Remove what the test needed."""
     folder = session.test_config.parent
-    if folder.parent == state_file.parent:
+    if _is_ours(state_file, session.test_config):
         with suppress(OSError):
             for file in [session.test_config, *folder.glob("*.sensor")]:
                 file.unlink(missing_ok=True)

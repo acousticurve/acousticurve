@@ -510,7 +510,7 @@ class FanControlLink:
 
     def _user_config(self) -> Path:
         path = self._rpc.current_config()
-        if path.is_relative_to(self._work_folder):
+        if is_test_config(path) or path.is_relative_to(self._work_folder):
             raise FanControlError(
                 "FanControl is still using the config from an earlier test. "
                 "Load your own config in FanControl, then try again."

@@ -257,6 +257,11 @@ class FakeFanControl:
             return Path(self._noted.read_text(encoding="utf-8"))
         return self.config
 
+    def start_with(self, path: Path) -> None:
+        """After a restart of the PC. Without a file there, it controls no fan."""
+        with self._log.open("a", encoding="utf-8") as file:
+            file.write(f"{path}\n")
+
     def load_config(self, path: Path) -> None:
         self._check()
         before = self.current_config()
