@@ -52,7 +52,9 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-n auto" # the machine's load gate or PYTEST_XDIST_AUTO_NUM_WORKERS sets how many
+# The machine's load gate or PYTEST_XDIST_AUTO_NUM_WORKERS sets how many run at once.
+# One that is done takes tests from the others.
+addopts = "-n auto --dist worksteal"
 pythonpath = ["tests"]
 filterwarnings = ["error"]
 

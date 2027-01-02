@@ -17,6 +17,8 @@ from acousticurve.ui.demo import DemoSession, example_result
 from acousticurve.ui.demo import DemoState as State
 from acousticurve.ui.results import results_page
 
+pytestmark = pytest.mark.usefixtures("clockwork")
+
 SOUND = "Results 28 December"
 
 

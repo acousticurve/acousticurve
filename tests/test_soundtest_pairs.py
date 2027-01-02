@@ -145,6 +145,7 @@ def test_a_microphone_that_fails_then_costs_no_fan() -> None:
 def test_somebody_talking_is_not_taken_for_silence() -> None:
     """Nobody knows then whether they pulse, so that stays open."""
     pc = three_fans()
+    pc.microphone.repeats = False  # these noises make the talking look like a pulse
 
     def talk(progress: Progress) -> None:
         if progress.stage == "pair":

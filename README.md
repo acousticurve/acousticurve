@@ -161,5 +161,9 @@ combining it with the libraries of FanControl (or a modified version of those li
 the terms of the Fan Control License Agreement, the licensors of this Program grant you additional permission to convey
 the resulting work.
 
+The logo is licensed under [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/): you may share it with
+credit, but not a changed version. The files are in the
+[branding repository](https://github.com/acousticurve/branding).
+
 FanControl's libraries are not part of AcoustiCurve and do not come with it. It loads them from your own installation of
 FanControl.

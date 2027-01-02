@@ -7,9 +7,13 @@ from datetime import date, timedelta
 from pathlib import Path
 from threading import Event
 from typing import get_args
+from unittest.mock import patch
+
+from clockwork import Clockwork
 
 from acousticurve.audio.devices import InputDevice
 from acousticurve.fancontrol.model import Fan, Finding, Temperature, Told
+from acousticurve.measure import soundtest
 from acousticurve.ui.demo import (
     DemoPc,
     DemoSession,
@@ -47,7 +51,9 @@ def session_in(state: str, folder: Path, turn: Callable[[], object] = bool) -> S
         return _with_many(state, folder, turn)
     session = DemoSession(folder, known)
     session.start()
-    until(session, lambda: session.arrived, turn)
+    # Two states are what follows when nobody moves the microphone for ten minutes.
+    with patch.object(soundtest, "_GUIDE_MOST_S", 30.0):
+        until(session, lambda: session.arrived, turn)
     return session
 
 
@@ -61,7 +67,8 @@ def until(
         assert time.monotonic() < deadline, "it never happened"
         session.pump()
         turn()
-        time.sleep(0.01)  # for the threads of the demo
+        if Clockwork.in_use is None:
+            time.sleep(0.01)  # for the threads of the demo
 
 
 def _with_many(state: str, folder: Path, turn: Callable[[], object]) -> Session:
