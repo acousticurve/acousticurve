@@ -199,6 +199,8 @@ class MicrophonePage:
     volume_confirmed: bool
     next: Next
     check: PositionCheck | None = None
+    hint: str = ""
+    """What to do for a list that may not be complete."""
 
 
 @dataclass(frozen=True)

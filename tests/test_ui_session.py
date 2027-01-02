@@ -52,6 +52,7 @@ from acousticurve.ui.demo_library import DemoLibrary
 from acousticurve.ui.pages import Message, Next, Page, Pages
 from acousticurve.ui.services import (
     CoolingServices,
+    DevicesChanged,
     LiveMicrophone,
     OnBlock,
     SavedResult,
@@ -83,6 +84,7 @@ class FakeMicrophone:
 
     def __init__(self, device: InputDevice, on_block: OnBlock) -> None:
         self.name = device.name
+        self.index = device.index
         self.on_block = on_block
         self.lost: str | None = None
         self.broken = False
@@ -242,6 +244,13 @@ class Rig:
         self.answers.set()
         """Cleared: GitHub does not answer."""
         self.newer: Release | Exception | None = None
+        self.devices_changed: DevicesChanged = lambda changed: None
+        """Called when Windows tells that a device was plugged in or out."""
+        self.watch_ended = False
+        self.refreshed = 0
+        self.refresh_error: Exception | None = None
+        self.answers_refresh = threading.Event()
+        self.answers_refresh.set()
         self.session = Session(
             Services(
                 list_microphones=lambda: self.devices,
@@ -258,11 +267,20 @@ class Rig:
                 recorder=Recorder(folder / "sensors.sqlite3"),
                 settings_path=folder / "settings.json",
                 look_for_update=self.look_for_update,
+                watch_microphones=self.watch_microphones,
             ),
             clock=lambda: time.monotonic() + self.ahead_s,
             today=lambda: date(2026, 12, 28),
             now=lambda: NOON + timedelta(seconds=self.ahead_s),
         )
+
+    def watch_microphones(self, changed: DevicesChanged) -> Callable[[], None]:
+        self.devices_changed = changed
+
+        def end() -> None:
+            self.watch_ended = True
+
+        return end
 
     def look_for_update(self, ended: threading.Event) -> Release | None:
         """Even if it is ended, the answer may just have come."""
@@ -276,7 +294,12 @@ class Rig:
 
     def refresh(self) -> list[InputDevice]:
         assert all(m.stopped for m in self.opened), "a stream was open"
-        return self.devices
+        self.refreshed += 1
+        devices = [replace(device) for device in self.devices]
+        self.answers_refresh.wait(10)
+        if self.refresh_error is not None:
+            raise self.refresh_error
+        return devices
 
     def open(self, device: InputDevice, on_block: OnBlock) -> LiveMicrophone:
         if self.open_error is not None:

@@ -633,6 +633,56 @@ def test_the_button_says_before_the_press_what_a_check_does(opened: Open) -> Non
     assert "restored afterwards" in description
 
 
+@pytest.mark.parametrize(
+    "focus", ["Refresh", "Stop listening", "Check position", "Microphone type"]
+)
+def test_a_new_microphone_takes_neither_the_focus_nor_the_place(
+    opened: Open, focus: str
+) -> None:
+    window = opened("microphone")
+    window.view.resize(900, 640)
+    window.session.show("start")
+    window.refresh()
+    window.session.show("microphone")
+    window.refresh()
+    wait(100)
+    window.tab_to(focus)
+    wait(300)
+    before = window.find("Check the position (optional)")
+    place = before.mapRectToScene(before.boundingRect())
+    told = window.session._microphones
+    first = told.running
+    assert first is not None
+    told._devices_changed(True)
+    names: set[str] = set()
+
+    def again() -> bool:
+        names.update(window.names())
+        return told.running not in (None, first)
+
+    window.until(again)
+    window.refresh()
+    wait(100)
+    assert window.focused() == focus
+    after = window.find("Check the position (optional)")
+    moved = after.mapRectToScene(after.boundingRect()).top() - place.top()
+    assert abs(moved) < 1
+    assert "Starting the microphone..." not in names
+    assert "Start listening" not in names
+
+
+def test_the_hint_to_refresh_is_on_the_page(opened: Open) -> None:
+    window = opened("microphone")
+    hint = "A microphone may have been connected. Press Refresh to look for it."
+    window.refresh()
+    assert hint not in window.names()
+    window.session._microphones._devices_changed(None)
+    window.refresh()
+    assert hint in window.names()
+    window.click("Refresh")
+    window.until(lambda: hint not in window.names())
+
+
 def test_the_placement_guide_is_on_the_microphone_page(
     opened: Open, monkeypatch: pytest.MonkeyPatch
 ) -> None:

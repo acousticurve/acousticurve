@@ -9,8 +9,17 @@ from PySide6.QtGui import QGuiApplication
 
 from acousticurve import selfcheck
 from acousticurve.assistant import setup_text
+from acousticurve.audio.hotplug import DeviceWatch
 from acousticurve.selfcheck import self_check
 from acousticurve.ui import window
+
+
+def yes(watch: DeviceWatch) -> bool:
+    return True
+
+
+def no(watch: DeviceWatch) -> bool:
+    return False
 
 
 @pytest.fixture
@@ -25,6 +34,7 @@ def windows(monkeypatch: pytest.MonkeyPatch, application: QGuiApplication) -> No
     monkeypatch.setitem(sys.modules, "sounddevice", FakeSoundDevice(set()))
     for name in ("wgpu", "pythonnet", "clr"):
         monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    monkeypatch.setattr(DeviceWatch, "works", yes)
 
 
 @pytest.mark.usefixtures("linux")
@@ -44,6 +54,16 @@ def test_on_windows_it_lists_microphones(capsys: pytest.CaptureFixture[str]) -> 
     assert "sounddevice" in out and "wgpu" in out and "clr" in out
     assert "files ready" in out
     assert "Desk Mic" in out
+    assert "new microphones: noticed" in out
+
+
+@pytest.mark.usefixtures("windows")
+def test_a_copy_that_does_not_notice_new_microphones_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(DeviceWatch, "works", no)
+    assert self_check() == 1
+    assert "Failed: new microphones" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("windows")
