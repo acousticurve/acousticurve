@@ -9,6 +9,8 @@ from queue import SimpleQueue
 from time import monotonic
 from typing import Literal
 
+import numpy as np
+
 from ..audio.calibration import Calibration, estimated_dba_offset, load_calibration
 from ..audio.devices import InputDevice
 from ..dsp.arrays import Floats
@@ -266,6 +268,8 @@ class Microphones:
         if self.running is None or view is None:
             return None
         before, rate = view.latest(_BEFORE_S), self.running.rate
+        if not view.is_full:
+            before = np.zeros(len(before))  # nothing to compare with
         return LiveCheck(plan, clock, before, rate, alone=alone)
 
     def check_chart(self, check: LiveCheck) -> CheckChart:
@@ -591,20 +595,36 @@ class Microphones:
         """On a thread of its own, so that drawing never waits for a spectrum."""
         earlier: LiveFrame | None = None
         pause_s = 0.0
+        failed = False
         while not self._closed.wait(pause_s):
             began = monotonic()
             pause_s = _LISTEN_AGAIN_S
-            view = self._view
-            if view is None or (snapshot := view.snapshot()) is None:
-                earlier = None
+            try:
+                earlier = self._look_at_sound(earlier, began)
+            except Exception:
+                # A test can go on without it. In the log once, not ten times a second.
+                if not failed:
+                    _logger.exception("the live spectrum had an error")
+                earlier, failed = None, True
                 continue
-            check = self.check
-            recorded = () if check is None else check.recorded
-            earlier = make_frame(snapshot, earlier, began, recorded)
-            self._show_live(view, earlier)
-            if check is not None:
-                check.hear(view, earlier)
-            pause_s = pause_after(monotonic() - began, watched=self.watched)
+            if earlier is not None:
+                failed = False
+                pause_s = pause_after(monotonic() - began, watched=self.watched)
+
+    def _look_at_sound(
+        self, earlier: LiveFrame | None, began: float
+    ) -> LiveFrame | None:
+        """None while there is nothing to show yet."""
+        view = self._view
+        if view is None or (snapshot := view.snapshot()) is None:
+            return None
+        check = self.check
+        recorded = () if check is None else check.recorded
+        frame = make_frame(snapshot, earlier, began, recorded)
+        self._show_live(view, frame)
+        if check is not None:
+            check.hear(view, frame)
+        return frame
 
     def _show_live(self, view: LiveView, frame: LiveFrame) -> None:
         def show() -> None:

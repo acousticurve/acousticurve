@@ -116,6 +116,12 @@ class LiveView:
             self._buffer[: len(rest)] = rest
             self._next = (self._next + len(kept)) % size
 
+    @property
+    def is_full(self) -> bool:
+        """Two seconds have arrived."""
+        with self._lock:
+            return self._received >= len(self._buffer)
+
     def latest(self, seconds: float) -> Floats:
         """The end of what arrived. Silence where that is less."""
         with self._lock:

@@ -18,6 +18,8 @@ from acousticurve.assistant import live
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.model import STOPPED, Place, Progress, SoundTestError
 from acousticurve.measure.soundtest import CheckedPlace
+from acousticurve.ui.checking import LiveCheck
+from acousticurve.ui.live import LiveFrame, LiveView
 from acousticurve.ui.pages import Next, PositionCheck
 
 __all__ = ["rig"]
@@ -422,3 +424,24 @@ def test_assistants_see_what_runs_and_cannot_start_it(rig: Rig) -> None:
     assert "Microphone" in str(live.open_questions(rig.session))
     end(rig)
     assert live.progress(rig.session)["test_running"] == "none"
+
+
+def test_an_error_while_listening_along_does_not_end_the_spectrum(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls: list[int] = []
+
+    def breaks(self: LiveCheck, view: LiveView, frame: LiveFrame) -> None:
+        calls.append(1)
+        raise ValueError("no")
+
+    rig.ready()
+    monkeypatch.setattr(LiveCheck, "hear", breaks)
+    begin(rig)
+    rig.until(lambda: len(calls) > 2)
+    first = rig.session.live_page().now
+    rig.until(lambda: rig.session.live_page().now is not first)
+    end(rig)
+    told = [r for r in caplog.records if "live spectrum" in r.message]
+    assert len(told) == 1, "not ten times a second"
+    caplog.clear()

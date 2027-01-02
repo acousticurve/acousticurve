@@ -1104,8 +1104,7 @@ class SoundTest:
         title = "Selected fans stopped"
 
         def listen() -> _Room:
-            if self._so_far is not None and self._so_far.place is None:
-                self._so_far = replace(self._so_far, recording=False, again="")
+            self._record_no_more()
             self._tell("room", title, "Recording the background noise.")
             self._set(fans, 0)
             self._wait_until_stopped(fans)
@@ -1173,6 +1172,7 @@ class SoundTest:
         told: tuple[str, str] = _FLUSHING,
     ) -> None:
         """Blow the heat out of the PC. fan: whose turn it is."""
+        self._record_no_more()
         self._tell("flush", *told, fan=fan)
         since = self._clock()
         self._set(fans, 100)
@@ -2258,6 +2258,11 @@ class SoundTest:
                 room=now.room if room is None else room,
             )
         )
+
+    def _record_no_more(self) -> None:
+        """For the next message, where something ended a recording of the check."""
+        if self._so_far is not None and self._so_far.place is None:
+            self._so_far = replace(self._so_far, recording=False, again="")
 
     def _show(self, so_far: SoFar) -> None:
         """Without a new message, which would be in the log twice."""

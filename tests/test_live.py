@@ -295,3 +295,11 @@ def test_level_bar_stays_within_its_ends() -> None:
     assert level_fraction(-200) == 0
     assert level_fraction(-50) == pytest.approx(0.5)
     assert level_fraction(3) == 1
+
+
+def test_says_whether_two_seconds_have_arrived() -> None:
+    view = LiveView(RATE)
+    view.add(noise(1.9), False)
+    assert not view.is_full
+    view.add(noise(0.1), False)
+    assert view.is_full

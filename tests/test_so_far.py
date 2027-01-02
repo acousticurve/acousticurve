@@ -100,6 +100,18 @@ def test_fans_that_were_as_loud_before_do_not_count_as_heard() -> None:
     assert "audible" not in check.fans()
 
 
+@pytest.mark.parametrize("silent_s", [0.5, 1.5, 2.0])
+def test_silence_before_the_first_sound_is_nothing_to_compare_with(
+    silent_s: float,
+) -> None:
+    before = recordings(Place(), DESK, 4)[0][: 2 * RATE].copy()
+    before[: int(silent_s * RATE)] = 0
+    check = Check(Place(), DESK, before)
+    check.full_speed()
+    assert check.ear.heard.rise_db is None
+    assert "How loud they are is known once they have stopped." in check.fans()
+
+
 @pytest.mark.parametrize("mic", [MEASUREMENT, DESK], ids=lambda m: m.kind)
 def test_a_rumble_is_not_called_air_before_the_background_is_known(mic: Mic) -> None:
     check = Check(Place(air=Air(-65)), mic)

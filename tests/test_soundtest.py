@@ -543,6 +543,8 @@ def test_a_room_with_the_guard_at_work_is_recorded_again() -> None:
     assert heard[ROOM : ROOM + 2] == [0, 0]
     assert [p.stage for p in pc.progress].count("flush") == 2
     assert not any("did not stop" in note for note in result.notes)
+    flushes = [p.so_far for p in pc.progress if p.stage == "flush"]
+    assert [so_far.recording for so_far in flushes if so_far] == [False, False]
 
 
 def test_a_pc_that_stays_warm_with_all_fans_off_ends_the_test() -> None:

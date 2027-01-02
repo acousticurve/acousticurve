@@ -203,3 +203,24 @@ def test_the_recordings_are_drawn_on_the_axis_of_the_live_line(window: Window) -
     assert full < room - 0.1, "louder is higher up"
     assert abs(now - room) < 0.05
     assert np.min(chart.peaks.down) > 0, "nothing is cut off"
+
+
+def test_a_background_that_the_heat_interrupts_is_forgotten(window: Window) -> None:
+    """The fans run at full speed again, and are not the room."""
+    window.tell("microphone", SoFar(recording=True))
+    window.hear(FULL[: 4 * RATE])
+    window.tell("flush", SoFar(full=FULL_SPEED))
+    window.tell("room", SoFar(full=FULL_SPEED))
+    window.tell("room", SoFar(recording=True, full=FULL_SPEED))
+    window.hear(ROOM[: 4 * RATE])
+    assert window.says("Airflow") == "No sign of air."
+    window.tell("flush", SoFar(full=FULL_SPEED))
+    before = window.says("Airflow")
+    assert before == "No strong low rumble.", "as before the background"
+    rumbling = FULL + 30 * ROOM
+    window.hear(rumbling[: 4 * RATE])
+    assert window.says("Airflow") == before
+    assert window.says("Fans").startswith("Clearly audible")
+    window.tell("room", SoFar(full=FULL_SPEED))
+    window.hear(FULL[: 2 * RATE])
+    assert "louder than" not in window.says("Fans"), "the fans are still slowing down"

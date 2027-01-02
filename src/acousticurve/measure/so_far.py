@@ -7,7 +7,7 @@ then this only says what is heard, and after it the words are those of judge_pla
 
 from collections import deque
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -33,6 +33,8 @@ _KEPT = 10
 _FEWEST = 3
 """Looks before anything is said about a rumble: gusts come and go."""
 _MOST_NAMED = 3
+_SILENCE_DB = -150.0
+"""No microphone that is on gets as quiet as this."""
 _RUMBLE_DB = 8.0
 """How far the lowest pitches stand above the middle ones. For simulated places with a
 microphone that hears them: up to 6 for fans, 15 with strong air, and 11 with an air
@@ -80,9 +82,12 @@ class Ear:
     """hear is called on the thread that listens, and the rest on the window's."""
 
     def __init__(self, before: Floats, rate: int) -> None:
-        """before: the last seconds before the fans were sped up."""
+        """before: the last seconds before the fans were sped up. It counts only if
+        there is sound in all of it."""
         self._rate = rate
-        self._before_db = _level(hear_moments(before, rate)) if np.any(before) else None
+        earlier = hear_moments(before, rate)
+        sounds = bool(np.min(earlier.fans_db) > _SILENCE_DB)
+        self._before_db = _level(earlier) if sounds else None
         self._full: deque[Moments] = deque(maxlen=_KEPT)
         self._room: deque[Moments] = deque(maxlen=_KEPT)
         self._into: deque[Moments] | None = None
@@ -96,6 +101,10 @@ class Ear:
 
     def hear_room(self) -> None:
         self._room = self._into = deque(maxlen=_KEPT)
+
+    def forget_room(self) -> None:
+        self._room = deque(maxlen=_KEPT)
+        self.heard = replace(self.heard, above_room_db=None, air=None)
 
     def rest(self) -> None:
         """The fans change their speed."""

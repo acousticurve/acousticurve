@@ -88,6 +88,10 @@ class LiveCheck:
             self._moved = True
             self._ear = Ear(np.zeros(self._rate), self._rate)
         if progress.stage != self._stage:
+            if progress.stage == "flush" and self._stage == "room":
+                # The PC got too warm, and the background begins again after it.
+                self._pause()
+                self._ear.forget_room()
             self._stage, self._since = progress.stage, self._clock()
             if progress.stage in ("place", "room"):
                 self._pause()
