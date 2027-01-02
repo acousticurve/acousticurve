@@ -82,17 +82,13 @@ def open_questions(session: Session) -> list[Facts]:
         questions.append(
             ("Is the input volume in Windows set to 100%?", "Microphone or Settings")
         )
-    if session.test_page().place is not None:
-        questions.append(
-            (
-                "The microphone barely picks up the fans. Move it?",
-                "Sound test",
-            )
-        )
+    if (test := session.test_page()).place is not None:
+        questions.append((f"{test.title}. Move the microphone?", "Sound test"))
     if (same_place := session.test_page().same_place) is not None:
         questions.append((same_place.fact, "Sound test"))
     if microphone.check is not None and microphone.check.place is not None:
-        questions.append(("Is there a better microphone position?", "Microphone"))
+        found = microphone.check.title
+        questions.append((f"{found}. Move the microphone?", "Microphone"))
     return [
         {"question": question, "page": page, "who_answers": _PERSON}
         for question, page in questions

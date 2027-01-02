@@ -1,7 +1,7 @@
 import QtQuick
 
 // Helps to find a better place for the microphone while the fans run at full speed.
-Panel {
+Column {
     id: panel
 
     required property var place
@@ -14,142 +14,149 @@ Panel {
     signal check
     signal goOn
 
-    height: words.height + 2 * Theme.px(24)
-
     onAdviceChanged: {
         if (visible && advice !== "")
             now.Accessible.announce(advice, Accessible.Polite);
     }
 
-    Column {
-        id: words
+    // Apart from what was found, or people think that the app hangs.
+    Notice {
+        message: ({
+                "mark": "unknown",
+                "fact": "",
+                "text": panel.place?.waits ?? ""
+            })
+        width: parent.width
+    }
 
-        width: parent.width - 2 * Theme.px(24)
-        x: Theme.px(24)
-        y: Theme.px(24)
+    Gap {
+        size: 16
+    }
 
-        Heading {
-            id: now
+    Panel {
+        height: words.height + 2 * Theme.px(24)
+        width: parent.width
 
-            text: panel.advice
-            width: parent.width
-        }
+        Column {
+            id: words
 
-        Gap {
-            size: 20
-        }
+            width: parent.width - 2 * Theme.px(24)
+            x: Theme.px(24)
+            y: Theme.px(24)
 
-        Track {
-            Accessible.name: `Fan noise compared with background noise: ${Math.round(100 * filled)}%. Good from ${Math.round(100 * limit)}%.`
-            Accessible.role: Accessible.Indicator
-            filled: panel.place?.share ?? 0
-            height: Theme.px(10)
-            ink: panel.good ? Theme.ok : Theme.data
-            limit: panel.place?.good_from ?? 0
-            width: parent.width
-        }
+            Heading {
+                id: now
 
-        Gap {
-            size: 12
-        }
-
-        Item {
-            height: far.height
-            width: parent.width
-
-            Small {
-                id: far
-
-                Accessible.ignored: true
-                text: "Background noise too loud"
+                text: panel.advice
+                width: parent.width
             }
 
-            Small {
-                Accessible.ignored: true
-                text: "Good"
-                x: (panel.place?.good_from ?? 0) * parent.width
-            }
-        }
-
-        Gap {
-            size: 20
-        }
-
-        Words {
-            text: panel.good ? `Press Check this position. The fans stop while the background noise is recorded for 10 seconds. ${panel.whenGood}` : "Start about 30 cm to the side of the case and point the microphone at it. Keep it out of the airflow of the intake and exhaust fans."
-            width: parent.width
-        }
-
-        Gap {
-            size: 8
-            visible: hint.visible
-        }
-
-        Words {
-            id: hint
-
-            text: panel.place?.hint ?? ""
-            visible: text !== ""
-            width: parent.width
-        }
-
-        Gap {
-            size: 8
-            visible: other.visible
-        }
-
-        Words {
-            id: other
-
-            color: Theme.ink2
-            text: "If you cannot move it, continue anyway. Quieter fans may then come out as \"Inconclusive\"."
-            visible: !panel.good && (panel.place?.can_go_on ?? false)
-            width: parent.width
-        }
-
-        Gap {
-            size: 8
-            visible: panel.alone
-        }
-
-        Words {
-            color: Theme.ink2
-            text: "If you cannot find a better position, press Stop the check. The sound test tells you if a position is not good enough."
-            visible: panel.alone
-            width: parent.width
-        }
-
-        Gap {
-            size: 8
-        }
-
-        Words {
-            color: Theme.ink2
-            text: panel.place?.waits ?? ""
-            width: parent.width
-        }
-
-        Gap {
-            size: 20
-        }
-
-        Row {
-            spacing: Theme.px(12)
-
-            Push {
-                anchors.verticalCenter: parent.verticalCenter
-                look: "primary"
-                text: "Check this position"
-
-                onClicked: panel.check()
+            Gap {
+                size: 20
             }
 
-            Push {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Continue anyway"
+            Track {
+                Accessible.name: `Fan noise compared with background noise: ${Math.round(100 * filled)}%. Good from ${Math.round(100 * limit)}%.`
+                Accessible.role: Accessible.Indicator
+                filled: panel.place?.share ?? 0
+                height: Theme.px(10)
+                ink: panel.good ? Theme.ok : Theme.data
+                limit: panel.place?.good_from ?? 0
+                width: parent.width
+            }
+
+            Gap {
+                size: 12
+            }
+
+            Item {
+                height: far.height
+                width: parent.width
+
+                Small {
+                    id: far
+
+                    Accessible.ignored: true
+                    text: "Background noise too loud"
+                }
+
+                Small {
+                    Accessible.ignored: true
+                    text: "Good"
+                    x: (panel.place?.good_from ?? 0) * parent.width
+                }
+            }
+
+            Gap {
+                size: 20
+            }
+
+            Words {
+                text: panel.good ? `Press Check this position. The fans stop while the background noise is recorded for 10 seconds. ${panel.whenGood}` : "Start about 30 cm to the side of the case and point the microphone at it. Keep it out of the airflow of the intake and exhaust fans."
+                width: parent.width
+            }
+
+            Gap {
+                size: 8
+                visible: hint.visible
+            }
+
+            Words {
+                id: hint
+
+                text: panel.place?.hint ?? ""
+                visible: text !== ""
+                width: parent.width
+            }
+
+            Gap {
+                size: 8
                 visible: other.visible
+            }
 
-                onClicked: panel.goOn()
+            Words {
+                id: other
+
+                color: Theme.ink2
+                text: "If you cannot move it, continue anyway. Quieter fans may then come out as \"Inconclusive\"."
+                visible: !panel.good && (panel.place?.can_go_on ?? false)
+                width: parent.width
+            }
+
+            Gap {
+                size: 8
+                visible: panel.alone
+            }
+
+            Words {
+                color: Theme.ink2
+                text: "If you cannot find a better position, press Stop the check. The sound test tells you if a position is not good enough."
+                visible: panel.alone
+                width: parent.width
+            }
+
+            Gap {
+                size: 20
+            }
+
+            Row {
+                spacing: Theme.px(12)
+
+                Push {
+                    anchors.verticalCenter: parent.verticalCenter
+                    look: "primary"
+                    text: "Check this position"
+
+                    onClicked: panel.check()
+                }
+
+                Push {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Continue anyway"
+                    visible: other.visible
+
+                    onClicked: panel.goOn()
+                }
             }
         }
     }

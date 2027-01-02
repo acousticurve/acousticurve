@@ -1644,7 +1644,7 @@ def test_looking_for_a_better_place(rig: Rig) -> None:
     session = rig.session
     assert session.test_page().place is None
     title, found = (
-        "The fans keep running while you move the microphone",
+        "The fans are too quiet at this position",
         "The fans are quiet.",
     )
     now = Place(
@@ -1661,7 +1661,10 @@ def test_looking_for_a_better_place(rig: Rig) -> None:
     assert (page.title, page.text) == (title, found)
     assert page.place is not None
     assert (page.place.advice, page.place.good_from) == (now.advice, 0.6)
-    assert "full speed" in page.place.waits and "1 more minute." in page.place.waits
+    assert page.place.waits == (
+        "The selected fans run at full speed on purpose until you press a button, for "
+        "1 more minute at most."
+    )
     assert rig.plan is not None and rig.plan.wishes is not None
     session.check_place()
     session.go_on_anyway()

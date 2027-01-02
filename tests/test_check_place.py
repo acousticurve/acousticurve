@@ -9,9 +9,11 @@ from fake_link import FakeMicrophone, Heat, simulated_fan
 from test_find_place import FAR, Person
 from test_soundtest import PC
 
+from acousticurve.analysis import Recording
 from acousticurve.audio.capture import MicrophoneError
 from acousticurve.dsp.airflow import Airflow
 from acousticurve.dsp.arrays import Floats
+from acousticurve.dsp.thresholds import Thresholds
 from acousticurve.fancontrol.model import Readings, TooWarmError
 from acousticurve.fancontrol.warmth import ended_by_heat
 from acousticurve.measure import soundtest
@@ -127,7 +129,11 @@ def test_a_webcam_in_the_air_of_a_fan_gives_the_fans_back(
 
 
 @pytest.mark.parametrize("alone", [True, False])
-def test_the_guide_says_at_once_that_nothing_is_stuck(pc: PC, alone: bool) -> None:
+def test_the_guide_says_at_once_what_was_found(
+    pc: PC, alone: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log too. And nothing looks stuck, as the fans are said to run on purpose."""
+    caplog.set_level("INFO")
     pc.microphone.near = FAR
     shown: list[Progress] = []
     person = Person(pc, pc.cancelled.set)
@@ -144,17 +150,72 @@ def test_the_guide_says_at_once_that_nothing_is_stuck(pc: PC, alone: bool) -> No
         with pytest.raises(SoundTestError, match=STOPPED):
             test.run(see, pc.cancelled)
     first = shown[0]
-    assert first.message == "The fans keep running while you move the microphone"
+    assert first.message == "The fans are too quiet at this position"
     assert first.detail.startswith(
-        "This is intended. They run at full speed until you press a button, for 10 "
-        "minutes at most. "
-    )
-    stop = "Stop the check." if alone else "Stop the test."
-    assert (
-        f"Check this position once the microphone has its new place, or {stop}"
-        in first.detail
+        "The check is finished, but this position is not good enough yet. Move the "
     )
     assert "At the last check, the fans were" in first.detail
+    assert "full speed" not in first.detail, "that is said apart from the result"
+    assert first.place is not None and first.place.minutes_left == 10
+    assert (
+        f"{first.message}. {first.detail} The selected fans run at full speed on "
+        "purpose until you press a button, for 10 more minutes at most."
+    ) in caplog.messages
+
+
+@pytest.mark.parametrize("alone", [True, False])
+def test_says_not_to_move_the_microphone_until_it_is_checked(
+    pc: PC, alone: bool
+) -> None:
+    """In every phase, also when a position is checked again or a noise spoiled the
+    recording, but not while people are to move it."""
+    shown: list[Progress] = []
+    person = Person(pc)
+    pc.microphone.near = FAR
+
+    def move() -> None:
+        pc.microphone.near = 1.0
+        person.wishes.put("check")
+
+    person.acts = [move]
+
+    def see(progress: Progress) -> None:
+        person.see(progress)
+        shown.append(progress)
+
+    test = pc.sound_test(person.wishes)
+    if alone:
+        test.check_place(see, pc.cancelled)
+    else:
+        test.run(see, pc.cancelled)
+    what = "check" if alone else "test"
+    still = f"Don't move the microphone until the {what} is finished."
+    first_fan = next((i for i, p in enumerate(shown) if p.fan), len(shown))
+    stages = ("microphone", "flush", "room")
+    checks = [p for p in shown[:first_fan] if p.stage in stages]
+    assert {p.stage for p in checks} == {*stages}
+    assert {p.message for p in checks} >= {"Checking this position"}
+    for progress in checks:
+        assert progress.detail.startswith(still) and progress.detail.count("move") == 1
+    others = [p for p in shown if p not in checks]
+    assert others and not any(still in p.detail for p in others)
+
+
+def test_a_recording_that_noise_spoiled_still_says_not_to_move_it(
+    pc: PC, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unspoiled = iter([False])
+
+    def first_spoiled(_recording: Recording, _th: Thresholds) -> bool:
+        return next(unspoiled, True)
+
+    monkeypatch.setattr(soundtest, "is_unspoiled", first_spoiled)
+    shown: list[Progress] = []
+    pc.sound_test(None).check_place(shown.append, pc.cancelled)
+    again = [p for p in shown if p.stage == "room" and "(repeat)" in p.message]
+    assert again
+    for progress in again:
+        assert progress.detail.startswith("Don't move the microphone until the check")
 
 
 def test_the_test_itself_still_goes_on_where_it_is_usable(pc: PC) -> None:

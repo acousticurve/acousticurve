@@ -116,6 +116,7 @@ def test_never_good_while_the_last_check_found_what_only_a_check_can_clear(
     assert not any(s.good or "good spot" in s.sentence for s in seen)
     assert "Check this position" in seen[-1].sentence
     assert ("out of the airflow" in seen[-1].sentence) == (finding == "perhaps air")
+    assert "Move" not in seen[-1].sentence, "people may have done that already"
 
 
 @pytest.mark.parametrize("finding", ["fans too quiet", "noisy room", "air unknown"])

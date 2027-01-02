@@ -556,6 +556,25 @@ def test_the_question_before_the_test_comes_into_sight(
         wait(100)
 
 
+@pytest.mark.parametrize("state", ["position-place", "place"])
+def test_why_the_fans_still_run_is_said_once_and_above_the_hints(
+    opened: Open, state: str
+) -> None:
+    window = opened(state)
+    window.view.resize(1100, 760)
+    window.refresh()
+    (why,) = [name for name in window.names() if "full speed" in name]
+    assert "on purpose until you press a button" in why
+    check = window.session.microphone_page().check
+    assert check is not None
+    place = window.session.test_page().place or check.place
+    assert place is not None
+    told, hint = (
+        window.find(name).mapToScene(QPointF()).y() for name in (why, place.advice)
+    )
+    assert told < hint
+
+
 def test_a_check_is_stopped_with_the_keyboard(opened: Open) -> None:
     window = opened("position-place")
     window.refresh()
@@ -721,7 +740,15 @@ def chart_of(window: Opened) -> QQuickItem:
 
 
 @pytest.mark.parametrize(
-    "state", ["position-full-speed", "position-running", "checked"]
+    "state",
+    [
+        "position-full-speed",
+        "position-cooling",
+        "position-running",
+        "same-place-running",
+        "room",
+        "checked",
+    ],
 )
 def test_all_that_the_check_has_heard_fits_without_scrolling(
     opened: Open, state: str

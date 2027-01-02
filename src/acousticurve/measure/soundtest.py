@@ -79,8 +79,8 @@ from .placement import (
     describe,
     is_turned_down,
     judge_place,
-    last_finding,
     louder_by_db,
+    not_good_enough,
     too_loud_text,
 )
 from .so_far import SoFar
@@ -172,14 +172,9 @@ _FLUSHING = (
     "The selected fans run at full speed for up to 2 minutes.",
 )
 
-_KEEP_RUNNING = "The fans keep running while you move the microphone"
-"""Without it, people think that the app hangs."""
+_CHECKING: tuple[Stage, ...] = "microphone", "flush", "room"
+"""The stages in which the position is checked, until it is accepted."""
 _SPEEDING_UP = "The fans are speeding up. This takes a few seconds."
-_INTENDED = (
-    "This is intended. They run at full speed until you press a button, for 10 minutes "
-    "at most. Press Check this position once the microphone has its new place, or Stop "
-    "the"
-)
 _LOUDER_ROOM = "The background noise is louder than when the position was checked."
 
 _TOO_FAST = (
@@ -321,6 +316,16 @@ def start_seconds(plan: SoundTestPlan) -> float:
     needed, and the room."""
     flush_s = _TYPICAL_FLUSH_S if plan.heard is None else 0.0
     return plan.countdown_s + flush_s + _TYPICAL_STOP_S + plan.room_s
+
+
+def on_purpose_text(minutes: int) -> str:
+    """Why the fans still run while people look for a better position. Without it, they
+    think that the app hangs."""
+    ending = "" if minutes == 1 else "s"
+    return (
+        "The selected fans run at full speed on purpose until you press a button, for "
+        f"{minutes} more minute{ending} at most."
+    )
 
 
 def check_seconds(plan: SoundTestPlan) -> tuple[float, float, float]:
@@ -548,6 +553,8 @@ class SoundTest:
         self._started = datetime.now()
         self._fans: list[Fan] = []
         self._only_place = False
+        self._checks_place = True
+        """Until the test goes on from there."""
         """Nothing comes after the microphone's position."""
         self._place: Placement | None = None
         """What the latest check of it found."""
@@ -865,6 +872,7 @@ class SoundTest:
         told = describe(as_hint(place), self._plan.microphone_kind)
         notes[:0] = told[1:] if place.verdict == "good" else told
         self._tell_heard()
+        self._checks_place = False
         return room
 
     def _tell_heard(self) -> None:
@@ -1019,10 +1027,7 @@ class SoundTest:
         assert self._samples is not None
         kind = self._plan.microphone_kind
         hint = as_hint(place)
-        intended = f"{_INTENDED} {'check' if self._only_place else 'test'}."
-        texts = (intended, reason, last_finding(hint, kind))
-        found = " ".join(text for text in texts if text)
-        _logger.info("Waiting for a better microphone position. %s", found)
+        title, found = not_good_enough(hint, kind, reason)
         guide = PlaceGuide(room.samples, self._samples[1], kind, hint.findings)
         while not wishes.empty():
             wishes.get()
@@ -1030,8 +1035,9 @@ class SoundTest:
         # Slow fans are quiet anywhere, so there is no advice before they are fast.
         minutes = math.ceil((until - self._clock()) / 60)
         can_go_on = not self._only_place and place.can_go_on
+        _logger.info("%s. %s %s", title, found, on_purpose_text(minutes))
         early = Place(_SPEEDING_UP, 0.0, False, can_go_on, "", minutes)
-        self._tell("place", _KEEP_RUNNING, found, place=early)
+        self._tell("place", title, found, place=early)
         self._settle(fans)
         said = ""
         while self._clock() < until:
@@ -1048,7 +1054,7 @@ class SoundTest:
                 now.hint,
                 math.ceil((until - self._clock()) / 60),
             )
-            self._tell("place", _KEEP_RUNNING, found, place=shown)
+            self._tell("place", title, found, place=shown)
             samples, _ = self._watched(lambda: self._microphone.record(_GUIDE_PART_S))
             guide.add(samples, is_clipped(samples))
             if not wishes.empty():
@@ -1069,7 +1075,7 @@ class SoundTest:
         self._tell(
             "microphone",
             "Checking this position",
-            "Stay quiet and leave the microphone where it is.",
+            "The fans and the background noise are recorded again.",
         )
         self._settle(fans)
         full, loud, rate = self._hear_full_speed(fans)
@@ -2217,6 +2223,10 @@ class SoundTest:
     ) -> None:
         """turning: the name of who is heard, if it is more than one fan."""
         self._tell_phase(stage, turning or ("" if fan is None else fan.name))
+        if self._checks_place and stage in _CHECKING:
+            what = "check" if self._only_place else "test"
+            still = f"Don't move the microphone until the {what} is finished."
+            detail = f"{still} {detail}"
         # Each speed has a line of its own once it is recorded, and so has each advice.
         if stage not in ("countdown", "place") and (stage != "step" or detail):
             _logger.info("%s", f"{message}. {detail}".strip())

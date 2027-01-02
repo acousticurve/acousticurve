@@ -25,7 +25,7 @@ from acousticurve.measure.placement import (
     describe,
     is_better,
     judge_place,
-    last_finding,
+    not_good_enough,
 )
 
 SEEDS = range(2)
@@ -171,10 +171,73 @@ def test_everything_that_limits_a_place_is_said_with_what_to_do() -> None:
     loud, uneven, narrow = advise(found, "webcam")
     assert "lower its input volume" in loud
     assert "intermittent noise" in uneven and "Stay quiet" in uneven
-    guide = last_finding(found, "webcam")
-    assert guide.startswith("At the last check, the fans were ")
-    assert loud in guide and uneven in guide
-    assert narrow not in guide, "no other place changes that"
+    assert "kHz" in narrow
+
+
+@pytest.mark.parametrize(
+    ("findings", "title", "to_do"),
+    [
+        (
+            ("air", "too loud"),
+            "Air is blowing on the microphone",
+            "Move the microphone to the side, out of the airflow, then check again.",
+        ),
+        (
+            ("perhaps air", "fans too quiet"),
+            "Air may be blowing on the microphone",
+            "Move the microphone to the side, out of the airflow, then check again.",
+        ),
+        (
+            ("too loud", "noisy room"),
+            "The sound is too loud for the microphone",
+            (
+                "Lower the microphone's input volume in Windows' sound settings, then "
+                "check again."
+            ),
+        ),
+        (
+            ("noisy room", "uneven sound"),
+            "The background noise is too loud",
+            (
+                "Turn off what makes a steady noise, such as an air conditioner, a "
+                "heater or another PC, then check again."
+            ),
+        ),
+        (
+            ("fans too quiet", "no tones"),
+            "The fans are too quiet at this position",
+            "Move the webcam closer to the PC.",
+        ),
+    ],
+)
+def test_a_bad_position_is_told_with_the_result_first(
+    findings: tuple[Finding, ...], title: str, to_do: str
+) -> None:
+    """Then that the check is over, the one thing to do, and what was measured."""
+    place = replace(
+        judged(Place()), verdict="not usable", stands_out_db=5.0, findings=findings
+    )
+    told, text = not_good_enough(place, "webcam")
+    assert told == title
+    over = "The check is finished, but this position is not good enough yet."
+    moved = "If you have already moved the microphone, press Check this position."
+    assert text.startswith(
+        f"{over} {to_do} {moved} At the last check, the fans were 5 dB louder than "
+        "the background noise."
+    )
+    _, text = not_good_enough(place, "webcam", "Something else is louder now.")
+    assert text.startswith(f"{over} Something else is louder now. {to_do}")
+
+
+def test_what_air_adds_is_not_taken_for_the_fans() -> None:
+    some = replace(judged(Place()), stands_out_db=21.0)
+    _, windy = not_good_enough(replace(some, findings=("perhaps air",)), "webcam")
+    assert windy.endswith(
+        "were 21 dB louder than the background noise. Air can raise this value."
+    )
+    quiet = replace(some, stands_out_db=5.0, findings=("fans too quiet",))
+    _, text = not_good_enough(quiet, "webcam")
+    assert text.endswith("Aim for 15 dB or more.") and "Air" not in text
 
 
 def test_in_moving_air_the_only_advice_is_to_get_out_of_it() -> None:
@@ -188,7 +251,7 @@ def test_in_moving_air_the_only_advice_is_to_get_out_of_it() -> None:
     told = advise(as_hint(found), "webcam")
     assert len(told) == len(found.findings), "every one is said"
     assert "out of the airflow, then check again" in told[0]
-    for text in (*told, last_finding(as_hint(found), "webcam")):
+    for text in (*told, *not_good_enough(as_hint(found), "webcam")):
         assert "volume" not in text and "further away" not in text
         assert "closer" not in text
     assert "volume" not in " ".join(describe(as_hint(found), "webcam"))
@@ -199,6 +262,6 @@ def test_too_loud_and_too_quiet_at_once_do_not_contradict_each_other() -> None:
     some = judged(Place())
     findings: tuple[Finding, ...] = ("too loud", "fans too quiet")
     both = replace(some, verdict="usable", stands_out_db=8.0, findings=findings)
-    for text in (" ".join(advise(both, "webcam")), last_finding(both, "webcam")):
-        assert "Lower its input volume" in text
+    for text in (*advise(both, "webcam")[:1], not_good_enough(both, "webcam")[1]):
+        assert "input volume in Windows" in text
         assert "further away" not in text and "closer" not in text
