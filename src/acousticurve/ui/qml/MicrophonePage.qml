@@ -239,6 +239,17 @@ PageFrame {
                     }
                 }
 
+                Statement {
+                    message: ({
+                            "mark": "unknown",
+                            "fact": "",
+                            "text": page.microphone.hint
+                        })
+                    small: true
+                    visible: page.microphone.hint !== ""
+                    width: parent.width
+                }
+
                 LevelBar {
                     highest: page.microphone.highest ?? -1
                     level: page.microphone.level ?? 0

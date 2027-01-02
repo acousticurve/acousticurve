@@ -72,7 +72,7 @@ def open_questions(session: Session) -> list[Facts]:
     questions: list[tuple[str, str]] = []
     fans, microphone = session.fans_page(), session.microphone_page()
     if fans.water == "ask":
-        questions.append(("Is the CPU water-cooled?", "Fans"))
+        questions.append(("Does the PC have water cooling?", "Fans"))
     cooling = session.cooling_page()
     if cooling.gpu == "ask":
         questions.append(("Does the PC have a separate GPU?", "Cooling test"))
@@ -104,6 +104,7 @@ def fans(session: Session) -> Facts:
     if found is None:
         return {"fans": [], "why_none": session.fancontrol_waits_for()}
     chosen = {row.identifier for row in _rows(session) if row.ticked}
+    pumps = {row.identifier for row in session.fans_page().maybe_pumps}
     listed: list[Facts] = []
     for fan in found.fans:
         listed.append(
@@ -115,7 +116,7 @@ def fans(session: Session) -> Facts:
                 else now.percent.get(fan.identifier),
                 "speed_rpm": None if now is None else now.rpm.get(fan.identifier),
                 "selected_in_window": fan.identifier in chosen,
-                "may_be_a_pump": fan.maybe_pump,
+                "may_be_a_pump": fan.identifier in pumps,
                 "can_be_requested": session.may_be_tested(fan.identifier),
                 "in_cooling_test": fan.identifier in session.cooling_fans(),
             }

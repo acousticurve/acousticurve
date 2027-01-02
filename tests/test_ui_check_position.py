@@ -84,7 +84,7 @@ def test_what_keeps_a_test_from_starting_keeps_the_check_too(rig: Rig) -> None:
     rig.connected(answer=False)
     rig.listen()
     rig.session.show("microphone")
-    why = "Answer the question about your CPU cooler on the Fans page first."
+    why = "Answer the question about water cooling on the Fans page first."
     there = Next("Go to the Fans page", why)
     assert panel(rig).next == rig.session.microphone_page().next == there
     rig.session.check_position()

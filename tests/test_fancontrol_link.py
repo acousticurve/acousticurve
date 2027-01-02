@@ -435,13 +435,38 @@ def test_an_unticked_pump_that_stops_with_a_ticked_fan_ends_the_test(
     setup.assert_given_back()
 
 
-def test_a_pump_by_name_ends_the_test_also_on_a_cpu_cooled_with_air(
+def test_without_water_a_fan_on_a_pump_header_may_rest_like_any_other(
     setup: Setup, clock: Clock
 ) -> None:
+    """Many boards have such headers, and a normal fan hangs there."""
     setup.link.begin([EXHAUST], 0, air_cooled=True)
     setup.fake.set_value(PUMP_SPEED, 0.0)
-    with pytest.raises(FanControlError, match="Cooler stopped"):
-        look_for(setup, clock, 10)
+    look_for(setup, clock, 20)
+    assert setup.link.read().standing == ("Cooler",)
+
+
+def test_without_water_a_speed_named_after_a_pump_may_rest_too(
+    tmp_path: Path, clock: Clock
+) -> None:
+    setup = Setup(tmp_path, with_controls(control(EXHAUST, "Exhaust")))
+    setup.fake.add(Sensor("/ec/fan/0", "Rpm", "Pump Fan", "Some Board", 900.0))
+    setup.link.begin([EXHAUST], 0, air_cooled=True)
+    setup.fake.set_value("/ec/fan/0", 0.0)
+    look_for(setup, clock, 20)
+    assert setup.link.read().standing == ("Some Board Pump Fan",)
+
+
+def test_tells_of_a_pump_that_fancontrol_only_shows(tmp_path: Path) -> None:
+    """Nobody can select it, but an answer about water cooling counts for it too."""
+    setup = Setup(tmp_path)
+    assert setup.link.pump_speeds() == [], "the header's own speed is no second pump"
+    for number, (name, rpm) in enumerate(
+        (("Pump", 2500.0), ("Pump 2", 0.0), ("Fan", 900.0))
+    ):
+        sensor = Sensor(f"/usb/cooler/fan/{number}", "Rpm", name, "Some Cooler", rpm)
+        setup.fake.add(sensor)
+    setup.fake.add(Sensor("/gpu-x/0/fan/3", "Rpm", "GPU Pump", "Card", 2000.0))
+    assert setup.link.pump_speeds() == ["/usb/cooler/fan/0"]
 
 
 def test_a_cpu_fan_that_fancontrol_only_shows_may_be_a_pump(

@@ -59,10 +59,8 @@ PageFrame {
     Question {
         answer: page.fans.water
         message: page.fans.pump_note ?? page.nothing
-        no: "No, air-cooled"
         visible: page.fans.pump_note ? true : false
         width: parent.width
-        yes: "Yes, water-cooled"
 
         onAnswered: answer => page.actions.answer_water(answer)
     }

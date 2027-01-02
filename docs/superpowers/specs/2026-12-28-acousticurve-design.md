@@ -185,7 +185,15 @@ chosen microphone live. No fan is moved.
 
 ### 8.1 Recording
 
-- List only WASAPI input devices, with a Refresh button (PortAudio must be restarted to see new devices).
+- List only WASAPI input devices, with a Refresh button (PortAudio must be restarted to see new devices). Windows tells when
+  a device comes or goes (audio-hotplug), but not which. The app therefore compares Windows' active capture devices by
+  their identifiers (pycaw), without PortAudio.
+  - No microphone open: PortAudio is restarted, and only the list changes.
+  - Listening, and the Microphone page is open: PortAudio is restarted only if the set of microphones changed. The same
+    microphone is then opened again with its settings, and the page keeps its text and level meanwhile.
+  - Listening on another page, a sound test or a position check: later, when one of the two above is true.
+  - The comparison is not possible: nothing is interrupted, and the page asks for a press on Refresh.
+  - Recording the sensors does not matter, as it needs no microphone.
 - Open in exclusive mode, because Windows' noise suppression removes exactly the steady noise being measured. If that
   fails, use shared mode with a visible warning. The profile records which was used. (Windows' RAW shared mode would be
   better than plain shared, but the released `sounddevice` 0.5.6 cannot request it.)
@@ -494,7 +502,7 @@ reads it, **never changes it**, and speaks up only where a setting changes what 
 
 **Built for ordinary PCs.** **[owner, 2026-12-28]** The usual case is FanControl as it installs itself: its own sensor sources,
 a few mainboard fans, one graphics card or none. That case has to work without a setting, and
-with one question only: whether water cools the CPU. The app has no code
+with one question only: whether the PC has water cooling. The app has no code
 for a particular plugin, tool or mainboard. The PC it is developed on is unusual (plugins, own scripts, sources turned off) and is
 an example of what must not break the app, not of what to build for.
 
@@ -536,13 +544,17 @@ follows a ticked fan**, by a sync, a mix or a sensor made from it, would stop wi
 had at the start, a possible pump too. If that speed is unknown, or the app cannot tell what the fan follows, the test does
 not start.
 
-A pump can hang on a header with any name. The Fans page asks if water cools the CPU, and no header is ticked before
-the answer. Air ticks all but possible pumps by name and a graphics card's fans, water ticks none. The answer counts for the
-fans that were there when it was given; another one asks again.
+A pump can hang on a header with any name. The Fans page asks if the PC has water cooling, and no header is ticked before
+the answer. "No" ticks all but a graphics card's fans, "yes" ticks none. The answer counts for the
+fans that were there when it was given; another one asks again. Until 0.1.2 the question was only about the CPU, and headers
+with "pump" in their name stayed possible pumps after a "no". Many boards have such headers, with normal fans on them, so
+since 0.1.3 **[owner, 2027-01-02]** it is about the whole PC, and after a "no" no name speaks of a pump, in the window and in
+the link (`without_water`). The settings keep which possible pumps a "no" was about (`not_pumps`). Any other asks again, also
+one whose speed FanControl only shows. So an old "no" is asked about once more where there is such a name.
 
 Two connectors can also run alike without FanControl knowing. So every speed that FanControl shows is watched, by its number
 where nobody paired it, rather too many than too few. If one that turned stands still for 10 s, the test ends if it could be
-a pump by name; names of a CPU cooler count too unless people have said that air cools the CPU. For any other, the ticked
+a pump by name, or has the name of a CPU cooler, unless people have said that there is no water cooling. For any other, the ticked
 fans run at full speed: if it turns again with them, the test ends; if not, it stopped by itself, the test goes on without
 watching it, and a note says so. Two cases cannot be told from a second fan on the same connector, and get a note: a sensor
 that shows the same rpm as a ticked fan before the test and at full speed, as boards show one fan through two chips; and,

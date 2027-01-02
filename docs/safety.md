@@ -26,12 +26,16 @@ fan has to stop. Most of this page applies to both tests. [The cooling test](#th
   count if they are lower.
 - A second small program, the [safety helper](#the-safety-helper), must be running and connected to FanControl. If it
   doesn't start, neither does the test.
-- Anything with "pump" in its name is not selected. The app has no other way to recognise a pump.
-- A pump can be connected to a header with any name, so the Fans page asks: "Is your CPU water-cooled?" No fans are
-  selected until you answer. If it is air-cooled, everything except possible pumps and GPU fans is selected. If it is
-  water-cooled, nothing is selected and you choose the fans yourself. The app remembers your answer, and you can change
-  it on the same page. It asks again when a new fan appears in FanControl. This also applies when you continue an
-  earlier test: with water cooling, only fans that you have selected again are tested.
+- A pump can be connected to a header with any name, so the Fans page asks: "Does your PC have water cooling?" This is
+  about the whole PC, not only the CPU. No fans are selected until you answer.
+- **If you answer Yes**, nothing is selected and you choose the fans yourself. Anything with "pump" in its name is listed
+  separately as a possible pump. The app has no other way to recognise one. When you continue an earlier test, only fans
+  that you have selected again are tested.
+- **If you answer No**, there is no pump to protect. All fans except GPU fans are selected, and a fan on a header with
+  "pump" in its name is treated like any other. So only answer No if nothing in your PC is water-cooled.
+- The app remembers your answer, and you can change it on the same page. It asks again when a new fan appears in
+  FanControl, or when something has "pump" in its name that your No was not about. Up to version 0.1.2, the question was
+  only about the CPU, so the app asks once more if it finds such a name.
 
 ## During the test
 
@@ -106,8 +110,9 @@ app can't detect it.
 
 Fans you didn't select keep following your own curves and never run slower than those curves ask for. To avoid constant
 speed changes, each one also stays at the highest speed its curve has set since the test began. This is done in the
-copied config too. The app doesn't change anything about fans with "pump" in their name, fans without a curve, manually
-controlled fans and fans whose curve is set in RPM.
+copied config too. The app doesn't change anything about fans without a curve, manually controlled fans and fans whose
+curve is set in RPM. Unless you have said that your PC has no water cooling, it also leaves fans with "pump" in their name
+alone.
 
 **A fan or pump can be set to follow another fan** in FanControl, for example with a Sync curve. If it followed a
 selected fan, it would stop as well. The app therefore never lets it run slower than it did when the test began, even if
@@ -118,8 +123,8 @@ doesn't show its speed, or the app can't work out what it follows, the test does
 monitors every speed sensor in FanControl, even ones that aren't paired with a fan. If a fan you didn't select was
 running before the test and is stopped for 10 seconds, what happens depends on its name:
 
-- **It could be a pump**, because "pump" is in its name: the test stops. If you haven't said that your CPU is
-  air-cooled, this also applies to names with "CPU", "AIO", "water", "liquid" or "cooler".
+- **It could be a pump**, because its name contains "pump", "CPU", "AIO", "water", "liquid" or "cooler": the test stops.
+  If you have said that your PC has no water cooling, these names don't matter, and the next point applies to all fans.
 - **Any other fan** may have stopped by itself, because some motherboards stop fans when the PC is cool. All selected
   fans then run at full speed. If the fan starts again together with them, it is linked and the test stops. If not, the
   test continues without monitoring it, and the results mention it.
@@ -127,7 +132,7 @@ running before the test and is stopped for 10 seconds, what happens depends on i
 **In two cases the app can't tell whether a second fan is linked**, so the test continues and the results mention it.
 The first is a speed sensor that always shows the same RPM as a selected fan, because some motherboards list one fan
 twice. The second is a selected fan that isn't paired with its speed sensor in FanControl: the app then assumes that a
-sensor that speeds up with it belongs to it. If your CPU is water-cooled, pair all fans in FanControl first.
+sensor that speeds up with it belongs to it. If your PC has water cooling, pair all fans in FanControl first.
 
 If a fan is stopped by its own curve, the app leaves it alone, unless it could be a pump. None of this works for fans
 without an RPM reading. GPU fans are not checked, because the GPU stops them by itself.
@@ -365,7 +370,8 @@ created, and the results page tells you to open AcoustiCurve yourself after a re
   short time, even with all fans at 100%. The cooler is still hot then, and fans can't cool it quickly enough. CPUs slow
   themselves down at their maximum temperature. If you want more distance to it, set a lower limit.
 - **Unsaved changes in FanControl** are lost when the test starts. Save them first.
-- **A pump that you select.** The app treats it as a fan and stops it for minutes at a time.
+- **A pump that you select, or a wrong answer about water cooling.** If you answer No although there is a pump, the app
+  treats it as a fan and stops it for minutes at a time.
 - **Parts that aren't monitored.** The app monitors the CPU, GPU, RAM, drives and the sensors your own curves use, as
   long as FanControl shows them. By default, FanControl only reads drives once a minute. The cooling test also protects
   every motherboard sensor that has a limit. The voltage regulators (VRM) and the chipset of an Intel board have one from

@@ -1,0 +1,13 @@
+from comtypes import IUnknown
+
+class IMMDevice(IUnknown):
+    def GetId(self) -> str: ...
+
+class IMMDeviceCollection(IUnknown):
+    def GetCount(self) -> int: ...
+    def Item(self, nDevice: int) -> IMMDevice: ...
+
+class IMMDeviceEnumerator(IUnknown):
+    def EnumAudioEndpoints(
+        self, dataFlow: int, dwStateMask: int
+    ) -> IMMDeviceCollection: ...

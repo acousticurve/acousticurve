@@ -1,8 +1,10 @@
 """A cooling test's result as answers: which fan keeps which part cool."""
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import wraps
+from typing import Concatenate
 
 from ..curves.few_cores import OnFewCores, on_few_cores
 from ..fancontrol.board import is_board
@@ -48,6 +50,28 @@ _NO_MARK = -1.0
 """Along the bar of a temperature without a limit."""
 _COOLER_C = 2.0
 """So far below every limit, slower fans make a difference that people hear."""
+
+
+def _once[**P, T](
+    calculate: Callable[Concatenate[CoolingResult, P], T],
+) -> Callable[Concatenate[CoolingResult, P], T]:
+    """Remembers the answers about the last result. The window asks 30 times a second,
+    and a result never changes: the test makes a new one for each step."""
+    last: tuple[CoolingResult, dict[object, T]] | None = None
+
+    @wraps(calculate)
+    def answer_for(result: CoolingResult, *args: P.args, **options: P.kwargs) -> T:
+        nonlocal last
+        known = last
+        if known is None or known[0] is not result:
+            answers: dict[object, T] = {}
+            last = known = (result, answers)
+        question = (args, tuple(sorted(options.items())))
+        if question not in known[1]:
+            known[1][question] = calculate(result, *args, **options)
+        return known[1][question]
+
+    return answer_for
 
 
 @dataclass(frozen=True)
@@ -129,6 +153,7 @@ def is_whole(result: CoolingResult) -> bool:
     return not open_steps(result.plan, result)
 
 
+@_once
 def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFinding:
     """spins_at: the slowest speed at which it surely spins. The test runs it no slower,
     but a speed that it left out is noted as it was planned."""
@@ -423,6 +448,7 @@ _ONLY_ALL_CORES = (
 )
 
 
+@_once
 def few_cores_message(result: CoolingResult, *, fahrenheit: bool) -> Message | None:
     """If a few busy cores get the CPU to its limit, whatever the fans do. Or if nobody
     knows, as they were stopped below the limit of now."""
@@ -485,6 +511,7 @@ def busy_cores(count: int) -> str:
     return "1 busy core" if count == 1 else f"{count} busy cores"
 
 
+@_once
 def notes(result: CoolingResult, *, fahrenheit: bool = False) -> tuple[str, ...]:
     found = [
         note

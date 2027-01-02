@@ -101,7 +101,17 @@ analysis = Analysis(
         "anyio._backends._asyncio",
     ],
     # Leave numpy and scipy whole: scipy does not load without even numpy.f2py.
-    excludes=["_pytest", "pip", "pytest", "setuptools", "tkinter"],
+    # comtypes.client would write into the app's folder. Nobody uses it here, or psutil.
+    excludes=[
+        "_pytest",
+        "comtypes.client",
+        "comtypes.gen",
+        "pip",
+        "psutil",
+        "pytest",
+        "setuptools",
+        "tkinter",
+    ],
 )
 analysis.binaries = [entry for entry in analysis.binaries if is_used(entry)]
 analysis.datas = [entry for entry in analysis.datas if is_used(entry)]

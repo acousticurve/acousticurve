@@ -10,6 +10,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from ..audio.devices import InputDevice, list_inputs, refresh_inputs
+from ..audio.hotplug import DeviceWatch
 from ..audio.recorder import Recorder
 from ..dsp.thresholds import Thresholds
 from ..fancontrol import link as fancontrol
@@ -97,6 +98,7 @@ def real_services(folder: Path) -> Services:
     return Services(
         list_microphones=list_inputs,
         refresh_microphones=refresh_inputs,
+        watch_microphones=lambda changed: DeviceWatch(changed).end,
         open_microphone=_open_microphone,
         connect=connect,
         run_sound_test=_run_sound_test,

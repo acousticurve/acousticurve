@@ -30,6 +30,7 @@ from acousticurve.measure.cooling import (
 )
 from acousticurve.measure.cooling_model import CoolingResult
 from acousticurve.measure.cooling_store import load_cooling
+from acousticurve.measure.drift import Drift
 from acousticurve.measure.model import SoundTestResult
 from acousticurve.sensors.recorder import Recorder
 from acousticurve.settings import Settings, save_settings
@@ -231,6 +232,17 @@ def test_from_the_cooling_test_to_the_new_config(window: Window) -> None:
     of_app = OwnConfigs(window.folder / OWN_CONFIGS).sensors_of(used)
     assert of_app and {*of_app} == now.keys() - earlier.keys()
     assert window.pc.fake.config.read_bytes() == before
+
+
+def test_the_page_of_a_finished_test_is_calculated_once(
+    window: Window, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window asks for it 30 times a second. With the result of a PC with many
+    temperatures that took all of a processor core."""
+    window.run()
+    first = window.session.cooling_page()
+    monkeypatch.delattr(Drift, "of")
+    assert window.session.cooling_page() == first
 
 
 @pytest.mark.parametrize("why", UNSEEN_CARDS)

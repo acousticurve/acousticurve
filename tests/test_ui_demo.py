@@ -56,7 +56,8 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         until(session, lambda: session.microphone_page().state == "off", 5)
         session.start_microphone()
         until(session, lambda: session.microphone_page().next.enabled, 20)
-        session.tick("demo/top", False)
+        for fan in ("demo/top", "demo/pump", "demo/chassis"):
+            session.tick(fan, False)
         until(session, lambda: session.test_page().next.enabled, 5)
         session.start_test()
         until(session, lambda: not session.testing, 240)
@@ -252,11 +253,11 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "unplugged": (lambda s: s.microphone_page().can_retry, True),
     "fans": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("ask", "Answer the question about your CPU cooler first."),
+        ("ask", "Answer the question about water cooling first."),
     ),
     "fans-air": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),
-        ("no", "4 fans, about 25 to 55 minutes"),
+        ("no", "6 fans, about 40 to 85 minutes"),
     ),
     "fans-water": (
         lambda s: (s.fans_page().water, s.fans_page().next.note),

@@ -38,9 +38,12 @@ class Settings:
     every time, because any program can change that."""
     colours: Colours = "windows"
     water_cooled: bool | None = None
-    """What people said of their CPU's cooler. None until they were asked."""
+    """Whether there is water cooling in the PC. None until people were asked."""
     water_fans: tuple[str, ...] = ()
     """The fans that were there then, by identifier. Another one asks again."""
+    not_pumps: tuple[str, ...] = ()
+    """What a "no" was about although its name speaks of a pump. Anything else with such
+    a name asks again, also after a "no" of 0.1.2, which was only about the CPU."""
     has_gpu: bool | None = None
     """What people said of a separate one. None until they had to be asked."""
     gpu_sensor: str = ""
@@ -69,7 +72,7 @@ def load_settings(path: Path) -> Settings:
         return Settings()
     values: dict[object, object] = dict(data)
     calibration = values.get("calibration_file")
-    water, fans = values.get("water_cooled"), values.get("water_fans")
+    water = values.get("water_cooled")
     gpu = values.get("has_gpu")
     sensor = values.get("gpu_sensor")
     return Settings(
@@ -77,7 +80,8 @@ def load_settings(path: Path) -> Settings:
         calibration if isinstance(calibration, str) else None,
         _colours(values.get("colours")),
         water if isinstance(water, bool) else None,
-        tuple(f for f in fans if isinstance(f, str)) if isinstance(fans, list) else (),
+        _identifiers(values.get("water_fans")),
+        _identifiers(values.get("not_pumps")),
         gpu if isinstance(gpu, bool) else None,
         sensor if isinstance(sensor, str) else "",
         values.get("assistants") is True,
@@ -103,6 +107,13 @@ def save_settings(settings: Settings, path: Path) -> None:
 def _integer(digits: str) -> int | float:
     """Python refuses to read or to convert one that is absurdly long."""
     return int(digits) if len(digits) < 20 else math.inf
+
+
+def _identifiers(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+    entries: list[object] = list(value)
+    return tuple(entry for entry in entries if isinstance(entry, str))
 
 
 def _colours(value: object) -> Colours:

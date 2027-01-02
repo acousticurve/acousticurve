@@ -179,7 +179,7 @@ def test_the_window_answers(rig: Rig) -> None:
     session = rig.open("fans")
     status = rig.found("get_status")
     assert status["window_open"] is True
-    assert "water-cooled" in str(status["open_questions"])
+    assert "water cooling" in str(status["open_questions"])
     fans = rig.found("list_fans")["fans"]
     assert session.found is not None and isinstance(fans, list)
     assert [f["id"] for f in fans] == [f.identifier for f in session.found.fans]

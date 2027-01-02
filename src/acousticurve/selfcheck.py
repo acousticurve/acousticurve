@@ -12,6 +12,7 @@ import numpy as np
 
 from .analysis import Recording, Step, analyse_fan, record
 from .audio.devices import list_inputs
+from .audio.hotplug import DeviceWatch
 from .dsp.arrays import Floats
 
 _logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ def self_check() -> int:
     if on_windows:
         passed.append(_check("window", _window))
         passed.append(_check("microphones", _microphones))
+        passed.append(_check("new microphones", _new_microphones))
     passed.append(_check("analysis", _analysis))
     passed.append(_check("maximum temperatures", _maximums))
     passed.append(_check("MCP server", _mcp_server))
@@ -70,6 +72,15 @@ def _window() -> str:
 
 def _microphones() -> str:
     return ", ".join(device.name for device in list_inputs()) or "none found"
+
+
+def _new_microphones() -> str:
+    watch = DeviceWatch(lambda changed: None)
+    works = watch.works()
+    watch.end()
+    if not works:
+        raise OSError("Windows does not tell when one is plugged in")
+    return "noticed"
 
 
 def _maximums() -> str:

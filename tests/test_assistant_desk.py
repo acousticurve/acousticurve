@@ -337,9 +337,9 @@ def test_an_open_question_is_seen_but_cannot_be_answered(reach: Reach) -> None:
     session = reach("fans")
     let_in(session)
     questions = ask(session, "status")["open_questions"]
-    assert "water-cooled" in str(questions)
+    assert "Does the PC have water cooling?" in str(questions)
     text = refused(session, "request-sound-test", **SOUND)
-    assert "Answer the question about your CPU cooler on the Fans page" in text
+    assert "Answer the question about water cooling on the Fans page" in text
     tries: tuple[Mapping[str, object], ...] = (
         {"water": "no"},
         {"answer": "no", "fans": ["demo/pump"]},
@@ -377,12 +377,35 @@ def test_only_the_person_can_name_the_sensor_of_the_gpu(reach: Reach) -> None:
 def test_a_fan_that_may_be_a_pump_needs_the_person(reach: Reach) -> None:
     session = reach("before")
     let_in(session)
-    assert "AIO pump" in refused(session, "request-sound-test", fans=["demo/pump"])
     session.tick("demo/top", False)
-    assert "Top exhaust" in refused(session, "request-sound-test", fans=["demo/top"])
+    said = refused(session, "request-sound-test", fans=["demo/top"])
+    assert "Top exhaust" in said and "deselected" in said and "pump" not in said
     session = reach("fans-water")
     let_in(session)
     assert "Rear exhaust" in refused(session, "request-sound-test", **SOUND)
+    said = refused(session, "request-sound-test", fans=["demo/pump"])
+    assert "System Fan 5 / Pump" in said and "This may be a pump" in said
+
+
+@pytest.mark.parametrize(
+    ("state", "pumps"),
+    [
+        ("fans", ["demo/pump", "demo/chassis"]),
+        ("fans-water", ["demo/pump", "demo/chassis"]),
+        ("fans-air", []),
+    ],
+)
+def test_an_assistant_hears_of_a_possible_pump_as_the_window_does(
+    reach: Reach, state: str, pumps: list[str]
+) -> None:
+    session = reach(state)
+    let_in(session)
+    listed = ask(session, "fans")["fans"]
+    assert isinstance(listed, list)
+    fans: list[dict[str, object]] = listed
+    assert [fan["id"] for fan in fans if fan["may_be_a_pump"]] == pumps
+    asked_for = {fan["id"] for fan in fans if fan["can_be_requested"]}
+    assert ("demo/pump" in asked_for) is (state == "fans-air")
 
 
 # What the app refuses to a person, it refuses to an assistant

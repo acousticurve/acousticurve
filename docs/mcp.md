@@ -25,7 +25,7 @@ else, copy the setup again.
 | read your saved results | start a sound test | set a fan speed |
 | see your fans, their speeds and the temperatures | start a cooling test | switch off the overheat protection |
 | see the new curves, the progress of a test, and whether the [sensor recording](sensor-recording.md) works | save new curves | raise a temperature limit or enter a maximum temperature |
-| open AcoustiCurve | switch FanControl to the new curves, or back to your own config | answer questions about your PC, such as whether the CPU is water-cooled |
+| open AcoustiCurve | switch FanControl to the new curves, or back to your own config | answer questions about your PC, such as whether it has water cooling |
 | stop a test | | listen to the microphone, or get recordings of sound or sensors |
 
 **When it asks for something**, a line appears at the top of the window: "The assistant "Claude Code" asks to start a

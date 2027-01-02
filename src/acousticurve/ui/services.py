@@ -32,6 +32,8 @@ if TYPE_CHECKING:
     from .library import Library
 
 type OnBlock = Callable[[Floats, bool], None]
+type DevicesChanged = Callable[[bool | None], None]
+"""Whether a microphone came or went. None: only that it may have."""
 """Gets each block of samples and whether it clipped, on any thread."""
 
 type RunSoundTest = Callable[
@@ -90,7 +92,7 @@ class CoolingSetup:
     earlier: CoolingResult | None = None
     """To go on with. One with all its steps goes straight to the speeds together."""
     air_cooled: bool = False
-    """People have said that no water cools the processor."""
+    """People have said that there is no water cooling in the PC."""
     has_gpu: bool | None = None
     """A separate one, as Windows or people have said."""
     sound_file: str = ""
@@ -263,6 +265,11 @@ class CoolingServices:
     """Quick."""
 
 
+def _nothing_changes(changed: DevicesChanged) -> Callable[[], None]:
+    """For the demo and the tests."""
+    return lambda: None
+
+
 def _stay_offline(ended: threading.Event) -> Release | None:
     """For the demo and the tests."""
     return None
@@ -302,3 +309,6 @@ class Services:
     look_for_update: Callable[[threading.Event], Release | None] = _stay_offline
     """Goes online, until the event is set. On a thread of its own. Raises
     UpdateError."""
+    watch_microphones: Callable[[DevicesChanged], Callable[[], None]] = _nothing_changes
+    """Calls what it is given, on another thread, when audio devices come or go. Returns
+    what ends that. Both are quick."""
