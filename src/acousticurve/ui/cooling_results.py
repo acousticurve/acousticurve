@@ -203,7 +203,8 @@ def finding(result: CoolingResult, fan: str) -> FanFinding:
 
 def _too_hot(left: LeftOutStep, part: str) -> TooHot:
     others = [p for fan, p in left.percents.items() if fan != left.fan]
-    return TooHot(part, left.percents[left.fan], min(others, default=FULL))
+    percent = left.percents.get(left.fan, left.percent)
+    return TooHot(part, percent, min(others, default=FULL))
 
 
 def finding_text(found: FanFinding, *, fahrenheit: bool) -> str:

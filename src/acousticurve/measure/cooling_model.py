@@ -260,7 +260,7 @@ class LeftOutStep:
     """The one that got above its limit."""
     percents: Mapping[str, float] = field(default_factory=dict, compare=False)
     """Of every tested fan when that happened. Empty for one that was not tried, as a
-    slower speed changed nothing."""
+    slower speed changed nothing, and if it is not known."""
     reached_c: float = field(default=0.0, compare=False)
     """What the sensor showed then. It was still getting warmer."""
     part: int = field(default=0, compare=False)

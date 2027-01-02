@@ -408,6 +408,13 @@ def test_one_degree_on_the_board_tells_nothing() -> None:
     assert title.startswith("None of your") and "No part got 2 °C warmer" in text
 
 
+def test_a_speed_that_got_too_hot_without_those_of_the_other_fans() -> None:
+    """A test that went on after an update can have such steps from before it."""
+    left = LeftOutStep(EXHAUST.loads, "a", 40, "too-warm", CPU)
+    result = replace(result_of(full(), INTAKE, full()), left_out=[left])
+    assert say(result) == "CPU got above its limit at 40%."
+
+
 def test_board_sensors_that_cannot_be_right_are_left_out() -> None:
     result = with_board({CASE: 4.0})
     still = {VRM: 40.0}
