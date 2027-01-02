@@ -195,6 +195,8 @@ PageFrame {
                 }
 
                 Lead {
+                    id: doing
+
                     text: page.test.text
                 }
             }
@@ -225,7 +227,7 @@ PageFrame {
         CheckPanel {
             check: page.shown.check ?? null
             heard: page.shown.heard ?? null
-            spare: page.viewHeight - Theme.px(470)
+            spare: page.viewHeight - Theme.px(446) - doing.height
             visible: page.hears
             width: parent.width
         }

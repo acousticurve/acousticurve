@@ -50,12 +50,13 @@ because the sound test checks the position too.
 
 1. Select your fans on the Fans page, then press **Start listening** on the Microphone page.
 2. Press **Check position**. The selected fans run at full speed, then stop while the background noise is recorded. This
-   takes about 1 to 2 minutes. Meanwhile, the page shows [what the microphone hears](#watch-the-check).
+   takes about 1 to 2 minutes. Don't move the microphone until the check is finished. Meanwhile, the page shows
+   [what the microphone hears](#watch-the-check).
 3. If the position is good or usable, the check ends. The page says what was found and what would make it better. You can
    press **Check again** as often as you like.
-4. If the position isn't usable, the fans keep running at full speed while you move the microphone, with a bar and a hint
-   as described [below](#what-the-test-checks). This goes on until you press **Check this position** or **Stop the check**,
-   or for 10 minutes at most.
+4. If the position isn't usable, the page says what was found and what to do about it. The fans run at full speed on
+   purpose while you move the microphone, with a bar and a hint as described [below](#what-the-test-checks). This goes on
+   until you press **Check this position** or **Stop the check**, or for 10 minutes at most.
 
 Your fan settings are restored in every case, and [the same protections](safety.md) apply as in the sound test. The check
 doesn't save anything.

@@ -683,7 +683,8 @@ def test_a_card_that_changes_with_the_fans_off_is_heard_again() -> None:
         card.percent = 45
 
     (result,) = pc.run(BusyMicrophone(pc, {ROOM: speed_up})).profile.fans
-    assert any(p.detail.startswith("Card fan changed") for p in pc.progress)
+    still = "Don't move the microphone until the test is finished."
+    assert any(p.detail.startswith(f"{still} Card fan changed") for p in pc.progress)
     assert not any(
         "background noise recording" in note or "background noise was" in note
         for note in result.notes

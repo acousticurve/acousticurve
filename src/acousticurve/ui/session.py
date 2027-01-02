@@ -661,7 +661,7 @@ class Session:
         names = {f.identifier: f.name for f in found.fans}
         tested = listed([names[fan] for fan in plan.fans])
         _logger.info("Position check with %s, %s", tested, plan.microphone_kind)
-        test = RunningTest(plan, names, self._clock, only_position=True)
+        test = RunningTest(plan, names, self._clock)
         test.check = self._microphones.check_with(plan, self._clock, alone=True)
         link = self._take(found, plan.fans, self._fans.show)
         self._position.begin(test)

@@ -158,7 +158,7 @@ class PlaceNow:
     can_go_on: bool
     hint: str
     waits: str
-    """How long the fans run like this until the test ends by itself."""
+    """That the fans run at full speed on purpose, and for how long at most."""
 
 
 @dataclass(frozen=True)

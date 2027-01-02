@@ -104,6 +104,9 @@ _AIR_UNKNOWN = (
     "the app cannot tell whether air is blowing on it. Keep it "
     "out of the airflow."
 )
+_NOT_YET = "The check is finished, but this position is not good enough yet."
+_ALREADY_MOVED = "If you have already moved the microphone, press Check this position."
+"""What was found is about where it was while the fans were recorded."""
 _LOUDNESS: tuple[Finding, ...] = ("noisy room", "fans too quiet")
 """These two can be heard live."""
 _NO_LIMITS: tuple[Finding, ...] = ("no high pitches", "air unknown")
@@ -260,15 +263,41 @@ def last_loudness(placement: Placement) -> str:
     return f"At the last check, the fans {_louder(placement, 'were')}."
 
 
-def last_finding(placement: Placement, kind: MicrophoneKind) -> str:
-    """The same, with all that another place may change."""
-    text = last_loudness(placement)
-    if "noisy room" in placement.findings:
-        text += f" {_STEADY_NOISE}"
+def not_good_enough(
+    placement: Placement, kind: MicrophoneKind, reason: str = ""
+) -> tuple[str, str]:
+    """A title that says what was found, and a text with the one thing to do about it.
+    reason: why a position that was good enough no longer is."""
+    what = placement.findings[0] if placement.findings else None
+    match what:
+        case "air" | "perhaps air":
+            may = "is" if what == "air" else "may be"
+            title = f"Air {may} blowing on the microphone"
+            to_do = (
+                "Move the microphone to the side, out of the airflow, then check again."
+            )
+        case "too loud":
+            title = "The sound is too loud for the microphone"
+            to_do = (
+                "Lower the microphone's input volume in Windows' sound settings, then "
+                "check again."
+            )
+        case "noisy room":
+            title = "The background noise is too loud"
+            to_do = (
+                "Turn off what makes a steady noise, such as an air conditioner, a "
+                "heater or another PC, then check again."
+            )
+        case _:
+            title = "The fans are too quiet at this position"
+            to_do = closer_text(kind)
+    measured = last_loudness(placement)
+    if _in_air(placement.findings):
+        measured += " Air can raise this value."
     elif placement.stands_out_db < GOOD_DB:
-        text += f" Aim for {GOOD_DB:.0f} dB or more."
-    others = [f for f in placement.findings if f not in (*_LOUDNESS, *_NO_LIMITS)]
-    return " ".join([text, *(_advice(f, placement, kind) for f in others)])
+        measured += f" Aim for {GOOD_DB:.0f} dB or more."
+    texts = (_NOT_YET, reason, to_do, _ALREADY_MOVED, measured)
+    return title, " ".join(text for text in texts if text)
 
 
 def advise(placement: Placement, kind: MicrophoneKind) -> list[str]:
@@ -445,9 +474,10 @@ class LivePlace:
 
 
 _LEAVE_THE_AIR = (
-    "The fans are loud enough. Move the microphone to the side, out of the airflow, "
-    "then press Check this position."
+    "The fans are loud enough here. If the microphone is out of the airflow, press "
+    "Check this position."
 )
+"""True for somebody who has moved it already, too."""
 _CHECK_IT = (
     "The fans are loud enough here. Press Check this position to see whether the "
     "rest is better now."

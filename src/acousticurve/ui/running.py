@@ -11,6 +11,7 @@ from ..measure.soundtest import (
     START_UNITS,
     TYPICAL_REPEATS,
     fan_shares,
+    on_purpose_text,
     pair_count,
     pairs_seconds,
     start_seconds,
@@ -53,12 +54,8 @@ class RunningTest:
         plan: SoundTestPlan,
         names: Mapping[str, str],
         clock: Callable[[], float],
-        *,
-        only_position: bool = False,
     ) -> None:
-        """names: of the fans, by identifier. only_position: it is the check of the
-        microphone's position."""
-        self._only_position = only_position
+        """names: of the fans, by identifier."""
         self._plan = plan
         self._names = names
         self._clock = clock
@@ -164,11 +161,6 @@ class RunningTest:
     def place(self) -> PlaceNow | None:
         if self._now is None or (now := self._now.place) is None:
             return None
-        ending = "" if now.minutes_left == 1 else "s"
-        until = f"test waits {now.minutes_left} more minute{ending}"
-        if self._only_position:
-            until = f"check ends by itself in {now.minutes_left} minute{ending}"
-        waits = f"The selected fans run at full speed in the meantime. The {until}."
         return PlaceNow(
             now.advice,
             now.share,
@@ -176,7 +168,7 @@ class RunningTest:
             now.good,
             now.can_go_on,
             now.hint,
-            waits,
+            on_purpose_text(now.minutes_left),
         )
 
     @property

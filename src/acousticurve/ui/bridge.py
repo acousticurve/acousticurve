@@ -480,10 +480,10 @@ def _call(pages: Pages) -> tuple[str, str] | None:
         return None
     test, cooling = pages.test_page(), pages.cooling_page()
     if test.place is not None:
-        return test.title, test.text
+        return test.title, f"{test.text} {test.place.waits}"
     check = pages.microphone_page().check
     if check is not None and check.place is not None:
-        return check.title, check.text
+        return check.title, f"{check.text} {check.place.waits}"
     if cooling.starts_soon:
         message = cooling.messages[-1]
         return message.fact.rstrip("."), message.text

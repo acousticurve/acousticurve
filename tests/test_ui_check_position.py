@@ -245,7 +245,7 @@ def test_the_bar_and_the_hints_are_on_the_page(rig: Rig) -> None:
     rig.on_progress(
         Progress(
             "place",
-            "The fans keep running while you move the microphone",
+            "The fans are too quiet at this position",
             2,
             3,
             "8 dB",
@@ -256,8 +256,8 @@ def test_the_bar_and_the_hints_are_on_the_page(rig: Rig) -> None:
     shown = panel(rig).place
     assert shown is not None and shown.advice == "Move it closer."
     assert shown.waits == (
-        "The selected fans run at full speed in the meantime. The check ends by "
-        "itself in 10 minutes."
+        "The selected fans run at full speed on purpose until you press a button, for "
+        "10 more minutes at most."
     )
     assert rig.session.test_page().place is None
     rig.session.check_place()
@@ -388,7 +388,8 @@ def test_a_sound_test_right_after_it_and_the_other_way_round(rig: Rig) -> None:
     rig.session.start_test()
     rig.until(lambda: "Exhaust" in rig.session.test_page().title)
     rig.finish(result_with(EXHAUST))
-    assert len(rig.saved) == 1 and rig.link.ends >= 1
+    rig.until(lambda: len(rig.saved) == 1)  # on a thread of its own
+    assert rig.link.ends >= 1
 
 
 def test_it_ends_a_look_for_a_newer_version(rig: Rig) -> None:
@@ -412,7 +413,7 @@ def test_assistants_see_what_runs_and_cannot_start_it(rig: Rig) -> None:
     rig.on_progress(
         Progress(
             "place",
-            "The fans keep running while you move the microphone",
+            "The fans are too quiet at this position",
             2,
             3,
             "8 dB",
@@ -420,8 +421,15 @@ def test_assistants_see_what_runs_and_cannot_start_it(rig: Rig) -> None:
         )
     )
     rig.until(lambda: panel(rig).place is not None)
-    assert "Move it closer." in str(live.progress(rig.session)["messages"])
-    assert "Microphone" in str(live.open_questions(rig.session))
+    now = live.progress(rig.session)
+    assert now["now"] == "The fans are too quiet at this position"
+    assert "Move it closer." in str(now["messages"])
+    assert "on purpose" in str(now["messages"])
+    (question,) = live.open_questions(rig.session)
+    assert question["page"] == "Microphone"
+    assert question["question"] == (
+        "The fans are too quiet at this position. Move the microphone?"
+    )
     end(rig)
     assert live.progress(rig.session)["test_running"] == "none"
 
