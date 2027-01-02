@@ -46,7 +46,7 @@ def rig(
     for result, name, measured in sounds:
         profile = replace(result.profile, measured=measured)
         save_profile(profile, result.spectra, tmp_path / f"{name}.json")
-        cooling = replace(CHECKED, sound_file=f"{name}.json")
+        cooling = replace(CHECKED, sound_file=f"{name}.json", measured=measured)
         save_cooling(cooling, tmp_path / f"{name.replace('Results', 'Cooling')}.json")
     config = tmp_path / "AcoustiCurve quiet (3 April).json"
     config.write_text("{}", encoding="utf-8")
@@ -169,7 +169,8 @@ def test_one_strange_file_does_not_hide_the_newest(
         (tmp_path / f"{name}.json").write_bytes(content)
     (tmp_path / "Results 8 July.json").mkdir()
     save_profile(NEW_SOUND.profile, {}, tmp_path / "Results 3 April.json")
-    save_cooling(CHECKED, tmp_path / "Cooling 3 April.json")
+    cooled = replace(CHECKED, measured="2026-04-03T10:00")
+    save_cooling(cooled, tmp_path / "Cooling 3 April.json")
     sound, cooling = real._load_latest(tmp_path), real_cooling._load_latest(tmp_path)
     assert sound is not None and sound.path.name == "Results 3 April.json"
     assert cooling is not None and cooling.path.name == "Cooling 3 April.json"

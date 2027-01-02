@@ -133,8 +133,8 @@ changing its speed. Only you know whether you have replaced it. The curves and t
 The page names them. You can still look at the result. For new curves, run a new test. If you only renamed a fan or a
 sensor, give it its old name in FanControl.
 
-**"Use these curves" can't be pressed.** The row says why. For a config that you saved with a version before 0.1.2,
-the app doesn't know the tests. You can still load it in FanControl.
+**"Use these curves" can't be pressed.** The row says why. If the tests of a config are gone or can't be read, the app
+can't compare your fans with them. You can still load the config in FanControl.
 
 **"The heat load did not stop."** Restart the PC to end it. Your fan settings are restored separately, and the page
 tells you if they aren't.
@@ -148,8 +148,7 @@ sensors](fancontrol-settings.md#hidden-curves-and-sensors) explains how to see t
 
 **FanControl's window reacts slowly with the new config.** Known issue: FanControl draws a card for every curve and every
 sensor, also for hidden ones, and a PC with many fans and temperatures needs many of them. Opening its Home page can take a
-second. Your fans are controlled as usual, and you can close the window. A config that you save with version 0.1.3 or later
-has fewer cards, so save your curves again if yours is older.
+second. Your fans are controlled as usual, and you can close the window.
 
 **The fans run at 100% in a game, although the CPU isn't very busy.** On some CPUs, a few busy cores get hotter than all
 of them together, and faster fans hardly change that. [Read the result](cooling-and-curves.md#read-the-result) shows how
@@ -206,6 +205,9 @@ processes it. Other programs can use it again when AcoustiCurve stops listening.
 tested. If some are left, press **Stop listening** on the Microphone page.
 
 ## Results
+
+**"2 saved results cannot be read."** An earlier version of AcoustiCurve may have saved them, or the files are damaged. Run
+the tests again. The app doesn't delete the files. They stay in the `data` folder next to the program.
 
 **No hum was found, but I can hear one.** The usual reasons are:
 

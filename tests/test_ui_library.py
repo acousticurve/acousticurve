@@ -1,5 +1,6 @@
 """The saved results in the app's folder, and the configs that were made from them."""
 
+import json
 import logging
 import os
 import zipfile
@@ -83,8 +84,9 @@ class Folder:
         sound: str = "",
         measured: str = "",
     ) -> str:
-        """saved: the time of the file. measured: the one inside it."""
+        """saved: the time of the file. measured: the one inside it, if that differs."""
         path = self.path / f"{name}.json"
+        measured = measured or saved
         save_cooling(replace(result, sound_file=sound, measured=measured), path)
         at(path, saved)
         return path.name
@@ -121,7 +123,7 @@ def test_an_empty_or_missing_folder_has_no_entries(
 def test_everything_is_listed_with_the_newest_first(folder: Folder) -> None:
     sound = folder.sound("Results 28 December", "2026-12-28T14:32")
     half = folder.cooling("Cooling 28 December", "2026-12-28T20:00", HALF)
-    whole = folder.cooling("Cooling 29 December", "2026-12-29T20:00")
+    whole = folder.cooling("Cooling 29 December", "2026-12-29T20:00", sound=sound)
     config = folder.config(
         "AcoustiCurve quiet (29 December)", "2026-12-29T20:10", sound, whole
     )
@@ -160,11 +162,6 @@ def test_a_test_that_was_stopped_is_not_finished(folder: Folder) -> None:
     assert not found[three].checked
 
 
-def test_the_first_names_of_sound_tests_are_found_too(folder: Folder) -> None:
-    key = folder.sound("sound-test-2026-04-01", "2026-04-01T10:00")
-    assert [*folder.entries()] == [key]
-
-
 def test_times_with_and_without_a_zone_can_be_sorted(folder: Folder) -> None:
     for number, measured in enumerate(
         ("2026-05-01T10:00+00:00", "2026-05-01T10:00", "nonsense", "")
@@ -200,10 +197,44 @@ def test_a_strange_file_never_hides_the_others(
         folder.library.entries()
     if what != "a folder":
         assert len(caplog.records) == 2, "each is told once"
+        assert folder.library.unreadable() == 2
     with pytest.raises((OSError, ValueError)):
         folder.library.open_sound("Results 30 December.json")
     with pytest.raises((OSError, ValueError)):
         folder.library.open_cooling("Cooling 30 December.json")
+
+
+def in_an_old_form(path: Path, *missing: str, version: int) -> None:
+    """As an earlier version wrote it, which did not know all of it yet."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for key in missing:
+        del data[key]
+    path.write_text(json.dumps({**data, "format_version": version}), encoding="utf-8")
+
+
+def test_a_sound_test_in_an_old_form_cannot_be_read(folder: Folder) -> None:
+    new = folder.sound("Results 29 December", "2026-12-29T14:32")
+    old = folder.sound("Results 28 December", "2026-12-28T14:32")
+    in_an_old_form(folder.path / old, "room_db", "pairs", version=1)
+    assert [*folder.entries()] == [new] and folder.library.unreadable() == 1
+    with pytest.raises(ValueError, match="earlier version .* run the test again"):
+        folder.library.open_sound(old)
+    assert (folder.path / old).exists()
+
+
+def test_a_cooling_test_in_an_old_form_cannot_be_read(folder: Folder) -> None:
+    new = folder.cooling("Cooling 29 December", "2026-12-29T20:00")
+    olds = [
+        folder.cooling(f"Cooling {day} December", f"2026-12-{day}T20:00")
+        for day in (27, 28)
+    ]
+    in_an_old_form(folder.path / olds[0], "plan", "fans", "left_out", version=1)
+    in_an_old_form(folder.path / olds[1], "sound_file", "measured", version=2)
+    assert [*folder.entries()] == [new] and folder.library.unreadable() == 2
+    for old in olds:
+        with pytest.raises(ValueError, match="earlier version .* run the test again"):
+            folder.library.open_cooling(old)
+        assert (folder.path / old).exists()
 
 
 def test_a_file_that_is_held_for_a_moment_comes_back(
@@ -305,7 +336,7 @@ def test_a_cooling_test_is_newer_than_the_sound_test_that_it_names(
 @pytest.mark.parametrize(
     ("measured", "newer"), [("2026-05-01T10:00", True), ("2026-05-01T14:00", False)]
 )
-def test_the_times_inside_count_before_those_of_the_files(
+def test_the_times_inside_count_not_those_of_the_files(
     folder: Folder, measured: str, newer: bool
 ) -> None:
     sound = folder.sound("Results 1 May", "2026-05-01T12:00")
@@ -313,42 +344,11 @@ def test_the_times_inside_count_before_those_of_the_files(
     assert order(folder, cooling, sound) is newer
 
 
-@pytest.mark.parametrize(
-    ("cooling", "sound", "newer"),
-    [
-        ("Cooling 30 April", "Results 1 May", True),
-        ("Cooling 30 December (2)", "Results 1 January", True),
-        ("Cooling 2 May", "Results 1 May", False),
-        ("Cooling 1 January", "Results 31 December", False),
-    ],
-)
-def test_the_days_in_the_names_count_for_older_files(
-    folder: Folder, cooling: str, sound: str, newer: bool
-) -> None:
-    """They were copied in one second."""
-    now = "2027-02-01T13:00"
-    day = {"Results 31 December": "2026-12-31", "Results 1 January": "2027-01-01"}
-    heard = folder.sound(sound, f"{day.get(sound, '2026-05-01')}T10:00")
-    at(folder.path / heard, now)
-    assert order(folder, folder.cooling(cooling, now), heard) is newer
-
-
-@pytest.mark.parametrize(
-    ("cooled", "heard", "newer"),
-    [
-        ("2026-05-01T18:00", "2026-05-01T12:00", False),
-        ("2026-05-01T12:00", "2026-05-01T18:00", True),
-        ("2026-05-01T12:00", "2026-05-01T12:00:30", None),
-        ("2027-01-01T18:00", "2027-01-01T12:00", None),
-    ],
-)
-def test_the_times_of_the_files_count_on_that_day_only(
-    folder: Folder, cooled: str, heard: str, newer: bool | None
-) -> None:
-    """A copy is from later, and then nobody can tell."""
-    sound = folder.sound("Results 1 May", "2026-05-01T10:00")
-    at(folder.path / sound, heard)
-    assert order(folder, folder.cooling("Cooling 1 May", cooled), sound) is newer
+def test_nobody_can_tell_without_the_time_of_the_sound_test(folder: Folder) -> None:
+    """The command line makes such results."""
+    sound = folder.sound("Results 1 May", "")
+    cooling = folder.cooling("Cooling 1 May", "2026-05-01T10:00")
+    assert order(folder, cooling, sound) is None
 
 
 # The same fans, as people say
@@ -443,33 +443,7 @@ def test_a_sound_test_that_is_gone_is_not_replaced_by_another(folder: Folder) ->
     assert folder.entries()[cooling].sound == ""
 
 
-def test_an_older_result_gets_the_newest_sound_test_before_it(folder: Folder) -> None:
-    folder.sound("Results 26 December", "2026-12-26T10:00")
-    right = folder.sound("Results 27 December", "2026-12-27T10:00")
-    folder.sound("Results 28 December", "2026-12-28T10:00", fans=[EXHAUST])
-    folder.sound("Results 30 December", "2026-12-30T10:00")
-    cooling = folder.cooling("Cooling 29 December", "2026-12-29T20:00")
-    assert folder.entries()[cooling].sound == right
-
-
-def test_an_older_result_without_a_fitting_sound_test_has_none(folder: Folder) -> None:
-    folder.sound("Results 28 December", "2026-12-28T10:00", fans=[EXHAUST])
-    folder.sound("Results 30 December", "2026-12-30T10:00")
-    cooling = folder.cooling("Cooling 29 December", "2026-12-29T20:00")
-    assert folder.entries()[cooling].sound == ""
-
-
-def test_a_later_check_of_an_old_file_does_not_change_its_sound_test(
-    folder: Folder,
-) -> None:
-    """Earlier versions wrote it into the same file. Its name has the first day."""
-    right = folder.sound("Results 31 December", "2026-12-31T10:00")
-    folder.sound("Results 1 January", "2027-01-01T10:00")
-    cooling = folder.cooling("Cooling 31 December (2)", "2027-01-02T20:00")
-    assert folder.entries()[cooling].sound == right
-
-
-def test_a_config_from_before_its_tests_were_remembered(folder: Folder) -> None:
+def test_a_config_whose_tests_were_not_saved_names_none(folder: Folder) -> None:
     folder.sound("Results 28 December", "2026-12-28T14:32")
     folder.cooling("Cooling 29 December", "2026-12-29T20:00")
     config = folder.config("AcoustiCurve quiet (29 December)", "2026-12-29T20:10")

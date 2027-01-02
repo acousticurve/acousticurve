@@ -103,7 +103,7 @@ def test_opens_the_newest_result_that_can_be_read(tmp_path: Path) -> None:
     newest = result("2027-01-02T09:00")
     services.save_profile(result("2026-12-28T14:32"), None)
     path = services.save_profile(newest, None)
-    older = tmp_path / "sound-test-2026-12-01-0900.json"
+    older = tmp_path / "Results 1 December.json"
     save_profile(result(None).profile, {}, older)
     os.utime(older, (0, 0))
     (tmp_path / "Results 3 January.json").write_text("{", encoding="utf-8")

@@ -44,7 +44,7 @@ type Kind = Literal["sound", "cooling"]
 type Facts = dict[str, object]
 
 _NAMES: Mapping[Kind, tuple[str, ...]] = {
-    "sound": ("Results *.json", "sound-test-*.json"),
+    "sound": ("Results *.json",),
     "cooling": ("Cooling *.json",),
 }
 _NO_DBA = (

@@ -1,6 +1,6 @@
 """Reading JSON files that may be damaged or from another version."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -19,10 +19,6 @@ class JsonObject:
         if not isinstance(value, dict):
             raise TypeError("expected an object")
         self._values: dict[object, object] = dict(value)
-
-    def filled(self, defaults: Mapping[str, object]) -> JsonObject:
-        """With these where the file has nothing, because it is from before them."""
-        return JsonObject({**defaults, **self._values})
 
     def has(self, key: str) -> bool:
         return key in self._values

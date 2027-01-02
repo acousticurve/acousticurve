@@ -144,6 +144,8 @@ class Saved:
         self._why_busy = why_busy
 
         self._entries: Sequence[SavedEntry] = ()
+        self._left_out = 0
+        """How many results cannot be read."""
         self._looked = False
         """Whether there was an answer, so that an empty list means something."""
         self._pair = ("", "")
@@ -190,7 +192,7 @@ class Saved:
         pair = self._open_now()
         if pair != self._pair:
             self._pair = pair
-            self._refresh()
+            self.refresh()
         if self._is_open:
             self._compare_some()
         self._forget_wrong()
@@ -231,14 +233,17 @@ class Saved:
     def _entry(self, key: str) -> SavedEntry | None:
         return next((one for one in self._entries if one.key == key), None)
 
-    def _refresh(self) -> None:
-        def work() -> tuple[Sequence[SavedEntry], Mapping[FanKey, SameFan]]:
-            return self._library.entries(), self._library.same_fans()
+    def refresh(self) -> None:
+        """Look at the files again."""
+
+        def work() -> tuple[Sequence[SavedEntry], int, Mapping[FanKey, SameFan]]:
+            library = self._library
+            return library.entries(), library.unreadable(), library.same_fans()
 
         def found(
-            there: tuple[Sequence[SavedEntry], Mapping[FanKey, SameFan]],
+            there: tuple[Sequence[SavedEntry], int, Mapping[FanKey, SameFan]],
         ) -> None:
-            entries, same = there
+            entries, self._left_out, same = there
             self._comparison.remember(same)
             self._entries = sorted(entries, key=lambda one: one.made, reverse=True)
             self._looked = True
@@ -305,7 +310,7 @@ class Saved:
         """People came to the page."""
         self._is_open = True
         self._asks, self._news = "", None
-        self._refresh()
+        self.refresh()
         self._curves.look_in_use()
 
     def left(self) -> None:
@@ -351,7 +356,7 @@ class Saved:
             with in_words():
                 self._library.rename(key, name)
 
-        self._worker.submit(work, lambda _: self._refresh(), failed)
+        self._worker.submit(work, lambda _: self.refresh(), failed)
 
     def ask_to_use(self, asks: bool) -> None:
         self._asks = "use" if asks else ""
@@ -377,7 +382,7 @@ class Saved:
             if why:
                 fact = "FanControl did not switch to these curves."
                 self._news = Message("problem", fact, why)
-                self._refresh()  # its file may be gone
+                self.refresh()  # its file may be gone
 
         self._curves.use(saved, done)
 
@@ -509,6 +514,20 @@ class Saved:
 
     # The page
 
+    def about_unreadable(self) -> str:
+        """Empty if every result can be read."""
+        if not self._left_out:
+            return ""
+        if self._left_out == 1:
+            return (
+                "1 saved result cannot be read. An earlier version of AcoustiCurve may "
+                "have saved it. You can run the test again."
+            )
+        return (
+            f"{self._left_out} saved results cannot be read. An earlier version of "
+            "AcoustiCurve may have saved them. You can run the tests again."
+        )
+
     def page(self) -> SavedPage:
         own = self._curves.own_config
         used = self._curves.in_use
@@ -524,8 +543,12 @@ class Saved:
             else:
                 config += f" {to_go_back('')}"
         chosen, today = self._entry(self._chosen), self._today()
+        unread = self.about_unreadable()
+        text = f"{_TEXT} {unread}".strip()
+        if self._looked and not self._entries:
+            text = unread or _EMPTY
         return SavedPage(
-            text=_TEXT if self._entries or not self._looked else _EMPTY,
+            text=text,
             looking=not self._looked,
             rows=tuple(self._row(entry, today) for entry in self._entries),
             chosen=self._chosen if chosen is not None else "",

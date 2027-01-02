@@ -19,6 +19,8 @@ class DemoLibrary:
         self._entries: dict[str, SavedEntry] = {}
         self.sounds: dict[str, SavedResult] = {}
         self.coolings: dict[str, SavedCooling] = {}
+        self.left_out = 0
+        """Files that cannot be read, for tests."""
         self._opened = ("", "")
         self._same: dict[FanKey, SameFan] = {}
 
@@ -96,6 +98,9 @@ class DemoLibrary:
 
     def entries(self) -> Sequence[SavedEntry]:
         return [*self._entries.values()]
+
+    def unreadable(self) -> int:
+        return self.left_out
 
     def open_sound(self, key: str) -> SavedResult:
         return self._there(self.sounds, key)

@@ -3,11 +3,10 @@ were made from them."""
 
 import json
 import logging
-import re
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from fnmatch import fnmatch
 from pathlib import Path, PureWindowsPath
 from typing import Literal, Protocol
@@ -15,22 +14,17 @@ from typing import Literal, Protocol
 from ..dsp.spectrum import Spectrum
 from ..measure.cooling_store import load_cooling
 from ..measure.model import SoundTestResult
-from ..profile.json_object import JsonObject
+from ..profile.json_object import JsonObject, unreadable
 from ..profile.store import Profile, load_profile, load_spectra, write_whole
 from .cooling_results import is_whole
 from .fit import FanKey, SameFan
 from .services import SavedCooling, SavedResult
-from .state import MONTHS
 
 type Kind = Literal["sound", "cooling", "curves"]
 
-SOUND_TESTS = ("Results *.json", "sound-test-*.json")
-"""The second is how the first versions named them."""
+SOUND_TESTS = ("Results *.json",)
 COOLING_TESTS = ("Cooling *.json",)
 _RECORD = "saved-results.json"
-_DAY = re.compile(r"(?:Cooling|Results) (\d{1,2}) ([A-Z][a-z]+)\b")
-_SURE_S = 60.0
-"""Copies of a folder are written at about the same time, in any order."""
 
 _logger = logging.getLogger(__name__)
 
@@ -62,6 +56,10 @@ class Library(Protocol):
 
     def entries(self) -> Sequence[SavedEntry]:
         """The newest first, without what cannot be read."""
+        ...
+
+    def unreadable(self) -> int:
+        """How many results entries() left out the last time."""
         ...
 
     def open_sound(self, key: str) -> SavedResult: ...
@@ -140,17 +138,18 @@ class DataFolder:
     def entries(self) -> Sequence[SavedEntry]:
         with self._lock:
             tests = self._tests()
-            sounds = [one for one in tests if one.kind == "sound"]
+            there = {one.key for one in tests}
             tests = [
-                replace(one, sound=_sound_of(one, sounds))
-                if one.kind == "cooling"
-                else one
-                for one in tests
+                one if one.sound in there else replace(one, sound="") for one in tests
             ]
             found = [*tests, *self._made({one.key: one for one in tests})]
             names = self._names()
         found = [replace(one, name=names.get(one.key, "")) for one in found]
         return sorted(found, key=lambda one: one.made, reverse=True)
+
+    def unreadable(self) -> int:
+        with self._lock:
+            return sum(seen.entry is None for seen in self._seen.values())
 
     def open_sound(self, key: str) -> SavedResult:
         path = self._path(key, SOUND_TESTS)
@@ -226,8 +225,8 @@ class DataFolder:
         return self._folder / key
 
     def _tests(self) -> list[SavedEntry]:
-        """Each without its name, and a cooling test with only the sound test that its
-        own file names."""
+        """Each without its name, and a cooling test with the sound test that its file
+        names, even if that is gone."""
         before = self._seen.copy()
         self._seen.clear()
         found: list[SavedEntry] = []
@@ -326,7 +325,6 @@ class DataFolder:
         then."""
         try:
             data = JsonObject(json.loads(self._record.read_bytes()))
-            data = data.filled({"same_fans": []})
             names, opened = data.named_texts("names"), data.named_texts("opened")
         except FileNotFoundError:
             return _Record({})
@@ -383,18 +381,16 @@ def read_saved[T](path: Path, load: Callable[[Path], T]) -> T:
     except OSError, ValueError:
         raise
     except Exception as error:
-        raise ValueError(f"cannot read {path.name}: {error!r}") from error
+        raise unreadable(path, error) from error
 
 
 def read_cooling(path: Path) -> SavedCooling:
     """Raises only OSError or ValueError."""
     result = read_saved(path, load_cooling)
-    saved = _time(result.measured) or read_saved(path, _file_time)
+    saved = _time(result.measured)
+    if saved is None:
+        raise unreadable(path, ValueError("measured is not a time"))
     return SavedCooling(result, path, saved.date(), saved)
-
-
-def _file_time(path: Path) -> datetime:
-    return datetime.fromtimestamp(path.stat().st_mtime)
 
 
 def with_spectra(profile: Profile, path: Path) -> SoundTestResult:
@@ -435,11 +431,12 @@ def _sound(path: Path, saved: datetime) -> SavedEntry:
 
 
 def _cooling(path: Path, saved: datetime) -> SavedEntry:
-    result = read_saved(path, load_cooling)
+    cooling = read_cooling(path)
+    result = cooling.result
     return SavedEntry(
         path.name,
         "cooling",
-        _time(result.measured) or saved,
+        cooling.saved or saved,
         "",
         tuple((fan, result.fans.get(fan, fan)) for fan in result.plan.fans),
         dict(result.limits),
@@ -472,72 +469,10 @@ def _curves(
     )
 
 
-def _sound_of(cooling: SavedEntry, sounds: Sequence[SavedEntry]) -> str:
-    """The key of the sound test that it was made with. An older file does not say it:
-    the newest one from before that has all its fans."""
-    if cooling.sound:
-        return cooling.sound if cooling.sound in {one.key for one in sounds} else ""
-    fans = {fan for fan, _ in cooling.fans}
-    before = [
-        one
-        for one in sounds
-        if fans and fans <= {fan for fan, _ in one.fans} and one.made <= _begun(cooling)
-    ]
-    return max(before, key=lambda one: one.made).key if before else ""
-
-
-def _begun(cooling: SavedEntry) -> datetime:
-    """Not later than this. An earlier version saved a check into the same file, maybe
-    days later, but the name still has the day of the test."""
-    day = _day_in(cooling.key, cooling.made)
-    if day is None:
-        return cooling.made
-    return min(cooling.made, day + timedelta(days=1))
-
-
-def _day_in(name: str, latest: datetime) -> datetime | None:
-    """The last one before `latest` with the day in the name of a file."""
-    found = _DAY.match(name)
-    if found is None or found[2] not in MONTHS:
-        return None
-    month = MONTHS.index(found[2]) + 1
-    for year in (latest.year, latest.year - 1):
-        try:
-            day = datetime(year, month, int(found[1]))
-        except ValueError:
-            continue
-        if day <= latest:
-            return day
-    return None
-
-
 def sound_is_newer(cooling: SavedCooling, sound: SavedResult) -> bool | None:
-    """Whether the sound test was made after the cooling test. None if nobody can tell.
-    The times of the files count last, as people copy their folder."""
+    """Whether the sound test was made after the cooling test. None if nobody can
+    tell."""
     if cooling.result.sound_file == sound.path.name:
         return False
     heard, cooled = measured_at(sound.result.profile), _time(cooling.result.measured)
-    if heard is not None and cooled is not None:
-        return heard > cooled
-    try:
-        files = _file_time(sound.path), _file_time(cooling.path)
-    except OSError, OverflowError, ValueError:
-        return None
-    days = (
-        _day_of(heard, sound.path, files[0]),
-        _day_of(cooled, cooling.path, files[1]),
-    )
-    if days[0] is None or days[1] is None:
-        return None
-    if days[0] != days[1]:
-        return days[0] > days[1]
-    written_then = all(file.date() == days[0] for file in files)
-    if not written_then or abs((files[0] - files[1]).total_seconds()) < _SURE_S:
-        return None
-    return files[0] > files[1]
-
-
-def _day_of(inside: datetime | None, path: Path, file: datetime) -> date | None:
-    """inside: what the result says itself."""
-    found = inside or _day_in(path.name, file)
-    return None if found is None else found.date()
+    return None if heard is None or cooled is None else heard > cooled

@@ -1265,7 +1265,8 @@ class Session:
                 again=again,
             )
         if self._result is None:
-            return _NO_RESULTS
+            text = f"{_NO_RESULTS.text} {self._kept.about_unreadable()}".strip()
+            return replace(_NO_RESULTS, text=text)
         page = results_page(
             self._result.profile,
             self._today(),
@@ -1622,6 +1623,8 @@ class Session:
         self._cooling.load(self._file_worker)
 
     def _loaded(self, latest: SavedResult | None) -> None:
+        if latest is None:
+            self._kept.refresh()  # there may be some that cannot be read
         if latest is None or self._result is not None:
             return
         self._open_sound(latest)

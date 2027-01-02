@@ -254,7 +254,11 @@ def test_it_says_which_config_is_in_use_and_what_was_there_before(
     services.use_curves(pc.link, saved)
     in_use = InUse(saved.path, own.stem, ours=True, fans=(fan,))
     assert services.in_use(pc.link) == in_use, "its curve is another one"
-    tested = replace(measured(pc), plan=CoolingTestPlan.quick((fan, "another")))
+    tested = replace(
+        measured(pc),
+        plan=CoolingTestPlan.quick((fan, "another")),
+        measured="2026-12-28T20:00",
+    )
     save_cooling(tested, tmp_path / "Cooling.json")
     assert services.in_use(pc.link).fans == (fan, "another")
 

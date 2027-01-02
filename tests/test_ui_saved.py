@@ -156,6 +156,20 @@ def test_without_any_result_it_says_how_to_get_one(rig: SavedRig) -> None:
     assert "sound test" in page.text
 
 
+def test_results_that_cannot_be_read_are_told_of(rig: SavedRig) -> None:
+    """Also at the start, where there is nothing else to show."""
+    rig.library.left_out = 2
+    rig.connected()
+    rig.settle()
+    told = "2 saved results cannot be read. An earlier version of AcoustiCurve may have"
+    assert told in rig.session.results_page().text
+    rig.fill()
+    rig.session.show("saved")
+    rig.settle()
+    page = rig.session.saved_page()
+    assert told in page.text and len(page.rows) == 5
+
+
 def test_the_newest_is_first_and_rows_say_what_they_are(full: SavedRig) -> None:
     full.open_page()
     rows = full.session.saved_page().rows
