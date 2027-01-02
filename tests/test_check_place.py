@@ -58,6 +58,27 @@ def test_a_good_place_ends_after_the_first_part(pc: PC) -> None:
     assert pc.link.holds_others
 
 
+def test_what_is_known_so_far_comes_with_the_progress(pc: PC) -> None:
+    seen: list[Progress] = []
+    found = pc.sound_test(None).check_place(seen.append, pc.cancelled)
+    known = [p.so_far for p in seen if p.so_far is not None]
+    assert [s.recording for s in known][:2] == [True, False]
+    assert all(s.place is None for s in known if s.room is None)
+    assert known[-1].place == found.placement
+    assert known[-1].full is not None and known[-1].room is not None
+    recording = {p.stage for p in seen if p.so_far is not None and p.so_far.recording}
+    assert recording == {"microphone", "room"}
+
+
+def test_a_repeat_after_a_noise_is_known(pc: PC) -> None:
+    pc.microphone.spoiled = {1}
+    seen: list[Progress] = []
+    pc.sound_test(None).check_place(seen.append, pc.cancelled)
+    again = {p.so_far.again for p in seen if p.so_far is not None}
+    assert again == {"", "There was a noise. This is being recorded again."}
+    assert seen[-1].so_far is not None and seen[-1].so_far.again == ""
+
+
 def test_it_takes_as_long_as_people_were_told(pc: PC) -> None:
     check(pc)
     shortest, longest = (round(s / 60) for s in place_range(pc.plan))

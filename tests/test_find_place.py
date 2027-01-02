@@ -100,6 +100,25 @@ def test_the_fans_run_at_full_speed_while_people_look(pc: PC) -> None:
     assert set(person.fans[12:]) == {100}
 
 
+def test_gives_no_advice_while_the_fans_still_speed_up(pc: PC) -> None:
+    """It said "closer" at 0 dB, when it had heard only slow fans."""
+    full = pc.link.simulated["/exhaust"].full_rpm
+    seen: list[tuple[float, str]] = []
+    person = Person(pc, lambda: pc.microphone.after(24, pc.cancelled.set))
+
+    def see(progress: Progress) -> None:
+        person.see(progress)
+        if progress.place is not None:
+            rpm = pc.link.read().rpm["/exhaust"] or 0
+            seen.append((rpm / full, progress.place.advice))
+
+    with pytest.raises(SoundTestError):
+        pc.sound_test(person.wishes).run(see, pc.cancelled)
+    early = {advice for speed, advice in seen if speed < 0.95}
+    assert early == {"The fans are speeding up. This takes a few seconds."}
+    assert any("closer" in advice for _, advice in seen)
+
+
 def test_the_bar_follows_the_microphone(pc: PC) -> None:
     def move() -> None:
         pc.microphone.near = NEAR

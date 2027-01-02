@@ -182,6 +182,48 @@ class PositionCheck:
 
 
 @dataclass(frozen=True)
+class CheckPhase:
+    name: str
+    text: str
+    """What it is for, or how warm the PC is."""
+    state: Literal["done", "now", "next"]
+
+
+@dataclass(frozen=True)
+class CheckLine:
+    name: str
+    text: str
+
+
+@dataclass(frozen=True)
+class CheckNow:
+    """What the check of the microphone's position has heard so far."""
+
+    phases: tuple[CheckPhase, ...]
+    time_left: str
+    """Empty once it is done."""
+    lines: tuple[CheckLine, ...]
+    done: bool
+    """The lines are what the check found."""
+    spoken: str
+    """What is new in the lines, for a screen reader, and not every second."""
+    has_full: bool
+    """Lines in the chart."""
+    has_room: bool
+
+
+@dataclass(frozen=True)
+class CheckChart:
+    """The fields are those of LivePage, for the same chart."""
+
+    now: Curve
+    peaks: Curve
+    """The fans at full speed, as they were recorded."""
+    tones: tuple[ToneMark, ...]
+    room: Curve
+
+
+@dataclass(frozen=True)
 class MicrophonePage:
     real: tuple[MicrophoneRow, ...]
     virtual: tuple[MicrophoneRow, ...]
@@ -891,6 +933,11 @@ class Pages(Protocol):
     def fans_page(self) -> FansPage: ...
     def test_page(self) -> SoundTestPage: ...
     def results_page(self) -> ResultsPage: ...
+    def check_now(self) -> CheckNow | None:
+        """None while no check of the position runs that the open page shows."""
+        ...
+
+    def check_chart(self) -> CheckChart | None: ...
     def temperatures(self) -> HeatChart | None:
         """Of the test that runs, else of the result. Apart from their pages, as it
         changes each second."""

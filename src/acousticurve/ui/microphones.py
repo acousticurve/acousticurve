@@ -2,6 +2,7 @@
 
 import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from queue import SimpleQueue
 from time import monotonic
@@ -10,7 +11,8 @@ from typing import Literal
 from ..audio.calibration import Calibration, estimated_dba_offset, load_calibration
 from ..audio.devices import InputDevice
 from ..dsp.arrays import Floats
-from ..measure.model import MicrophoneCalibration, MicrophoneKind
+from ..measure.model import MicrophoneCalibration, MicrophoneKind, SoundTestPlan
+from .checking import LiveCheck
 from .live import (
     LevelMeter,
     LiveFrame,
@@ -21,6 +23,7 @@ from .live import (
 )
 from .pages import (
     NO_CURVE,
+    CheckChart,
     LivePage,
     Message,
     MicrophonePage,
@@ -35,6 +38,8 @@ from .worker import Action, Worker
 _LISTEN_AGAIN_S = 0.1
 """While there is nothing to show yet."""
 _SHOWN_NAMES = 2
+_BEFORE_S = 2.0
+"""Of sound before a test speeds the fans up, to compare with."""
 
 _PLUG_IN = "Plug in a webcam or a headset, then press Refresh."
 _ONLY_VIRTUAL = (
@@ -82,6 +87,8 @@ class Microphones:
         """It was heard and then let go, as nothing needs it any more."""
         self.watched = False
         """People look at the live spectrum."""
+        self.check: LiveCheck | None = None
+        """Hears along while the position is checked."""
         self._listed_once = False
         self._devices: list[InputDevice] = []
         self._device: InputDevice | None = None
@@ -198,6 +205,20 @@ class Microphones:
         return True
 
     # For the session
+
+    def check_with(
+        self, plan: SoundTestPlan, clock: Callable[[], float], *, alone: bool
+    ) -> LiveCheck | None:
+        """For a test that begins now. None while nothing is heard. alone: it is only
+        the check."""
+        view = self._view
+        if self.running is None or view is None:
+            return None
+        before, rate = view.latest(_BEFORE_S), self.running.rate
+        return LiveCheck(plan, clock, before, rate, alone=alone)
+
+    def check_chart(self, check: LiveCheck) -> CheckChart:
+        return check.chart(self._live)
 
     def watch(self, *, testing: bool) -> None:
         """Notice a microphone that goes away. A running test has its own say on it."""
@@ -439,8 +460,12 @@ class Microphones:
             if view is None or (snapshot := view.snapshot()) is None:
                 earlier = None
                 continue
-            earlier = make_frame(snapshot, earlier, began)
+            check = self.check
+            recorded = () if check is None else check.recorded
+            earlier = make_frame(snapshot, earlier, began, recorded)
             self._show_live(view, earlier)
+            if check is not None:
+                check.hear(view, earlier)
             pause_s = pause_after(monotonic() - began, watched=self.watched)
 
     def _show_live(self, view: LiveView, frame: LiveFrame) -> None:

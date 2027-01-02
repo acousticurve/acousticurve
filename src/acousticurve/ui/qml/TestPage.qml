@@ -13,6 +13,7 @@ PageFrame {
     // A better place for the microphone.
     readonly property bool finding: test.place ? true : false
     // Whether the microphone is still in the same place.
+    readonly property bool hears: shown.check ? true : false
     readonly property bool asks: test.same_place ? true : false
     // The fans stay in sight where they can, and the chart gets what they leave. All but
     // these two takes 304 at most.
@@ -221,6 +222,18 @@ PageFrame {
             size: 16
         }
 
+        CheckPanel {
+            check: page.shown.check ?? null
+            heard: page.shown.heard ?? null
+            spare: page.viewHeight - Theme.px(470)
+            visible: page.hears
+            width: parent.width
+        }
+
+        Gap {
+            visible: page.hears
+        }
+
         HeatNow {
             spare: page.spare
             temperatures: page.shown.temperatures ?? null
@@ -249,7 +262,7 @@ PageFrame {
 
         Panel {
             height: fans.height
-            visible: !page.finding
+            visible: !page.finding && !page.hears
             width: parent.width
 
             Column {
@@ -324,7 +337,7 @@ PageFrame {
         }
 
         Small {
-            visible: !page.finding
+            visible: !page.finding && !page.hears
             text: "Each bar is one speed. Each line up is 10 dB more, which sounds about twice as loud. Hums are only identified once all speeds of a fan are measured."
             width: parent.width
         }

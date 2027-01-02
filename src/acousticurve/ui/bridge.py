@@ -433,6 +433,8 @@ class Bridge(QObject):
         self._show("assistants", pages.desk.shown())
         # Apart from the page, which would be drawn anew with it each second.
         self._show("temperatures", pages.temperatures())
+        self._show("check", pages.check_now())
+        self._show("heard", pages.check_chart())
         name = "microphone" if pages.page == "settings" else pages.page
         self._show(name, self._read[name]())
         self._show("page", pages.page)  # last, so that a new page has all it draws

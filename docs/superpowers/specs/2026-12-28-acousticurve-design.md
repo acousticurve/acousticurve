@@ -2005,6 +2005,21 @@ all 32 295 speeds were the same as with the export of 0.1.2, with all temperatur
 of these PCs has curves that join. The tests therefore also have one of the 93 random PCs, with a sensor for each core
 (`tests/data/many-cores.json`): 52 cards become 32.
 
+### 9.27 What the check hears, live **[owner, 2027-01-02]**
+
+**Why.** The check of the microphone's position took a minute or two with nothing to see but a title.
+
+**Shown** on the Microphone page and at the start of the sound test, until the first speed is recorded: the phases, the time
+left, the live spectrum with both recordings in it, and a line each for fans, airflow, background and recording.
+
+**Honest.** Before the background is recorded, the fans are only "audible" if they are louder than in the two seconds before
+the test began, as the background is no louder than those. A low rumble "may be air on the microphone, or a sound of the
+room". Once `judge_place` has spoken, the lines are its findings and nothing else (`measure/so_far.py`).
+
+**Out of the way.** The test only adds to its progress what it has recorded anyway (`SoFar`). Listening along happens once a
+second on the thread of the live spectrum (`ui/checking.py`). A screen reader gets changes every 8 seconds at most, and the
+result at once.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |

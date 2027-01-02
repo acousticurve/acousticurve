@@ -41,6 +41,7 @@ PageFrame {
 
     readonly property var check: microphone.check
     readonly property bool checking: check.running
+    readonly property bool hears: shown.check ? true : false
     readonly property var nothing: ({
             "mark": "none",
             "fact": "",
@@ -390,9 +391,17 @@ PageFrame {
             }
         }
 
+        CheckPanel {
+            check: page.shown.check ?? null
+            heard: page.shown.heard ?? null
+            spare: page.viewHeight - Theme.px(420)
+            visible: page.hears
+            width: parent.width
+        }
+
         Panel {
             height: level.height + 2 * Theme.px(16)
-            visible: !page.check.place
+            visible: !page.check.place && !page.hears
             width: parent.width
 
             LevelBar {

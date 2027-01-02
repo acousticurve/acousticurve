@@ -71,7 +71,8 @@ class Heard:
     """Of the same fans, against the room so far."""
     air: AirflowState | None = None
     """By the room so far."""
-    tones_hz: tuple[float, ...] = ()
+    tones_hz: tuple[float, ...] | None = None
+    """Heard twice in a row. None: too early to say."""
 
 
 class Ear:
@@ -84,12 +85,12 @@ class Ear:
         self._full: deque[Moments] = deque(maxlen=_KEPT)
         self._room: deque[Moments] = deque(maxlen=_KEPT)
         self._into: deque[Moments] | None = None
-        self._tones: Sequence[Tone] = ()
+        self._tones: Sequence[Tone] | None = None
         self.heard = Heard()
 
     def hear_full_speed(self) -> None:
         self._full = self._into = deque(maxlen=_KEPT)
-        self._tones = ()
+        self._tones = None
         self.heard = Heard()
 
     def hear_room(self) -> None:
@@ -109,14 +110,10 @@ class Ear:
         now = self.heard
         if into is self._full:
             th = Thresholds()
-            both = [
-                tone.freq_hz
-                for tone in tones
-                if any(
-                    abs(tone.freq_hz - t.freq_hz) <= th.same_frequency_hz
-                    for t in self._tones
-                )
-            ]
+            steady = now.tones_hz
+            if self._tones is not None:
+                both = _in_both(tones, self._tones, th)
+                steady = both or steady or ()
             self._tones = tones
             whole = join_moments(full)
             early = len(full) < _FEWEST
@@ -125,7 +122,7 @@ class Ear:
                 rise,
                 None if early else rumble_db(whole) >= _RUMBLE_DB,
                 not early and has_gusts(whole, th),
-                tones_hz=tuple(sorted(both or now.tones_hz)),
+                tones_hz=steady,
             )
         elif full and room:
             loud, quiet = join_moments(full), join_moments(room)
@@ -143,30 +140,46 @@ class Ear:
             self.heard = now
 
 
+def _in_both(
+    tones: Sequence[Tone], before: Sequence[Tone], th: Thresholds
+) -> tuple[float, ...]:
+    return tuple(
+        sorted(
+            tone.freq_hz
+            for tone in tones
+            if any(
+                abs(tone.freq_hz - t.freq_hz) <= th.same_frequency_hz for t in before
+            )
+        )
+    )
+
+
 def _level(moments: Moments) -> float:
     return float(np.median(moments.fans_db))
 
 
 def fans_text(so_far: SoFar, heard: Heard, *, stopping: bool) -> str:
-    """stopping: the fans are, or already stand still."""
+    """Shown, like the others, below a heading that says "so far" until the judgement.
+
+    stopping: the fans are, or already stand still."""
     place = so_far.place
     if place is not None:
         return f"{_start(louder_text(place))}{_named(place.tones_hz)}."
     if so_far.is_earlier:
         return "Known from the last check. This is compared with the new background."
     if so_far.full is None and not so_far.recording:
-        return "Speeding up."
-    tones = _named(heard.tones_hz, so_far=True)
+        return "Recorded first, at full speed."
+    tones = "" if heard.tones_hz is None else _named(heard.tones_hz)
     if stopping and heard.above_room_db is not None:
         if heard.above_room_db < 1:
-            return f"No louder than the background so far{tones}."
-        above = f"About {heard.above_room_db:.0f} dB louder than the background so far"
+            return f"No louder than the background{tones}."
+        above = f"About {heard.above_room_db:.0f} dB louder than the background"
         return f"{above}{tones}."
     rise = heard.rise_db
     if rise is not None and rise >= HEARD_DB:
         return f"{'Clearly audible' if rise >= USABLE_DB else 'Audible'}{tones}."
     known = "How loud they are is known once they have stopped."
-    return f"{_start(tones.removeprefix(', '))}. {known}"
+    return f"{_start(tones.removeprefix(', '))}. {known}" if tones else known
 
 
 def air_text(so_far: SoFar, heard: Heard) -> str:
@@ -187,13 +200,15 @@ def air_text(so_far: SoFar, heard: Heard) -> str:
             return "The low rumble goes on without the fans, so the room makes it."
         if heard.air == "unknown":
             return "This microphone doesn't pick up very low pitches."
-        return "No sign of air so far."
+        return "No sign of air."
     if so_far.is_earlier:
         return "Known once the background is recorded."
+    if so_far.full is None and not so_far.recording:
+        return "Known once the fans have stopped."
     if heard.rumbles is None:
         return "Listening."
     if not heard.rumbles:
-        return "No strong low rumble so far."
+        return "No strong low rumble."
     what = "A low rumble that comes and goes" if heard.in_gusts else "A low rumble"
     return f"{what}. It may be air on the microphone, or a sound of the room."
 
@@ -237,19 +252,18 @@ def recording_text(so_far: SoFar, *, clipped: bool) -> str:
         return "The fans were too loud for the microphone at times."
     if not is_unspoiled(so_far.full, Thresholds()):
         return "There was a noise while the fans were recorded."
-    return "Clean so far, no disturbing noise, not too loud."
+    return "Clean, no disturbing noise, not too loud."
 
 
-def _named(tones_hz: Sequence[float], *, so_far: bool = False) -> str:
+def _named(tones_hz: Sequence[float]) -> str:
     """After a comma."""
-    yet = " so far" if so_far else ""
     if not tones_hz:
-        return f", no steady tone{yet}"
+        return ", no steady tone"
     count = len(tones_hz)
     names = [f"{hz:,.0f} Hz" for hz in tones_hz[:_MOST_NAMED]]
     *first, last = names
     listed = f"{', '.join(first)} and {last}" if first else last
-    what = f"{count} tone{'s' * (count > 1)}{yet}"
+    what = f"{count} tone{'s' * (count > 1)}"
     return f", {what}{', such as' if count > _MOST_NAMED else ':'} {listed}"
 
 

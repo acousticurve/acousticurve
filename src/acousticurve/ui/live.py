@@ -2,6 +2,7 @@
 
 import threading
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -115,6 +116,11 @@ class LiveView:
             self._buffer[: len(rest)] = rest
             self._next = (self._next + len(kept)) % size
 
+    def latest(self, seconds: float) -> Floats:
+        """The end of what arrived. Silence where that is less."""
+        with self._lock:
+            return np.roll(self._buffer, -self._next)[-int(seconds * self._rate) :]
+
     def snapshot(self) -> LiveSnapshot | None:
         """None until two seconds have arrived."""
         with self._lock:
@@ -175,6 +181,8 @@ class LiveFrame:
     """Those of the snapshot, or for a moment still those before."""
     at: float
     tones_at: float
+    recorded: tuple[Curve, ...] = ()
+    """Of earlier recordings, on the same axis."""
 
     def marks(self) -> tuple[ToneMark, ...]:
         return tuple(
@@ -196,11 +204,14 @@ def pause_after(took_s: float, *, watched: bool) -> float:
 
 
 def make_frame(
-    snapshot: LiveSnapshot, earlier: LiveFrame | None, at: float
+    snapshot: LiveSnapshot,
+    earlier: LiveFrame | None,
+    at: float,
+    recorded: Sequence[Spectrum] = (),
 ) -> LiveFrame:
     """The axis only grows from the earlier frame's, so that it does not jump about.
 
-    at: in seconds, of any clock.
+    at: in seconds, of any clock. recorded: to draw with it.
     """
     if earlier is not None and at - earlier.tones_at < _TONES_EVERY_S:
         tones, tones_at = earlier.tones, earlier.tones_at
@@ -214,6 +225,10 @@ def make_frame(
     if earlier is not None:
         low = min(low, earlier.limits[0])
         high = max(high, earlier.limits[1])
+    before = [outline.tops(np.maximum(s.level_db, _BOTTOM_DB)) for s in recorded]
+    for tops in before:
+        lowest, highest = axis_range(outline.freqs, tops)
+        low, high = min(low, lowest), max(high, highest)
     return LiveFrame(
         snapshot,
         outline.curve(now, (low, high)),
@@ -222,6 +237,7 @@ def make_frame(
         tones,
         at,
         tones_at,
+        tuple(outline.curve(tops, (low, high)) for tops in before),
     )
 
 

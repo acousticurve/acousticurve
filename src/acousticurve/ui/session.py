@@ -34,6 +34,7 @@ from ..sensors.export import Period
 from ..settings import Settings, UpdateState, load_settings, save_settings
 from ..units import TemperatureUnit
 from .card import cards
+from .checking import LiveCheck
 from .comparison import Comparison, fit_message
 from .cooling import Cooling, CoolingEnded
 from .cooling_running import LOST
@@ -44,6 +45,8 @@ from .gpu import Gpu
 from .heat_chart import heat_chart, spoken_whole
 from .microphones import Microphones
 from .pages import (
+    CheckChart,
+    CheckNow,
     Colours,
     CoolingPage,
     CurvesPage,
@@ -347,7 +350,9 @@ class Session:
         self._pumped_at = now
         if self._microphones.has_failed or now - before > _SLEPT_S:
             self._heard = None  # unplugged, or the PC slept
-        self._microphones.watched = self.page == "live"
+        check = self._check
+        self._microphones.check = check
+        self._microphones.watched = self.page == "live" or check is not None
         # During a test the connection is the test's alone.
         if not self.testing and not self.closing:
             recording = self._recording.recorder.on
@@ -643,6 +648,7 @@ class Session:
         tested = listed([names[fan] for fan in plan.fans])
         _logger.info("Position check with %s, %s", tested, plan.microphone_kind)
         test = RunningTest(plan, names, self._clock, only_position=True)
+        test.check = self._microphones.check_with(plan, self._clock, alone=True)
         link = self._take(found, plan.fans, self._fans.show)
         self._position.begin(test)
         self._go("microphone")
@@ -677,6 +683,23 @@ class Session:
         why = ended.text if ended.fans_back else ""
         self._position.ended(ended.place, why, self._heard_with)
         self._go("microphone")
+
+    @property
+    def _check(self) -> LiveCheck | None:
+        """Of the microphone's position, while the open page shows it."""
+        test = self._listening
+        if test is None or self._stopping or self.page != self._tested_page:
+            return None
+        check = test.check
+        return check if check is not None and check.is_shown else None
+
+    def check_now(self) -> CheckNow | None:
+        check = self._check
+        return None if check is None else check.page(self._fans.heat_text())
+
+    def check_chart(self) -> CheckChart | None:
+        check = self._check
+        return None if check is None else self._microphones.check_chart(check)
 
     def live_page(self) -> LivePage:
         return self._microphones.live_page()
@@ -1043,6 +1066,7 @@ class Session:
         self._go("test")
         self._asks_place = False
         plan = self._told_of_heard(plan, found)
+        test.check = self._microphones.check_with(plan, self._clock, alone=False)
         link = self._take(found, plan.fans, self._fans.show)
 
         def progressed(progress: Progress) -> None:

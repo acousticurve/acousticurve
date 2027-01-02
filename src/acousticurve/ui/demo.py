@@ -86,6 +86,8 @@ type DemoState = Literal[
     "microphone",
     "microphone-off",
     "microphone-unsure",
+    "position-full-speed",
+    "position-cooling",
     "position-running",
     "position-place",
     "position-good",
@@ -108,6 +110,8 @@ type DemoState = Literal[
     "before-warm",
     "before-busy",
     "same-place",
+    "same-place-running",
+    "checked",
     "room",
     "place",
     "place-good",
@@ -315,6 +319,8 @@ class DemoPc:
     far_db: float = 0.0
     """How much weaker it hears them than close to the PC."""
     unplugged: bool = False
+    slow_room: bool = False
+    """The background is recorded as slowly as in a real test, whatever the pace."""
     findings: Sequence[Finding] = ()
     gives_back: bool = True
     """Whether FanControl switches back at the end of a test."""
@@ -552,6 +558,9 @@ class _DemoMicrophone:
         return f"{self.name} stopped. Was it unplugged?" if self._pc.unplugged else None
 
     def record(self, seconds: float) -> tuple[Floats, int]:
+        taken = self._pc.taken.values()
+        if self._pc.slow_room and taken and not any(taken):
+            self._pc.pace = 1
         self._pc.sleep(seconds)
         count = int(seconds * _RATE)
         percents = self._pc.percents()
@@ -569,9 +578,9 @@ class _DemoMicrophone:
         count = int(_BLOCK_S * _RATE)
         played = 0
         while not self._stop.wait(_BLOCK_S):
-            samples = sound.render(count, self._pc.percents())
+            samples = sound.render(count, self._pc.percents(), self._pc.far_db)
             played += 1
-            if played % _TAP_EVERY_BLOCKS == 0:
+            if played % _TAP_EVERY_BLOCKS == 0 and not self._pc.taken:
                 samples *= 40
             self._on_block(samples * (not self._pc.muted), False)
 
@@ -1262,11 +1271,20 @@ class DemoSession(Session):
                 self.show_fan(2)
             case "fan-fine":
                 self.show_fan(0)
-            case "same-place":
+            case "same-place" | "same-place-running":
                 yield from self._check_position("position-good")
                 self.show("test")
                 yield lambda: self.test_page().next.enabled
                 self.show_next()
+                if state == "same-place-running":
+                    self.answer_same_place(True)
+                    yield from self._hear("Background", "Being recorded")
+            case "checked":
+                yield from self._listen()
+                self._pc.pace = 0
+                self.start_test()
+                yield lambda: getattr(self.check_now(), "done", False)
+                self._pc.pace = 1
             case "before" | "before-warm" | "before-busy":
                 yield from self._listen()
                 self.show("test")
@@ -1313,9 +1331,17 @@ class DemoSession(Session):
             assert now is not None
             return now
 
+        if state == "position-full-speed":
+            yield from self._hear("Fans", "tone")
+            return
+        if state == "position-cooling":
+            yield lambda: check().title == "Cooling your PC"
+            yield from self._hear("Fans", "tone")
+            return
         if state == "position-running":
-            yield lambda: check().title == "Selected fans stopped"
-            self._pc.pace = 1
+            yield from self._hear("Fans", "tone")
+            self._pc.pace, self._pc.slow_room = 0.05, True
+            yield from self._says("Airflow", "No sign")
             return
         if state in ("position-place", "position-bad"):
             yield lambda: check().place is not None
@@ -1325,6 +1351,24 @@ class DemoSession(Session):
                 return
             self.stop_test()
         yield lambda: not self.testing
+
+    def _hear(self, name: str, text: str) -> Iterator[Callable[[], bool]]:
+        """Until the check says this, at the pace of a real one from now on."""
+        self._pc.pace = 1
+        yield from self._says(name, text)
+
+    def _says(self, name: str, text: str) -> Iterator[Callable[[], bool]]:
+        def says() -> bool:
+            now = self.check_now()
+            if now is None:
+                return False
+            chart = self.check_chart()
+            drawn = chart is not None and len(chart.peaks.across) > 0
+            return drawn == now.has_full and any(
+                line.name == name and text in line.text for line in now.lines
+            )
+
+        yield says
 
     def _show_saved(self, state: DemoState) -> Iterator[Callable[[], bool]]:
         if state != "saved-none":

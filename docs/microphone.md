@@ -38,7 +38,7 @@ because the sound test checks the position too.
 
 1. Select your fans on the Fans page, then press **Start listening** on the Microphone page.
 2. Press **Check position**. The selected fans run at full speed, then stop while the background noise is recorded. This
-   takes about 1 to 2 minutes.
+   takes about 1 to 2 minutes. Meanwhile, the page shows [what the microphone hears](#watch-the-check).
 3. If the position is good or usable, the check ends. The page says what was found and what would make it better. You can
    press **Check again** as often as you like.
 4. If the position isn't usable, the fans keep running at full speed while you move the microphone, with a bar and a hint
@@ -56,6 +56,19 @@ can't notice every change, so answer **No** if you aren't sure.
 
 The app doesn't ask if it knows of a change, such as another microphone, another type or other selected fans, or if the PC
 was asleep. The test then checks the position itself.
+
+### Watch the check
+
+While the position is checked, here and at the start of a sound test, the page shows:
+
+- **What happens now:** the fans at full speed, cooling down, or the fans stopped, and about how long it still takes.
+- **What the microphone hears,** as a live frequency spectrum with the names of steady tones. The recording of the fans at
+  full speed stays in it as a line, and the background noise as a dashed one.
+- **What it looks like so far** for the fans, airflow, background noise and the recording itself. How loud the fans are and
+  whether a low rumble could be air are only known once the fans have stopped, because your room can rumble too. At the
+  end, these lines show what the check found. In a sound test, they stay until the first speed is recorded.
+
+If a noise spoils the recording of the background, the page says so, and it is recorded again.
 
 ## Turn off noise suppression
 

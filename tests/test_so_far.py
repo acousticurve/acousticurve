@@ -68,8 +68,9 @@ class Check:
 
 def test_before_anything_is_heard_nothing_is_said_about_it() -> None:
     now, heard = SoFar(), Heard()
-    assert fans_text(now, heard, stopping=False) == "Speeding up."
-    assert air_text(now, heard) == "Listening."
+    assert fans_text(now, heard, stopping=False) == "Recorded first, at full speed."
+    assert air_text(now, heard) == "Known once the fans have stopped."
+    assert air_text(SoFar(recording=True), heard) == "Listening."
     assert background_text(now, stopping=False) == "Known once the fans have stopped."
     starts = "Starts as soon as the fans keep their speed."
     assert recording_text(now, clipped=False) == starts
@@ -79,13 +80,13 @@ def test_before_anything_is_heard_nothing_is_said_about_it() -> None:
 def test_the_fans_from_first_to_last(mic: Mic) -> None:
     check = Check(Place(), mic)
     check.full_speed()
-    assert check.fans().startswith("Clearly audible, ") and "so far" in check.fans()
+    assert check.fans().startswith("Clearly audible, ")
     check.stopped()
     early = check.fans(stopping=True)
-    assert early.startswith("About ") and "louder than the background so far" in early
+    assert early.startswith("About ") and "louder than the background, " in early
     check.judged()
     last = check.fans(stopping=True)
-    assert "dB louder than the background noise" in last and "so far" not in last
+    assert "dB louder than the background noise" in last
     decibels = [int(text.removeprefix("About ").split()[0]) for text in (early, last)]
     assert abs(decibels[0] - decibels[1]) <= 1, "the same measure"
 
@@ -136,9 +137,9 @@ def test_a_room_that_rumbles_by_itself_is_not_air(mic: Mic) -> None:
 def test_no_rumble_says_only_that() -> None:
     check = Check(Place(), MEASUREMENT)
     check.full_speed()
-    assert check.air() == "No strong low rumble so far."
+    assert check.air() == "No strong low rumble."
     check.stopped()
-    assert check.air() == "No sign of air so far."
+    assert check.air() == "No sign of air."
 
 
 @pytest.mark.parametrize("mic", [WEBCAM, HEADSET], ids=lambda m: m.kind)
@@ -182,7 +183,7 @@ def test_the_recording_of_the_fans_is_judged_by_itself() -> None:
     _, full = recordings(Place(), DESK, 3)
     _, spoken = recordings(Place(nearer_db=-12, talking=True), DESK, 3)
     clean = SoFar(full=record(full, RATE))
-    assert recording_text(clean, clipped=False).startswith("Clean so far")
+    assert recording_text(clean, clipped=False).startswith("Clean, ")
     loud = SoFar(full=record(full, RATE), too_loud=True)
     assert "too loud" in recording_text(loud, clipped=False)
     spoiled = SoFar(full=record(spoken, RATE))
@@ -201,4 +202,4 @@ def test_one_look_costs_little() -> None:
     tones = find_tones(record(full, RATE).spectrum, Thresholds().tone_excess_db)
     for _ in range(20):
         ear.hear(full[:RATE], tones)
-    assert len(ear.heard.tones_hz) == len(tones)
+    assert len(ear.heard.tones_hz or ()) == len(tones)

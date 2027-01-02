@@ -41,6 +41,7 @@ Column {
                 "tones": []
             })
         name: `Background noise and the fans at full speed, by frequency. ${heard.sound?.text ?? ""}`
+        rows: 0
         second: "Background noise, fans stopped"
         width: parent.width
     }

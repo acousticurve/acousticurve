@@ -15,6 +15,7 @@ from ..measure.soundtest import (
     pairs_seconds,
     start_seconds,
 )
+from .checking import LiveCheck
 from .heat_chart import NO_READING, heat_chart, spoken_now
 from .pages import Bar, FanInTest, HeatChart, Message, PartOfTest, PlaceNow, Strip
 from .results import (
@@ -69,6 +70,8 @@ class RunningTest:
         self._done = 0
         """As the progress counts, which begins again with the first fan."""
         self._now: Progress | None = None
+        self.check: LiveCheck | None = None
+        """What the microphone hears until its position is judged."""
         self._heard: dict[str, dict[float, Heard]] = {f: {} for f in self._fans}
         self._repeats: dict[str, int] = {}
         """Of each fan, how many speeds are recorded again, once that is known."""
@@ -117,6 +120,8 @@ class RunningTest:
 
     def add(self, progress: Progress) -> None:
         self._now = progress
+        if self.check is not None:
+            self.check.add(progress)
         if progress.fan is not None and progress.heard is not None:
             self._heard[progress.fan][progress.heard.percent] = progress.heard
         # The first message about them says how many. Without one, there were none.

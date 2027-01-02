@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from queue import SimpleQueue
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from ..analysis import FanResult, Recording
 from ..dsp.arrays import Floats
@@ -11,6 +11,9 @@ from ..dsp.spectrum import Correction, Spectrum
 from ..profile.store import Profile
 from .disturbance import Surroundings
 from .heat_history import HeatHistory
+
+if TYPE_CHECKING:
+    from .so_far import SoFar
 
 type MicrophoneKind = Literal[
     "webcam", "headset", "bluetooth", "built-in", "desk", "measurement", "unknown"
@@ -196,6 +199,8 @@ class Progress:
     """FanControl does not take the fans back, so they may be standing still."""
     to_repeat: int = 0
     """Speeds of this fan still to be recorded again, with the present one."""
+    so_far: SoFar | None = None
+    """Of the check of the microphone's position, from its first recording on."""
 
 
 @dataclass(frozen=True)

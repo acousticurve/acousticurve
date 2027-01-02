@@ -12,8 +12,14 @@ Panel {
     property string first: "Now"
     property string second: "Highest so far"
     property bool canClear: true
+    // Of a third line, if there is one.
+    property string third: ""
+    property real highest: Math.max(Theme.px(300), Math.min(Theme.px(440), windowHeight - Theme.px(420)))
     readonly property real windowHeight: Window.height
     readonly property var labels: placed()
+    // For names of tones, above the curves.
+    property int rows: 3
+    readonly property real rowHeight: Theme.type(19)
 
     signal cleared
 
@@ -21,27 +27,37 @@ Panel {
         return Math.log(hz / 20) / Math.log(1000) * plot.width;
     }
 
-    // Each tone's name beside its peak, or lower where a louder one's name already is.
+    // The names stand above the curves, each over its peak, or a row higher where
+    // another name already is. The loudest get the lowest rows. One without room is left
+    // out of the picture, but not for a screen reader.
     function placed(): var {
         const found = [];
-        const width = Theme.type(110);
-        const height = Theme.type(19);
         for (const tone of live.tones) {
-            const x = tone.across * plot.width + Theme.px(8);
-            let y = tone.down * plot.height;
-            for (let tries = 0; tries < found.length; tries++) {
-                for (const other of found) {
-                    if (Math.abs(other.x - x) < width && Math.abs(other.y - y) < height)
-                        y = other.y + height;
-                }
-            }
-            found.push({
-                "x": Math.min(x, plot.width - width),
-                "y": Math.min(y, plot.height - height),
-                "text": tone.text
-            });
+            const width = measure.advanceWidth(tone.text) + Theme.px(10);
+            const peak = tone.across * plot.width;
+            const x = Math.max(0, Math.min(peak - width / 2, plot.width - width));
+            let row = 0;
+            while (found.some(other => other.row === row && other.x < x + width && x < other.x + other.width))
+                row++;
+            if (row < rows)
+                found.push({
+                    "x": x,
+                    "width": width,
+                    "row": row,
+                    "peak": peak,
+                    "down": tone.down * plot.height,
+                    "text": tone.text
+                });
         }
         return found;
+    }
+
+    FontMetrics {
+        id: measure
+
+        font.family: Theme.strongFont
+        font.pixelSize: Theme.type(13)
+        font.weight: Font.DemiBold
     }
 
     Accessible.name: [name, live.tones.length ? `Steady tones: ${live.tones.map(t => t.text).join(", ")}.` : canClear ? "No steady tone." : ""].join(" ").trim()
@@ -78,11 +94,35 @@ Panel {
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.ink3
                 height: 2
+                visible: chart.second !== ""
                 width: Theme.px(18)
             }
 
             Small {
+                rightPadding: Theme.px(13)
                 text: chart.second
+                visible: text !== ""
+            }
+
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.px(3)
+                visible: chart.third !== ""
+
+                Repeater {
+                    model: 3
+
+                    Rectangle {
+                        color: Theme.ink2
+                        height: 2
+                        width: Theme.px(4)
+                    }
+                }
+            }
+
+            Small {
+                text: chart.third
+                visible: text !== ""
             }
         }
 
@@ -100,7 +140,7 @@ Panel {
     Item {
         id: area
 
-        height: Math.max(Theme.px(300), Math.min(Theme.px(440), chart.windowHeight - Theme.px(420)))
+        height: chart.highest
         width: head.width
         x: head.x
         y: head.y + head.height + Theme.px(12)
@@ -111,10 +151,10 @@ Panel {
             // Curves come as parts of the chart, and Qt makes them this large.
             readonly property size whole: Qt.size(width, height)
 
-            height: parent.height - Theme.px(26) - Theme.px(42)
+            height: parent.height - y - Theme.px(42)
             width: parent.width - 2 * Theme.px(8)
             x: Theme.px(8)
-            y: Theme.px(26)
+            y: Math.max(Theme.px(26), chart.rows * chart.rowHeight)
 
             Repeater {
                 model: [50, 100, 200, 500, 1000, 2000, 5000, 10000]
@@ -168,6 +208,19 @@ Panel {
                 }
 
                 ShapePath {
+                    dashPattern: [4, 3]
+                    fillColor: "transparent"
+                    scale: plot.whole
+                    strokeColor: Theme.ink2
+                    strokeStyle: ShapePath.DashLine
+                    strokeWidth: 1
+
+                    PathPolyline {
+                        path: chart.live.room?.line ?? []
+                    }
+                }
+
+                ShapePath {
                     fillColor: "transparent"
                     joinStyle: ShapePath.RoundJoin
                     scale: plot.whole
@@ -190,15 +243,47 @@ Panel {
             Repeater {
                 model: chart.labels.length
 
-                Small {
-                    required property int index
+                Item {
+                    id: label
 
-                    color: Theme.ink
-                    strong: true
-                    text: chart.labels[index]?.text ?? ""
-                    wrapMode: Text.NoWrap
-                    x: chart.labels[index]?.x ?? 0
-                    y: chart.labels[index]?.y ?? 0
+                    required property int index
+                    readonly property var tone: chart.labels[index] ?? ({
+                            "x": 0,
+                            "row": 0,
+                            "peak": 0,
+                            "width": 0,
+                            "down": 0,
+                            "text": ""
+                        })
+                    readonly property real rowTop: -(tone.row + 1) * chart.rowHeight
+
+                    // The loudest first, so that no line crosses a name.
+                    z: -tone.row
+
+                    // Down to its peak.
+                    Rectangle {
+                        color: Theme.ink3
+                        height: Math.max(0, label.tone.down - y - Theme.px(3))
+                        width: 1
+                        x: label.tone.peak
+                        y: label.rowTop + chart.rowHeight
+                    }
+
+                    Rectangle {
+                        color: chart.color
+                        height: chart.rowHeight
+                        width: label.tone.width
+                        x: label.tone.x
+                        y: label.rowTop
+
+                        Small {
+                            color: Theme.ink
+                            strong: true
+                            text: label.tone.text
+                            wrapMode: Text.NoWrap
+                            x: Theme.px(5)
+                        }
+                    }
                 }
             }
 
