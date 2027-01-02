@@ -20,6 +20,7 @@ from .checks import (
     LostGuards,
     OthersSlowDown,
     Unticked,
+    names_a_pump,
     shown_only,
 )
 from .config import objects, read_config, section, text
@@ -45,6 +46,7 @@ from .model import (
     Told,
     TooWarmError,
     UnusedHeader,
+    without_water,
 )
 from .options import (
     WHOLE_POWER,
@@ -98,6 +100,8 @@ class _Setup:
     config: dict[str, object]
     fans: list[Fan]
     unused: list[UnusedHeader]
+    pump_speeds: list[str]
+    """Named after a pump, and of none of the fans above."""
     temperatures: list[Temperature]
     speed_sensors: dict[str, str]
     """Of the fans that have one."""
@@ -255,6 +259,9 @@ class FanControlLink:
     def unused_headers(self) -> list[UnusedHeader]:
         return self._look().unused
 
+    def pump_speeds(self) -> list[str]:
+        return self._look().pump_speeds
+
     def temperatures(self) -> list[Temperature]:
         return self._look().temperatures
 
@@ -343,6 +350,8 @@ class FanControlLink:
             if (old := load_session(self._state_file)) is not None:
                 give_back(self._rpc, self._state_file, old, self._startup)
             setup = self._look()
+            if air_cooled:
+                setup = replace(setup, fans=without_water(setup.fans))
             known = {f.identifier for f in setup.fans}
             if not fans or not known.issuperset(fans):
                 raise FanControlError("Select the fans to test again.")
@@ -558,7 +567,7 @@ class FanControlLink:
                 continue
             sensor = likely[identifier]
             rpm = None if sensor in tested else values.get(sensor)
-            danger = "cooler" if fan.for_cpu_cooler and not air_cooled else ""
+            danger = "cooler" if fan.for_cpu_cooler else ""
             found.append(
                 Unticked(
                     fan.name,
@@ -795,10 +804,21 @@ def _understand(
         told.maximums,
         only_nvidia=only_nvidia,
     )
+    own = {speed_sensors.get(f.identifier, _own_speed(f.identifier)) for f in fans}
+    pump_speeds = [
+        s.identifier
+        for s in sensors
+        if s.kind == "Rpm"
+        and s.value
+        and s.identifier not in own
+        and not is_graphics(s.identifier)
+        and names_a_pump(s)
+    ]
     return _Setup(
         config,
         fans,
         unused,
+        pump_speeds,
         temperatures,
         speed_sensors,
         _power_sensors(sensors),

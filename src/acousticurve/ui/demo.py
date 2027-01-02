@@ -237,8 +237,8 @@ _FANS = (
         Fan("demo/front", "Front intake", True, False), 1400, 35, second_fan=1.012
     ),
     _DemoFan(Fan("demo/top", "Top exhaust", True, False), 1600, 40),
-    _DemoFan(Fan("demo/pump", "AIO pump", True, True), 2800, 100),
-    _DemoFan(Fan("demo/chassis", "Chassis Fan 4", False, True), 1200, 60),
+    _DemoFan(Fan("demo/pump", "System Fan 5 / Pump", True, True), 2800, 100),
+    _DemoFan(Fan("demo/chassis", "System Fan 6 / Pump", False, True), 1200, 60),
 )
 _ORDINARY_FANS = (
     _DemoFan(Fan("demo/1", "Fan #1", True, False), 1800, 38),
@@ -386,6 +386,9 @@ class _DemoLink:
             UnusedHeader(f"demo/unused/{i}", f"System Fan #{i}")
             for i in self._pc.unused
         ]
+
+    def pump_speeds(self) -> list[str]:
+        return []
 
     def temperatures(self) -> list[Temperature]:
         return [self._as_told(t) for t, _ in self._pc.temperatures]
@@ -859,7 +862,7 @@ _REQUESTS: Mapping[DemoState, tuple[Ask, Mapping[str, object]]] = {
 }
 _EARLIER_CURVES = "AcoustiCurve quiet (earlier)"
 _ASK: tuple[DemoState, ...] = ("fans", "ordinary-fans")
-"""They show the question about the CPU's cooler. All others have an answer."""
+"""They show the question about water cooling. All others have an answer."""
 
 
 class DemoSession(Session):
@@ -1207,6 +1210,10 @@ class DemoSession(Session):
         )
         if self.fans_page().water == "ask" and state not in _ASK:
             self.answer_water("yes" if state == "fans-water" else "no")
+            if state != "fans-air":
+                # Somebody left these two out.
+                self.tick("demo/pump", False)
+                self.tick("demo/chassis", False)
         match state:
             case "microphone" | "filtered" | "measurement" | "no-signal" | "unplugged":
                 yield from self._listen()

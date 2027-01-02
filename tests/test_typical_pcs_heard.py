@@ -29,7 +29,7 @@ from acousticurve.ui.services import LiveMicrophone, OnBlock, Services
 from acousticurve.ui.session import Session
 
 PERCENTS = tuple(float(p) for p in range(20, 101, 10))
-RYZEN, WATER, *_ = TYPICAL_PCS
+RYZEN, WATER, _, _, _, EIGHT, *_ = TYPICAL_PCS
 FRONT, CARD = RYZEN.fans[0], RYZEN.fans[3]
 AMD_CASE, AMD_CARD = WATER.fans[2:]
 
@@ -186,7 +186,11 @@ def test_a_typical_pc_as_the_window_sets_it_up(
     fans = [f for f in pc.fans if f not in pc.pumps and "/gpu-" not in f]
     assert window.ticked() == []
     assert window.session.fans_page().water == "ask"
-    window.session.answer_water("no")
+    window.session.answer_water("yes" if pc.pumps else "no")
+    if pc.pumps:
+        assert window.ticked() == []
+        for fan in fans:
+            window.session.tick(fan, True)
     assert window.ticked() == fans
     has_card = any("/gpu-" in fan for fan in pc.fans)
     about_cards = "GPU fans are not selected by default"
@@ -205,6 +209,23 @@ def test_a_typical_pc_as_the_window_sets_it_up(
         most = 1 + about_the_tone + (fan in followed)
         notes = window.fan_page(fan).notes
         assert sum("when they run together" not in n.fact for n in notes) <= most
+
+
+def test_without_water_the_fans_on_pump_headers_are_tested_like_the_others(
+    open_window: Open,
+) -> None:
+    """As on many boards: the processor has an air cooler, and case fans hang there."""
+    hums = {EIGHT.pumps[0]: 60.0}
+    window = open_window(EIGHT, hums)
+    assert [f.identifier for f in window.session.fans_page().maybe_pumps] == [
+        *EIGHT.pumps
+    ]
+    window.session.answer_water("no")
+    assert window.session.fans_page().maybe_pumps == ()
+    fans = [f for f in EIGHT.fans if "/gpu-" not in f]
+    assert window.ticked() == fans and {*EIGHT.pumps} < {*fans}
+    window.test()
+    check_result(window, fans, hums)
 
 
 ROOM = "GPU Fan 1 did not stop, so the background noise recording includes its sound"

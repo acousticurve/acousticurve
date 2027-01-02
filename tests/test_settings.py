@@ -14,6 +14,7 @@ def test_keeps_what_was_saved(tmp_path: Path) -> None:
         "dark",
         water_cooled=True,
         water_fans=("a",),
+        not_pumps=("b",),
         has_gpu=False,
         assistants=True,
         level="high",
@@ -52,6 +53,8 @@ def test_one_damaged_value_leaves_the_others(tmp_path: Path) -> None:
     )
     path.write_text('{"calibration_file": "mic.txt", "water_fans": 7}')
     assert load_settings(path) == Settings(calibration_file="mic.txt")
+    path.write_text('{"calibration_file": "mic.txt", "not_pumps": ["p", null]}')
+    assert load_settings(path) == Settings(calibration_file="mic.txt", not_pumps=("p",))
     path.write_text('{"calibration_file": "mic.txt", "water_cooled": "yes"}')
     assert load_settings(path) == Settings(calibration_file="mic.txt")
     path.write_text('{"calibration_file": "mic.txt", "has_gpu": 1}')

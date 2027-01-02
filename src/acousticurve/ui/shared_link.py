@@ -56,6 +56,9 @@ class SharedLink:
     def unused_headers(self) -> list[UnusedHeader]:
         return self._link.unused_headers()
 
+    def pump_speeds(self) -> list[str]:
+        return self._link.pump_speeds()
+
     def temperatures(self) -> list[Temperature]:
         return self._link.temperatures()
 

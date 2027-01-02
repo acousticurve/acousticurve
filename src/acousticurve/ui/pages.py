@@ -79,7 +79,7 @@ class FansStatus:
 
 
 type Water = Literal["", "ask", "yes", "no"]
-"""Whether water cools the CPU. Empty where no fan's name makes that matter."""
+"""Whether there is water cooling in the PC. Empty where no fan could be a pump."""
 type GpuAnswer = Literal["ask", "yes", "no"]
 """Whether the PC has a separate GPU. ask: people are asked, or want to be again."""
 type BarState = Literal["waiting", "measuring", "measured", "hums", "hidden"]
@@ -288,6 +288,7 @@ class HeatChart:
 class FansPage:
     fans: tuple[FanRow, ...]
     maybe_pumps: tuple[FanRow, ...]
+    """By name. None once people have said that there is no water cooling."""
     unused: str
     """Which fans are not listed or not ticked, and why. Can be empty."""
     heat: tuple[HeatRow, ...]
@@ -932,7 +933,8 @@ class Pages(Protocol):
     def confirm_volume(self, confirmed: bool) -> None: ...
     def tick(self, identifier: str, ticked: bool) -> None: ...
     def answer_water(self, water: Water) -> None:
-        """ "yes" or "no" to whether water cools the CPU, "ask" to be asked again."""
+        """ "yes" or "no" to whether there is water cooling in the PC, "ask" to be asked
+        again."""
         ...
 
     def start_test(self) -> None: ...

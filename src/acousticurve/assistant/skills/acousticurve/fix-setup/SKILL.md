@@ -18,8 +18,8 @@ Call `get_status`. The reason is in `fancontrol`, `waits_for`, `open_questions` 
 | None of these sources shows the GPU, but another sensor does | The Cooling test page asks which sensor shows the GPU temperature. The person selects it there, if they are sure that it is the GPU chip. Do not choose it for them |
 | The GPU cannot be put under load | Update the GPU driver, then **Check again** |
 | No RPM for a fan | Pair the fan with its speed sensor on its card in FanControl. Fans with two wires have none. The sound test still works |
-| A question is open | Answer it in the window, on the page that `open_questions` names. If they do not know, they look it up in the PC's papers or look at the cooler. Do not answer it for them |
-| A fan cannot be requested | The person selects it on the Fans page, if they are sure that it is not a pump |
+| A question is open | Answer it in the window, on the page that `open_questions` names. If they do not know, they look it up in the PC's papers or look at the cooler. The question about water cooling is about the whole PC, and an AIO cooler counts. Do not answer it for them |
+| A fan cannot be requested | The person selects it on the Fans page. If `may_be_a_pump` is true, only if they are sure that it is not a pump |
 | No sound from the microphone | Mute switch, cable, input volume, and Windows' privacy settings for desktop apps |
 | The microphone cannot be opened | Close other programs that use it, such as a video call |
 | Fans are barely louder than the background noise | Microphone about 30 cm beside the case, out of the airflow. Turn off noise suppression and automatic gain. Do not use a virtual microphone or a Bluetooth headset. Turning up the microphone does not help |

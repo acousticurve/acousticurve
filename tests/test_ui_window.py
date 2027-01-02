@@ -188,7 +188,12 @@ def test_from_start_to_a_stopped_test_with_the_keyboard_alone(opened: Open) -> N
     window.until(lambda: session.page == "fans")
     window.tab_to("Rear exhaust")
     window.press(Qt.Key.Key_Space)
-    assert [f.ticked for f in session.fans_page().fans] == [True, False, True, True]
+    ticks = {f.name: f.ticked for f in session.fans_page().fans}
+    assert [name for name, ticked in ticks.items() if ticked] == [
+        "CPU cooler",
+        "Front intake",
+        "Top exhaust",
+    ]
     press("Set up the microphone")
     window.until(lambda: session.page == "microphone")
     if session.microphone_page().state == "off":
@@ -877,6 +882,16 @@ def test_the_fans_page_speaks_of_the_pump(opened: Open) -> None:
     note = window.session.fans_page().pump_note
     assert note is not None and "pump" in note.text
     assert f"{note.fact} {note.text}" in window.names()
+    assert "Possible pumps" in window.names()
+    window.click("No")
+    window.refresh()
+    assert not [name for name in window.names() if "possible pump" in name.lower()]
+    assert "Your PC has no water cooling." in window.names()
+    window.click("Change answer")
+    window.refresh()
+    window.click("Yes")
+    window.refresh()
+    assert "Possible pumps" in window.names()
 
 
 def test_settings_opens_the_folder_and_the_licences(

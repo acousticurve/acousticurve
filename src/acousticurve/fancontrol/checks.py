@@ -135,16 +135,21 @@ class Unticked:
     """People have told FanControl that this is its sensor."""
 
 
+def names_a_pump(shown: Sensor) -> bool:
+    """Of a speed that nothing in FanControl is known to drive."""
+    return "pump" in f"{shown.origin} {shown.name}".lower()
+
+
 def shown_only(sensor: Sensor, rpm: float, *, air_cooled: bool) -> Unticked:
-    """A speed that nothing in FanControl is known to drive. rpm: before the test."""
-    name = f"{sensor.origin} {sensor.name}".strip()
+    """A speed that nothing in FanControl is known to drive. rpm: before the test.
+    air_cooled: there is no pump, whatever the name."""
     danger: Danger = ""
-    if "pump" in name.lower():
+    if not air_cooled and names_a_pump(sensor):
         danger = "pump"
     elif not air_cooled and CPU_COOLER.search(sensor.name):
         danger = "cooler"
     return Unticked(
-        name,
+        f"{sensor.origin} {sensor.name}".strip(),
         None,
         None,
         sensor.identifier,

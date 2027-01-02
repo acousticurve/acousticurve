@@ -314,7 +314,9 @@ class Session:
         self._settings = load_settings(self._services.settings_path)
         self._fans.unit = self._settings.temperature_unit
         self._fans.remember_water(
-            self._settings.water_cooled, self._settings.water_fans
+            self._settings.water_cooled,
+            self._settings.water_fans,
+            self._settings.not_pumps,
         )
         self._gpu.answer = self._settings.has_gpu
         self._fans.gpu_sensor = self._settings.gpu_sensor
@@ -749,9 +751,15 @@ class Session:
             return
         cooled = {"yes": True, "no": False}.get(water)
         self._fans.answer_water(cooled)
-        fans = self._fans.water_fans
-        self._remember(replace(self._settings, water_cooled=cooled, water_fans=fans))
-        _logger.info("Water-cooled CPU: %s", water)
+        self._remember(
+            replace(
+                self._settings,
+                water_cooled=cooled,
+                water_fans=self._fans.water_fans,
+                not_pumps=self._fans.not_pumps,
+            )
+        )
+        _logger.info("Water cooling in the PC: %s", water)
 
     # The sound test
 
@@ -1289,7 +1297,15 @@ class Session:
         plan = self._remaining_plan()
         if waits is None and plan is not None:
             waits = range_text(estimate_range(plan)).capitalize()
-        return Next(label, waits or ""), ""
+        return Next(label, waits or "", not self._has_to_wait()), ""
+
+    def _has_to_wait(self) -> bool:
+        """For FanControl or a cool PC. For a microphone, the button for the remaining
+        fans leads to its page."""
+        if self._fans.why_not_ready() is not None:
+            return True
+        no_microphone = self._microphones.why_not_ready() is not None
+        return self._fans.obstacle() is not None and not no_microphone
 
     def _first_page(self, remaining: str) -> Page | None:
         """Where to go before the test can go on, or before that is of any use.
@@ -1964,12 +1980,12 @@ def _steps(
             "Only if the microphone's position or volume changed, or the PC is warm.",
             "1 minute",
         )
+    pump = "" if plan.air_cooled else "Do not include a water-cooling pump. "
     return (
         first,
         StepOfTest(
             "Then they stop for minutes at a time",
-            "Do not include a water-cooling pump. Fans you did not "
-            "select keep running.",
+            f"{pump}Fans you did not select keep running.",
             "Most of the test",
         ),
         StepOfTest(
