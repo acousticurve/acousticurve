@@ -21,7 +21,11 @@ _LOGS = (
     "acousticurve-helper.log",
 )
 """The older part of each comes first."""
-_FANCONTROL = re.compile(r" INFO (FanControl .+) answers$", re.MULTILINE)
+_FANCONTROL = re.compile(
+    r"(?<= INFO Connected to )FanControl .+$|(?<= INFO )FanControl .+(?= answers$)",
+    re.MULTILINE,
+)
+"""The second one is what earlier versions wrote."""
 
 _logger = logging.getLogger(__name__)
 
