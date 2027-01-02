@@ -1,6 +1,15 @@
 """Reading JSON files that may be damaged or from another version."""
 
 from collections.abc import Callable, Mapping
+from pathlib import Path
+
+
+def unreadable(path: Path, error: Exception) -> ValueError:
+    """What to tell people about a result that cannot be read."""
+    return ValueError(
+        f"cannot read {path.name}: {error}. An earlier version of AcoustiCurve may "
+        "have saved it. You can run the test again."
+    )
 
 
 class JsonObject:
@@ -14,6 +23,9 @@ class JsonObject:
     def filled(self, defaults: Mapping[str, object]) -> JsonObject:
         """With these where the file has nothing, because it is from before them."""
         return JsonObject({**defaults, **self._values})
+
+    def has(self, key: str) -> bool:
+        return key in self._values
 
     def _get(self, key: str) -> object:
         if key not in self._values:
@@ -34,9 +46,6 @@ class JsonObject:
         if not isinstance(value, bool):
             raise TypeError(f"{key} is not true or false")
         return value
-
-    def optional_flag(self, key: str) -> bool | None:
-        return None if self._get(key) is None else self.flag(key)
 
     def number(self, key: str) -> float:
         value = self._get(key)
@@ -75,9 +84,11 @@ class JsonObject:
         inner = JsonObject(self._get(key))
         return {str(k): inner.text(str(k)) for k in inner._values}
 
+    def inner[T](self, key: str, read: Callable[[JsonObject], T]) -> T:
+        return read(JsonObject(self._get(key)))
+
     def optional[T](self, key: str, read: Callable[[JsonObject], T]) -> T | None:
-        value = self._get(key)
-        return None if value is None else read(JsonObject(value))
+        return None if self._get(key) is None else self.inner(key, read)
 
     def many[T](self, key: str, read: Callable[[JsonObject], T]) -> list[T]:
         return [read(JsonObject(item)) for item in self.items(key)]

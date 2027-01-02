@@ -19,8 +19,8 @@ CLOSE = (
     "test stopped."
 )
 UNCONFIRMED = (
-    "The new speeds are not confirmed: with them, CPU Package still came too close to "
-    "its limit under load."
+    "The new speeds are not confirmed: with them, CPU Package still got above its "
+    "limit under load."
 )
 VRM = "/lpc/x/temperature/4"
 LOWER = {CPU: 75.0, GPU: 75.0}
@@ -73,8 +73,8 @@ def test_before_the_test(rig: CoolingRig) -> None:
     ]
     assert page.next.enabled and page.next.note == page.tests[0].facts[0]
     assert [(r.part, r.text) for r in page.limits] == [
-        ("CPU", "80 °C"),
-        ("GPU", "75 °C"),
+        ("CPU", "85 °C"),
+        ("GPU", "80 °C"),
         ("Board (board sensor)", "No limit"),
     ]
     assert page.fans_text == (
@@ -117,7 +117,7 @@ def test_the_test_gets_what_was_chosen(rig: CoolingRig) -> None:
     (setup,) = rig.setups
     assert setup.plan.fans == ("a", "b") and setup.plan.percents == (40.0,)
     assert setup.plan.everyday_s == 1800 and setup.air_cooled
-    assert setup.limits == {CPU: 71.0, GPU: 75.0}
+    assert setup.limits == {CPU: 71.0, GPU: 80.0}
     assert [f.name for f in setup.sound.fans] == ["Exhaust", "Intake"]
     assert setup.earlier is None
 
@@ -197,11 +197,11 @@ def test_on_battery_it_does_not_start(rig: CoolingRig) -> None:
 def test_a_hot_pc_does_not_start_it(rig: CoolingRig) -> None:
     rig.with_sound()
     rig.session.show("cooling")
-    rig.link.cpu_c = 72.0
+    rig.link.cpu_c = 77.0
     rig.read(1)
     page = rig.session.cooling_page()
     assert not page.next.enabled
-    assert page.next.note == "You can start once the CPU is below 70 °C.", "own limit"
+    assert page.next.note == "You can start once the CPU is below 75 °C.", "own limit"
     assert page.messages[0].mark == "problem"
 
 
@@ -439,20 +439,6 @@ def test_speeds_that_were_not_tried_can_be_checked_alone(rig: CoolingRig) -> Non
     rig.session.show_next()
     rig.until(lambda: bool(rig.setups))
     assert rig.setups[0].earlier == WHOLE
-
-
-def test_an_old_result_at_100_percent_can_be_checked_again(rig: CoolingRig) -> None:
-    old = replace(CHECKED, checked=dict.fromkeys(CHECKED.checked, 100.0), notes=[])
-    rig.with_cooling(old)
-    rig.session.show("cooling")
-    page = rig.session.cooling_page()
-    assert page.next.label == "Check the new speeds"
-    assert any("Slower fans may be enough" in m.text for m in page.messages)
-    rig.session.show_next()
-    rig.until(lambda: bool(rig.setups))
-    earlier = rig.setups[0].earlier
-    assert earlier is not None and not earlier.checked
-    assert earlier.steps == old.steps, "nothing is measured again"
 
 
 def test_limits_that_cannot_be_kept_are_changed_first(rig: CoolingRig) -> None:

@@ -18,7 +18,6 @@ from ..measure.board_sensors import (
 from ..measure.cooling_model import (
     ALL_AT_FULL,
     ENDED_EARLY,
-    ENDED_EARLY_0_0_1,
     LESS_LOAD,
     MATTERS_C,
     CoolingResult,
@@ -44,12 +43,8 @@ _UNCHECKED = (
 """How the test's notes about that begin."""
 _WARMED_C = 1.5
 """The PC did, from the start of the test to its end. Less can be chance."""
-_WARMER_AT_THE_END = "at the end than at the start with the same fan speeds. The room"
-"""In notes of 0.1.0, one for each sensor."""
 _NO_MARK = -1.0
 """Along the bar of a temperature without a limit."""
-_COOLER_C = 2.0
-"""So far below every limit, slower fans make a difference that people hear."""
 
 
 def _once[**P, T](
@@ -154,9 +149,7 @@ def is_whole(result: CoolingResult) -> bool:
 
 
 @_once
-def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFinding:
-    """spins_at: the slowest speed at which it surely spins. The test runs it no slower,
-    but a speed that it left out is noted as it was planned."""
+def finding(result: CoolingResult, fan: str) -> FanFinding:
     everything = Drift.of(result.steps, result.load_rises).corrected()
     steps = [s for s in everything if s.fan == fan]
     good = [s for s in steps if s.power_change != "disturbed"]
@@ -190,7 +183,7 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
                     part, degrees, percent, slowest.settled, than, others, on_board
                 )
     left = [
-        _too_hot(one, names[one.sensor], spins_at)
+        _too_hot(one, names[one.sensor])
         for one in result.left_out
         if one.fan == fan and one.why == "too-warm" and one.sensor in names
     ]
@@ -208,12 +201,9 @@ def finding(result: CoolingResult, fan: str, spins_at: float = 0.0) -> FanFindin
     )
 
 
-def _too_hot(left: LeftOutStep, part: str, spins_at: float) -> TooHot:
-    ran_at = left.percents.get(left.fan)
-    if ran_at is None:
-        return TooHot(part, max(left.percent, spins_at))
+def _too_hot(left: LeftOutStep, part: str) -> TooHot:
     others = [p for fan, p in left.percents.items() if fan != left.fan]
-    return TooHot(part, ran_at, min(others, default=FULL))
+    return TooHot(part, left.percents[left.fan], min(others, default=FULL))
 
 
 def finding_text(found: FanFinding, *, fahrenheit: bool) -> str:
@@ -288,11 +278,9 @@ def answer(result: CoolingResult, *, fahrenheit: bool) -> tuple[str, str]:
     return f"{len(matter)} of your {count} fans make a difference", text
 
 
-def fan_rows(
-    result: CoolingResult, *, fahrenheit: bool, spins: Mapping[str, float]
-) -> tuple[CoolingFan, ...]:
-    """The fan that makes the largest difference first. spins: as spins_from says."""
-    found = {f: finding(result, f, spins.get(f, 0.0)) for f in result.plan.fans}
+def fan_rows(result: CoolingResult, *, fahrenheit: bool) -> tuple[CoolingFan, ...]:
+    """The fan that makes the largest difference first."""
+    found = {f: finding(result, f) for f in result.plan.fans}
 
     def most(fan: str) -> float:
         if found[fan].too_hot:
@@ -314,15 +302,6 @@ def checked_message(
 
     advice: what to do if a part got above its limit with them."""
     nearest = _nearest(result, fahrenheit=fahrenheit)
-    if may_be_quieter(result):
-        return Message(
-            "unknown",
-            "The new speeds are 100% for all fans.",
-            "Slower fans may be enough. An earlier version of AcoustiCurve made this "
-            'test and tried nothing in between. "Check the new speeds" does.',
-        )
-    if cooler := kept_cooler(result):
-        return cooler
     if result.checked and (at_full := _why_at_full(result)):
         fact, why = split_reason(at_full)
         return Message("unknown", fact, f"{why} {nearest}".strip())
@@ -355,34 +334,6 @@ def checked_message(
 def _why_at_full(result: CoolingResult) -> str:
     """The test's own sentences. Empty if slower fans were confirmed, or without any."""
     return next((n for n in result.notes if n.startswith(ALL_AT_FULL)), "")
-
-
-def may_be_quieter(result: CoolingResult) -> bool:
-    """By a version that did not look for the slowest speeds that are enough."""
-    at_full = min(result.checked.values(), default=0.0) >= FULL
-    return (at_full and not _why_at_full(result)) or kept_cooler(result) is not None
-
-
-def kept_cooler(result: CoolingResult) -> Message | None:
-    """If an earlier version confirmed speeds that keep every part well below its limit,
-    although people let it get that warm."""
-    if result.up_to_limits or min(result.checked.values(), default=FULL) >= FULL:
-        return None
-    shown = [step.temperatures for step in result.checks]
-    room = [
-        limit - max((t[s] for t in shown if s in t), default=limit)
-        for s, limit in result.limits.items()
-        if any(s in t for t in shown)
-    ]
-    if min(room, default=0.0) < _COOLER_C:
-        return None
-    return Message(
-        "unknown",
-        "These speeds keep every part some degrees below its limit.",
-        "An earlier version of AcoustiCurve chose them. Slower fans may be enough for "
-        'the limits that you set. "Check the new speeds" on the Cooling test page '
-        "tries them.",
-    )
 
 
 def why_not_checked(result: CoolingResult) -> str:
@@ -435,9 +386,8 @@ def _nearest(result: CoolingResult, *, fahrenheit: bool) -> str:
 def ended_early(result: CoolingResult) -> str:
     """Why, as saved with the result. Empty for a test that ran to its end."""
     for note in result.notes:
-        for start in (ENDED_EARLY, ENDED_EARLY_0_0_1):
-            if note.startswith(start):
-                return note.removeprefix(start).strip() or start
+        if note.startswith(ENDED_EARLY):
+            return note.removeprefix(ENDED_EARLY).strip() or ENDED_EARLY
     return ""
 
 
@@ -516,10 +466,7 @@ def notes(result: CoolingResult, *, fahrenheit: bool = False) -> tuple[str, ...]
     found = [
         note
         for note in result.notes
-        if not note.startswith(
-            (ENDED_EARLY, ENDED_EARLY_0_0_1, ALL_AT_FULL, *_UNCHECKED)
-        )
-        and _WARMER_AT_THE_END not in note
+        if not note.startswith((ENDED_EARLY, ALL_AT_FULL, *_UNCHECKED))
     ]
     less = less_load(result.load_shares)
     if less and not any(LESS_LOAD in note for note in found):

@@ -49,8 +49,7 @@ applies to both tests. [The cooling test](#the-cooling-test) lists what is diffe
 - **If you answer No**, there is no pump to protect. All fans except GPU fans are selected, and a fan on a header with
   "pump" in its name is treated like any other. So only answer No if nothing in your PC is water-cooled.
 - The app remembers your answer, and you can change it on the same page. It asks again when a new fan appears in
-  FanControl, or when something has "pump" in its name that your No was not about. Up to version 0.1.2, the question was
-  only about the CPU, so the app asks once more if it finds such a name.
+  FanControl, or when something has "pump" in its name that your No was not about.
 - It also asks again if something with "pump" in its name gets another name, or shows an RPM for the first time since you
   answered No. **Answer the question again after you change your cooling**: the app can't notice a pump without an RPM
   signal on a header that your No was about.
@@ -278,12 +277,12 @@ temperatures.
 **New curves** are only offered for saving after their speeds were tried together, with the load on all cores, and no
 part settled above its limit, with half a degree allowed for the measurement. With only a few busy cores, the CPU can
 still get above it: the curves then speed the fans up, to 100% at 3 °C above the limit. If your PC has a separate GPU,
-they also need a test in which the GPU was under load and got warmer. This includes results from older versions. At
-3 °C above the limit of a part, every fan that may cool it runs at 100%. If that isn't enough, for example because a fan
-has broken, every fan with a new curve does at 5 °C above it, which is no more than the maximum of the part if that is
-known. For a CPU or GPU, this second step looks at an average of about a minute. Your own config isn't changed, and you
-can load it again in FanControl at any time. The new curves don't include the overheat protection of the test, and nothing monitors your
-PC after you have switched: FanControl follows the curves, as it does with your own.
+they also need a test in which the GPU was under load and got warmer. At 3 °C above the limit of a part, every fan that
+may cool it runs at 100%. If that isn't enough, for example because a fan has broken, every fan with a new curve does at
+5 °C above it, which is no more than the maximum of the part if that is known. For a CPU or GPU, this second step looks
+at an average of about a minute. Your own config isn't changed, and you can load it again in FanControl at any time. The
+new curves don't include the overheat protection of the test, and nothing monitors your PC after you have switched:
+FanControl follows the curves, as it does with your own.
 
 **Leave the GPU source in FanControl on after you switch.** If FanControl no longer shows your GPU's temperature, the new
 curves may not react when it gets hot. What FanControl does with such a curve hasn't been tested. If another program

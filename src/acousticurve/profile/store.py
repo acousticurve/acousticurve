@@ -22,36 +22,13 @@ from ..dsp.tones import Series, Tone
 from ..measure.disturbance import Spread, Surroundings
 from ..measure.heat_history import HeatHistory, HeatPhase, PartHeat, PhaseKind
 from ..pairs import ListenedPair
-from .json_object import JsonObject
+from .json_object import JsonObject, unreadable
 
 _logger = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 
-_ADDED_LATER: dict[str, object] = {
-    "measured": None,
-    "room_db": None,
-    "full_speed_db": None,
-    "dba_offset_db": None,
-    "remaining": [],
-    "loudness_compares": True,
-    "surroundings": {},
-    "ended": None,
-    "ended_by": None,
-    "unfinished": None,
-    "heat": [],
-    "temperatures": None,
-    "pairs": [],
-    "undecided_pairs": [],
-}
-
 _PHASE_KINDS: tuple[PhaseKind, ...] = get_args(PhaseKind.__value__)
-
-_FAN_ADDED_LATER: dict[str, object] = {
-    "followed": True,
-    "silent": [],
-    "alone": True,
-}
 
 
 @dataclass(frozen=True)
@@ -81,7 +58,8 @@ class Profile:
     """The name of the calibration file that the levels were corrected with."""
     fans: list[FanResult]
     measured: str | None = None
-    """When the test started, as in 2026-12-28T14:32."""
+    """When the test started, as in 2026-12-28T14:32. None for recordings that the
+    command line has read."""
     room_db: float | None = None
     """The quiet room, with every tested fan off."""
     full_speed_db: float | None = None
@@ -156,7 +134,6 @@ def load_profile(path: Path) -> Profile:
         version = data.integer("format_version")
         if version != FORMAT_VERSION:
             raise ValueError(f"it has format version {version}, not {FORMAT_VERSION}")
-        data = data.filled(_ADDED_LATER)
         return Profile(
             data.text("microphone"),
             data.text("microphone_kind"),
@@ -179,7 +156,7 @@ def load_profile(path: Path) -> Profile:
             [_two(fans) for fans in data.items("undecided_pairs")],
         )
     except (TypeError, ValueError) as error:
-        raise ValueError(f"cannot read {path.name}: {error}") from error
+        raise unreadable(path, error) from error
 
 
 def _fan_to_test(data: JsonObject) -> FanToTest:
@@ -269,7 +246,6 @@ def _spread(data: JsonObject) -> Spread:
 
 
 def _fan(data: JsonObject) -> FanResult:
-    data = data.filled(_FAN_ADDED_LATER)
     return FanResult(
         data.text("name"),
         data.optional_text("identifier"),

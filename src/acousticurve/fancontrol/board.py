@@ -53,6 +53,6 @@ def board_kind(name: str) -> BoardKind:
 
 
 def own_name(full_name: str) -> str:
-    """Without the name of the board before it. For results that did not save it."""
+    """Without the name of the board before it."""
     found = _OWN_NAME.search(full_name)
     return found.group() if found else full_name

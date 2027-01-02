@@ -213,13 +213,6 @@ shows each part with its limit.
 **"Under the load of this test, all fans have to run at 100%."** This was tried too, and you can save new curves. The
 text names the parts that got above their limits with slower fans. With less load, the curves run your fans slower.
 
-**"The new speeds are 100% for all fans."** An earlier version made this test, and slower fans may be enough. Press
-**Check the new speeds**. Nothing else is measured again.
-
-**"These speeds keep every part some degrees below its limit."** An earlier version made this test. It chose faster fans
-than your limits need. You can use its curves, or press **Check the new speeds** to find slower ones. Nothing else is
-measured again.
-
 **"The new speeds have not been tried together yet."** The test ended before that. Press **Check the new speeds**.
 Nothing else is measured again.
 
@@ -230,7 +223,7 @@ to go back to your own config.
 
 **"AcoustiCurve does not know the maximum temperature of your GPU any more."** High limits need a known maximum. You removed
 the one that you had entered, or the GPU's driver doesn't report it any more. Enter it again, or check the new speeds with
-a lower limit. Versions 0.1.2 and older could say this of a CPU by mistake while their own curves were in use.
+a lower limit.
 
 **"The new speeds are not confirmed ..."** The part named there got above its limit with all speeds that were
 tried. If its limit can still be raised, and the part allows it, press **Change the limits**. The steps that were
@@ -283,8 +276,7 @@ their speed for as many seconds as the average covers before FanControl notices.
 test could not put under its full load, that gets close to its limit even with all fans at 100%, or that draws
 more power for a while when a load starts.
 
-**"No curves from this test"** means that the test didn't measure a separate GPU under load, or that it is from an
-earlier version, which didn't ask for one. Run a new cooling test.
+**"No curves from this test"** means that the test didn't measure a separate GPU under load. Run a new cooling test.
 
 You can't edit curves here. Save them, then change them in FanControl.
 

@@ -39,12 +39,6 @@ def test_a_limit_can_only_rise_up_to_what_the_page_allows(
     assert can_rise(too_close(CLOSE.format(name), names), limits, FOUND) is can
 
 
-def test_the_words_of_an_older_version_are_known_too() -> None:
-    note = "The new speeds are not confirmed: with them, GPU Core still came too "
-    text = f"{note}close to its limit under load."
-    assert too_close(text, WHOLE.names) == (GPU,)
-
-
 def test_without_fancontrol_nobody_knows_how_high_a_limit_can_be() -> None:
     assert can_rise((CPU,), LIMITS, ()) is None
 

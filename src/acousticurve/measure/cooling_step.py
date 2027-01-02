@@ -31,22 +31,12 @@ class MeasuredStep(CoolingStep):
     others: Mapping[str, float] = field(default_factory=dict)
     """The percent of the fans that are not in the test. They stay on their own curves,
     so they can get faster when a part gets warmer."""
-    pauses: bool = False
-    """Whether less of the CPU load meant pauses. Before that, it meant fewer threads,
-    which can be much hotter."""
 
 
 def loads_that_ran(step: CoolingStep) -> tuple[Load, ...]:
     """Without one that was lowered to nothing."""
     shares = step.shares if isinstance(step, MeasuredStep) else {}
     return tuple(load for load in step.loads if shares.get(load, 1.0) > 0)
-
-
-def used_fewer_threads(step: CoolingStep) -> bool:
-    """For less of the CPU load, as an earlier version did."""
-    if not isinstance(step, MeasuredStep) or step.pauses:
-        return False
-    return "cpu" in step.loads and 0 < step.shares.get("cpu", 1.0) < 1
 
 
 def least_shares(steps: Iterable[CoolingStep]) -> dict[Load, float]:

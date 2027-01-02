@@ -448,7 +448,6 @@ class _DemoRun:
             checked=self._checked,
             has_gpu=self._setup.has_gpu,
             few_cores=self._few,
-            up_to_limits=True,
         )
 
 
@@ -539,7 +538,6 @@ def example_cooling(
         checked=together if checked else {},
         has_gpu=any("gpu" in sensor for sensor in sensors),
         few_cores=few,
-        up_to_limits=True,
     )
 
 

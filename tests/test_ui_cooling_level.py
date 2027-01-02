@@ -108,18 +108,6 @@ def test_the_choice_is_remembered_with_the_limits_that_were_changed(
     again.session.close()
 
 
-def test_the_limits_of_an_older_result_stay_until_people_choose(rig: LevelRig) -> None:
-    rig.with_cooling(replace(HALF, limits={CPU: 85.0, GPU: 76.0}))
-    rig.session.show("cooling")
-    assert rig.session.cooling_page().next.label == "Continue the test"
-    rig.session.begin_cooling_afresh()
-    assert rig.limits() == {"CPU": 85, "GPU": 76}
-    rig.session.set_limit("CPU", 84)
-    assert rig.settings().part_limits == {"CPU": 84, "GPU": 76}
-    rig.session.choose_level("medium")
-    assert rig.settings().part_limits == {}
-
-
 def test_another_choice_later_keeps_what_was_measured(rig: LevelRig) -> None:
     rig.with_cooling(CHECKED)
     rig.session.show("cooling")
@@ -247,7 +235,7 @@ def test_curves_need_another_check_if_the_maximum_turns_out_lower(
     assert rig.session.page == "cooling"
     rig.session.show_next()
     rig.until(lambda: rig.session.testing)
-    assert rig.setups[0].limits == {CPU: 85.0, GPU: 80.0}
+    assert rig.setups[0].limits == {CPU: 85.0, GPU: 75.0}
 
 
 def test_the_button_goes_to_the_cooling_test_if_the_curves_also_failed(
@@ -313,22 +301,13 @@ def test_curves_need_another_check_once_the_maximum_is_not_known(
     rig.until(lambda: session.curves_page().state == "ready")
 
 
-@pytest.mark.parametrize(
-    ("limit", "known", "state"),
-    [
-        # Older versions did not save what they knew. A driver may have said 95 °C.
-        (85.0, None, "ready"),
-        (86.0, None, "none"),
-        (80.0, {}, "ready"),
-        (81.0, {}, "none"),
-    ],
-)
-def test_only_an_older_result_may_have_had_a_maximum_that_is_not_known_now(
-    rig: LevelRig, limit: float, known: Mapping[str, float] | None, state: str
+@pytest.mark.parametrize(("limit", "state"), [(80.0, "ready"), (81.0, "none")])
+def test_without_a_maximum_a_limit_cannot_have_been_high(
+    rig: LevelRig, limit: float, state: str
 ) -> None:
     rig.shows(RYZEN, UNKNOWN)
     limits = {CPU: 85.0, GPU: limit}
-    rig.with_cooling(replace(CHECKED, limits=limits, maximums=known))
+    rig.with_cooling(replace(CHECKED, limits=limits))
     rig.session.show("curves")
     rig.until(lambda: rig.session.curves_page().state != "making")
     assert rig.session.curves_page().state == state

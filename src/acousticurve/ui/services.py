@@ -93,7 +93,7 @@ class CoolingSetup:
     """To go on with. One with all its steps goes straight to the speeds together."""
     air_cooled: bool = False
     """People have said that there is no water cooling in the PC."""
-    has_gpu: bool | None = None
+    has_gpu: bool = True
     """A separate one, as Windows or people have said."""
     sound_file: str = ""
     """The name of the file that has the sound test. Empty if it is not saved."""

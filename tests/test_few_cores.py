@@ -366,20 +366,6 @@ def test_a_higher_limit_makes_it_try_again() -> None:
     assert not few_of(result).too_hot and few_of(result).steps
 
 
-def test_an_older_result_goes_on_without_it(tmp_path: Path) -> None:
-    whole = replace(run(SimulatedPC()), few_cores=None)
-    pc, check = hot_cores(), Script(SPEEDS)
-    result = run(pc, earlier=whole, check=check)
-    assert result.checked == SPEEDS
-    assert pc.tried_cores == [] and result.few_cores is None
-    path = tmp_path / "Cooling.json"
-    save_cooling(whole, path)
-    text = path.read_text(encoding="utf-8")
-    assert '"few_cores": null' in text
-    path.write_text(text.replace(', "few_cores": null', ""), encoding="utf-8")
-    assert load_cooling(path).few_cores is None
-
-
 def test_it_is_saved_with_the_result(tmp_path: Path) -> None:
     check = Script(SPEEDS)
     check.tries_few_cores = True

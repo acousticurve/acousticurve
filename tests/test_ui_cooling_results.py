@@ -32,7 +32,6 @@ from acousticurve.ui.cooling_results import (
     finding,
     finding_text,
     is_unconfirmed,
-    may_be_quieter,
     notes,
     under_load,
 )
@@ -137,18 +136,12 @@ def test_the_largest_difference_under_any_load_counts() -> None:
 
 
 def test_a_speed_that_got_too_hot_is_said() -> None:
-    left = LeftOutStep(EXHAUST.loads, "a", 40.0, "too-warm", CPU)
+    left = LeftOutStep(
+        EXHAUST.loads, "a", 40, "too-warm", CPU, {"a": 40, "b": 100}, reached_c=83
+    )
     result = replace(result_of(full(), INTAKE, full()), left_out=[left])
     assert say(result) == "CPU got above its limit at 40%."
-    assert fan_rows(result, fahrenheit=False, spins={})[0].name == "Exhaust"
-
-
-def test_a_speed_that_got_too_hot_is_the_real_one() -> None:
-    """The test runs no fan slower than it is known to spin, whatever it planned."""
-    left = LeftOutStep(EXHAUST.loads, "a", 40.0, "too-warm", CPU)
-    result = replace(result_of(full(), INTAKE, full()), left_out=[left])
-    row = fan_rows(result, fahrenheit=False, spins={"a": 45.0, "b": 20.0})[0]
-    assert row.message.text == "CPU got above its limit at 45%."
+    assert fan_rows(result, fahrenheit=False)[0].name == "Exhaust"
 
 
 def test_only_what_was_measured_is_claimed() -> None:
@@ -216,31 +209,8 @@ def test_new_speeds_of_100_percent_are_no_plain_good_news() -> None:
     assert said.mark == "unknown"
     assert said.fact == "Under the load of this test, all fans have to run at 100%."
     assert said.text.startswith("With slower fans, the RAM got above its limit. ")
-    assert not may_be_quieter(full) and not may_be_quieter(CHECKED)
     assert "Closest to its limit" in said.text
     assert notes(full) == ()
-
-
-def test_an_old_result_at_100_percent_does_not_say_that_it_has_to_be() -> None:
-    """Versions before this went from the first round that was too warm to 100%."""
-    old = replace(CHECKED, checked=dict.fromkeys(CHECKED.checked, 100.0), notes=[])
-    assert may_be_quieter(old)
-    said = checked_message(old, fahrenheit=False)
-    assert said.mark == "unknown" and "have to" not in said.fact + said.text
-    assert "Slower fans may be enough" in said.text
-    assert "Check the new speeds" in said.text
-
-
-def test_speeds_from_when_a_limit_was_not_used_up_say_so() -> None:
-    """The CPU was at 82 °C with them, and its limit is 85."""
-    old = replace(CHECKED, up_to_limits=False)
-    assert may_be_quieter(old)
-    said = checked_message(old, fahrenheit=False)
-    assert said.mark == "unknown" and "earlier version" in said.text
-    assert "Check the new speeds" in said.text
-    (step,) = CHECKED.checks
-    at_limit = replace(step, temperatures={**step.temperatures, CPU: 84.0})
-    assert not may_be_quieter(replace(old, checks=[at_limit]))
 
 
 def test_the_temperatures_are_those_of_the_new_speeds_if_there_are_any() -> None:
@@ -449,12 +419,7 @@ def test_board_sensors_that_cannot_be_right_are_left_out() -> None:
 
 
 def test_a_pc_that_warmed_is_one_plain_sentence() -> None:
-    old = [
-        f"CPU, GPU and RAM load: {name} was warmer at the end than at the start with "
-        "the same fan speeds. The room may have changed."
-        for name in ("CPU", "A Board VRM MOS", "DIMM A2")
-    ]
-    result = with_board({VRM: 5.0}, warmed_c=3.1, notes=["Something else.", *old])
+    result = with_board({VRM: 5.0}, warmed_c=3.1, notes=["Something else."])
     assert notes(result) == (
         "Something else.",
         (
@@ -463,7 +428,7 @@ def test_a_pc_that_warmed_is_one_plain_sentence() -> None:
         ),
     )
     assert "about 5 °F" in notes(result, fahrenheit=True)[-1]
-    assert notes(with_board({}, warmed_c=0.9, notes=old)) == ()
+    assert notes(with_board({}, warmed_c=0.9)) == ()
 
 
 def test_the_board_is_shown_without_a_limit_too() -> None:

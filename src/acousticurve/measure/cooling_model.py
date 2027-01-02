@@ -23,8 +23,6 @@ _LOAD_NAMES: Mapping[Load, str] = {"cpu": "CPU", "gpu": "GPU", "ram": "RAM"}
 
 ENDED_EARLY = "The test did not finish."
 """How a note on that begins."""
-ENDED_EARLY_0_0_1 = "The test ended early."
-"""As in the results that version 0.0.1 saved."""
 ALL_AT_FULL = "Under the load of this test, all fans have to run at 100%"
 """How the note begins that says which part is the reason."""
 LESS_LOAD = ", so the test used "
@@ -187,7 +185,7 @@ class CoolingTestPlan:
     longest_step_s: float = 600.0
     shared: tuple[float, ...] = ()
     """Percent of all fans together. The others stay at the slowest of these that leaves
-    enough room below the limits, or at 100%. Empty in plans from before this."""
+    enough room below the limits, or at 100%. Empty: always at 100%."""
 
     @property
     def slows_together(self) -> bool:
@@ -261,8 +259,8 @@ class LeftOutStep:
     sensor: str | None = None
     """The one that got above its limit."""
     percents: Mapping[str, float] = field(default_factory=dict, compare=False)
-    """Of every tested fan when that happened. Empty in results from before this, whose
-    other fans were at 100%."""
+    """Of every tested fan when that happened. Empty for one that was not tried, as a
+    slower speed changed nothing."""
     reached_c: float = field(default=0.0, compare=False)
     """What the sensor showed then. It was still getting warmer."""
     part: int = field(default=0, compare=False)
@@ -319,28 +317,23 @@ class CoolingResult:
     """The speed of each fan that the last round confirmed; empty without that."""
     load_shares: Shares = field(default_factory=dict)
     """Less than 1 where that got too hot even with all fans at 100%."""
-    has_gpu: bool | None = None
-    """A separate one, whose heat the curves have to know. None: not known, as in
-    results from before this was asked."""
+    has_gpu: bool = True
+    """A separate one, whose heat the curves have to know."""
     gpu_sensor: str = ""
     """The one that people said shows it. Empty where FanControl's own names tell."""
-    maximums: Mapping[str, float] | None = None
-    """How hot parts may get by what was known then, by temperature. None in results
-    from before this was saved."""
+    maximums: Mapping[str, float] = field(default_factory=dict)
+    """How hot parts may get by what was known then, by temperature."""
     few_cores: FewCores | None = None
-    """None if that was not tried, as in results from before this."""
-    up_to_limits: bool = False
-    """The checked speeds let parts get as warm as their limits. False in results from
-    before that, whose speeds kept every part some degrees cooler."""
+    """None if the test ended before that was tried, or has no CPU load."""
     own_names: Mapping[str, str] = field(default_factory=dict)
     """Of the motherboard's sensors: what FanControl calls them without the board, also
-    where people gave them another name. Empty in results from before this."""
+    where people gave them another name."""
     sound_file: str = ""
     """The name of the sound test's file whose speeds the latest part used. Empty if
-    nobody knows, as in results from before this."""
+    that test was not saved."""
     measured: str = ""
-    """When it was saved last, as in 2026-12-28T14:32:05. Empty in results from before
-    this. A file's own time is lost when people copy their folder."""
+    """When it was saved last, as in 2026-12-28T14:32:05. Empty until then. A file's own
+    time is lost when people copy their folder."""
 
     def temperature(self, sensor: str, limit_c: float = 0.0) -> Temperature:
         """As FanControl's side describes one, to know which part it shows."""

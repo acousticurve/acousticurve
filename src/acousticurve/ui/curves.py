@@ -30,7 +30,6 @@ from .cooling_results import (
     few_cores_notes,
     is_unconfirmed,
     is_whole,
-    kept_cooler,
 )
 from .fans import Fans
 from .fit import FanFit, Fit
@@ -710,15 +709,11 @@ class Curves:
             messages.append(about_few)
         if state == "ready":
             messages += _about_configs(proposed)
-            if self._is_checked(cooling) and (cooler := kept_cooler(cooling)):
-                messages.append(cooler)
             why = self._gpu.not_shown()
             if why and following is not None and self._is_checked(cooling):
                 following = replace(following, note=why, enabled=False)
         elif (
-            state in ("saved", "in-use")
-            and cooling.has_gpu is not False
-            and not cooling.gpu_sensor
+            state in ("saved", "in-use") and cooling.has_gpu and not cooling.gpu_sensor
         ):
             messages.append(_KEEP_GPU)
         if cooling.gpu_sensor:
@@ -772,13 +767,7 @@ def _unseen_text(cooling: CoolingResult) -> str:
         "It did not measure your separate GPU under load, so AcoustiCurve cannot tell "
         "which fans the GPU needs."
     )
-    if cooling.has_gpu is None:
-        why = (
-            "It is from an earlier version of AcoustiCurve, and it heated no GPU. So "
-            "nobody can tell whether your PC has a separate GPU, and which fans that "
-            "would need."
-        )
-    elif not cooling.has_gpu:
+    if not cooling.has_gpu:
         why = (
             "Your PC has a separate GPU now, but had none in this test. So "
             "AcoustiCurve cannot tell which fans the GPU needs."

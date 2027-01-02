@@ -53,9 +53,7 @@ class PartLimits:
         """What people chose before, with the limits of single parts that they changed.
         None if they have not yet."""
         self.level: Level = level or "medium"
-        self.is_chosen = level is not None
         self._chosen: dict[str, int] = dict(chosen)
-        self._earlier: Mapping[str, float] = {}
         self._at_most: Mapping[str, float] = {}
         self._changed = set[str]()
         """The parts for which _at_most does not count any more."""
@@ -78,20 +76,14 @@ class PartLimits:
             if part.source is not None:
                 self._chosen.pop(part.name, None)
 
-    def remember(self, limits: Mapping[str, float]) -> None:
-        """Those of an earlier test, by temperature."""
-        self._earlier = limits
-
     def settle(self, temperatures: Sequence[Temperature]) -> None:
-        """From now on this counts, and no longer the limits of an earlier test."""
+        """Keep only the limits that differ from those of the level on this PC."""
         for part, sensors in _parts(temperatures):
             wanted = self._wanted(part, sensors)
             if wanted == self._usual(self.level, part, sensors):
                 self._chosen.pop(part.name, None)
             else:
                 self._chosen[part.name] = wanted
-        self._earlier = {}
-        self.is_chosen = True
 
     def options(
         self, temperatures: Sequence[Temperature], *, fahrenheit: bool
@@ -208,7 +200,7 @@ class PartLimits:
     ) -> PartLimits:
         """A copy with lower limits for some parts. A higher one than now has no effect:
         only people at the window may raise a limit."""
-        copy = self._copy()
+        copy = PartLimits(self.level, self._chosen)
         for part, sensors in _parts(temperatures):
             if (wanted := limits_c.get(part.name)) is not None:
                 now = self._limit(part, sensors)
@@ -218,13 +210,8 @@ class PartLimits:
     def no_higher_than(self, limits: Mapping[str, float]) -> PartLimits:
         """A copy with the limits of an earlier test, by temperature, where those are
         lower. They count until choose() changes the part."""
-        copy = self._copy()
-        copy._at_most = limits
-        return copy
-
-    def _copy(self) -> PartLimits:
         copy = PartLimits(self.level, self._chosen)
-        copy.is_chosen, copy._earlier = self.is_chosen, self._earlier
+        copy._at_most = limits
         return copy
 
     def _limit(self, part: Part, sensors: Sequence[Temperature]) -> int:
@@ -246,10 +233,6 @@ class PartLimits:
             return chosen
         if chosen is not None and part.board is None:
             return _LOWEST_C
-        earlier = self._earlier.get(_lead(sensors).identifier)
-        # Hard disks had the usual limit of an SSD at first, which nobody chose.
-        if earlier is not None and (part.source or earlier <= _highest(sensors)):
-            return round(earlier)
         return self._usual(self.level, part, sensors)
 
     def _usual(self, level: Level, part: Part, sensors: Sequence[Temperature]) -> int:
@@ -289,11 +272,9 @@ class TooHigh(NamedTuple):
 def too_high(
     limits: Mapping[str, float],
     temperatures: Sequence[Temperature],
-    known_then: Mapping[str, float] | None = None,
+    known_then: Mapping[str, float],
 ) -> TooHigh:
-    """known_then: the maximums at the time of the test, or None if it did not save
-    them. Older versions had higher limits only for NVIDIA cards, up to 85 °C for one
-    with 95 °C. So these still count, although the driver may not tell now.
+    """known_then: the maximums at the time of the test.
 
     Some sensors in a CPU, such as that of its cache, never have a maximum. One of these
     hides nothing as long as that of the CPU is known."""
@@ -310,13 +291,10 @@ def too_high(
             if limit > guards.highest_limit(one):
                 lower.append(part.name)
         elif part.source is not None:
-            never_had_one = known_then is not None and one.identifier not in known_then
+            never_had_one = one.identifier not in known_then
             if never_had_one and device_of(one.identifier) in known:
                 continue
-            highest = guards.highest_limit(one)
-            if known_then is None:
-                highest = max(highest, _USUAL_C[part.name])
-            if limit > highest:
+            if limit > guards.highest_limit(one):
                 unknown.append(part.name)
     return TooHigh(tuple(dict.fromkeys(lower)), tuple(dict.fromkeys(unknown)))
 

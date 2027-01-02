@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 
 from ..fancontrol.model import Temperature
-from ..measure.cooling import is_about_heat
+from ..measure.cooling import OVER_LIMIT
 from ..measure.cooling_model import CoolingResult
 from ..measure.cooling_together import is_shared
 from ..units import format_temperature
@@ -19,7 +19,7 @@ _COOL_BETTER = (
 def too_close(text: str, names: Mapping[str, str]) -> tuple[str, ...] | None:
     """The sensors that such a text of the test is about. None if it is about something
     else, and empty if nobody knows the name in it."""
-    if not is_about_heat(text):
+    if OVER_LIMIT not in text:
         return None
     named = [sensor for sensor, name in names.items() if name in text]
     # The name of one can be a part of another's.

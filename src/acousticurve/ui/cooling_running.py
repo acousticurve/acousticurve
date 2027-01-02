@@ -420,8 +420,7 @@ class RunningCooling:
         now, readings = self._now, self._readings
         found = ""
         if self.result is not None:
-            one = finding(self.result, fan, self._spins.get(fan, 0.0))
-            found = finding_text(one, fahrenheit=fahrenheit)
+            found = finding_text(finding(self.result, fan), fahrenheit=fahrenheit)
         measuring = now is not None and now.fan == fan
         if readings is not None and (measuring or self._checking):
             percent, rpm = readings.percent.get(fan), readings.rpm.get(fan)
