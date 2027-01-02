@@ -177,8 +177,8 @@ class SimulatedPC:
         self._card_at = -math.inf
         """When the graphics card last had something to do."""
         self.heat = {part: [0.0, 0.0] for part in self.parts}
-        self._aims: list[tuple[list[float], list[float]]] = []
-        """The heat of each part, and where it is going."""
+        self._aims: dict[str, list[float]] = {}
+        """Where the heat of each part is going."""
         self._aims_for: object = None
         """What these depend on."""
         self._shown: dict[str, tuple[float, float]] = {}
@@ -218,21 +218,20 @@ class SimulatedPC:
             )
         chip = min(seconds / self.chip_s, 1.0)
         cooler = min(seconds / self.cooler_s, 1.0)
-        for heat, aims in self._aims:
+        for key, aims in self._aims.items():
+            heat = self.heat[key]
             heat[0] += (aims[0] - heat[0]) * chip
             heat[1] += (aims[1] - heat[1]) * cooler
 
-    def _find_aims(
-        self, blows: Mapping[str, float]
-    ) -> list[tuple[list[float], list[float]]]:
-        found: list[tuple[list[float], list[float]]] = []
+    def _find_aims(self, blows: Mapping[str, float]) -> dict[str, list[float]]:
+        found: dict[str, list[float]] = {}
         for key, part in self.parts.items():
             aims = part.aims(self.cores.heats(self.runs, self.busy), blows)
             aims[0] += part.spot_c * self.cores.more_w(self.runs, self.busy)
             aims[1] += _WARMER_PER_WATT * sum(
                 watts for source, watts in self.extra_w.items() if source == key
             )
-            found.append((self.heat[key], aims))
+            found[key] = aims
         return found
 
     def actual(self) -> dict[str, float]:

@@ -273,16 +273,19 @@ class FakeMicrophone:
         fans = self._link.simulated
         self.heard.append({i: f.rpm for i, f in fans.items()})
         whole = max(int(seconds), 1)
-        # No two takes that follow each other are alike, but the noises are not drawn
-        # anew for each of them: that took most of the time of a simulated test.
-        sound = fan_audio(2, seed=1000 + self.takes % 4, seconds=whole)
-        sound += room_rumble(2000 + self.takes % 5, len(sound))
+        # No two long takes that follow each other are alike, but their noises are not
+        # drawn anew for each of them: that took most of the time of a simulated test.
+        own, rumbles, turning = (4, 5, 3) if whole > 1 else (1000, 1000, 100)
+        sound = fan_audio(2, seed=1000 + self.takes % own, seconds=whole)
+        sound += room_rumble(2000 + self.takes % rumbles, len(sound))
         sound *= self.room
         if self.air_con:
-            sound += _air_con(3000 + self.takes % 4, len(sound))
+            sound += _air_con(3000 + self.takes % own, len(sound))
         for number, f in enumerate(self._link.turning()):
             if f.rpm > 0:
-                sound += self.near * _sound(f, 100 * number + self.takes % 3, whole)
+                sound += self.near * _sound(
+                    f, 100 * number + self.takes % turning, whole
+                )
         sound = sound[: round(seconds * RATE)]
         if self.takes in self.spoiled:
             sound[: len(sound) // 3] *= 30
