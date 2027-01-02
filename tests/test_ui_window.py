@@ -844,6 +844,16 @@ def test_arrows_choose_a_microphone(opened: Open) -> None:
     ]
 
 
+def test_a_microphone_that_is_pulled_out_leaves_the_list_quietly(
+    opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = opened("microphone-off")
+    microphones = window.session._microphones
+    monkeypatch.setattr(microphones, "_devices", microphones._devices[:1])
+    window.refresh()
+    assert len(window.session.microphone_page().real) == 1
+
+
 def test_new_readings_leave_the_keyboard_where_it_is(opened: Open) -> None:
     window = opened("fans")
     window.tab_to("Front intake")

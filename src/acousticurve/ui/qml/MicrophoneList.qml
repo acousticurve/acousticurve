@@ -12,6 +12,13 @@ Panel {
     readonly property var real: microphones.real
     readonly property var made: microphones.virtual
     readonly property bool open: opened || real.length === 0 || made.some(m => m.chosen)
+    // A row asks once more before it goes, when its microphone was pulled out.
+    readonly property var gone: ({
+            chosen: false,
+            index: -1,
+            kind: null,
+            label: ""
+        })
     readonly property bool noneChosen: !real.some(m => m.chosen) && !made.some(m => m.chosen)
 
     signal chosen(int index)
@@ -55,7 +62,7 @@ Panel {
                     required property int index
 
                     focusPolicy: microphone.chosen || (list.noneChosen && index === 0) ? Qt.StrongFocus : Qt.ClickFocus
-                    microphone: list.real[index] ?? ({})
+                    microphone: list.real[index] ?? list.gone
                     width: rows.width
 
                     onClicked: list.chosen(microphone.index)
@@ -139,7 +146,7 @@ Panel {
 
                     focusPolicy: microphone.chosen || (list.noneChosen && list.real.length === 0 && index === 0) ? Qt.StrongFocus : Qt.ClickFocus
                     isVirtual: true
-                    microphone: list.made[index] ?? ({})
+                    microphone: list.made[index] ?? list.gone
                     width: rows.width
 
                     onClicked: list.chosen(microphone.index)

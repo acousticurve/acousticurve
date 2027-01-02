@@ -201,11 +201,10 @@ class Fans:
         self.water_fans = (
             () if cooled is None else tuple(dict.fromkeys([*before, *now]))
         )
-        said = self.not_pumps
+        # What they selected after a yes does not tell whether it turned.
+        said = self.not_pumps if self._water_cooled is False else ()
         self._turned |= {one.identifier for one in said if one.turned}
-        known = (
-            {one.identifier: one for one in said} if self._water_cooled is False else {}
-        )
+        known = {one.identifier: one for one in said}
         if cooled is False:
             known |= {
                 one.identifier: NotPump(

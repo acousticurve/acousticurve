@@ -32,8 +32,9 @@ different name in another source, and a curve that used the old one has to be as
 FanControl can read a GPU in several ways. **GPU** works for most cards, **NvAPI** is NVIDIA's own interface and
 **ADLX** is AMD's. You only need one that works.
 
-If all of them are off, the Fans page shows: "Your GPU fans are not listed because FanControl is not set to read your
-GPU." The sound test still works for all other fans.
+If all of them are off, the Fans page shows: "Your GPU fans are not listed because FanControl does not control them. All of
+its GPU sources are turned off." That is also the case if the GPU's temperature comes from a plugin. The sound test still
+works for all other fans.
 
 **With a separate GPU, there is no cooling test without its temperature.** Nobody could tell which fans the GPU needs,
 and new curves could let it get too hot in a game. To turn a source on:

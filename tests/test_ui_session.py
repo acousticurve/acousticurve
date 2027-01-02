@@ -1253,6 +1253,20 @@ def test_that_it_turned_is_never_taken_back(rig: Rig) -> None:
     assert session.fans_page().water == "no"
 
 
+def test_a_selection_after_a_yes_does_not_say_that_it_turned(rig: Rig) -> None:
+    """That was about another cooler, so a first speed after the next no is news."""
+    session = asked(rig)
+    session.answer_water("yes")
+    session.tick("p", True)
+    session.answer_water("no")
+    rig.link.rpm = {"p": 0.0}
+    rig.read(2)
+    assert session.fans_page().water == "no"
+    rig.link.rpm = {"p": 2600.0}
+    rig.read(2)
+    assert (session.fans_page().water, ticked(session)) == ("ask", [])
+
+
 def test_a_speed_that_was_there_from_the_start_is_no_news(rig: Rig) -> None:
     """Before anything was read a second time, or a first."""
     session = asked(rig)

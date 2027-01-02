@@ -57,7 +57,8 @@ def test_graphics_sources_that_are_off(find: Find) -> None:
     off = without(with_sources(RYZEN, GPU=False), "/gpu")
     fans, temperature = find(off)
     assert fans.text == (
-        "Your GPU fans are not listed because FanControl is not set to read your GPU."
+        "Your GPU fans are not listed because FanControl does not control them. All of "
+        "its GPU sources are turned off."
     )
     assert (fans.about, fans.cannot) == ("card-fans", "test")
     assert fans.settings == ("GPU", "NvAPI", "ADLX")
