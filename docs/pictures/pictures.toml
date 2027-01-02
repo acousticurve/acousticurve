@@ -26,6 +26,12 @@ page = "microphone"
 block = "microphone.level"
 size = [1100, 760]
 
+[check-position]
+state = "position-first"
+page = "microphone"
+block = "check.position"
+size = [1100, 760]
+
 [check-spectrum]
 state = "position-cooling"
 page = "microphone"

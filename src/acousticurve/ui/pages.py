@@ -159,6 +159,10 @@ class PlaceNow:
     hint: str
     waits: str
     """That the fans run at full speed on purpose, and for how long at most."""
+    starts: str = ""
+    """When the fans are recorded, if the microphone stays where it is."""
+    at_least: bool = False
+    """The fans may stand out by more than the bar shows."""
 
 
 @dataclass(frozen=True)
@@ -210,6 +214,8 @@ class CheckNow:
     has_full: bool
     """Lines in the chart."""
     has_room: bool
+    position: PlaceNow | None = None
+    """While people may move the microphone, before anything is recorded."""
 
 
 @dataclass(frozen=True)

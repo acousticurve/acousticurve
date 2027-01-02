@@ -117,7 +117,13 @@ def steady(lowest_db: float, middle_db: float) -> Moments:
     """Levels that hardly change from one moment to the next."""
     spread = np.random.default_rng(1).normal(0, 1, (64, 15))
     middle = np.full(64, middle_db)
-    return Moments(lowest_db + spread, lowest_db + spread, middle, middle)
+    return Moments(
+        lowest_db + spread,
+        lowest_db + spread,
+        middle,
+        middle,
+        np.tile(middle, (6, 1)).T,
+    )
 
 
 # Steady air need not be recognised for sure, but it must not be overlooked. 21.4 and

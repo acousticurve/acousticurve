@@ -208,7 +208,7 @@ def test_the_log_says_what_people_saw(
         "Temperature: CPU package 45 °C, limit 85 °C",
         "Microphone: HD Webcam, webcam, exclusive, 48000 Hz",
         "Sound test of CPU cooler, Rear exhaust and Front intake, webcam",
-        "Checking your microphone",
+        "Position the microphone",
         "The sound test ended: The test stopped because the CPU got too hot.",
         "Shown: Your fan settings are restored. Close demanding programs",
     ):

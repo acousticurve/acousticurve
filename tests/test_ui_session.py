@@ -1707,8 +1707,8 @@ def test_looking_for_a_better_place(rig: Rig) -> None:
     assert page.place is not None
     assert (page.place.advice, page.place.good_from) == (now.advice, 0.6)
     assert page.place.waits == (
-        "The selected fans run at full speed on purpose until you press a button, for "
-        "1 more minute at most."
+        "The selected fans run at full speed on purpose while you move the "
+        "microphone, for 1 more minute at most."
     )
     assert rig.plan is not None and rig.plan.wishes is not None
     session.check_place()

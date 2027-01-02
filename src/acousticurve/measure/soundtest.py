@@ -4,11 +4,14 @@ import logging
 import math
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from queue import SimpleQueue
+from typing import Literal
+
+import numpy as np
 
 from ..analysis import (
     FanResult,
@@ -21,6 +24,7 @@ from ..analysis import (
     record,
 )
 from ..audio.capture import MicrophoneError
+from ..dsp.airflow import hear_moments
 from ..dsp.arrays import Floats
 from ..dsp.loudness import above_background
 from ..dsp.pulsing import Swelling, find_swelling
@@ -51,11 +55,12 @@ from .disturbance import (
     Surroundings,
     disturbance,
     faster_fans,
+    other_fans_changed,
     same_level,
     summarise,
 )
 from .heat_history import HeatHistory, HeatLog, PhaseKind, joined
-from .miccheck import closer_text, hardly_heard_text, is_clipped
+from .miccheck import NO_SOUND, closer_text, hardly_heard_text, is_clipped
 from .model import (
     STOPPED,
     Heard,
@@ -69,6 +74,7 @@ from .model import (
     Stage,
     Wish,
 )
+from .moving import SURE_S, is_moved, may_be_moved
 from .placement import (
     HEARD_DB,
     MOVED_DB,
@@ -158,6 +164,7 @@ CHANGED_DB = 3.0
 _PHASES: dict[Stage, PhaseKind] = {
     "microphone": "full speed",
     "flush": "full speed",
+    "position": "full speed",
     "place": "full speed",
     "room": "off",
     "background": "off",
@@ -174,6 +181,19 @@ _FLUSHING = (
 
 _CHECKING: tuple[Stage, ...] = "microphone", "flush", "room"
 """The stages in which the position is checked, until it is accepted."""
+_TOLD_OFTEN: tuple[Stage, ...] = "countdown", "position", "place"
+_STAY = "Leave the microphone where it is now."
+_POSITION = "Position the microphone"
+_MOVE_IT_NOW = "Move it now if you like."
+_WHY_FAST = "The selected fans run at full speed, which also cools your PC."
+_CHANGED = (
+    "The sound changed, as if the microphone was moved, so the fans are recorded again."
+)
+_IN_THE_AIR = "The microphone picked up moving air, so the fans are recorded again."
+KEEPS_CHANGING = (
+    "The sound kept changing, so the last recording counts. If you have moved the "
+    "microphone since, check the position again."
+)
 _SPEEDING_UP = "The fans are speeding up. This takes a few seconds."
 _LOUDER_ROOM = "The background noise is louder than when the position was checked."
 
@@ -240,6 +260,16 @@ type _Why = FanControlError | MicrophoneError | SoundTestError
 _GUIDE_MOST_S = 600.0
 _GUIDE_PART_S = 0.25
 """Of sound, between two looks at the place."""
+_STILL_S = 3.0
+"""The microphone has to be still for so long in a good place, and the fans are
+recorded."""
+_STILL_ELSEWHERE_S = 20.0
+"""The same in any other place. People read what it hears, get up and go to the PC. A PC
+typically cools for longer than that anyway."""
+_RESTLESS_MOST_S = 45.0
+"""If the sound never keeps still, the fans are recorded after this long."""
+_MOST_MOVES = 3
+"""After as many, the last recording counts."""
 
 _TYPICAL_SETTLE_S = 7.5
 _TYPICAL_STOP_S = 20.0
@@ -323,8 +353,8 @@ def on_purpose_text(minutes: int) -> str:
     think that the app hangs."""
     ending = "" if minutes == 1 else "s"
     return (
-        "The selected fans run at full speed on purpose until you press a button, for "
-        f"{minutes} more minute{ending} at most."
+        "The selected fans run at full speed on purpose while you move the microphone, "
+        f"for {minutes} more minute{ending} at most."
     )
 
 
@@ -448,6 +478,8 @@ class CheckedPlace:
     placement: Placement
     ended: str = ""
     """Why nobody looked for a better one any more. Empty for a good one."""
+    kept_changing: bool = False
+    """The microphone may have been moved after the recording that counts."""
 
 
 @dataclass(frozen=True)
@@ -563,6 +595,15 @@ class SoundTest:
         """The latest."""
         self._loud = plan.heard
         """The latest recording at full speed."""
+        self._everyday: list[tuple[Floats, int]] = []
+        """The sound of the countdown, before the fans are taken over."""
+        self._positioned_s = 0.0
+        """How long the fans have run only for people to position the microphone."""
+        self._faded = False
+        """Steady sound did, before the latest recording at full speed."""
+        self._kept_changing = False
+        self._recent: deque[tuple[float, Readings]] = deque()
+        """Those of the last _FALLS_IN_S and the one before, each with its time."""
         self._accepted = plan.heard is not None and not plan.heard.usable
         """People went on with this place before, although it is not good enough."""
         self._full_speed_db: float | None = None
@@ -604,10 +645,10 @@ class SoundTest:
         )
         if (error := lost or why) is None:
             assert self._place is not None
-            return CheckedPlace(self._place)
+            return CheckedPlace(self._place, kept_changing=self._kept_changing)
         ended = str(why) == STOPPED or isinstance(why, _WaitedError)
         if lost is None and ended and self._place is not None:
-            return CheckedPlace(self._place, str(why))
+            return CheckedPlace(self._place, str(why), self._kept_changing)
         raise self._failure(error, why, lost) from error
 
     def _failure(
@@ -693,7 +734,11 @@ class SoundTest:
             self._tell(
                 "countdown", f"Starting in {left} {seconds}", "Please stay quiet."
             )
-            self._pause(1)
+            if self._plan.wishes is None:
+                self._pause(1)
+            else:
+                sound = self._watched(lambda: self._microphone.record(1))
+                self._everyday.append(sound)
         self._check_cancelled()
         return fans
 
@@ -876,6 +921,8 @@ class SoundTest:
         return room
 
     def _tell_heard(self) -> None:
+        if self._kept_changing:
+            return  # nobody knows in which place that was
         if self._plan.on_heard is not None and self._loud is not None:
             self._plan.on_heard(self._loud)
 
@@ -889,14 +936,19 @@ class SoundTest:
         """The fans at full speed, and then the room without them. why: what made an
         earlier check worthless."""
         since = self._clock()
-        what = "The selected fans run at full speed, which also cools your PC."
-        self._tell("microphone", "Checking your microphone", f"{why} {what}".strip())
-        self._settle(fans)
-        fast = self._read()
-        full, loud, rate = self._hear_full_speed(fans)
-        self._done += 1
-        self._tell("flush", *_FLUSHING)
-        self._wait_until_cooled(since)
+        if self._plan.wishes is None:
+            what = "The selected fans run at full speed, which also cools your PC."
+            self._tell(
+                "microphone", "Checking your microphone", f"{why} {what}".strip()
+            )
+            self._settle(fans)
+            fast = self._read()
+            full, loud, rate = self._hear_full_speed(fans)
+            self._done += 1
+            self._tell("flush", *_FLUSHING)
+            self._wait_until_cooled(since)
+        else:
+            fast, full, loud, rate = self._hear_in_place(fans, since, why)
         self._done += 1
         room = self._record_room(fans, notes)
         slow = self._read()
@@ -916,6 +968,118 @@ class SoundTest:
             usable=False,
         )
         return heard, room
+
+    def _hear_in_place(
+        self, fans: Sequence[Fan], since: float, why: str
+    ) -> tuple[Readings, _Taken, Floats, int]:
+        """Let people position the microphone, record the fans, and go on listening
+        while the PC cools. All of it again if the microphone is moved."""
+        found = f"{why} {_MOVE_IT_NOW} {_WHY_FAST}".strip()
+        heard = [bool(np.any(samples)) for samples, _ in self._everyday]
+        said = _SPEEDING_UP if any(heard) or not heard else NO_SOUND
+        early = Place(said, 0.0, False, False, "", 10, at_least=True)
+        self._so_far = SoFar()
+        self._forget_wishes()
+        self._tell("position", _POSITION, found, place=early)
+        self._settle(fans)
+        fast = self._read()
+        # The PC is cooled for no less time than where nobody can move a microphone.
+        least_s = self._clock() - since + self._plan.record_s + _FALLS_IN_S
+        guide = self._first_guide()
+        moves, again, good, warned = 0, "", False, False
+
+        def stays() -> bool:
+            nonlocal again
+            if self._listen_on(guide, full.around):
+                if guide.stillness.moved:
+                    again = _CHANGED
+                elif good and guide.now.advice == "out of the air":
+                    again = _IN_THE_AIR
+            return not again
+
+        while True:
+            _logger.info("%s. %s", _POSITION, found)
+            self._show(SoFar(positioning=True))
+            self._position(guide, found, in_air=again == _IN_THE_AIR)
+            # Weak air is often heard too late, and only once it is worth more time.
+            good = guide.now.good and not warned
+            self._tell("microphone", "Recording the fans")
+            full, loud, rate, moved = self._record_in_place(fans, guide)
+            again = _CHANGED if moved else ""
+            if not moved:
+                self._done += 1
+                self._tell("flush", *_FLUSHING)
+                seen = self._recent
+                if self._wait_until_cooled(since, seen, least_s=least_s, goes_on=stays):
+                    break
+                self._done -= 1
+            if again == _IN_THE_AIR:
+                warned = True
+                guide.stillness.forget()
+            else:
+                moves += 1
+            if moves == _MOST_MOVES:
+                self._kept_changing = True
+                self._done += 1
+                self._tell("flush", *_FLUSHING)
+                self._wait_until_cooled(since, self._recent, least_s=least_s)
+                break
+            found = f"{again} {_MOVE_IT_NOW}"
+            self._forget_wishes()
+        return fast, full, loud, rate
+
+    def _first_guide(self) -> PlaceGuide:
+        """It compares with the countdown, when the fans ran as people are used to."""
+        kind = self._plan.microphone_kind
+        rates = {rate for _, rate in self._everyday}
+        if len(rates) != 1:
+            _, rate = self._watched(lambda: self._microphone.record(_GUIDE_PART_S))
+            return PlaceGuide(None, rate, kind, at_least=True)
+        sounds = [samples for samples, _ in self._everyday]
+        # A microphone that cuts out says nothing about the room.
+        cuts_out = not all(np.any(samples) for samples in sounds)
+        room = None if cuts_out else np.concatenate(sounds)
+        guide = PlaceGuide(room, rates.pop(), kind, at_least=True)
+        if not any(np.any(samples) for samples in sounds):
+            guide.add(sounds[-1])  # it says at once that there is no sound
+        return guide
+
+    def _position(self, guide: PlaceGuide, found: str, *, in_air: bool) -> None:
+        """Until the microphone is still in a good place, or for long in any other, or
+        somebody presses the button. in_air: it picked up air where it was, and a lull
+        looks like a good place."""
+        until = self._clock() + _RESTLESS_MOST_S
+
+        def starts_in_s() -> float:
+            good = guide.now.good and (guide.stillness.moved or not in_air)
+            wait_s = _STILL_S if good else _STILL_ELSEWHERE_S
+            still_s = guide.stillness.still_s
+            return min(wait_s - still_s, until - self._clock())
+
+        self._look_for_place(guide, "position", _POSITION, found, math.inf, starts_in_s)
+
+    def _record_in_place(
+        self, fans: Sequence[Fan], guide: PlaceGuide
+    ) -> tuple[_Taken, Floats, int, bool]:
+        """The fans at full speed, and whether the microphone was moved meanwhile."""
+        before = guide.stillness.latest
+        full, loud, rate = self._hear_full_speed(fans)
+        self._watched(lambda: guide.add(loud))
+        heard = self._watched(lambda: hear_moments(loud, rate))
+        guide.stillness.keep(heard)
+        self._faded = guide.faded
+        # Another fan can sound like that too.
+        if other_fans_changed(full.around, full.around):
+            return full, loud, rate, False
+        if not may_be_moved(heard, before):
+            return full, loud, rate, False
+        pieces: list[Floats] = []
+        for _ in range(SURE_S):
+            piece, _ = self._watched(lambda: self._microphone.record(1))
+            self._watched(lambda piece=piece: guide.add(piece))
+            pieces.append(piece)
+        now = hear_moments(np.concatenate(pieces), rate)
+        return full, loud, rate, is_moved(heard, before, now)
 
     def _go_on_from(
         self, heard: HeardBefore, fans: Sequence[Fan], notes: list[str]
@@ -951,7 +1115,7 @@ class SoundTest:
         fast, rate = self._watched(
             lambda: self._microphone.record(self._plan.record_s), seen.append
         )
-        self._wait_until_cooled(since, first)
+        self._wait_until_cooled(since, [first])
         around = self._around([first[1], *seen], fans)
         others = {n: r for n, r in around.fans.items() if n not in heard.linked}
         around = replace(around, fans=others)
@@ -971,7 +1135,13 @@ class SoundTest:
     def _judge(self, room: _Room, heard: HeardBefore) -> Placement:
         """Raises for what no other place would change."""
         place = self._watched(
-            lambda: judge_place(room.samples, heard.samples, heard.rate, heard.ignoring)
+            lambda: judge_place(
+                room.samples,
+                heard.samples,
+                heard.rate,
+                heard.ignoring,
+                faded=self._faded,
+            )
         )
         what = place.findings[0] if place.findings else None
         if what in ("no sound", "goes silent", "fans ignored"):
@@ -1001,36 +1171,69 @@ class SoundTest:
     ) -> tuple[_Room, Placement]:
         """Let people move the microphone until the fans stand out, or they go on all
         the same. Air on it is only a hint, and never leads here by itself."""
-        wishes, until = self._plan.wishes, self._clock() + _GUIDE_MOST_S
+        wishes = self._plan.wishes
+        until = self._clock() + _GUIDE_MOST_S - self._positioned_s
         if wishes is None and not place.can_go_on:
             raise SoundTestError(self._no_place_text(place), by_microphone=True)
         go_on = wishes is None
         while self._wants_better(place) and not (go_on and place.can_go_on):
-            assert wishes is not None
-            wish = self._guide(fans, room, place, wishes, until, reason)
-            go_on, reason = wish == "go on" and not self._only_place, ""
+            assert self._samples is not None
+            hint = as_hint(place).findings
+            kind = self._plan.microphone_kind
+            guide = PlaceGuide(room.samples, self._samples[1], kind, hint)
+            self._kept_changing = False
+            moves, pressed = 0, None
+            while True:
+                pressed = self._guide(fans, guide, place, until, reason, pressed)
+                self._so_far = None
+                self._tell(
+                    "microphone",
+                    "Checking this position",
+                    "The fans and the background noise are recorded again.",
+                )
+                full, loud, rate, moved = self._record_in_place(fans, guide)
+                moves += moved
+                self._kept_changing = moves == _MOST_MOVES
+                if not moved or self._kept_changing:
+                    break
+                _logger.info("%s", _CHANGED)
+                reason = _CHANGED
+            go_on, reason = pressed == "go on" and not self._only_place, ""
             self._accepted = False  # that was about the place before
-            room, place = self._hear_place(fans, heard, notes)
+            self._flushed_at, self._speeds = self._clock(), 0
+            self._flushed_to = self._read().temperatures
+            notes.clear()
+            self._done = START_UNITS - 1
+            # The room once more too, since it sounds different elsewhere.
+            room = self._record_room(fans, notes)
+            heard = replace(
+                heard,
+                recording=full.recording,
+                around=full.around,
+                samples=loud,
+                room=room.samples,
+                rate=rate,
+            )
+            place = self._judge(room, heard)
         return room, place
 
     def _guide(
         self,
         fans: Sequence[Fan],
-        room: _Room,
+        guide: PlaceGuide,
         place: Placement,
-        wishes: SimpleQueue[Wish],
         until: float,
         reason: str,
-    ) -> Wish:
-        """The ticked fans run at full speed until people press something. reason: why
-        the place is no longer good enough."""
-        assert self._samples is not None
+        pressed: Wish | None,
+    ) -> Wish | None:
+        """The ticked fans run at full speed until the microphone is still in a good
+        place, or people press something, which it returns. reason: why the place is no
+        longer good enough, or why the fans have to be recorded again. pressed: before
+        that, and then it only has to be still."""
+        self._forget_wishes()
         kind = self._plan.microphone_kind
         hint = as_hint(place)
         title, found = not_good_enough(hint, kind, reason)
-        guide = PlaceGuide(room.samples, self._samples[1], kind, hint.findings)
-        while not wishes.empty():
-            wishes.get()
         self._set(fans, 100)
         # Slow fans are quiet anywhere, so there is no advice before they are fast.
         minutes = math.ceil((until - self._clock()) / 60)
@@ -1039,26 +1242,28 @@ class SoundTest:
         early = Place(_SPEEDING_UP, 0.0, False, can_go_on, "", minutes)
         self._tell("place", title, found, place=early)
         self._settle(fans)
-        said = ""
-        while self._clock() < until:
-            now = guide.now
-            if now.sentence != said:
-                said = now.sentence
-                _logger.info("%s (%.0f dB)", said, now.stands_out_db)
-            shown = Place(
-                said,
-                now.share,
-                now.good,
-                not self._only_place
-                and (place.can_go_on or now.stands_out_db >= HEARD_DB),
-                now.hint,
-                math.ceil((until - self._clock()) / 60),
-            )
-            self._tell("place", title, found, place=shown)
-            samples, _ = self._watched(lambda: self._microphone.record(_GUIDE_PART_S))
-            guide.add(samples, is_clipped(samples))
-            if not wishes.empty():
-                return wishes.get()
+
+        latest = self._clock() + _RESTLESS_MOST_S
+
+        def starts_in_s() -> float:
+            left_s = _STILL_S - guide.stillness.still_s
+            if pressed is not None:
+                return min(left_s, latest - self._clock())
+            return left_s if guide.now.good else math.inf
+
+        went_on = self._look_for_place(
+            guide,
+            "place",
+            title,
+            found,
+            until,
+            starts_in_s,
+            can_go_on=can_go_on,
+        )
+        if went_on == "still" or (went_on is None and pressed is not None):
+            return pressed
+        if went_on is not None:
+            return went_on
         if self._only_place:
             raise _WaitedError("The check ends by itself after 10 minutes.")
         raise _WaitedError(
@@ -1067,32 +1272,56 @@ class SoundTest:
             by_microphone=True,
         )
 
-    def _hear_place(
-        self, fans: Sequence[Fan], heard: HeardBefore, notes: list[str]
-    ) -> tuple[_Room, Placement]:
-        """The fans and the room once more, since both sound different elsewhere."""
-        self._so_far = None
-        self._tell(
-            "microphone",
-            "Checking this position",
-            "The fans and the background noise are recorded again.",
-        )
-        self._settle(fans)
-        full, loud, rate = self._hear_full_speed(fans)
-        self._flushed_at, self._speeds = self._clock(), 0
-        self._flushed_to = self._read().temperatures
-        notes.clear()
-        self._done = START_UNITS - 1
-        room = self._record_room(fans, notes)
-        heard = replace(
-            heard,
-            recording=full.recording,
-            around=full.around,
-            samples=loud,
-            room=room.samples,
-            rate=rate,
-        )
-        return room, self._judge(room, heard)
+    def _look_for_place(
+        self,
+        guide: PlaceGuide,
+        stage: Stage,
+        title: str,
+        found: str,
+        until: float,
+        starts_in_s: Callable[[], float],
+        *,
+        can_go_on: bool = False,
+    ) -> Wish | Literal["still"] | None:
+        """Show what the microphone hears until people press something, or it is still
+        for long enough. None if it takes too long."""
+        wishes = self._plan.wishes
+        assert wishes is not None
+        began, self._began_at, since = self._began_at, None, self._clock()
+        said = ""
+        went_on: Wish | Literal["still"] | None = None
+        while went_on is None and (now_s := self._clock()) < until:
+            now = guide.now
+            if now.sentence != said:
+                said = now.sentence
+                _logger.info("%s (%.0f dB)", said, now.stands_out_db)
+            left_s = starts_in_s()
+            may_go_on = can_go_on or now.stands_out_db >= HEARD_DB
+            knows = now.advice != "listening"  # else the time is a guess
+            shown = Place(
+                said,
+                now.share,
+                now.good,
+                stage == "place" and not self._only_place and may_go_on,
+                now.hint,
+                0 if until == math.inf else math.ceil((until - now_s) / 60),
+                now.at_least,
+                math.ceil(left_s) if knows and 0 < left_s < math.inf else None,
+            )
+            self._tell(stage, title, found, place=shown)
+            if left_s <= 0:
+                went_on = "still"
+                break
+            samples, _ = self._watched(lambda: self._microphone.record(_GUIDE_PART_S))
+            guide.add(samples, is_clipped(samples))
+            if not wishes.empty():
+                went_on = wishes.get()
+        took_s = self._clock() - since
+        if began is not None:
+            self._began_at = began + took_s
+        if stage == "position":
+            self._positioned_s += took_s
+        return went_on
 
     def _no_place_text(self, place: Placement) -> str:
         kind = self._plan.microphone_kind
@@ -1186,11 +1415,17 @@ class SoundTest:
         self._wait_until_cooled(since)
 
     def _wait_until_cooled(
-        self, since: float, begun: tuple[float, Readings] | None = None
-    ) -> None:
-        """since: when the fans were asked for full speed. begun: what was read before
-        now, and when."""
-        seen = [begun or (self._clock(), self._read())]
+        self,
+        since: float,
+        seen: Sequence[tuple[float, Readings]] = (),
+        *,
+        least_s: float = _FLUSH_LEAST_S,
+        goes_on: Callable[[], bool] | None = None,
+    ) -> bool:
+        """since: when the fans were asked for full speed. seen: what was read before
+        now, and when. goes_on: called instead of a pause. False if that said so, and
+        then the PC may still be warm."""
+        seen = [*seen] or [(self._clock(), self._read())]
         first = seen[0][1]
         while (now := self._clock()) - since < _FLUSH_MOST_S:
             readings = self._read()
@@ -1199,13 +1434,16 @@ class SoundTest:
                 seen.pop(0)
             before_s, before = seen[0]
             if (
-                now - since >= _FLUSH_LEAST_S
+                now - since >= least_s
                 and now - before_s >= _FALLS_IN_S
                 and not self._falls(before, readings)
                 and not readings.standing
             ):
                 break
-            self._pause(_LOOK_EVERY_S)
+            if goes_on is None:
+                self._pause(_LOOK_EVERY_S)
+            elif not goes_on():
+                return False
         self._flushed_at = self._clock()
         self._speeds = 0
         last = self._read()
@@ -1216,6 +1454,20 @@ class SoundTest:
             self._heat_text(first),
             self._heat_text(last),
         )
+        return True
+
+    def _listen_on(self, guide: PlaceGuide, around: Surroundings) -> bool:
+        """After the recording of the fans. around: what other fans did in it. False
+        while they do something else, which can sound like a move or like air."""
+        seen: list[Readings] = []
+        samples, _ = self._watched(
+            lambda: self._microphone.record(_LOOK_EVERY_S), seen.append
+        )
+        guide.add(samples, is_clipped(samples))
+        if not other_fans_changed(self._around(seen, self._fans), around):
+            return True
+        guide.stillness.forget()
+        return False
 
     def _falls(self, before: Readings, now: Readings) -> bool:
         for temperature in self._temperatures:
@@ -2062,6 +2314,10 @@ class SoundTest:
 
     def _read(self) -> Readings:
         readings = self._latest = self._link.read()
+        now = self._clock()
+        self._recent.append((now, readings))
+        while len(self._recent) > 1 and self._recent[1][0] <= now - _FALLS_IN_S:
+            self._recent.popleft()
         self._note_heat(lambda log: log.add(readings))
         return readings
 
@@ -2224,11 +2480,10 @@ class SoundTest:
         """turning: the name of who is heard, if it is more than one fan."""
         self._tell_phase(stage, turning or ("" if fan is None else fan.name))
         if self._checks_place and stage in _CHECKING:
-            what = "check" if self._only_place else "test"
-            still = f"Don't move the microphone until the {what} is finished."
-            detail = f"{still} {detail}"
+            still = f"{KEEPS_CHANGING} {_STAY}" if self._kept_changing else _STAY
+            detail = f"{still} {detail}".strip()
         # Each speed has a line of its own once it is recorded, and so has each advice.
-        if stage not in ("countdown", "place") and (stage != "step" or detail):
+        if stage not in _TOLD_OFTEN and (stage != "step" or detail):
             _logger.info("%s", f"{message}. {detail}".strip())
         self._told = Progress(
             stage,

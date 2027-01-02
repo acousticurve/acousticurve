@@ -13,6 +13,7 @@ from placement_sounds import (
     Mic,
     Place,
     recordings,
+    running,
 )
 
 from acousticurve.analysis import record
@@ -80,7 +81,7 @@ def test_before_anything_is_heard_nothing_is_said_about_it() -> None:
 def test_the_fans_from_first_to_last(mic: Mic) -> None:
     check = Check(Place(), mic)
     check.full_speed()
-    assert check.fans().startswith("Clearly audible, ")
+    assert check.fans().startswith("At least ")
     check.stopped()
     early = check.fans(stopping=True)
     assert early.startswith("About ") and "louder than the background, " in early
@@ -97,7 +98,7 @@ def test_fans_that_were_as_loud_before_do_not_count_as_heard() -> None:
     check = Check(place, DESK, before=recordings(place, DESK, 4)[1][: 2 * RATE])
     check.full_speed()
     assert "How loud they are is known once they have stopped." in check.fans()
-    assert "audible" not in check.fans()
+    assert "louder" not in check.fans()
 
 
 @pytest.mark.parametrize("silent_s", [0.5, 1.5, 2.0])
@@ -114,16 +115,25 @@ def test_silence_before_the_first_sound_is_nothing_to_compare_with(
 
 @pytest.mark.parametrize("mic", [MEASUREMENT, DESK], ids=lambda m: m.kind)
 def test_a_rumble_is_not_called_air_before_the_background_is_known(mic: Mic) -> None:
-    check = Check(Place(air=Air(-65)), mic)
+    place = Place(air=Air(-65))
+    check = Check(place, mic, before=running(place, mic, 4, 2, 75))
     check.full_speed()
     assert check.air() == (
         "A low rumble that comes and goes. It may be air on the microphone, or a sound "
         "of the room."
-    )
+    ), "the fans may have made it before too"
     check.stopped()
     assert check.air().endswith("It may be air on the microphone.")
     check.judged()
     assert check.air() == "May be blowing on the microphone."
+
+
+@pytest.mark.parametrize("mic", [MEASUREMENT, DESK], ids=lambda m: m.kind)
+def test_a_rumble_that_came_with_the_fans_is_said_at_once(mic: Mic) -> None:
+    place = Place(air=Air(-55))
+    check = Check(place, mic, before=running(place, mic, 4, 2, 40))
+    check.full_speed()
+    assert check.air().startswith("The fans make a low rumble that the room doesn't")
 
 
 def rumbling_room(samples: Floats) -> Floats:
@@ -136,7 +146,8 @@ def rumbling_room(samples: Floats) -> Floats:
 
 @pytest.mark.parametrize("mic", [MEASUREMENT, DESK], ids=lambda m: m.kind)
 def test_a_room_that_rumbles_by_itself_is_not_air(mic: Mic) -> None:
-    check = Check(Place(), mic)
+    room, _ = recordings(Place(), mic, 3)
+    check = Check(Place(), mic, before=rumbling_room(room)[: 2 * RATE])
     check.room, check.full = rumbling_room(check.room), rumbling_room(check.full)
     check.full_speed()
     assert check.air().startswith("A low rumble. It may be air on the microphone, or a")

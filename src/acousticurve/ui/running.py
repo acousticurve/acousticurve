@@ -6,17 +6,15 @@ from collections.abc import Callable, Mapping
 from ..fancontrol.model import Readings
 from ..measure.heat_history import HeatHistory
 from ..measure.model import Heard, Progress, SoundTestPlan, Stage
-from ..measure.placement import GOOD_SHARE
 from ..measure.soundtest import (
     START_UNITS,
     TYPICAL_REPEATS,
     fan_shares,
-    on_purpose_text,
     pair_count,
     pairs_seconds,
     start_seconds,
 )
-from .checking import LiveCheck
+from .checking import LiveCheck, shown_place
 from .heat_chart import NO_READING, heat_chart, spoken_now
 from .pages import Bar, FanInTest, HeatChart, Message, PartOfTest, PlaceNow, Strip
 from .results import (
@@ -159,17 +157,10 @@ class RunningTest:
 
     @property
     def place(self) -> PlaceNow | None:
-        if self._now is None or (now := self._now.place) is None:
+        if self._now is None or self._now.stage != "place":
             return None
-        return PlaceNow(
-            now.advice,
-            now.share,
-            GOOD_SHARE,
-            now.good,
-            now.can_go_on,
-            now.hint,
-            on_purpose_text(now.minutes_left),
-        )
+        now = self._now.place
+        return None if now is None else shown_place(now)
 
     @property
     def finished(self) -> int:

@@ -78,6 +78,7 @@ Column {
 
                     Accessible.ignored: true
                     text: "Background noise too loud"
+                    width: (panel.place?.good_from ?? 1) * parent.width - Theme.px(12)
                 }
 
                 Small {
@@ -92,7 +93,7 @@ Column {
             }
 
             Words {
-                text: panel.good ? `Press Check this position. The fans stop while the background noise is recorded for 10 seconds. ${panel.whenGood}` : "Start about 30 cm to the side of the case and point the microphone at it. Keep it out of the airflow of the intake and exhaust fans."
+                text: panel.good ? `${panel.place?.starts ?? ""} Then the fans stop while the background noise is recorded for 10 seconds. ${panel.whenGood}`.trim() : (panel.place?.starts || "Start about 30 cm to the side of the case and point the microphone at it. Keep it out of the airflow of the intake and exhaust fans.")
                 width: parent.width
             }
 

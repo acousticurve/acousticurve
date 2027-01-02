@@ -13,6 +13,7 @@ import numpy as np
 
 from ..analysis import Recording, is_unspoiled
 from ..dsp.airflow import (
+    SILENCE_DB,
     AirflowState,
     Moments,
     has_gusts,
@@ -24,19 +25,18 @@ from ..dsp.airflow import (
 from ..dsp.arrays import Floats
 from ..dsp.thresholds import Thresholds
 from ..dsp.tones import Tone
-from .placement import HEARD_DB, USABLE_DB, Placement, louder_text
+from .placement import HEARD_DB, Placement, louder_text
 
 EVERY_S = 1.0
 """Of sound in each look."""
 _KEPT = 10
 """Looks. The fans may get louder or quieter until the recording of them ends."""
+_KEPT_MOVING = 4
 _FEWEST = 3
 """Looks before anything is said about a rumble: gusts come and go."""
 _TONES_KNOWN = 5
 """Looks before it says that there is no tone: until then, one may not count yet."""
 _MOST_NAMED = 3
-_SILENCE_DB = -150.0
-"""No microphone that is on gets as quiet as this."""
 _RUMBLE_DB = 8.0
 """How far the lowest pitches stand above the middle ones. For simulated places with a
 microphone that hears them: up to 6 for fans, 15 with strong air, and 11 with an air
@@ -49,6 +49,8 @@ class SoFar:
 
     recording: bool = False
     """A recording runs right now."""
+    positioning: bool = False
+    """The fans are fast, people may move the microphone, nothing is recorded yet."""
     full: Recording | None = None
     """The fans at full speed."""
     is_earlier: bool = False
@@ -88,16 +90,21 @@ class Ear:
         there is sound in all of it."""
         self._rate = rate
         earlier = hear_moments(before, rate)
-        sounds = bool(np.min(earlier.fans_db) > _SILENCE_DB)
-        self._before_db = _level(earlier) if sounds else None
+        sounds = bool(np.min(earlier.fans_db) > SILENCE_DB)
+        self._before = earlier if sounds else None
         self._full: deque[Moments] = deque(maxlen=_KEPT)
         self._room: deque[Moments] = deque(maxlen=_KEPT)
         self._into: deque[Moments] | None = None
         self.heard = Heard()
 
-    def hear_full_speed(self) -> None:
-        self._full = self._into = deque(maxlen=_KEPT)
+    def hear_full_speed(self, *, moving: bool = False) -> None:
+        """moving: people position the microphone, so only the last seconds count."""
+        self._full = self._into = deque(maxlen=_KEPT_MOVING if moving else _KEPT)
         self.heard = Heard()
+
+    def stays(self) -> None:
+        """The microphone is in its place, and what it hears there goes on."""
+        self._full = self._into = deque(self._full, maxlen=_KEPT)
 
     def hear_room(self) -> None:
         self._room = self._into = deque(maxlen=_KEPT)
@@ -123,11 +130,20 @@ class Ear:
             steady = tuple(sorted(tone.freq_hz for tone in tones))
             whole = join_moments(full)
             early = len(full) < _FEWEST
-            rise = None if self._before_db is None else _level(whole) - self._before_db
+            rise, air = None, None
+            if self._before is not None:
+                rise = _level(whole) - _level(self._before)
+                # What the fans hid before may be air or not. A rumble that is new is.
+                if (
+                    not early
+                    and judge_airflow(whole, self._before, th).state == "blowing"
+                ):
+                    air = "blowing"
             now = Heard(
                 rise,
                 None if early else rumble_db(whole) >= _RUMBLE_DB,
                 not early and has_gusts(whole, th),
+                air=air,
                 tones_hz=None if not steady and len(full) < _TONES_KNOWN else steady,
             )
         elif full and room:
@@ -137,7 +153,7 @@ class Ear:
                 now.rumbles,
                 now.in_gusts,
                 _level(loud) - _level(quiet),
-                None
+                now.air
                 if len(room) < _FEWEST
                 else judge_airflow(loud, quiet, Thresholds()).state,
                 now.tones_hz,
@@ -159,7 +175,7 @@ def fans_text(so_far: SoFar, heard: Heard, *, stopping: bool) -> str:
         return f"{_start(louder_text(place))}{_named(place.tones_hz)}."
     if so_far.is_earlier:
         return "Known from the last check. This is compared with the new background."
-    if so_far.full is None and not so_far.recording:
+    if so_far.full is None and not (so_far.recording or so_far.positioning):
         return "Recorded first, at full speed."
     tones = "" if heard.tones_hz is None else _named(heard.tones_hz)
     if stopping and heard.above_room_db is not None:
@@ -169,7 +185,7 @@ def fans_text(so_far: SoFar, heard: Heard, *, stopping: bool) -> str:
         return f"{above}{tones}."
     rise = heard.rise_db
     if rise is not None and rise >= HEARD_DB:
-        return f"{'Clearly audible' if rise >= USABLE_DB else 'Audible'}{tones}."
+        return f"At least {rise:.0f} dB louder than the background{tones}."
     known = "How loud they are is known once they have stopped."
     return f"{_start(tones.removeprefix(', '))}. {known}" if tones else known
 
@@ -195,7 +211,7 @@ def air_text(so_far: SoFar, heard: Heard) -> str:
         return "No sign of air."
     if so_far.is_earlier:
         return "Known once the background is recorded."
-    if so_far.full is None and not so_far.recording:
+    if so_far.full is None and not (so_far.recording or so_far.positioning):
         return "Known once the fans have stopped."
     if heard.rumbles is None:
         return "Listening."

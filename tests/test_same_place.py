@@ -239,11 +239,10 @@ def test_a_stop_gives_the_fans_back_there_too(pc: PC) -> None:
 def test_without_what_was_heard_the_test_begins_as_ever(pc: PC) -> None:
     person = Person(pc)
     pc.sound_test(person.wishes).run(person.see, pc.cancelled)
-    assert person.stages[:4] == ["countdown", "microphone", "flush", "room"]
+    assert person.stages[:5] == ["countdown", *WHOLE[:4]]
 
 
-STILL = "Don't move the microphone until the test is finished."
-WHOLE = ["microphone", "flush", "room", "step"]
+WHOLE = ["position", "microphone", "flush", "room", "step"]
 """How every test begins that checks the position."""
 
 
@@ -254,10 +253,10 @@ def test_a_microphone_that_was_turned_down_is_noticed(pc: PC) -> None:
     pc.plan = replace(pc.plan, on_heard=found.append)
     person = Person(pc)
     short = again(pc, heard, person).profile
-    assert person.stages[:6] == ["countdown", "room", *WHOLE]
+    assert person.stages[:7] == ["countdown", "room", *WHOLE]
     assert person.told[2].startswith(
-        f"{STILL} The background noise is much quieter than when the position was "
-        "checked, so the app checks it again."
+        "The background noise is much quieter than when the position was checked, so "
+        "the app checks it again. Move it now if you like."
     )
     assert person.opened == 0
     whole = two_fans(pc.plan.percents)
@@ -291,7 +290,7 @@ def test_a_muted_microphone_is_told_by_the_check_itself(pc: PC) -> None:
     person = Person(pc)
     with pytest.raises(SoundTestError, match="No sound"):
         again(pc, heard, person)
-    assert person.stages[:5] == ["countdown", "room", *WHOLE[:3]]
+    assert person.stages[:6] == ["countdown", "room", *WHOLE[:4]]
 
 
 @pytest.mark.parametrize("room", [0.65, 1.5])
@@ -331,10 +330,10 @@ def test_a_moved_microphone_is_heard_while_a_warm_pc_cools(
     pc.microphone.near *= near
     person = Person(pc)
     again(pc, heard, person)
-    assert person.stages[:7] == ["countdown", "flush", "room", *WHOLE]
+    assert person.stages[:8] == ["countdown", "flush", "room", *WHOLE]
     assert person.told[3].startswith(
-        f"{STILL} The fans are much {how} than when the position was checked, "
-        "so the app checks it again."
+        f"The fans are much {how} than when the position was checked, so the app "
+        "checks it again. Move it now if you like."
     )
 
 

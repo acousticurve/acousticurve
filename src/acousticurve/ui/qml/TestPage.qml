@@ -186,7 +186,7 @@ PageFrame {
 
                 anchors.bottom: parent.bottom
                 spacing: Theme.px(8)
-                width: parent.width - countdown.width - Theme.px(24)
+                width: parent.width - (countdown.visible ? countdown.width + Theme.px(24) : 0)
 
                 Title {
                     id: now
@@ -230,6 +230,11 @@ PageFrame {
             spare: page.viewHeight - Theme.px(446) - doing.height
             visible: page.hears
             width: parent.width
+
+            onPositioned: {
+                page.actions.check_place();
+                now.forceActiveFocus(Qt.OtherFocusReason);
+            }
         }
 
         Gap {

@@ -183,11 +183,15 @@ its input volume in Windows. In Windows' privacy settings, desktop apps must be 
 
 **"The check is finished, but this position is not good enough yet."** The title says what the check found, such as "Air may
 be blowing on the microphone", "The fans are too quiet at this position" or "The background noise is too loud". Do what
-the text says, then press **Check this position**. If you moved the microphone during the check, press it right away: the
-result is about where the microphone was when the fans were recorded. The selected fans run at full speed on purpose
-until you press a button, for 10 minutes at most. If you can't move the microphone, press **Continue anyway** or stop the
-test. If it says that the background noise is louder than when the position was checked, look for what has started since,
-such as an air conditioner.
+the text says. Once the position looks good and the microphone is still, the app checks it by itself, or press **Check this
+position**. The selected fans run at full speed on purpose while you move the microphone, for 10 minutes at most. If you
+can't move the microphone, press **Continue anyway** or stop the test. If it says that the background noise is louder than when
+the position was checked, look for what has started since, such as an air conditioner.
+
+**"The sound changed, as if the microphone was moved, so the fans are recorded again."** If you moved the microphone,
+leave it where it is now, and everything else happens by itself. If you didn't, a steady noise started or ended, or the
+microphone or its software changed its volume by itself. Turn off automatic gain, and what makes the noise. After the third
+time, the app goes on with the last recording and says so.
 
 **"Usable, but not ideal"** after **Check position**. The sound test works there, but quieter fans may come out as
 "Inconclusive". The text says what to change.

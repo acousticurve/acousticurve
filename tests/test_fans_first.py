@@ -41,7 +41,7 @@ class SlowHelper:
 
 
 class StuckMicrophone:
-    """Its recordings do not end, and neither does switching it off."""
+    """Once the fans run, no recording ends, and neither does switching it off."""
 
     name, mode, rate, error = MICROPHONE.name, "exclusive", RATE, None
 
@@ -51,8 +51,9 @@ class StuckMicrophone:
         self._release = release
 
     def record(self, seconds: float) -> tuple[Floats, int]:
-        self.recording.set()
-        self._release.wait(30)
+        if seconds != 1:  # of the countdown
+            self.recording.set()
+            self._release.wait(30)
         return np.zeros(int(seconds * RATE)), RATE
 
     def stop(self) -> None:

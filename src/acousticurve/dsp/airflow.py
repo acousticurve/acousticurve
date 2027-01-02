@@ -27,7 +27,10 @@ _LOWEST = (20.0, 80.0)
 _LOW = (100.0, 250.0)
 _MIDDLE = (250.0, 600.0)
 _FANS = (100.0, 5000.0)
+_OCTAVES = tuple((100.0 * 2**n, 200.0 * 2**n) for n in range(6))
 _NOTHING = 1e-20
+SILENCE_DB = -150.0
+"""No microphone that is on gets as quiet as this, in Moments.fans_db."""
 
 type AirflowState = Literal["blowing", "possible", "none", "unknown"]
 
@@ -59,9 +62,20 @@ class Moments:
     """From 250 to 600 Hz, between the tones."""
     fans_db: Floats
     """All from 100 Hz to 5 kHz, where fans sound, A-weighted."""
+    octaves_db: Floats
+    """A column for each octave from 100 Hz to 6.4 kHz, between the tones."""
 
     def __len__(self) -> int:
         return len(self.fans_db)
+
+    def __getitem__(self, part: slice) -> Moments:
+        return Moments(
+            self.lowest_db[part],
+            self.low_db[part],
+            self.middle_db[part],
+            self.fans_db[part],
+            self.octaves_db[part],
+        )
 
 
 def moment_size(rate: int) -> int:
@@ -82,6 +96,7 @@ def hear_moments(samples: Floats, rate: int) -> Moments:
         _db(power[:, _inside(freqs, _LOW)]),
         _db(np.median(power[:, _inside(freqs, _MIDDLE)], axis=1)),
         _db(power[:, fans] @ weight),
+        np.stack([_between_tones(power, freqs, octave) for octave in _OCTAVES], axis=1),
     )
 
 
@@ -91,6 +106,7 @@ def join_moments(moments: Sequence[Moments]) -> Moments:
         np.concatenate([m.low_db for m in moments]),
         np.concatenate([m.middle_db for m in moments]),
         np.concatenate([m.fans_db for m in moments]),
+        np.concatenate([m.octaves_db for m in moments]),
     )
 
 
@@ -130,9 +146,14 @@ def rumble_db(moments: Moments) -> float:
     return _typical(moments.lowest_db) - _typical(moments.middle_db)
 
 
+def gusts_db(moments: Moments) -> float:
+    """How much the lowest pitches come and go."""
+    return _gusts_db(moments.lowest_db)
+
+
 def has_gusts(moments: Moments, th: Thresholds) -> bool:
     """A rumble that comes and goes. Without the room, nobody knows what makes it."""
-    return _gusts_db(moments.lowest_db) >= th.air_gusts_db
+    return gusts_db(moments) >= th.air_gusts_db
 
 
 def _gusts_db(levels: Floats) -> float:
@@ -144,6 +165,14 @@ def _gusts_db(levels: Floats) -> float:
     course = np.median(levels - np.median(levels, axis=0), axis=1)
     quiet, middle = np.percentile(course, [10, 50])
     return float(2 * (middle - quiet))
+
+
+def _between_tones(power: Floats, freqs: Floats, band: tuple[float, float]) -> Floats:
+    """Silence above what the sample rate can hold."""
+    heard = power[:, _inside(freqs, band)]
+    if not heard.shape[1]:
+        return np.full(len(power), 10 * np.log10(_NOTHING))
+    return _db(np.median(heard, axis=1))
 
 
 def _inside(freqs: Floats, band: tuple[float, float]) -> slice:

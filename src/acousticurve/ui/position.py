@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from ..measure.model import STOPPED, MicrophoneKind, SoundTestPlan
 from ..measure.placement import Verdict, advise, describe, last_loudness
-from ..measure.soundtest import CheckedPlace, place_range
+from ..measure.soundtest import KEEPS_CHANGING, CheckedPlace, place_range
 from .pages import Message, Next, PositionCheck
 from .running import RunningTest
 from .state import range_text
@@ -49,6 +49,8 @@ class Position:
         self._found = ()
         if found is not None:
             self._found = _told(found, of[1] or "unknown")
+            if found.kept_changing:
+                self._found += (Message("unknown", "", KEEPS_CHANGING),)
         elif why == STOPPED:
             text = "You stopped the check before it had a result."
             self._found = (Message("unknown", "", text),)
@@ -95,10 +97,10 @@ def _what_happens(plan: SoundTestPlan) -> str:
     else:
         fans = f"The {count} selected fans run at full speed, then stop"
     return (
-        f"{fans} while the background noise is recorded. This takes "
-        f"{range_text(place_range(plan))}. Your fan settings are restored "
-        "afterwards. Save changes in FanControl first, or they are lost. You can skip "
-        "this, as the sound test checks the position too."
+        f"{fans} while the background noise is recorded. You can move the microphone "
+        f"while the fans run. This takes {range_text(place_range(plan))}. Your fan "
+        "settings are restored afterwards. Save changes in FanControl first, or they "
+        "are lost. You can skip this, as the sound test checks the position too."
     )
 
 

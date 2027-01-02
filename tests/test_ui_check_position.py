@@ -17,7 +17,7 @@ from test_ui_session import (
 from acousticurve.assistant import live
 from acousticurve.fancontrol.model import FanControlError
 from acousticurve.measure.model import STOPPED, Place, Progress, SoundTestError
-from acousticurve.measure.soundtest import CheckedPlace
+from acousticurve.measure.soundtest import KEEPS_CHANGING, CheckedPlace
 from acousticurve.ui.checking import LiveCheck
 from acousticurve.ui.live import LiveFrame, LiveView
 from acousticurve.ui.pages import Next, PositionCheck
@@ -65,9 +65,10 @@ def test_says_before_the_press_what_will_happen(rig: Rig) -> None:
     assert check.next.label == "Check position" and check.next.enabled
     assert check.text == (
         "The 2 selected fans run at full speed, then stop while the background noise "
-        "is recorded. This takes about 1 to 2 minutes. Your fan settings are restored "
-        "afterwards. Save changes in FanControl first, or they are lost. You can skip "
-        "this, as the sound test checks the position too."
+        "is recorded. You can move the microphone while the fans run. This takes about "
+        "1 to 2 minutes. Your fan settings are restored afterwards. Save changes in "
+        "FanControl first, or they are lost. You can skip this, as the sound test "
+        "checks the position too."
     )
     rig.session.tick("b", False)
     assert panel(rig).text.startswith("The selected fan runs at full speed, then stops")
@@ -256,8 +257,8 @@ def test_the_bar_and_the_hints_are_on_the_page(rig: Rig) -> None:
     shown = panel(rig).place
     assert shown is not None and shown.advice == "Move it closer."
     assert shown.waits == (
-        "The selected fans run at full speed on purpose until you press a button, for "
-        "10 more minutes at most."
+        "The selected fans run at full speed on purpose while you move the "
+        "microphone, for 10 more minutes at most."
     )
     assert rig.session.test_page().place is None
     rig.session.check_place()
@@ -265,6 +266,13 @@ def test_the_bar_and_the_hints_are_on_the_page(rig: Rig) -> None:
     assert rig.plan.wishes.get() == "check"
     rig.session.stop_test()
     rig.until(lambda: not rig.session.testing)
+
+
+def test_says_that_the_microphone_may_be_elsewhere_by_now(rig: Rig) -> None:
+    rig.ready()
+    begin(rig)
+    end(rig, replace(GOOD_PLACE, kept_changing=True))
+    assert KEEPS_CHANGING in said(rig)
 
 
 @pytest.mark.parametrize("change", ["device", "kind"])

@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
@@ -65,7 +66,7 @@ from .demo_cooling import (
 )
 from .demo_library import DemoLibrary
 from .fit import Fit
-from .pages import PositionCheck
+from .pages import PlaceNow, PositionCheck
 from .services import (
     GpuFound,
     LiveMicrophone,
@@ -87,6 +88,10 @@ type DemoState = Literal[
     "microphone",
     "microphone-off",
     "microphone-unsure",
+    "position-first",
+    "position-ready",
+    "position-air",
+    "position-moved",
     "position-full-speed",
     "position-cooling",
     "position-running",
@@ -113,6 +118,7 @@ type DemoState = Literal[
     "same-place",
     "same-place-running",
     "checked",
+    "test-position",
     "room",
     "place",
     "place-good",
@@ -323,6 +329,8 @@ class DemoPc:
     """The microphone hears nothing of the fans."""
     far_db: float = 0.0
     """How much weaker it hears them than close to the PC."""
+    in_air: bool = False
+    """A fan blows on the microphone."""
     unplugged: bool = False
     slow_room: bool = False
     """The background is recorded as slowly as in a real test, whatever the pace."""
@@ -515,12 +523,25 @@ class _Sound:
         rumble = np.fft.rfft(rng.normal(size=size))
         rumble /= 1 + (np.fft.rfftfreq(size, 1 / _RATE) / 35) ** 4
         self._room = 1e-3 * noise() + 0.1 * np.fft.irfft(rumble, size)
+        gusts = np.sin(2 * np.pi * 0.7 * np.arange(size) / _RATE)
+        self._wind = 2 * 10 ** (gusts / 2) * np.fft.irfft(rumble, size)[::-1]
         self._air = {f.fan.identifier: noise() for f in fans}
         self._at = 0
         self._phases: dict[tuple[str, float, int], float] = {}
 
+    def apart(self) -> _Sound:
+        """The same sound, which goes on by itself."""
+        other = copy(self)
+        other._phases = {}
+        return other
+
     def render(
-        self, count: int, percents: Mapping[str, float], far_db: float = 0
+        self,
+        count: int,
+        percents: Mapping[str, float],
+        far_db: float = 0,
+        *,
+        in_air: bool = False,
     ) -> Floats:
         where = (self._at + np.arange(count)) % len(self._room)
         self._at += count
@@ -534,6 +555,9 @@ class _Sound:
             for ratio in (1.0, fan.second_fan):
                 if ratio is not None:
                     samples += self._blades(count, fan, percent, ratio, strength)
+        if in_air:
+            blows = percents[self._fans[0].fan.identifier] / 100
+            samples += self._wind[where] * blows**3
         return self._room[where] + samples * 10 ** (-far_db / 20)
 
     def _blades(
@@ -562,6 +586,8 @@ class _DemoMicrophone:
         self._on_block = on_block
         self._pc = pc
         self._recorded = _Sound(pc.fans, seed=2)
+        self._looks = self._recorded.apart()
+        """Short pieces, so that a result does not depend on how many there were."""
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._play, daemon=True)
         self._thread.start()
@@ -579,7 +605,9 @@ class _DemoMicrophone:
         percents = self._pc.percents()
         if self._pc.deaf:
             percents = dict.fromkeys(percents, 0.0)
-        return self._recorded.render(count, percents, self._pc.far_db), _RATE
+        pc = self._pc
+        sound = self._recorded if seconds > 1 else self._looks
+        return sound.render(count, percents, pc.far_db, in_air=pc.in_air), _RATE
 
     def stop(self) -> None:
         self._stop.set()
@@ -591,7 +619,8 @@ class _DemoMicrophone:
         count = int(_BLOCK_S * _RATE)
         played = 0
         while not self._stop.wait(_BLOCK_S):
-            samples = sound.render(count, self._pc.percents(), self._pc.far_db)
+            pc = self._pc
+            samples = sound.render(count, pc.percents(), pc.far_db, in_air=pc.in_air)
             played += 1
             if played % _TAP_EVERY_BLOCKS == 0 and not self._pc.taken:
                 samples *= 40
@@ -952,8 +981,10 @@ class DemoSession(Session):
                 pc.deaf = True
             case "place" | "place-good" | "position-place" | "position-bad":
                 pc.far_db = _FAR_DB
-            case "position-usable":
+            case "position-usable" | "position-first" | "test-position":
                 pc.far_db = _RATHER_FAR_DB
+            case "position-air":
+                pc.in_air = True
             case (
                 "results"
                 | "fan-hums"
@@ -1310,6 +1341,10 @@ class DemoSession(Session):
                 self.start_test()
                 yield lambda: getattr(self.check_now(), "done", False)
                 self._pc.pace = 3  # it is over with the first speed that is heard
+            case "test-position":
+                yield from self._listen()
+                self.start_test()
+                yield from self._positions("Closer")
             case "before" | "before-warm" | "before-busy":
                 yield from self._listen()
                 self.show("test")
@@ -1356,7 +1391,18 @@ class DemoSession(Session):
             assert now is not None
             return now
 
+        if state in ("position-first", "position-air", "position-ready"):
+            says = {"position-air": "Air is", "position-ready": "good spot"}
+            yield from self._positions(says.get(state, "Closer"))
+            return
+        if state == "position-moved":
+            yield lambda: check().title == "Recording the fans"
+            self._pc.far_db = _RATHER_FAR_DB
+            yield lambda: check().text.startswith("The sound changed")
+            yield from self._positions("Closer")
+            return
         if state == "position-full-speed":
+            yield lambda: check().title == "Recording the fans"
             yield from self._hear("Fans", "tone")
             return
         if state == "position-cooling":
@@ -1376,6 +1422,24 @@ class DemoSession(Session):
                 return
             self.stop_test()
         yield lambda: not self.testing
+
+    def _positions(self, advice: str) -> Iterator[Callable[[], bool]]:
+        """Until the page says this while people position the microphone."""
+
+        def position() -> PlaceNow | None:
+            now = self.check_now()
+            return None if now is None else now.position
+
+        yield lambda: getattr(position(), "starts", "") != ""
+        self._pc.pace = 1
+        settled = self._names_settled()
+        # A good place does not wait for the names.
+        yield (
+            lambda: (
+                (settled() or self._pc.in_air or getattr(position(), "good", False))
+                and advice in getattr(position(), "advice", "")
+            )
+        )
 
     def _hear(self, name: str, text: str) -> Iterator[Callable[[], bool]]:
         """Until the check says this, at the pace of a real one from now on."""

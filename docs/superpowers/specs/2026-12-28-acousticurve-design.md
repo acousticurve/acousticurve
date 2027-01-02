@@ -2036,6 +2036,106 @@ until it is gone for 2. The lines count only such tones.
 second on the thread of the live spectrum (`ui/checking.py`). A screen reader gets changes every 8 seconds at most, and the
 result at once.
 
+### 9.28 Position first, then record **[owner, 2027-01-02]**
+
+**Why.** The owner had a measurement microphone in the air of a fan, started the check, read what it heard, and moved the
+microphone while the check was running. It judged the recording from before: "not good enough". Now people position the
+microphone while the fans run, and only then the app records and judges.
+
+**The order stays: full speed, then stopped.** Full speed comes first as it also cools the PC, which takes longer than people
+need to position a microphone. Nothing is added, and no fan changes its speed once more than before.
+
+| Step | Typical time | The page |
+| --- | --- | --- |
+| Countdown, fans as usual | 5 s, **listens now** | "Starting in 5 seconds. Please stay quiet." |
+| Fans speed up | 7.5 s | "Position the microphone. Move it now if you like." |
+| **Live:** the microphone is positioned, the first 2.5 s only "Listening to the fans." | 3 s if good, 20 s if not, from when it is still | What it hears, a bar, one sentence, "Recording starts in 12 s", **Check this position** |
+| Fans are recorded | 8 s | "Recording the fans. Leave the microphone where it is now." |
+| The rest of the cooling, **still listening** | until 45 s after the start of full speed, 90 s on a warm PC | "Cooling your PC. Leave the microphone where it is now." |
+| Fans stop | 20 s | "Selected fans stopped. Leave the microphone where it is now." |
+| Background is recorded | 10 s | the same |
+| **In all** | **80 s, and 125 s on a warm PC, as before** | |
+
+**What the bar compares with before the fans have stopped.** The sound of the countdown, when the fans ran as the user's own
+curves set them. The background is no louder than that, so the fans stand out from it by **at least** what the bar shows. The
+real recordings of November say how much that is worth: where the fans are 23 dB above the background, the bar shows at least
+19 if they ran at 25 to 40% before, 13 at 55%, and 6 at 75%. So a good place is often known at once, and "too quiet" never is:
+the page then says that it is known once the fans have stopped. A rumble in gusts that the countdown did not have is air.
+Stopping the fans first would show the real value, but costs every PC one more change of the fans (about 35 s and the noise).
+
+**It goes on by itself.** A place is good if the fans stand out by 15 dB, nothing is too loud, and no air is heard. Then 3 s
+without a change are enough. Otherwise it is 20 s: people read what it hears, get up and go to the PC **[owner]**, and a webcam
+may have to stay where it is. The page counts them down, and a change starts them again. With 7.5 s before and 8 s after, this
+fits into the 45 s that a PC typically cools anyway. The fans stop by the same rule as before, once no temperature has fallen in the last 15 s, and not sooner than without
+this section. So the readings of the last 15 s are kept while people position the microphone and while the fans are recorded, as a
+program may have warmed the PC meanwhile. A PC that cools at once takes up to 5 s more in a place that isn't good. If the sound
+never keeps still, as often in strong air, it goes on after 45 s.
+
+The first sentence about the position comes after 2.5 s of sound, as gusts come and go. After only 1 s, 6 to 14 of 20 simulated
+places in moving air were called good for a moment. Now it is 1 to 9. In strong air the recording never started as in a good place,
+in medium air in 1 and 2 of 20 cases, and in weak air in 4 and 9. The air is judged again once the fans have stopped, and that
+found it in all of them.
+
+**Weak air after all.** If the recording began as in a good place and the guide says "Air is blowing" while the PC cools, the live
+part comes back once, with 20 s to move the microphone and its own sentence: "The microphone picked up moving air, so the fans are
+recorded again." The 20 s also hold if the place looks good meanwhile, as a lull is enough for that. Only after the microphone
+was moved are 3 s enough again, and the button records at once. Going back for air doesn't count as a move. The second recording
+counts, with or without air. It matters most in a sound test, where air is only a note afterwards. Of 48 simulated places in
+weak air (-65 dB per Hz, gusts of 5 dB) 29 were recorded as good. All 29 were sent back if the PC took its time to cool, and 20
+if it was cool at once. None of 98 and 122 such recordings without air was.
+
+**No sound at all** is said from the beginning if the countdown was silent, and not "Closer to the PC is better". The microphone
+can still be switched on until the recording.
+
+**Moved** means: in most of six octaves from 100 Hz to 6.4 kHz the quieter moments of 2 s differ by 4 dB or more from those
+before, or the lowest pitches by 10 dB, as when the microphone leaves the air. The quieter moments, because a voice, a door or
+a knock only adds sound and leaves gaps. At least 75% of that has to come within 2 s, as noise suppression and a PC that gets
+warmer take longer. Where air blows before and after, it takes three times as much. A change in the recording has to be there
+for 3 more seconds. It is no move if another fan changed its speed meanwhile. While one runs otherwise than in the recording,
+nothing counts, and the comparison begins again once it is back. The page never claims a move: "The sound changed, as if the
+microphone was moved."
+
+`tests/placement_rates.py 16 moves` measures it with simulated places, a desk microphone and a headset (2027-01-02, moved in
+the recording or within 12 s after it):
+
+| What happens | Called a move |
+| --- | --- |
+| 3 dB nearer | 0% |
+| 4.5 dB, 6 dB or 10 dB nearer, 6 dB further away | 100%, and 88% at 6 dB without the sounds of a hand |
+| Into air, out of air | 100%, 81 to 100% |
+| Nothing, a door, knocks, somebody talks, a PC that gets 3 dB louder | 0% |
+| Somebody speaks for 10 s without a gap beside a microphone far from the PC | 25 to 31% |
+| Air that blows all the time: a rumble of -65, -55 or -45 dB per Hz, with gusts of 5 to 6 dB (standard deviation) | 0% |
+| Noise suppression that takes 12 or 20 dB in 1 to 8 s | 0% |
+
+The move, the air, the voice and the noise suppression are simulated. No real microphone was moved for this.
+
+**After a move** the live part comes back, with that sentence, and then it records again. This also goes for the rest of the
+cooling. After the third time it keeps the last complete recording and says: "The sound kept changing, so the last recording
+counts. If you have moved the microphone since, check the position again." Once the fans stop, a move can't be heard any
+more, as everything gets quieter. What was recorded while the sound kept changing is not offered to the next sound test, which
+then checks the position itself.
+
+**If the place is not usable** the guide of 9.10 comes, with the real background. It also goes on by itself now, once the place is
+good and the microphone has been still for 3 s. Then the fans and the background are recorded as before. If the sound changes in
+that recording, a press before it still counts: it records again after 3 s without a change, in any place, and "Continue anyway"
+stays said.
+
+| Meanwhile | What happens |
+| --- | --- |
+| Stop, or the app closes | The fans are restored at once, as in any other step. |
+| A part gets too hot | As at full speed everywhere else: FanControl's connection ends the test and restores the fans. |
+| The PC is warm at the start | Nothing new: the fans only stop once no temperature falls any more, or after 2 minutes. |
+| Microphone unplugged | The test ends, restores the fans and says so. In the countdown already, before any fan changes. |
+| PC sleeps, FanControl hangs | As before. |
+| The sound never keeps still | At most 3 times 45 s of live listening, then the guide for 10 minutes less that time. |
+| The position is the same as in the last check | No live part: the background alone, as before. If the sound shows a move, all of it. |
+| Nobody can press anything (no window) | No live part. |
+
+**What stays:** `judge_place` and its limits, the cooling rule, the heat limits, and what a sound test measures. "The
+microphone fades out steady sounds" is also found if it fades during the live part, before the recording. Such a fade is fastest as
+it begins. If the level holds first and falls later, somebody moved the microphone away.
+
 ## 10. Changes from the idea document
 
 | Idea document | Here | Why |
