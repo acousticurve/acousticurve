@@ -107,6 +107,18 @@ def test_the_text_says_what_was_used_and_how_it_ended(data: Path, place: Path) -
     assert lines[-2:] == ["The test stopped: the CPU got too hot", "Let it cool."]
 
 
+def test_the_text_finds_the_version_of_fancontrol_as_it_is_logged_now(
+    data: Path, place: Path
+) -> None:
+    (data / "acousticurve.log").write_text(
+        "2026-12-28 09:00:00 INFO Connected to FanControl 271.0.0.0\n"
+        "2026-12-28 09:00:01 INFO FanControl switched to Quiet.json\n",
+        encoding="utf-8",
+    )
+    save_report(place, data, None, [])
+    assert about(place).splitlines()[2] == "FanControl 271.0.0.0"
+
+
 def test_the_text_names_neither_the_user_nor_a_folder(
     data: Path, place: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
