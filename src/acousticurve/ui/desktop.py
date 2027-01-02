@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QStandardPaths, QUrl, Slot
 from PySide6.QtGui import QDesktopServices, QImage
 
+from .. import updates
 from ..assistant.setup_text import for_claude_code, for_others, server_command
 from ..fancontrol.maximum import PAGES
 from . import picture
@@ -35,7 +36,6 @@ _PASTE = {
 }
 """After the setup was copied, for Claude Code or not."""
 _FANCONTROL = "https://github.com/Rem0o/FanControl.Releases"
-_RELEASES = "https://github.com/acousticurve/acousticurve/releases/"
 
 
 class Desktop(QObject):
@@ -112,7 +112,7 @@ class Desktop(QObject):
     def show_release(self, page: str) -> None:
         """page: what is new in a version of this app. It comes from the settings file,
         so nothing else is opened."""
-        if page.startswith(_RELEASES):
+        if updates.is_page(page):
             QDesktopServices.openUrl(QUrl(page))
 
     @Slot()

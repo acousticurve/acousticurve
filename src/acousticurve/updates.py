@@ -66,6 +66,11 @@ def newest_release(current: str, ask: Callable[[], bytes]) -> Release | None:
     return Release(newest.removeprefix("v"), f"{_PAGE}{newest}")
 
 
+def is_page(url: str) -> bool:
+    """Whether it is the page of a release, and not only begins like one."""
+    return url.startswith(_PAGE) and _TAG.fullmatch(url.removeprefix(_PAGE)) is not None
+
+
 def is_newer(version: str, current: str) -> bool:
     return _numbers(f"v{version}") > _numbers(f"v{current}")
 
