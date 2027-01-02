@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from ..fancontrol.options import NVIDIA_SLOWEST, can_be_zero, is_nvidia
 from .basis import skipped_speeds
 from .config import (
+    as_object,
     identifier,
     number,
     objects,
@@ -60,23 +61,27 @@ class Export:
     notes: tuple[str, ...]
     """For the user: which of their own settings the new config does without."""
     left_out: tuple[str, ...] = ()
-    """The curves of the earlier config that no fan uses any more."""
+    """The curves of the earlier config that no running fan needs any more."""
+    left_out_sensors: tuple[str, ...] = ()
+    """The same of the user's own sensors, by name."""
     sensors: tuple[str, ...] = ()
     """Those that the app has added, now or before, by identifier."""
     hides: bool = False
     """Whether any of the new curves and sensors are hidden."""
 
 
-def about_cards(left_out: int, base: str, *, hides: bool) -> tuple[str, ...]:
-    """For the user. left_out: so many curves. base: the name of the config that still
-    has them. hides: whether some of the new ones are hidden."""
+def about_cards(
+    curves: int, sensors: int, base: str, *, hides: bool
+) -> tuple[str, ...]:
+    """For the user. curves, sensors: so many are left out. base: the name of the config
+    that still has them. hides: whether some of the new ones are hidden."""
     notes: list[str] = []
-    if left_out:
-        curves = "1 curve" if left_out == 1 else f"{left_out} curves"
-        they_are = "It is" if left_out == 1 else "They are"
+    counted = ((curves, "curve"), (sensors, "sensor"))
+    if left_out := [f"{n} {what}{'s' * (n > 1)}" for n, what in counted if n]:
+        they_are = "It is" if curves + sensors == 1 else "They are"
         notes.append(
-            f"The new config leaves out {curves} that no fan uses. {they_are} still in "
-            f'"{base}".'
+            f"The new config leaves out {listed(left_out)} that no running fan needs. "
+            f'{they_are} still in "{base}".'
         )
     if hides:
         notes.append(
@@ -112,7 +117,8 @@ def export_config(
 
     followers = keep_speeds(section, {fan.identifier for fan in plan.fans})
     before = objects(section, "FanCurves")
-    old_curves, old_sensors = _what_stays(plan, config, followers, of_app)
+    sensors_before = objects(section, "CustomSensors")
+    old_curves, old_sensors = _what_stays(plan, config, followers)
     sensor_names = _names_for(
         [s.name for s in plan.sensors],
         {text(s, key).lower() for s in old_sensors for key in ("NickName", "Name")}
@@ -168,14 +174,21 @@ def export_config(
         section["FanCurves"] = [*objects(section, "FanCurves"), *joined]
         curve = text(joined[0], "Name") if joined else "".join(kept.curves)
         changed[kept.fan] = _keep(control, curve, kept.least)
+    stays = {text(c, "Name").lower() for c in old_curves}
     section["Controls"] = [
-        changed.get(identifier(c), c) for c in objects(section, "Controls")
+        changed.get(identifier(c)) or _without_lost_curve(c, stays)
+        for c in objects(section, "Controls")
     ]
     here = {identifier(s) for s in old_sensors}
     return Export(
         copy.deepcopy({**config, where: section}),
         tuple(note for note in notes if note),
         tuple(text(c, "Name") for c in before if c not in old_curves),
+        tuple(
+            text(s, "NickName") or identifier(s)
+            for s in sensors_before
+            if identifier(s) not in here and identifier(s) not in of_app
+        ),
         (*(s for s in of_app if s in here), *identifiers.values()),
         hides=bool(plan.sensors) or any(c.name not in of_fans for c in plan.curves),
     )
@@ -185,17 +198,20 @@ def _what_stays(
     plan: CurvePlan,
     config: Mapping[str, object],
     followers: Collection[Kept],
-    of_app: Collection[str],
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    """The curves and the sensors of the earlier config that something still uses, and
-    all sensors that may be the user's own."""
+    """The curves and the sensors of the earlier config that a running fan or the plan
+    still needs. People have the rest in their own config."""
     section = section_of(config)
     where = section_name(config) or ""
     curves = objects(section, "FanCurves")
     sensors = objects(section, "CustomSensors")
     new = {fan.identifier for fan in plan.fans} | {k.fan for k in followers if k.curves}
+    # A running fan may get its speed from the curve of one that is off.
+    followed = {identifier(as_object(one.get("SelectedControl"))) for one in curves}
     controls = [
-        {**one, "SelectedFanCurve": None} if identifier(one) in new else one
+        {**one, "SelectedFanCurve": None}
+        if identifier(one) in new or (_is_off(one) and identifier(one) not in followed)
+        else one
         for one in objects(section, "Controls")
     ]
     section["Controls"] = controls
@@ -206,8 +222,25 @@ def _what_stays(
         return curves, sensors
     curves = [curve for curve in curves if text(curve, "Name").lower() in used]
     section["FanCurves"] = curves
-    unused = unused_sensors({**config, where: section}, of_app, _sources(plan))
+    needed = [*_sources(plan), *(s for t in plan.temperatures for s in t.sensors)]
+    every = [identifier(one) for one in sensors]
+    unused = unused_sensors({**config, where: section}, every, needed)
     return curves, [one for one in sensors if identifier(one) not in unused]
+
+
+def _is_off(control: Mapping[str, object]) -> bool:
+    """FanControl leaves it to the motherboard or the card, whatever its curve asks."""
+    return control.get("Enable") is False
+
+
+def _without_lost_curve(
+    control: dict[str, object], stays: Collection[str]
+) -> dict[str, object]:
+    """Of a fan without a new curve. One that is off does not keep its curve alive."""
+    curve = text(as_object(control.get("SelectedFanCurve")), "Name").lower()
+    if not curve or curve in stays or not _is_off(control):
+        return control
+    return {**control, "SelectedFanCurve": None}
 
 
 def _sources(plan: CurvePlan) -> list[str]:

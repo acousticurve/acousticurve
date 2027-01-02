@@ -129,7 +129,8 @@ def test_the_users_config_is_not_modified() -> None:
 
 
 def test_everything_else_stays_as_it_was() -> None:
-    config, exported = user_config(), new_config(plan(), user_config(), TODAY)
+    config = with_sensor_in_use(user_config())
+    exported = new_config(plan(), config, TODAY)
     assert [*exported] == [*config]
     assert {k: v for k, v in exported.items() if k != "FanControl"} == {
         k: v for k, v in config.items() if k != "FanControl"
@@ -138,7 +139,7 @@ def test_everything_else_stays_as_it_was() -> None:
     assert [*new] == [*old] and new["FanSensors"] == old["FanSensors"]
     (used, _), (sensor,) = objects(old, "FanCurves"), objects(old, "CustomSensors")
     assert objects(new, "FanCurves")[0] == used
-    assert objects(new, "CustomSensors")[0] == sensor, "also if nothing uses it"
+    assert objects(new, "CustomSensors")[0] == sensor
     assert by_name(exported, "Controls", "Pump") == by_name(config, "Controls", "Pump")
     changed = by_name(exported, "Controls", "Front")
     before = by_name(config, "Controls", "Front")
@@ -265,8 +266,24 @@ def with_pump_on(curve: str, config: dict[str, object]) -> dict[str, object]:
     return {**config, "FanControl": {**section, "Controls": controls}}
 
 
+def with_sensor_in_use(config: dict[str, object]) -> dict[str, object]:
+    """By the curve that the pump has."""
+    section = section_of(config)
+    curves = objects(section, "FanCurves")
+    curves[0] |= {"SelectedTempSource": {"Identifier": "Time/CPU (averaged)"}}
+    return {**config, "FanControl": {**section, "FanCurves": curves}}
+
+
 def test_names_never_clash_with_the_users() -> None:
-    config = with_pump_on("Exhaust from CPU", user_config())
+    config = with_sensor_in_use(user_config())
+    section = section_of(config)
+    mixed: dict[str, object] = {
+        "Name": "Both",
+        "SelectedMixFunction": 0,
+        "SelectedFanCurves": [{"Name": "Old"}, {"Name": "Exhaust from CPU"}],
+    }
+    section["FanCurves"] = [*objects(section, "FanCurves"), mixed]
+    config = with_pump_on("Both", {**config, "FanControl": section})
     exported = new_config(plan(), config, TODAY)
     section = section_of(exported)
     names = [str(c["Name"]).lower() for c in objects(section, "FanCurves")]
@@ -306,7 +323,7 @@ def test_the_hottest_of_like_sensors() -> None:
 
 
 def test_only_the_curve_that_a_fan_has_is_shown() -> None:
-    exported = new_config(plan(), user_config(), TODAY)
+    exported = new_config(plan(), with_sensor_in_use(user_config()), TODAY)
     shown = [c["Name"] for c in curves_of(exported).values() if not c.get("IsHidden")]
     assert shown == ["Old", "Front intakes (highest)", "Exhaust (highest)"]
     old, *new = sensors_of(exported).values()
@@ -339,22 +356,67 @@ def test_curves_that_no_fan_uses_any_more_are_left_out() -> None:
 
 def test_a_config_of_the_app_gets_the_same_curves_again() -> None:
     once = export_config(plan(), user_config(), TODAY)
-    assert {*once.sensors} == sensors_of(once.config).keys() - {"Time/CPU (averaged)"}
+    assert {*once.sensors} == sensors_of(once.config).keys()
     again = export_config(plan(), once.config, TODAY, once.sensors)
     assert again.config == once.config and {*again.sensors} == {*once.sensors}
     assert len(again.left_out) == len(plan().curves)
 
 
-def test_sensors_that_may_be_the_users_stay() -> None:
-    """Nobody noted which ones the app had made before version 0.1.3."""
+def test_sensors_that_nothing_uses_any_more_are_left_out() -> None:
+    """Also those of a config that version 0.1.2 or older made, which did not note them,
+    and the user's own, as their own config still has them."""
     once = export_config(plan(), user_config(), TODAY)
+    new = sensors_of(once.config)["Time/CPU (averaged)"]
+    assert new["SelectedTempSource"] == {"Identifier": CPU}, "theirs was for the GPU"
+    assert once.left_out_sensors == ("CPU (averaged)",)
     again = export_config(plan(), once.config, TODAY)
-    before, after = sensors_of(once.config), sensors_of(again.config)
-    assert {name: after[name] for name in before} == before
+    assert sensors_of(again.config).keys() == sensors_of(once.config).keys()
     front = by_name(again.config, "Controls", "Front")
     assert front["SelectedFanCurve"] == {"Name": "Front intakes (highest)"}
     assert not missing(again.config, SHOWN)
-    assert before.keys().isdisjoint(again.sensors)
+    noted = export_config(plan(), once.config, TODAY, once.sensors)
+    assert noted.left_out_sensors == (), "only those of the user are told"
+
+
+def test_a_sensor_that_a_running_fan_needs_stays() -> None:
+    made = export_config(plan(), with_sensor_in_use(user_config()), TODAY)
+    assert "Time/CPU (averaged)" in sensors_of(made.config)
+    assert made.left_out_sensors == () and "Old" in curves_of(made.config)
+
+
+@pytest.mark.parametrize("enabled", [True, None, False])
+def test_only_a_fan_that_is_turned_off_loses_its_curve(enabled: bool | None) -> None:
+    """FanControl leaves such a header to the motherboard, as before. Without the field,
+    or with anything else than a clear no, the fan may be running."""
+    config = with_pump_on("Exhaust from CPU", user_config())
+    section = section_of(config)
+    controls = objects(section, "Controls")
+    controls[2]["Enable"] = enabled
+    if enabled is None:
+        del controls[2]["Enable"]
+    config = {**config, "FanControl": {**section, "Controls": controls}}
+    made = export_config(plan(), config, TODAY)
+    pump = by_name(made.config, "Controls", "Pump")
+    off = enabled is False
+    assert ("Exhaust from CPU" in made.left_out) is off
+    assert pump["SelectedFanCurve"] == (None if off else {"Name": "Exhaust from CPU"})
+    assert {**pump, "SelectedFanCurve": 0} == {**controls[2], "SelectedFanCurve": 0}
+    assert not missing(made.config, SHOWN)
+
+
+def test_a_fan_that_is_turned_off_keeps_a_curve_that_another_one_needs() -> None:
+    config = with_pump_on("Old", user_config())
+    section = section_of(config)
+    off: dict[str, object] = {
+        "Identifier": "/chip/control/7",
+        "Enable": False,
+        "NickName": "Off",
+        "SelectedFanCurve": {"Name": "Old"},
+    }
+    controls = [*objects(section, "Controls"), off]
+    config = {**config, "FanControl": {**section, "Controls": controls}}
+    made = export_config(plan(), config, TODAY)
+    assert by_name(made.config, "Controls", "Off") == off
 
 
 def test_a_sensor_of_the_app_that_the_new_curves_use_stays() -> None:
@@ -502,3 +564,25 @@ def test_a_pump_that_follows_a_fan_with_a_new_curve_keeps_its_speeds() -> None:
     assert pump["MinimumPercent"] == 30, "as the fan had it"
     (note,) = [note for note in export.notes if note.startswith("Pump")]
     assert "Front intakes" in note
+
+
+def test_a_fan_that_is_off_keeps_its_curve_if_a_running_one_follows_it() -> None:
+    """FanControl may take the speed of the follower from that curve."""
+    off = "/chip/control/7"
+    config = with_pump_on(f"Sync {off}", user_config())
+    section = section_of(config)
+    follows = sync(off)
+    section["FanCurves"] = [
+        *objects(section, "FanCurves"),
+        {**follows, "Name": f"Sync {off}"},
+    ]
+    leader: dict[str, object] = {
+        "Identifier": off,
+        "NickName": "Off",
+        "Enable": False,
+        "SelectedFanCurve": {"Name": "Exhaust from CPU"},
+    }
+    section["Controls"] = [*objects(section, "Controls"), leader]
+    made = export_config(plan(), {**config, "FanControl": section}, TODAY)
+    assert by_name(made.config, "Controls", "Off") == leader
+    assert curves_of(made.config)["Exhaust from CPU"]["Percent"] == 30

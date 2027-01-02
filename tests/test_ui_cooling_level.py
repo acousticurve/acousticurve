@@ -301,9 +301,9 @@ def test_curves_need_another_check_once_the_maximum_is_not_known(
     assert page.state == "none" and page.fans == ()
     (message,) = page.messages
     assert message.fact == (
-        "The limit of your GPU is too high as long as its maximum is not known."
+        "AcoustiCurve does not know the maximum temperature of your GPU any more."
     )
-    assert "was known in this test" in message.text
+    assert "needs a known maximum" in message.text
     session.show("cooling")
     assert session.cooling_page().next.label == "Check the new speeds"
     session.change_cooling_limits()

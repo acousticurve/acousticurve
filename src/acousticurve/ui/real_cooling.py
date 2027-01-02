@@ -277,7 +277,8 @@ def _save_curves(
     names = {one.identifier: one.name for one in (*link.temperatures(), *link.fans())}
     made = export_config(proposed.plan, config, names, of_app)
     path = save_beside(used.base, made.config, date.today())
-    cards = about_cards(len(made.left_out), used.base.stem, hides=made.hides)
+    left = len(made.left_out), len(made.left_out_sensors)
+    cards = about_cards(*left, used.base.stem, hides=made.hides)
     saved = SavedCurves(path.stem, path, used.own, (*made.notes, *cards))
     return saved, made.sensors
 

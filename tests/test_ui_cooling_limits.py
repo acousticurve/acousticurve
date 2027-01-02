@@ -262,6 +262,25 @@ def test_a_saved_limit_may_be_too_high_for_a_maximum_that_is_known_now() -> None
     assert too_high({"gone": 99.0}, [CPU]) == ((), ())
 
 
+def test_side_sensors_without_a_maximum_do_not_hide_that_of_the_cpu() -> None:
+    """With the new curves in use, the app sees every sensor that they read. The cache
+    and the voltage regulators in a CPU have no known maximum, now or in the test."""
+    core = replace(CPU, maximum_c=95)
+    cache = replace(CPU, identifier="/amdcpu/0/temperature/5", name="L3 (CCD1)")
+    limits = {core.identifier: 90.0, cache.identifier: 90.0}
+    then = {core.identifier: 95.0}
+    assert too_high(limits, [core, cache], then) == ((), ())
+    # Once that of the CPU itself is gone, or was never there, it is as before.
+    assert too_high(limits, [CPU, cache], then).maximum_is_unknown == ("CPU",)
+    assert too_high(limits, [CPU, cache], {}).maximum_is_unknown == ("CPU",)
+    both = {**then, cache.identifier: 95.0}
+    assert too_high(limits, [core, cache], both).maximum_is_unknown == ("CPU",)
+    # Another processor says nothing about this one.
+    other = replace(cache, identifier="/amdcpu/1/temperature/5")
+    found = too_high({other.identifier: 90.0}, [core, other], then)
+    assert found.maximum_is_unknown == ("CPU",)
+
+
 def test_a_hard_disk_has_lower_limits_than_an_ssd() -> None:
     limits = PartLimits()
     now = Readings({}, {}, {DRIVE.identifier: 60.0, HARD_DISK.identifier: 38.0})
