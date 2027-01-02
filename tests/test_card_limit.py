@@ -88,7 +88,7 @@ def test_a_driver_that_reports_an_error_has_no_answer(
         said = card(1, "NVIDIA TITAN V", OLDER)
         return subprocess.CompletedProcess(command, code, said, "")
 
-    monkeypatch.setattr(card_limit, "_program", program)
+    monkeypatch.setattr(card_limit, "nvidia_smi", program)
     monkeypatch.setattr(card_limit.subprocess, "run", run)
     assert [card.name for card in nvidia_cards()] == names
 

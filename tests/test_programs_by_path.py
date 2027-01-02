@@ -7,6 +7,7 @@ import pytest
 
 from acousticurve.assistant.setup_text import server_command
 from acousticurve.fancontrol import card_limit
+from acousticurve.measure import power
 from acousticurve.ui import desktop
 
 
@@ -27,6 +28,7 @@ def test_no_program_of_the_current_folder_runs(
 
     monkeypatch.setattr(card_limit.subprocess, "run", run)
     assert card_limit.nvidia_cards() == ()
+    assert power._command() is None, "the cooling test asks the card too"
     assert ran == []
 
 

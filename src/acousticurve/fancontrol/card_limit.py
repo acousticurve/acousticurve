@@ -24,7 +24,7 @@ class Card:
 
 def nvidia_cards() -> tuple[Card, ...]:
     """All that the driver has. Empty without one."""
-    program = _program()
+    program = nvidia_smi()
     if program is None:
         return ()
     try:
@@ -43,7 +43,7 @@ def nvidia_cards() -> tuple[Card, ...]:
     return cards_in(said.stdout) if said.returncode == 0 else ()
 
 
-def _program() -> str | None:
+def nvidia_smi() -> str | None:
     """Only where the driver puts it. On Windows, which() takes one from the current
     folder first, also an nvidia-smi.bat, and that can be anybody's."""
     if sys.platform != "win32":

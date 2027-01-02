@@ -1,7 +1,6 @@
 """What an NVIDIA graphics card says of itself, for when FanControl does not."""
 
 import math
-import shutil
 import subprocess
 import sys
 import threading
@@ -10,6 +9,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import IO
 
+from ..fancontrol.card_limit import nvidia_smi
 from . import system
 
 _EVERY_MS = 2000
@@ -93,7 +93,7 @@ class NvidiaPower:
 
 
 def _command() -> list[str] | None:
-    program = shutil.which("nvidia-smi")
+    program = nvidia_smi()
     if program is None:
         return None
     return [
