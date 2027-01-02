@@ -6,6 +6,7 @@ import time
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import override
 
 import fake_wgpu
 import pytest
@@ -378,6 +379,25 @@ def test_a_worker_rests_for_its_share(monkeypatch: pytest.MonkeyPatch) -> None:
         clock.now += 0.004
         half.worked(0.004)
     assert clock.now == pytest.approx(4 + 8, abs=0.05)
+
+
+@pytest.mark.parametrize("kind", ["cpu", "ram"])
+def test_a_load_rests_after_each_piece_of_its_work(small: None, kind: str) -> None:
+    """One that was lowered as a part got too hot has to stay lower."""
+    over, worked = threading.Event(), list[float]()
+
+    class Told(Pace):
+        @override
+        def worked(self, seconds: float) -> None:
+            worked.append(seconds)
+            over.set()
+
+    gives_up = threading.Timer(10, over.set)
+    gives_up.start()
+    _, work = loads._LOADS[kind]
+    work(over, Told(0.5))
+    gives_up.cancel()
+    assert len(worked) == 1 and worked[0] > 0
 
 
 @pytest.mark.parametrize(("free_gb", "used_gb"), [(64, 4), (8, 4), (3, 1.5)])

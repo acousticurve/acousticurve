@@ -188,6 +188,23 @@ def test_an_unticked_fan_that_follows_never_runs_slower_than_before(
     assert pc.fake.current_config() == pc.fake.config
 
 
+def test_a_cards_fan_that_follows_is_watched_like_any_other(
+    tmp_path: Path, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card stops its fans by itself, but not while they have a speed to keep."""
+    card = "/gpu-nvidia/0/control/1"
+    controls = [on(f"Sync {FRONT}", card, "Card"), on("Quiet", FRONT, "Front")]
+    pc = PC(tmp_path, config_with(controls, [sync(FRONT)]))
+    pc.fake.add(Sensor(card, "Control", "GPU Fan 1", "Some Card", 60.0))
+    pc.fake.set_value("Time/Slow CPU", 60.0)
+    pc.link.begin([FRONT], 0, hold_others=True)
+    monkeypatch.setattr(pc.fake, "_commands", lambda: {card: 20.0, FRONT: 0.0})
+    with pytest.raises(FanControlError, match="Card slowed down"):
+        for _ in range(10):
+            clock.now += 1
+            pc.link.read()
+
+
 def test_the_floor_of_a_follower_allows_for_its_offset(tmp_path: Path) -> None:
     pump = on(f"Sync {FRONT}", PUMP, "AIO pump", SelectedOffset=-10)
     config = config_with([pump, on("Quiet", FRONT, "Front")], [sync(FRONT)])

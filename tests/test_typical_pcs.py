@@ -890,10 +890,15 @@ def test_a_fan_that_turned_at_this_speed_before_the_test_has_to_turn_again(
     assert len(running.fake.loads) == 4, "with a second try"
 
 
-def test_a_fan_that_is_asked_for_much_is_not_resting(tmp_path: Path) -> None:
+@pytest.mark.parametrize("before", [70, 90])
+def test_a_fan_that_is_asked_for_much_is_not_resting(
+    before: float, tmp_path: Path
+) -> None:
+    """Also if the PC has cooled down meanwhile."""
     running = RunningPC(with_slow_curves(TYPICAL_PCS[0]), tmp_path)
-    never_calibrated(running, 70)
+    never_calibrated(running, before)
     stop_all(running, running.pc.fans[:2])
+    never_calibrated(running, 70)
     running.blocked = {running.pc.fans[0]}
     with pytest.raises(FansStandStillError, match=FIRST):
         running.link.end()

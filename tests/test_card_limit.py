@@ -49,6 +49,8 @@ PLUGIN = "Plugin/some-program/1"
         (NEWER.replace(": 48 C", ": N/A"), None),
         (NEWER.replace(": 48 C", ": 480 C"), None),
         (OLDER.replace(": 93 C", ": 0 C"), None),
+        (OLDER.replace(": 93 C", ": 105 C"), 105),
+        (OLDER.replace(": 93 C", ": 106 C"), None),
         ("No devices were found", None),
         ("", None),
     ],
