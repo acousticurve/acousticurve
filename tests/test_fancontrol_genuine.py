@@ -5,8 +5,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from fake_fancontrol import Clock, FakeFanControl, FakeStartup
 
-from acousticurve.fancontrol import dotnet, find, genuine
+from acousticurve.fancontrol import dotnet, find, genuine, link, restart, restore
 from acousticurve.fancontrol.genuine import (
     FANCONTROL,
     NotGenuineError,
@@ -16,6 +17,8 @@ from acousticurve.fancontrol.genuine import (
     read_signed,
 )
 from acousticurve.fancontrol.model import WrongFanControlError
+from acousticurve.fancontrol.restore import Session, save_session, speed, state_path
+from acousticurve.fancontrol.rpc import Rpc
 
 on_windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows checks them")
 WINDOWS = Signer("Microsoft Windows", "US")
@@ -113,3 +116,50 @@ def test_only_the_frameworks_are_taken_from_the_settings(tmp_path: Path) -> None
     assert dotnet.runtime_settings(settings) == {
         "runtimeOptions": {"rollForward": "LatestMinor", "frameworks": [core]}
     }
+
+
+@pytest.mark.parametrize("at", ["sign-in", "start of the app"])
+def test_an_interrupted_test_waits_at_full_speed_for_a_version_that_knows_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str
+) -> None:
+    """Such as when FanControl was updated after the PC lost power in a test."""
+    clock, startup = Clock(), FakeStartup()
+    for module in (restart, restore):
+        monkeypatch.setattr(module, "sleep", clock.sleep)
+        monkeypatch.setattr(module, "monotonic", clock)
+    fake = FakeFanControl.with_config(tmp_path / "theirs")
+    state = state_path(tmp_path / "work")
+    session = Session(fake.config, state.parent / "test-1" / "acousticurve-test-1.json")
+    session.test_config.parent.mkdir(parents=True)
+    session.test_config.write_bytes(fake.config.read_bytes())
+    slowed = session.test_config.with_name("fan-0.sensor")
+    slowed.write_bytes(speed(20))
+    save_session(state, session)
+    assert restart.prepare(state, startup)
+    fake.load_config(session.test_config)
+    known = False
+
+    def connect() -> Rpc:
+        if not known:
+            raise WrongFanControlError("could not verify")
+        return fake
+
+    def give_back() -> None:
+        if at == "sign-in":
+            assert restart.restore(state, connect, startup) == (0 if known else 1)
+        else:
+            link.recover(state.parent)
+
+    monkeypatch.setattr(link, "connect_rpc", connect)
+    monkeypatch.setattr(link, "RunKey", lambda: startup)
+    if at == "sign-in":
+        give_back()
+    else:
+        with pytest.raises(WrongFanControlError):
+            give_back()
+    assert slowed.read_bytes() == speed(100)
+    assert state.exists() and startup.command is not None
+    known = True
+    give_back()
+    assert fake.current_config() == fake.config
+    assert not state.exists() and startup.command is None
