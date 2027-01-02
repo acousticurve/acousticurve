@@ -134,7 +134,7 @@ share. Don't skip it, and don't make its limits looser.
 
 The tests of the fans' settings, the overheat protection and the safety helper are the last to remove.
 
-GitHub runs the tests in two parts on each system. `uv run pytest --part 1/2` runs the first one.
+GitHub runs the tests in two parts on Linux and in four on Windows. `uv run pytest --part 1/4` runs the first of four.
 
 ## Changes that affect fans
 
