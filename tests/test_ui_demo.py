@@ -56,7 +56,8 @@ def test_the_demo_runs_from_set_up_to_results(tmp_path: Path) -> None:
         until(session, lambda: session.microphone_page().state == "off", 5)
         session.start_microphone()
         until(session, lambda: session.microphone_page().next.enabled, 20)
-        session.tick("demo/top", False)
+        for fan in ("demo/top", "demo/pump", "demo/chassis"):
+            session.tick(fan, False)
         until(session, lambda: session.test_page().next.enabled, 5)
         session.start_test()
         until(session, lambda: not session.testing, 240)

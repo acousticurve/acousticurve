@@ -513,7 +513,8 @@ def test_losing_fancontrol_keeps_the_ticks(rig: Rig) -> None:
     rig.link.broken = False
     rig.session.connect()
     rig.until(lambda: rig.session.status().lamp == "own")
-    assert [f.ticked for f in rig.session.fans_page().fans] == [False, True]
+    ticks = {f.identifier: f.ticked for f in rig.session.fans_page().fans}
+    assert ticks == {"a": False, "b": True, "p": False}
 
 
 # Too warm
