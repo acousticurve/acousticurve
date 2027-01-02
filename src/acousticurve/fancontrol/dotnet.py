@@ -58,8 +58,10 @@ _LOAD_S = 15.0
 
 def connect_rpc() -> Rpc:
     folder = fancontrol_folder()
-    check_edition(folder)
-    _load_libraries(folder)
+    # Once they are loaded, nothing of a FanControl that was updated since runs here.
+    if not _loaded.issuperset(_LIBRARIES):
+        check_edition(folder)
+        _load_libraries(folder)
     rpc = _DotNetRpc(folder)
     rpc.check()
     return rpc
@@ -71,7 +73,9 @@ def check_edition(folder: Path) -> None:
             "FanControl was not found. Install it if you haven't "
             "already, start it, then try again."
         )
-    if not all((folder / library).exists() for library in _LIBRARIES):
+    version = file_version(folder / _PROGRAM)
+    is_whole = all((folder / library).exists() for library in _LIBRARIES)
+    if not is_whole and version is None:
         raise _too_old()
     if not (folder / _SETTINGS).exists():
         raise WrongFanControlError(
@@ -79,12 +83,13 @@ def check_edition(folder: Path) -> None:
             "AcoustiCurve does not support. Install the .NET 10 edition "
             "and try again."
         )
-    version = file_version(folder / _PROGRAM)
     if version is not None and version < OLDEST:
         raise WrongFanControlError(
             f"Your version of FanControl is too old for AcoustiCurve. You have "
             f"V{version}. Update to V{OLDEST} or newer and try again."
         )
+    if not is_whole:
+        raise _too_new()
 
 
 def checked_libraries(folder: Path) -> dict[str, bytes]:
@@ -101,10 +106,7 @@ def checked_libraries(folder: Path) -> dict[str, bytes]:
         return {library: signed.get(library, pipes) for library in _LIBRARIES}
     except UnknownFileError as error:
         _logger.warning("FanControl in %s was not used: %s", folder, error)
-        raise NewerFanControlError(
-            "AcoustiCurve does not know this version of FanControl yet. Get the newest "
-            "version of AcoustiCurve, then try again."
-        ) from error
+        raise _too_new() from error
     except (NotGenuineError, OSError) as error:
         _logger.warning("FanControl in %s was not used: %s", folder, error)
         raise WrongFanControlError(
@@ -117,8 +119,6 @@ def checked_libraries(folder: Path) -> dict[str, bytes]:
 def _load_libraries(folder: Path) -> None:
     """Only what was checked, and not by its path: .NET would look beside it for more,
     and the file could be another one by then."""
-    if _loaded.issuperset(_LIBRARIES):
-        return  # also if FanControl was updated since: nothing of the new one runs here
     checked = checked_libraries(folder)
     try:
         import pythonnet
@@ -139,8 +139,8 @@ def _load_libraries(folder: Path) -> None:
     except Exception as error:  # .NET has its own kinds, unknown until it is loaded
         _logger.exception("FanControl's libraries could not be loaded")
         raise WrongFanControlError(
-            "Could not connect to FanControl. Update FanControl, restart "
-            "AcoustiCurve and try again."
+            "Could not connect to FanControl. Get the newest versions of FanControl "
+            "and AcoustiCurve, restart AcoustiCurve and try again."
         ) from error
 
 
@@ -148,6 +148,13 @@ def _too_old() -> WrongFanControlError:
     return WrongFanControlError(
         "Your version of FanControl is too old for AcoustiCurve. "
         "Update it and try again."
+    )
+
+
+def _too_new() -> NewerFanControlError:
+    return NewerFanControlError(
+        "AcoustiCurve does not know this version of FanControl yet. Get the newest "
+        "version of AcoustiCurve, then try again."
     )
 
 

@@ -174,14 +174,51 @@ def test_the_oldest_version(
         dotnet.check_edition(tmp_path)
 
 
+@pytest.mark.parametrize("library", dotnet._LIBRARIES)
+@pytest.mark.parametrize(
+    ("version", "error"),
+    [
+        (272, WrongFanControlError),
+        (273, NewerFanControlError),
+        (400, NewerFanControlError),
+        (None, WrongFanControlError),
+    ],
+)
+def test_a_library_that_is_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    library: str,
+    version: int | None,
+    error: type[FanControlError],
+) -> None:
+    """A newer version can have dropped or renamed it, and an older one not have it."""
+    original(tmp_path, monkeypatch)
+    (tmp_path / library).unlink()
+
+    def file_version(_: Path) -> int | None:
+        return version
+
+    monkeypatch.setattr(dotnet, "file_version", file_version)
+    with pytest.raises(error):
+        dotnet.connect_rpc()
+
+
 def test_an_update_does_not_matter_once_the_libraries_are_loaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The app may have to give fans back then."""
     original(tmp_path, monkeypatch)
-    (tmp_path / PIPES).write_text("a newer one", encoding="utf-8")
+    (tmp_path / PIPES).unlink()
     monkeypatch.setattr(dotnet, "_loaded", set(dotnet._LIBRARIES))
-    dotnet._load_libraries(tmp_path)
+
+    class Connected:
+        def __init__(self, folder: Path) -> None:
+            self.folder = folder
+
+        def check(self) -> None: ...
+
+    monkeypatch.setattr(dotnet, "_DotNetRpc", Connected)
+    assert isinstance(dotnet.connect_rpc(), Connected)
 
 
 @on_windows
@@ -249,7 +286,7 @@ def test_an_interrupted_test_waits_at_full_speed_until_one_is_updated(
     if at == "sign-in":
         give_back()
     else:
-        with pytest.raises(refused, match=r"^Update it\..*own config.*not loaded yet"):
+        with pytest.raises(refused, match=r"^Update it\..*config.*may not be loaded"):
             give_back()
     assert slowed.read_bytes() == speed(100)
     assert state.exists() and startup.command is not None
