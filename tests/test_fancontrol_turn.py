@@ -10,7 +10,7 @@ import pytest
 from fake_fancontrol import EXHAUST, Clock, FakeFanControl, FakeStartup
 
 from acousticurve.fancontrol import restore, turn, watchdog
-from acousticurve.fancontrol.model import FanControlError
+from acousticurve.fancontrol.model import FanControlError, FansStandStillError
 from acousticurve.fancontrol.restore import (
     Session,
     give_back,
@@ -165,6 +165,38 @@ def test_whoever_gives_back_shows_that_it_is_at_work(
     with pytest.raises(FanControlError):
         pc.give_back()
     assert len(set(beats)) >= 100
+
+
+def test_it_shows_that_too_while_nobody_can_tell_whether_the_fans_turn(
+    pc: RunningTest, clock: Clock
+) -> None:
+    """FanControl has the user's config again, but shows only old values: 0 RPM."""
+    pc.fake.set_value("/lpc/chip/0/fan/0", 0.0)
+    beats: list[int | None] = []
+    told: list[float] = []
+
+    def look() -> None:
+        pc.fake.frozen = pc.fake.current_config() == pc.fake.config
+        if pc.fake.frozen and pc.state.exists():
+            beats.append(restore.last_beat(pc.state))
+
+    clock.on_sleep = look
+    with pytest.raises(FansStandStillError):
+        pc.give_back(lambda: told.append(clock.now))
+    assert len(set(beats)) >= 100
+    assert told and told[0] < 30, "people hear of it long before this gives up"
+
+
+def test_the_tests_config_asks_for_full_speed_while_fancontrol_is_gone(
+    pc: RunningTest, clock: Clock
+) -> None:
+    """Whoever starts it now gets the test's config, before any helper can change it."""
+
+    def none_there() -> FakeFanControl:
+        raise FanControlError("FanControl is not running.")
+
+    assert watchdog._restore(pc.state, none_there, pc.startup) == 1
+    assert pc.session.test_config.with_name("fan-0.sensor").read_bytes() == b"100"
 
 
 def test_no_file_goes_while_the_tests_config_is_loaded(

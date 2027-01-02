@@ -122,6 +122,25 @@ def test_a_part_that_would_run_its_fans_faster_than_tried_confirms_nothing() -> 
         assert check.confirmed
 
 
+def test_speeds_that_only_a_cooler_room_makes_enough_are_not_confirmed() -> None:
+    """The room was 4 °C warmer when the test began, and can be that warm again."""
+    pc = Pc(1)
+    tested = pc.quick_test()
+    cooler = [
+        replace(s, temperatures={k: t - 4 for k, t in s.temperatures.items()})
+        if number
+        else s
+        for number, s in enumerate(tested.steps)
+    ]
+    now = {s: limit - 1 for s, limit in pc.limits.items()}
+    check = CurveCheck(pc.sounds(), tested)
+    check.measured(now, check.speeds)
+    assert check.confirmed
+    check = CurveCheck(pc.sounds(), replace(tested, steps=cooler))
+    check.measured(now, check.speeds)
+    assert not check.confirmed
+
+
 def close_at_full_speed(pc: Pc, degrees: float) -> CoolingResult:
     """The processor is so much under its limit with every fan at full speed."""
     tested = pc.quick_test()
