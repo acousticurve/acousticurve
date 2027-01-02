@@ -1281,10 +1281,10 @@ class DemoSession(Session):
                     yield from self._hear("Background", "Being recorded")
             case "checked":
                 yield from self._listen()
-                self._pc.pace = 0
+                self._pc.pace, self._pc.slow_room = 0, True
                 self.start_test()
                 yield lambda: getattr(self.check_now(), "done", False)
-                self._pc.pace = 1
+                self._pc.pace = 3  # it is over with the first speed that is heard
             case "before" | "before-warm" | "before-busy":
                 yield from self._listen()
                 self.show("test")

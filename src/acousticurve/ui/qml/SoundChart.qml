@@ -67,62 +67,75 @@ Panel {
     Item {
         id: head
 
-        height: chart.canClear ? clear.height : legend.height
+        height: Math.max(legend.height, chart.canClear ? clear.height : 0)
         width: parent.width - 2 * Theme.px(16)
         x: Theme.px(16)
         y: Theme.px(16)
 
-        Row {
+        // With large text, in several rows.
+        Flow {
             id: legend
 
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.px(7)
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                color: Theme.data
-                height: 2
-                width: Theme.px(18)
-            }
-
-            Small {
-                rightPadding: Theme.px(13)
-                text: chart.first
-            }
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                color: Theme.ink3
-                height: 2
-                visible: chart.second !== ""
-                width: Theme.px(18)
-            }
-
-            Small {
-                rightPadding: Theme.px(13)
-                text: chart.second
-                visible: text !== ""
-            }
+            spacing: Theme.px(20)
+            width: parent.width - (chart.canClear ? clear.width + Theme.px(16) : 0)
 
             Row {
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.px(3)
-                visible: chart.third !== ""
+                spacing: Theme.px(7)
 
-                Repeater {
-                    model: 3
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.data
+                    height: 2
+                    width: Theme.px(18)
+                }
 
-                    Rectangle {
-                        color: Theme.ink2
-                        height: 2
-                        width: Theme.px(4)
-                    }
+                Small {
+                    text: chart.first
+                    wrapMode: Text.NoWrap
                 }
             }
 
-            Small {
-                text: chart.third
-                visible: text !== ""
+            Row {
+                spacing: Theme.px(7)
+                visible: chart.second !== ""
+
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.ink3
+                    height: 2
+                    width: Theme.px(18)
+                }
+
+                Small {
+                    text: chart.second
+                    wrapMode: Text.NoWrap
+                }
+            }
+
+            Row {
+                spacing: Theme.px(7)
+                visible: chart.third !== ""
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.px(3)
+
+                    Repeater {
+                        model: 3
+
+                        Rectangle {
+                            color: Theme.ink2
+                            height: 2
+                            width: Theme.px(4)
+                        }
+                    }
+                }
+
+                Small {
+                    text: chart.third
+                    wrapMode: Text.NoWrap
+                }
             }
         }
 
@@ -140,7 +153,8 @@ Panel {
     Item {
         id: area
 
-        height: chart.highest
+        // Large names of tones take nothing from the curves.
+        height: chart.highest + chart.rows * (chart.rowHeight - Theme.px(19))
         width: head.width
         x: head.x
         y: head.y + head.height + Theme.px(12)

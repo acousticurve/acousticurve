@@ -665,15 +665,28 @@ def chart_of(window: Opened) -> QQuickItem:
     return next(i for i in window.items() if spoken(i).startswith("Temperatures"))
 
 
-@pytest.mark.parametrize("title", ["Cooling your PC", "Measuring Rear exhaust"])
-def test_the_chart_and_four_fans_fit_without_scrolling(
-    opened: Open, title: str
+@pytest.mark.parametrize(
+    "state", ["position-full-speed", "position-running", "checked"]
+)
+def test_all_that_the_check_has_heard_fits_without_scrolling(
+    opened: Open, state: str
 ) -> None:
-    window = opened("before" if title.startswith("Cooling") else "running")
+    window = opened(state)
     window.view.resize(1100, 760)
-    if not window.session.testing:
-        window.click("Start the sound test")
-    window.until(lambda: window.session.test_page().title.startswith(title))
+    window.refresh()
+    scrolling = next(i for i in window.items() if i.property("contentY") is not None)
+    bottom = scrolling.mapRectToScene(scrolling.boundingRect()).bottom()
+    check = window.session.check_now()
+    assert check is not None and len(check.lines) == 4
+    for line in check.lines:
+        item = window.find(f"{line.name}: {line.text}")
+        assert item.mapRectToScene(item.boundingRect()).bottom() <= bottom
+
+
+def test_the_chart_and_four_fans_fit_without_scrolling(opened: Open) -> None:
+    """Once the microphone's position is checked."""
+    window = opened("running")
+    window.view.resize(1100, 760)
     window.refresh()
     scrolling = next(i for i in window.items() if i.property("contentY") is not None)
     bottom = scrolling.mapRectToScene(scrolling.boundingRect()).bottom()

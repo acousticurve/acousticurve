@@ -1104,7 +1104,8 @@ class SoundTest:
         title = "Selected fans stopped"
 
         def listen() -> _Room:
-            self._note(recording=False, again="")
+            if self._so_far is not None and self._so_far.place is None:
+                self._so_far = replace(self._so_far, recording=False, again="")
             self._tell("room", title, "Recording the background noise.")
             self._set(fans, 0)
             self._wait_until_stopped(fans)

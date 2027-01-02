@@ -191,6 +191,13 @@ def position(session: Session) -> PositionCheck:
     return check
 
 
+def heard(session: Session, name: str) -> str:
+    """A line of the check of the position."""
+    check = session.check_now()
+    assert check is not None
+    return next(line.text for line in check.lines if line.name == name)
+
+
 def next_of(session: Session) -> str:
     following = session.results_page().next
     return "" if following is None else following.label
@@ -211,6 +218,13 @@ LOOKS: dict[DemoState, tuple[Look, object]] = {
     "no-cpu": (lambda s: s.start_page().needs[2].button, "try-again"),
     "microphone": (lambda s: s.microphone_page().message.mark, "good"),
     "same-place": (lambda s: s.test_page().same_place is not None, True),
+    "same-place-running": (lambda s: heard(s, "Background"), "Being recorded."),
+    "checked": (lambda s: heard(s, "Recording").split(",")[0], "Clean"),
+    "position-full-speed": (lambda s: "tone" in heard(s, "Fans"), True),
+    "position-cooling": (
+        lambda s: (position(s).title, "tone" in heard(s, "Fans")),
+        ("Cooling your PC", True),
+    ),
     "position-running": (
         lambda s: (s.page, position(s).title),
         ("microphone", "Selected fans stopped"),
