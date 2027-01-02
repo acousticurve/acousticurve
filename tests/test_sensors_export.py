@@ -220,3 +220,10 @@ def test_a_folder_that_cannot_be_written_is_an_error(recorded: Path) -> None:
 def test_the_same_name_twice_gets_a_number() -> None:
     twice = [FAN, Channel("/lpc/a1/fan/1", "Rpm", "Front"), Channel("x", "Data")]
     assert headings(twice) == ["Front (RPM)", "Front 2 (RPM)", "x"]
+
+
+@pytest.mark.parametrize("sign", ["=", "+", "-", "@", "\t=", "\r="])
+def test_no_name_is_a_formula_in_a_spreadsheet(sign: str) -> None:
+    name = f"{sign}HYPERLINK(A1)"
+    (heading,) = headings([Channel("/a/temperature/0", "Temperature", name, "")])
+    assert heading == f"'{name} (°C)"
