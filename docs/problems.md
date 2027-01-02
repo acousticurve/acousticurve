@@ -126,8 +126,8 @@ tells you if they aren't.
 **The curves could not be saved.** The message names the reason. If your FanControl config has changed, the app has
 already calculated the curves again. Look at them, then save.
 
-**Some of your curves are missing in FanControl.** The config that AcoustiCurve saves leaves out curves that no fan uses.
-They are still in your own config. Other new curves and sensors are only hidden. [Hidden curves and
+**Some of your curves or sensors are missing in FanControl.** The config that AcoustiCurve saves replaces your old curves,
+and leaves out everything that no running fan needs any more. They are still in your own config. Other new curves and sensors are only hidden. [Hidden curves and
 sensors](fancontrol-settings.md#hidden-curves-and-sensors) explains how to see them.
 
 **FanControl's window reacts slowly with the new config.** Known issue: FanControl draws a card for every curve and every
